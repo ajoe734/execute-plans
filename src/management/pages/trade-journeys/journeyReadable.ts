@@ -144,7 +144,13 @@ export function instrumentFiguresText(row: JourneyRow, t: T): string {
       ? t(`tradeJourneys.sides.${sideLower}`)
       : rawSide;
   const qtyText = row.quantity != null && !isNanLike(row.quantity) ? formatAmount(row.quantity) : "—";
-  const parts = [`${sideText} ${qtyText}`];
+  const adjustment = row.quantity_adjustment;
+  const parts = adjustment
+    ? [
+        t("tradeJourneys.quantityAdjustment.decision", { quantity: formatAmount(adjustment.requested_quantity) }),
+        t("tradeJourneys.quantityAdjustment.submitted", { quantity: formatAmount(adjustment.adjusted_quantity) }),
+      ]
+    : [`${sideText} ${qtyText}`];
   if (row.price != null && !isNanLike(row.price) && Number(row.price) > 0) {
     parts.push(t("tradeJourneys.priceAt", { price: formatAmount(row.price) }));
   }
@@ -152,6 +158,27 @@ export function instrumentFiguresText(row: JourneyRow, t: T): string {
     parts.push(t("tradeJourneys.filledShares", { quantity: formatAmount(row.filled_quantity) }));
   }
   return parts.join(" · ");
+}
+
+/** Only allowlisted resize reasons reach readable copy; unknown codes stay in raw data. */
+export function quantityAdjustmentText(row: JourneyRow, t: T): string {
+  const adjustment = row.quantity_adjustment;
+  if (!adjustment) return "";
+  const known = [
+    "max_single_name_weight",
+    "available_holding_quantity",
+    "holdings_reduced_preserve_risk_reducing_exit",
+    "submission_risk_budget_recheck",
+    "reason_not_recorded",
+  ];
+  const reason = t(`tradeJourneys.quantityAdjustment.reasons.${
+    known.includes(adjustment.reason_code) ? adjustment.reason_code : "other"
+  }`);
+  return t("tradeJourneys.quantityAdjustment.explanation", {
+    requested: formatAmount(adjustment.requested_quantity),
+    adjusted: formatAmount(adjustment.adjusted_quantity),
+    reason,
+  });
 }
 
 type Detail = Record<string, unknown>;
@@ -737,6 +764,13 @@ export interface OutcomeView {
 /** One plain sentence for the status cell and summary banner; undefined when the row carries no outcome worth replacing the status badge for. */
 export function outcomeView(row: JourneyRow, t: T): OutcomeView | undefined {
   const outcome = row.outcome;
+  if (outcome?.kind === "normal" && row.quantity_adjustment) {
+    return {
+      kind: "normal",
+      tone: "gray",
+      sentence: t("tradeJourneys.quantityAdjustment.completed", { adjustment: quantityAdjustmentText(row, t) }),
+    };
+  }
   if (!outcome || outcome.kind === "normal") return undefined;
   switch (outcome.kind as string) {
     case "no_trade": {
