@@ -1,0 +1,166 @@
+{
+  "task_id": "FE-TRADE-JOURNEY-QUANTITY-ADJUSTMENT-LABEL-20261128",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "register_class": "RC6",
+  "coordinator_id": "fb22ff9f",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "recorded_at": "2026-11-29T11:20:34.475638+00:00",
+  "status": "implementation_verified; independent review and hosted deployment acceptance pending",
+  "base_sha": "4152839957ff782fe095fe9e10d307129bbf122b",
+  "dependency": {
+    "task_id": "TRADE-JOURNEY-QUANTITY-ADJUSTMENT-REASON-20261128",
+    "status": "done",
+    "pr": 8055,
+    "merge_commit": "7089c095f0fdcab0bead0e917a70fd767a52ab64",
+    "contract_source": "services/control-plane/bff/trade_journeys.py::_quantity_adjustment",
+    "quantity_adjustment": {
+      "requested_quantity": 46,
+      "adjusted_quantity": 45,
+      "reason_code": "max_single_name_weight"
+    },
+    "nullable_quantities": true
+  },
+  "fixture_provenance": {
+    "source": "/home/chloe_ong_dev_cctech_support_com/claude-evidence/trade-journey-readable-20261120/quantity-adjustment-20261128/hosted_bff_bodies_tj_e6eb7d82_20261128T2330Z.json",
+    "sha256": "e226e1eea553639e65ef49e65b92abc0defeafeefa433530291e28149ea4b181",
+    "hosted_bff_commit_at_capture": "17eba8d40",
+    "transformation": "Both fixtures equal the recorded list_row/detail body after removing only quantity_adjustment. The only addition is the merged three-field BFF object. Verified structurally against the source capture.",
+    "existing_fixture_unchanged": "src/management/pages/trade-journeys/__fixtures__/recorded/detail_tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2.json"
+  },
+  "acceptance_evidence": {
+    "1_quantities": "List subtitle and detail header: 決策 46 股 · 下單時調整為 45 股 · @ 217.5 · 成交 45 股",
+    "2_reason_copy": {
+      "max_single_name_weight": "單一標的持股上限",
+      "available_holding_quantity": "只能賣出現有持股",
+      "holdings_reduced_preserve_risk_reducing_exit": "持股已減少而保留降低風險的出場",
+      "submission_risk_budget_recheck": "送單前重新檢查風險預算",
+      "reason_not_recorded": "系統沒有記錄調整原因",
+      "other": "下單時依風控上限調整股數",
+      "raw_code": "Only rendered in 原始資料; all six cases asserted, including future_resize_reason"
+    },
+    "3_outcome": "Normal completed rows and 發生什麼 read 已完成；決策 46 股，下單時調整為 45 股。調整原因：單一標的持股上限。 Null/absent adjustments retain exact existing copy. Adverse outcome explanations are preserved.",
+    "4_i18n": "Every new zh-TW key has an en-US counterpart; English rendered text and global parity pass.",
+    "5_tests": "14 new tests on recorded bodies; all 88 trade journey and global parity tests pass. Original assertions and original fixtures unchanged.",
+    "6_hosted": {
+      "status": "pending_external_deployment_and_bounded_repair",
+      "accepted": false,
+      "coordinator": "fb22ff9f",
+      "required_sequence": [
+        "Independent exact-head review by Claude2; supervisor merge into execute-plans dev",
+        "Successful integration gate for the merged FE commit and Pantheon-owned paired dev deployment including backend PR 8055",
+        "Coordinator runs the bounded cause repair for tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2",
+        "Read-only browser checks the real list row and detail without response interception; record adjustment figures, reason, deployed FE/BFF commits and direct browser/BFF gate result"
+      ],
+      "routes": [
+        "https://app.dev.mvl-cap.tw/management/trade-journeys?tenant_id=tenant-dev&environment=paper&q=tj_e6eb7d82",
+        "https://app.dev.mvl-cap.tw/management/trade-journeys/tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2?tenant_id=tenant-dev&environment=paper"
+      ],
+      "observed_deployment": {
+        "fe_sha": "4152839957ff782fe095fe9e10d307129bbf122b",
+        "bff_sha": "787c4b1cc33a4758ea4d9ca96ebe897d19c55377",
+        "contains_this_change": false
+      },
+      "claim": "Local recorded-fixture Chromium verification is not hosted acceptance. No deployment was initiated or claimed."
+    },
+    "7_runtime_budget": {
+      "display_only": true,
+      "new_writers": 0,
+      "new_requests": 0,
+      "new_persisted_state": 0,
+      "unchanged_request_counts_asserted": true
+    }
+  },
+  "verification": [
+    {
+      "command": "npm test -- src/management/pages/trade-journeys src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "9 files, 88 tests passed; includes 14 new adjustment tests and existing Chromium regression",
+      "terminal_log": "/tmp/fe-quantity-regression-final.log",
+      "terminal_log_sha256": "0decffe7c708228293b568f20df94e3494173472a14cea93d1cf2be8b074e669"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_status": 0,
+      "result": "passed",
+      "terminal_log": "/tmp/fe-quantity-typecheck.log",
+      "terminal_log_sha256": "e38c26b5e7b0982ac7fdacb4832749746b5c3c678e6de661d1a003afe6ce9d6d"
+    },
+    {
+      "command": "npx eslint src/lib/bff-v1/tradeJourneys.ts src/management/pages/trade-journeys/journeyReadable.ts src/management/pages/trade-journeys/TradeJourneysPage.tsx src/management/pages/trade-journeys/TradeJourneysPage.quantityAdjustment.test.tsx",
+      "exit_status": 0,
+      "result": "passed",
+      "terminal_log": "/tmp/fe-quantity-eslint.log",
+      "terminal_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_status": 0,
+      "result": "passed; existing large chunk warning",
+      "terminal_log": "/tmp/fe-quantity-build-final.log",
+      "terminal_log_sha256": "83968906df778dec813622a30fa063668663ff46876adb76f7925979b7fa9508"
+    },
+    {
+      "command": "timeout 60 node /tmp/fe-quantity-browser.cjs",
+      "exit_status": 0,
+      "result": "passed; real local Chromium with recorded fixture server and auth hook stub",
+      "terminal_log": "/tmp/fe-quantity-browser.log",
+      "terminal_log_sha256": "aed7459b37fd14d5a1d0e283ea3436c7e654b65506db3fdd8827141c7174dba4"
+    }
+  ],
+  "local_chromium": {
+    "environment": "local Chromium; recorded BFF fixtures; auth hook stub",
+    "hosted": false,
+    "listText": "澄川｜2317 台股 Paper 學習 R2 買 2317 46 股\ntj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2\n\t2317.TWSE\n決策 46 股 · 下單時調整為 45 股 · @ 217.5 · 成交 45 股\n\t對帳\t\n已完成\n\n已完成；決策 46 股，下單時調整為 45 股。調整原因：單一標的持股上限。\n\n\t11/28/2026, 6:19:39 AM",
+    "detailText": "發生什麼\n已完成；決策 46 股，下單時調整為 45 股。調整原因：單一標的持股上限。\n誰在處理\n不需要人處理。\n你要做什麼\n不需要做任何事。",
+    "requests": [
+      {
+        "method": "GET",
+        "pathname": "/management/trade-journeys"
+      },
+      {
+        "method": "GET",
+        "pathname": "/app.js"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys/events"
+      },
+      {
+        "method": "GET",
+        "pathname": "/management/trade-journeys/tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2"
+      },
+      {
+        "method": "GET",
+        "pathname": "/app.js"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys/tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys/tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2/timeline"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys/tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2/evidence"
+      },
+      {
+        "method": "GET",
+        "pathname": "/bff/management/trade-journeys/events"
+      }
+    ],
+    "pageErrors": []
+  },
+  "local_chromium_script_sha256": "d6bfb6173404ae8fad2fdf0cb1c6330405df5376bcb98a54e23263716400a4ce",
+  "review": {
+    "status": "pending",
+    "note": "Owner implementation evidence only; reviewer must independently verify the frozen PR head. Do not mark hosted acceptance passed from this manifest."
+  }
+}
