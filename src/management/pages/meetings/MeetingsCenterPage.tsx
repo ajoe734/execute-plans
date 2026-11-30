@@ -6,7 +6,7 @@
 //   - rules / budget (meeting types, M9 budget caps, per-persona schedule & weekly count, refusals)
 // Reads only the BFF meetings routes. Includes write-gated operator Convene action with Idempotency-Key.
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAgoraWriteAccess } from "@/agora/useAgoraWriteAccess";
+import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
 import { reasonCodeDisplay, resolveBffSubjectDisplay, statusLabel } from "@/lib/enumLabels";
 import { CANONICAL_CENTERS } from "@/management/navigation/managementRouteManifest";
 import {
@@ -555,6 +556,10 @@ export const MeetingsCenterPage = () => {
     [params, setParams],
   );
 
+  // One Idempotency-Key per convene form content; a retry of the same content
+  // reuses it so a lost reply cannot open the same meeting twice. Component state only.
+  const conveneIdemRef = useRef<{ key: string; signature: string } | null>(null);
+
   const handleConvene = async (event: FormEvent) => {
     event.preventDefault();
     if (!writeAllowed) {
@@ -571,20 +576,37 @@ export const MeetingsCenterPage = () => {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-      const res = await conveneMeeting({
-        meeting_type: conveneType,
+      const signature = JSON.stringify([
+        conveneType,
         topic,
-        ...(participants.length > 0 ? { participants } : {}),
-        ...(conveneAttributionId.trim()
-          ? { attribution_record_id: conveneAttributionId.trim() }
-          : {}),
-      });
+        participants,
+        conveneAttributionId.trim(),
+      ]);
+      if (!conveneIdemRef.current || conveneIdemRef.current.signature !== signature) {
+        conveneIdemRef.current = { key: mintIdempotencyKey(), signature };
+      }
+      const res = await conveneMeeting(
+        {
+          meeting_type: conveneType,
+          topic,
+          ...(participants.length > 0 ? { participants } : {}),
+          ...(conveneAttributionId.trim()
+            ? { attribution_record_id: conveneAttributionId.trim() }
+            : {}),
+        },
+        conveneIdemRef.current.key,
+      );
       if (res.state === "ok") {
+        conveneIdemRef.current = null;
         setConveneReceipt(res.data);
         setConveneTopic("");
         setRefreshTick((n) => n + 1);
       } else {
-        setConveneError(res.reason);
+        setConveneError(
+          res.reason === "owner_write_outcome_unknown"
+            ? "The meeting may already have been convened (the owner did not confirm in time). Check the meetings list; retrying reuses the same request and will not open a second meeting."
+            : res.reason,
+        );
       }
     } finally {
       setConveneBusy(false);
