@@ -1,9 +1,12 @@
+import { liveStatus } from "@/lib/bff-v1/liveStatus";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lists, type Artifact, type Deployment, type Persona, type Strategy } from "@/lib/bff-v1";
 import {
+  ResearchList,
   ArtifactsList,
   DeploymentsList,
   PersonasList,
@@ -1676,5 +1679,42 @@ describe("FE-STRATEGY-HIDDEN-COHORT-BANNER-20261128 hidden persona cohort count 
       expect(strategySpy).toHaveBeenCalledTimes(2);
       unmount();
     });
+  });
+});
+
+describe("Research list template search refusals", () => {
+  afterEach(() => { vi.unstubAllEnvs(); liveStatus._reset(); });
+
+  it.each(["zh-TW", "en-US"])("shows the recorded survivorship refusal in the list row and demand section in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://api.dev.mvl-cap.tw" });
+    const code = "template_search_unavailable:survivorship_unattested:includes_delisted,includes_suspended";
+    const demandId = "rd-796e24e24bf2055d3c42";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const payload = url.includes("/research/tickets") ? { items: [] } : {
+        items: [{ id: "rtask-20261125-014", task_id: "rtask-20261125-014", status: "failed",
+          title: `Search registered templates for ${demandId}`, updated_at: "2026-11-30T10:08:52Z", run_count: 9,
+          latest_run: { run_id: "rrun-20261130-042", status: "failed", adapter: "template_demand_gate", dispatch_mode: "replication_gate" },
+          demand: { demand_id: demandId, persona_id: "persona-ee7112a829d38b9135ac", short_measure: "effective_bets", last_reason_code: code },
+        }],
+        open_demands: [{ demand_id: demandId, persona_id: "persona-ee7112a829d38b9135ac",
+          short_measure: "effective_bets", status: "open", tried_families: [], missing_datasets: [], last_template_search_reason: code }],
+        meta: { surfaces: { research_demands: { status: "ok" } } },
+      };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const { container, unmount } = render(<TooltipProvider><MemoryRouter><ResearchList /></MemoryRouter></TooltipProvider>);
+    const t = i18n.getFixedT(language);
+    for (const id of ["research-search-outcome", "research-demand-outcome"]) {
+      expect(await screen.findByTestId(id)).toHaveTextContent(t("research.demand.reasons.survivorship_unattested", {
+        coverage: [t("research.demand.reasons.coverageDelisted"), t("research.demand.reasons.coverageSuspended")].join(t("research.demand.reasons.coverageJoin")),
+      }));
+    }
+    expect(container.textContent).not.toMatch(/template_search_unavailable|survivorship_unattested|includes_delisted|includes_suspended/);
+    unmount();
+    await i18n.changeLanguage("zh-TW");
   });
 });

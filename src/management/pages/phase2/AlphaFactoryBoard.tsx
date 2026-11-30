@@ -72,8 +72,8 @@ function includes(list: readonly string[], value: string | null | undefined): va
 function alphaReasonText(code: string | null | undefined, t: TFn): { text: string; raw: string | null } | null {
   const raw = code?.trim();
   if (!raw) return null;
-  if (raw.split(":").some((part) => includes(KNOWN_REASON_TOKENS, part.trim()))) return demandReasonText(raw, t);
-  const token = raw.split(":").map((part) => part.trim()).reverse().find((part) => includes(KNOWN_REASON_CODES, part));
+  if (raw.split(";", 1)[0].split(":").some((part) => includes(KNOWN_REASON_TOKENS, part.trim()))) return demandReasonText(raw, t);
+  const token = raw.split(";", 1)[0].split(":").map((part) => part.trim()).reverse().find((part) => includes(KNOWN_REASON_CODES, part));
   if (token) return { text: t(`alphaFactory.reasons.${token}`), raw: null };
   return { text: t("alphaFactory.reasons.unknown"), raw };
 }
@@ -95,7 +95,7 @@ function documentCheckText(reason: string | null | undefined, t: TFn): { text: s
 function ReasonLine({ code, fallback, testId }: { code: string | null | undefined; fallback?: string | null; testId: string }) {
   const t = useT();
   // The short projection code omits integrity counts; retain the recorded detail.
-  const detailedCode = includes(KNOWN_REASON_TOKENS, code) && fallback?.split(":").map((part) => part.trim()).includes(code)
+  const detailedCode = includes(KNOWN_REASON_TOKENS, code) && fallback?.split(";", 1)[0].split(":").map((part) => part.trim()).includes(code)
     ? fallback : code;
   const reason = alphaReasonText(detailedCode, t) ?? alphaReasonText(fallback, t);
   if (!reason) return null;

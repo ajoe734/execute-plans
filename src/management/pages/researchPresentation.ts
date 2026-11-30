@@ -15,6 +15,9 @@ export const KNOWN_REASON_TOKENS = [
   "mandate_universe_missing",
   "market_boundary_empty",
   "template_integrity_mismatch",
+  "survivorship_unattested",
+  "market_evaluation_over_memory",
+  "market_evaluation_over_limit",
   "run_budget_exhausted",
   "owner_credential_unconfigured",
   "no_external_match",
@@ -31,12 +34,26 @@ export const KNOWN_REASON_TOKENS = [
 export function demandReasonText(code: string | null | undefined, t: TranslateFn): { text: string; raw: string | null } | null {
   const raw = code?.trim();
   if (!raw) return null;
-  const parts = raw.split(":").map((part) => part.trim());
+  // Backend diagnostic lists may contain colons, reason tokens and truncated JSON.
+  // Only the header before the first semicolon is the reason protocol.
+  const parts = raw.split(";", 1)[0].split(":").map((part) => part.trim());
   const token = [...parts].reverse().find((part) => (KNOWN_REASON_TOKENS as readonly string[]).includes(part));
   if (!token) return { text: t("research.demand.reasonUnknown"), raw };
   const count = parts[parts.indexOf("template_integrity_mismatch") + 1];
+  const flags = parts[parts.indexOf("survivorship_unattested") + 1]?.split(",").map((flag) => flag.trim()) ?? [];
+  const coverage = [
+    flags.includes("includes_delisted") ? t("research.demand.reasons.coverageDelisted") : null,
+    flags.includes("includes_suspended") ? t("research.demand.reasons.coverageSuspended") : null,
+  ].filter(Boolean).join(t("research.demand.reasons.coverageJoin"));
+  const limitIndex = parts.indexOf("market_evaluation_over_limit");
+  const dimensions = limitIndex >= 0 ? /^(\d+)x(\d+)$/.exec(parts[limitIndex + 1] ?? "") : null;
+  const cap = limitIndex >= 0 ? parts[limitIndex + 2] : undefined;
   const text = t(`research.demand.reasons.${token}`, {
     count: count && /^\d+$/.test(count) ? Number(count) : t("research.detail.notReported"),
+    coverage: coverage || t("research.detail.notReported"),
+    symbols: dimensions?.[1] ?? t("research.detail.notReported"),
+    days: dimensions?.[2] ?? t("research.detail.notReported"),
+    cap: cap && /^\d+$/.test(cap) ? cap : t("research.detail.notReported"),
   });
   return { text, raw: token === "template_search_unavailable" ? raw : null };
 }
