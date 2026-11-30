@@ -1,13 +1,32 @@
 {
   "task": "FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130",
-  "change": "run-name: ${{ github.workflow }} ${{ github.event.inputs.head_sha || github.event.pull_request.head.sha }} added to .github/workflows/pantheon-canonical-review-gate.yml; nothing else changed",
-  "source_evidence_sha256": "7b794b62b00f75b0f5fe2e5cb4de0cfa12882e820f7984758ea1eb853b12195c",
+  "change": "run-name: ${{ github.workflow }} ${{ github.event.inputs.head_sha || github.event.pull_request.head.sha }} added to .github/workflows/pantheon-canonical-review-gate.yml; triggers, concurrency, permissions, status context and trusted verifier unchanged",
   "replay_matcher": "scripts/git/auto_integrator.py outstanding_gate_dispatch_wait",
-  "replay": {
+  "replay_matcher_revision": "ajoe734/pantheon@9e9b0154111f7b8c3f940368d6e0e4decc6002fb",
+  "replay_command": "python3 -I docs/deployment/evidence/FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130/replay.py <pantheon-runtime-root@replay_matcher_revision> docs/deployment/evidence/FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130/evidence.json",
+  "replay_fixture": {
+    "source": "gh api repos/ajoe734/execute-plans/actions/runs/46451064059 (now completed/cancelled); fields below reconstruct its pending snapshot at dispatch for head dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3",
+    "repository": "ajoe734/execute-plans",
+    "workflow": {"id": 342891579, "name": "Pantheon canonical review gate", "path": ".github/workflows/pantheon-canonical-review-gate.yml", "state": "active"},
+    "captured_pending_run": {
+      "id": 46451064059,
+      "event": "workflow_dispatch",
+      "path": ".github/workflows/pantheon-canonical-review-gate.yml",
+      "head_sha": "36e13adc2e7454017b07eb9b856c9a62d7d3a86e",
+      "created_at": "2026-11-30T15:30:17Z",
+      "status": "pending",
+      "conclusion": null
+    },
+    "replay_age_seconds": 30,
+    "head_sha": "dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3",
+    "unrelated_head_sha": "36e13adc2e7454017b07eb9b856c9a62d7d3a86e",
+    "old_title": "Pantheon canonical review gate",
+    "new_title": "Pantheon canonical review gate dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3"
+  },
+  "replay_result": {
     "old_title_result": null,
     "new_title_exact_head_result": "dispatched gate run 46451064059 is pending (0m old)",
-    "new_title_other_head_result": null,
-    "head": "dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3"
+    "new_title_other_head_result": null
   },
   "post_merge_verification": "pending: dispatch an ordinary proof run after merge and confirm title includes SHA and required status published"
 }
