@@ -372,6 +372,32 @@ describe("meeting action follow-through", () => {
     expect(container).not.toHaveTextContent("persona-redacted-chair");
   });
 
+  for (const locale of ["en-US", "zh-TW"]) {
+    it(`keeps Persona ownership while a human supplies input and returns to the same Persona in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const meeting = hostedShape.operator as unknown as MeetingDetail;
+      const pid = hostedShape.ticket.assignee;
+      const continuation = normalizeMeetingAction({ ...hostedShape.ticket, action_state: "in_progress", required_actor: pid })!;
+      mocks.submit.mockResolvedValue({ state: "ok", action: continuation, replayed: false });
+      mocks.getTicket.mockResolvedValue({ state: "ok", data: continuation });
+      wrap(<MeetingActionResponseCard meeting={meeting} work={work({ owner: pid, assignee: pid,
+        assigneeKind: "persona", state: "waiting_for_input", responseAction: "provide_input",
+        requiredActor: "operator", resumesWith: pid, humanRequirement: "Only the account holder can supply licensed observations" })} />);
+      const chair = locale === "zh-TW" ? "主席" : "Chair";
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(locale === "zh-TW" ? "人類負責人" : "Human owner");
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toHaveTextContent(chair);
+      const form = screen.getByTestId("inbox-meeting-action-form");
+      fireEvent.change(form.querySelector("input")!, { target: { value: "Licensed observations" } });
+      fireEvent.change(form.querySelector("textarea")!, { target: { value: "Account holder supplied scoped inputs" } });
+      fireEvent.click(screen.getByTestId("inbox-meeting-action-submit"));
+      await waitFor(() => expect(screen.getByTestId("inbox-meeting-action-saved")).toBeInTheDocument());
+      expect(mocks.submit.mock.calls[0][0]).toMatchObject({ ticketId: work().ticketId, transition: "provide_input", revision: 3 });
+      expect(screen.getByTestId("inbox-meeting-action-next-actor")).toHaveTextContent(chair);
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+    });
+  }
+
   it("validates fields before any write", async () => {
     expect(
       validateMeetingActionResponse({

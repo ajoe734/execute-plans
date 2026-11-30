@@ -217,16 +217,21 @@ test.describe("Meeting action readability from hosted shapes", () => {
           await expect(capability).not.toContainText("persona-redacted-chair");
         }
         await noHorizontalOverflow(page);
+        await action.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await capture(page, info, "readable-meeting");
         const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
         await expect(action.getByRole("link")).toHaveAttribute("href", href);
+        const canonicalRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/research/tickets/${tid}`);
+        canonicalRead.catch(() => {});
         await action.getByRole("link").click();
+        expect((await canonicalRead).status()).toBe(principal === "operator" ? 200 : 404);
         if (principal === "operator") {
           const inbox = page.getByTestId("inbox-meeting-action-card");
           await expect(inbox.getByTestId("meeting-action-owner")).toHaveText(owner);
           await expect(inbox.getByTestId("inbox-meeting-action-criterion")).toContainText(hostedShape.ticket.acceptance_criterion);
           await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         } else {
+          await expect(page.getByRole("heading", { name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
           await expect(page.getByTestId("inbox-meeting-action-card")).toHaveCount(0);
           await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         }
@@ -296,7 +301,7 @@ test.describe("@approval-hosted meeting action readability", () => {
         if (principal === "VIEWER") expect(me.roles).not.toContain("operator");
         const meetingEnvelope = await (await meetingRead).json();
         const source = meetingEnvelope.data ?? meetingEnvelope;
-        const sourceAction = source.adopted_actions.find((a: Record<string, unknown>) => (a.ticket_id ?? a.action_id) === tid);
+        const sourceAction = (source.adopted_actions ?? source.actions ?? source.synthesis?.actions ?? []).find((a: Record<string, unknown>) => (a.ticket_id ?? a.action_id) === tid);
         expect(Boolean(sourceAction)).toBe(true);
         const action = page.getByTestId(`meeting-action-${tid}`);
         await expect(action.getByTestId("meeting-action-owner")).not.toBeEmpty();
@@ -309,10 +314,11 @@ test.describe("@approval-hosted meeting action readability", () => {
         }
         await noHorizontalOverflow(page);
         const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
-        await expect(action.getByRole("link")).toHaveAttribute("href", href);
+        const ticketLink = action.locator(`a[href="${href}"]`);
+        await expect(ticketLink).toHaveCount(1);
         const ticketRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/research/tickets/${tid}`);
         ticketRead.catch(() => {});
-        await action.getByRole("link").click();
+        await ticketLink.click();
         const ticketResponse = await ticketRead;
         expect(ticketResponse.status()).toBe(principal === "VIEWER" ? 404 : 200);
         if (principal !== "VIEWER") {
@@ -326,7 +332,7 @@ test.describe("@approval-hosted meeting action readability", () => {
         await info.attach("hosted-readonly-result", { contentType: "application/json", body: JSON.stringify({
           principal, locale, width, pair: before, ticketHttp: ticketResponse.status(),
           sourceState: sourceAction.action_state ?? sourceAction.state, businessWrites: writes,
-          criteria: "matches full owner source", horizontalOverflow: false,
+          criteria: sourceAction.acceptance_criterion ? "matches full owner source" : "not recorded", horizontalOverflow: false,
         }) });
         const authorization = identityResponse.request().headers().authorization;
         const logout = await request.post(bff + "/bff/logout", { headers: authorization ? { authorization } : {}, data: {} });

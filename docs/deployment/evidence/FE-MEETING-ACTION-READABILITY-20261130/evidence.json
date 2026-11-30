@@ -1,0 +1,156 @@
+{
+  "task_id": "FE-MEETING-ACTION-READABILITY-20261130",
+  "owner": "Codex2",
+  "assigned_independent_reviewer": "Claude",
+  "evidence_kind": "candidate_local_validation_not_hosted_acceptance",
+  "tested_product_source_commit": "c9693304d6ab497a87d4f0ae8b2f9f64f0780bbc",
+  "final_diff_after_product_build": "Evidence records/screenshots, strengthened browser assertions and Persona input-response component tests only; product source unchanged. Exact PR/head is frozen by governed handoff, not a self-referential manifest hash.",
+  "candidate": {
+    "base_branch": "dev",
+    "branch": "task/FE-MEETING-ACTION-READABILITY-20261130",
+    "real_writes": false,
+    "product_routes": [
+      "/management/meetings/:id",
+      "/management/human-inbox",
+      "/management/human-inbox/:id"
+    ]
+  },
+  "checks": [
+    {
+      "command": "npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
+      "exit_code": 0,
+      "result": "76 passed (4 files), including direct human submit and Persona provide_input/return in both locales"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0,
+      "result": "full app passed; rerun after product source frozen"
+    },
+    {
+      "command": "npm run typecheck:agora",
+      "exit_code": 0,
+      "result": "focused Agora gate passed"
+    },
+    {
+      "command": "npm run lint",
+      "exit_code": 0,
+      "result": "0 errors; 155 existing warnings"
+    },
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-worker-worktrees/pantheon/meeting-action-proof-owner-read-20261130 npm run test:contract",
+      "exit_code": 0,
+      "result": "49 schemas, 99 routes, 75 hashes aligned; 11 tests passed",
+      "source_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5"
+    },
+    {
+      "command": "node scripts/build-e2e-server.mjs",
+      "exit_code": 0,
+      "result": "safe live/strict build with real writes false; product source c9693304d"
+    },
+    {
+      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4187 PANTHEON_FE_PORT=4188 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-browser-results-final --reporter=list",
+      "exit_code": 0,
+      "result": "12 passed in 32.1s; explicit canonical 200/404 and not-found UI asserted; supervised local preview of completed safe build; auth and BFF fixtures only"
+    },
+    {
+      "command": "npm test",
+      "exit_code": 1,
+      "result": "296 files passed, 1 failed; 3830 tests passed, 1 failed in 609.95s",
+      "failure": "aggregate-release-gate-playwright-classification: existing report fallback saw concurrent browser artifacts and returned fail instead of missing"
+    },
+    {
+      "command": "npx vitest run src/test/aggregate-release-gate-playwright-classification.test.ts --maxWorkers=2",
+      "exit_code": 0,
+      "result": "6 passed after task-generated reports moved out of repo; no product/test expectation change",
+      "full_suite_claim": "Initial full suite is recorded as failed. Clean exact-head CI must verify the aggregate suite."
+    },
+    {
+      "command": "npx eslint e2e/meeting-action-followthrough.spec.ts",
+      "exit_code": 0,
+      "result": "final read-only hosted runner and fixture assertions passed lint"
+    }
+  ],
+  "browser_matrix": {
+    "local": true,
+    "locales": [
+      "zh-TW",
+      "en-US"
+    ],
+    "widths": [
+      1440,
+      390
+    ],
+    "principals": [
+      "operator",
+      "unrelated viewer"
+    ],
+    "cases": [
+      "separate redacted hosted W48 meeting projections",
+      "original same-ticket link and canonical Inbox readback",
+      "viewer canonical ticket 404 and actual not-found page",
+      "full original criterion and missing-input fallback",
+      "human-owned submit, Persona provide-input component coverage, return-to-Persona and denied form",
+      "W47 historical discussion without adopted action",
+      "source submitted remains distinct from reviewer accepted",
+      "expanded identity technical details respect reveal boundary"
+    ],
+    "business_writes": 0,
+    "horizontal_overflow": false,
+    "participant_enumeration_requests": 0
+  },
+  "browser_artifacts": [
+    {
+      "file": "browser/operator-zh-TW-390-readable-meeting.png",
+      "sha256": "550f141773c725afb3a045fbe708a9b4c0b5c0425ae6c12cac1fa06d27bd0d04",
+      "role": "operator",
+      "locale": "zh-TW",
+      "width": 390,
+      "source": "redacted response fixtures; not hosted"
+    },
+    {
+      "file": "browser/viewer-en-US-390-readable-meeting.png",
+      "sha256": "4fd67c3e28b2cea943b7da9d39ece8cb8c0ad2782fd1549c42f1897a236369a6",
+      "role": "viewer",
+      "locale": "en-US",
+      "width": 390,
+      "source": "redacted response fixtures; not hosted"
+    },
+    {
+      "file": "browser/operator-en-US-1440-readable-meeting.png",
+      "sha256": "722ad1bf305a5708abd80bfa54faee92db4f66808e3a558d958472a4fc20315f",
+      "role": "operator",
+      "locale": "en-US",
+      "width": 1440,
+      "source": "redacted response fixtures; not hosted"
+    },
+    {
+      "file": "browser/viewer-zh-TW-1440-readable-meeting.png",
+      "sha256": "b89b785fc885faa419d86081b8b60e10c36d118f344dbd7ca9cd7d92e9931d7c",
+      "role": "viewer",
+      "locale": "zh-TW",
+      "width": 1440,
+      "source": "redacted response fixtures; not hosted"
+    }
+  ],
+  "hosted": {
+    "candidate_deployed": false,
+    "candidate_authenticated_check": "not run in this worker; coordinator must use README command after deployment",
+    "prechange_public_pair_observed": {
+      "fe": "14c5441fe09d57f30cd089f7512811bb9b72f431",
+      "bff": "7a71cef60ddde06310ca479e5b2e7843a23965fc",
+      "root": "46279698137"
+    },
+    "credentialed_read_limitation": "GCP refresh required interactive reauthentication; direct SSH to active VM timed out. Source witness supplied by coordinator, with public pair rechecked. No retired host used."
+  },
+  "earlier_failed_attempts": [
+    "First Playwright import lacked Node JSON import attribute; replaced with readFileSync.",
+    "Second Playwright load rejected worker-wide trace options inside describe; moved to opt-in top-level use.",
+    "Initial browser batch: 10 passed, 2 failed in trace collection ENOENT while full test scripts touched artifact paths; isolated terminal batches subsequently passed all 12.",
+    "Local contract discovery without PANTHEON_CONTRACT_ROOT unavailable; coordination-root contract source was older (77df37d5), so exact matching existing backend worktree was used read-only. No generated contract was edited."
+  ],
+  "review": {
+    "status": "ready_for_independent_exact_head_review",
+    "reviewer": "Claude",
+    "merge_authority": "supervisor integration runner after canonical approval; auto-merge off"
+  }
+}
