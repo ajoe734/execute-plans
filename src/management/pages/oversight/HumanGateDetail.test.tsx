@@ -153,7 +153,7 @@ describe("HumanGateDetailPage", () => {
       const chair = locale === "zh-TW" ? "主席" : "Chair";
       await waitFor(() => expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chair));
       expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
-      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response" })).toBeNull();
       expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
       expect(screen.getByTestId("inbox-meeting-action-ticket-id")).toHaveTextContent(ticket.ticket_id);
@@ -175,7 +175,7 @@ describe("HumanGateDetailPage", () => {
     } } })!;
     mocks.useV5Live.mockReturnValue({ data: detail, loading: false, refresh: vi.fn() });
     const { unmount } = renderDetail(detail.id);
-    expect(screen.getByRole("heading", { name: canRespond ? "Meeting task needs your response" : "Meeting work order", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: canRespond ? "Meeting task needs your response" : "Meeting work order" })).toBeInTheDocument();
     expect(Boolean(screen.queryByTestId("inbox-meeting-action-form"))).toBe(canRespond);
     unmount();
   });

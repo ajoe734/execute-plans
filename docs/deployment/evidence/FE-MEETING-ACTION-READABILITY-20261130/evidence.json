@@ -1,10 +1,10 @@
 {
   "task_id": "FE-MEETING-ACTION-READABILITY-20261130",
   "owner": "Codex2",
-  "assigned_independent_reviewer": "Claude",
+  "assigned_independent_reviewer": "Antigravity",
   "evidence_kind": "candidate_local_validation_not_hosted_acceptance",
-  "tested_product_source_commit": "c9693304d6ab497a87d4f0ae8b2f9f64f0780bbc",
-  "final_diff_after_product_build": "Evidence records/screenshots, strengthened browser assertions and Persona input-response component tests only; product source unchanged. Exact PR/head is frozen by governed handoff, not a self-referential manifest hash.",
+  "tested_product_source_commit": "8a268c02632c62aa9cf2167756834be490c3ca0c",
+  "final_diff_after_product_build": "Final commit corrects RTL test query options and updates evidence/screenshots only; product and browser test source remain the tested anchor. Exact final PR/head is frozen by governed handoff.",
   "candidate": {
     "base_branch": "dev",
     "branch": "task/FE-MEETING-ACTION-READABILITY-20261130",
@@ -17,57 +17,34 @@
   },
   "checks": [
     {
-      "command": "npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
+      "command": "timeout 240 npm ci",
       "exit_code": 0,
-      "result": "76 passed (4 files), including direct human submit and Persona provide_input/return in both locales"
+      "result": "Lockfile install completed; no dependency changes."
     },
     {
-      "command": "npm run typecheck",
+      "command": "timeout 180 npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
       "exit_code": 0,
-      "result": "full app passed; rerun after product source frozen"
+      "result": "86 passed in 4 files; final rerun 9.26s. Includes operator Persona deep link in both locales, genuine human submit/provide_input permission and denied readers, neutral saved state."
     },
     {
-      "command": "npm run typecheck:agora",
+      "command": "timeout 180 npm run typecheck",
       "exit_code": 0,
-      "result": "focused Agora gate passed"
+      "result": "Full app passed after correcting the RTL query options."
     },
     {
-      "command": "npm run lint",
+      "command": "timeout 180 npx eslint src/management/pages/meetings/MeetingActionCards.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/oversight/HumanGateDetail.tsx src/management/pages/oversight/HumanGateDetail.test.tsx e2e/meeting-action-followthrough.spec.ts",
       "exit_code": 0,
-      "result": "0 errors; 155 existing warnings"
+      "result": "0 errors, 1 existing Fast Refresh warning in HumanGateDetail.tsx; final rerun passed."
     },
     {
-      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-worker-worktrees/pantheon/meeting-action-proof-owner-read-20261130 npm run test:contract",
+      "command": "timeout 360 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-response-browser --reporter=list",
       "exit_code": 0,
-      "result": "49 schemas, 99 routes, 75 hashes aligned; 11 tests passed",
-      "source_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5"
+      "result": "12 passed in 1.4m including safe live/strict build (real writes false). Both locales, 1440/390, operator/viewer; neutral heading and no form on open Persona canonical read; exact ticket/criterion and viewer 404 preserved. Local response fixtures; not hosted."
     },
     {
-      "command": "node scripts/build-e2e-server.mjs",
+      "command": "git diff --check",
       "exit_code": 0,
-      "result": "safe live/strict build with real writes false; product source c9693304d"
-    },
-    {
-      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4187 PANTHEON_FE_PORT=4188 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-browser-results-final --reporter=list",
-      "exit_code": 0,
-      "result": "12 passed in 32.1s; explicit canonical 200/404 and not-found UI asserted; supervised local preview of completed safe build; auth and BFF fixtures only"
-    },
-    {
-      "command": "npm test",
-      "exit_code": 1,
-      "result": "296 files passed, 1 failed; 3830 tests passed, 1 failed in 609.95s",
-      "failure": "aggregate-release-gate-playwright-classification: existing report fallback saw concurrent browser artifacts and returned fail instead of missing"
-    },
-    {
-      "command": "npx vitest run src/test/aggregate-release-gate-playwright-classification.test.ts --maxWorkers=2",
-      "exit_code": 0,
-      "result": "6 passed after task-generated reports moved out of repo; no product/test expectation change",
-      "full_suite_claim": "Initial full suite is recorded as failed. Clean exact-head CI must verify the aggregate suite."
-    },
-    {
-      "command": "npx eslint e2e/meeting-action-followthrough.spec.ts",
-      "exit_code": 0,
-      "result": "final read-only hosted runner and fixture assertions passed lint"
+      "result": "No whitespace errors."
     }
   ],
   "browser_matrix": {
@@ -92,7 +69,8 @@
       "human-owned submit, Persona provide-input component coverage, return-to-Persona and denied form",
       "W47 historical discussion without adopted action",
       "source submitted remains distinct from reviewer accepted",
-      "expanded identity technical details respect reveal boundary"
+      "expanded identity technical details respect reveal boundary",
+      "Open Persona work order heading stays neutral for the ordinary operator canonical deep link; human response heading follows scoped response permission."
     ],
     "business_writes": 0,
     "horizontal_overflow": false,
@@ -130,6 +108,22 @@
       "locale": "zh-TW",
       "width": 1440,
       "source": "redacted response fixtures; not hosted"
+    },
+    {
+      "file": "browser/operator-en-US-1440-readable-inbox.png",
+      "sha256": "de5f27cdaa5bcfeb07874c32797f5518c527149f7da4fce111e93238a2910170",
+      "role": "operator",
+      "locale": "en-US",
+      "width": 1440,
+      "source": "Revised candidate redacted response fixtures; not hosted. Visually inspected neutral work-order heading and Chair next actor."
+    },
+    {
+      "file": "browser/operator-zh-TW-390-readable-inbox.png",
+      "sha256": "cca01f39bc740eb37438514095b0c72524808daa69878325985da1fc50c04850",
+      "role": "operator",
+      "locale": "zh-TW",
+      "width": 390,
+      "source": "Revised candidate redacted response fixtures; not hosted. Visually inspected neutral work-order heading and Chair next actor."
     }
   ],
   "hosted": {
@@ -150,7 +144,78 @@
   ],
   "review": {
     "status": "ready_for_independent_exact_head_review",
-    "reviewer": "Claude",
+    "reviewer": "Antigravity",
     "merge_authority": "supervisor integration runner after canonical approval; auto-merge off"
+  },
+  "prior_candidate_checks": {
+    "tested_product_source_commit": "c9693304d6ab497a87d4f0ae8b2f9f64f0780bbc",
+    "checks": [
+      {
+        "command": "npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
+        "exit_code": 0,
+        "result": "76 passed (4 files), including direct human submit and Persona provide_input/return in both locales"
+      },
+      {
+        "command": "npm run typecheck",
+        "exit_code": 0,
+        "result": "full app passed; rerun after product source frozen"
+      },
+      {
+        "command": "npm run typecheck:agora",
+        "exit_code": 0,
+        "result": "focused Agora gate passed"
+      },
+      {
+        "command": "npm run lint",
+        "exit_code": 0,
+        "result": "0 errors; 155 existing warnings"
+      },
+      {
+        "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-worker-worktrees/pantheon/meeting-action-proof-owner-read-20261130 npm run test:contract",
+        "exit_code": 0,
+        "result": "49 schemas, 99 routes, 75 hashes aligned; 11 tests passed",
+        "source_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5"
+      },
+      {
+        "command": "node scripts/build-e2e-server.mjs",
+        "exit_code": 0,
+        "result": "safe live/strict build with real writes false; product source c9693304d"
+      },
+      {
+        "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4187 PANTHEON_FE_PORT=4188 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-browser-results-final --reporter=list",
+        "exit_code": 0,
+        "result": "12 passed in 32.1s; explicit canonical 200/404 and not-found UI asserted; supervised local preview of completed safe build; auth and BFF fixtures only"
+      },
+      {
+        "command": "npm test",
+        "exit_code": 1,
+        "result": "296 files passed, 1 failed; 3830 tests passed, 1 failed in 609.95s",
+        "failure": "aggregate-release-gate-playwright-classification: existing report fallback saw concurrent browser artifacts and returned fail instead of missing"
+      },
+      {
+        "command": "npx vitest run src/test/aggregate-release-gate-playwright-classification.test.ts --maxWorkers=2",
+        "exit_code": 0,
+        "result": "6 passed after task-generated reports moved out of repo; no product/test expectation change",
+        "full_suite_claim": "Initial full suite is recorded as failed. Clean exact-head CI must verify the aggregate suite."
+      },
+      {
+        "command": "npx eslint e2e/meeting-action-followthrough.spec.ts",
+        "exit_code": 0,
+        "result": "final read-only hosted runner and fixture assertions passed lint"
+      }
+    ],
+    "acceptance_result": "Rejected: personal response heading on the open Persona ticket despite no human form. See coordinator candidate-browser-settled.json."
+  },
+  "reopened_repair": {
+    "source_witness": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/meeting-followthrough-20261130.1uo81kGt/candidate-browser-settled.json",
+    "rejected_head": "49e446f2f9157f01ede4bd5f0ef24551554bb4fa",
+    "scope": "Existing canonical Inbox fallback and shared response heading only; no authorization, persistence, network or write changes.",
+    "regression_gap_closed": "A response transition string no longer produces a personal call to action for a reader without a permitted response. Saved responses return to neutral heading.",
+    "hosted_check": "Existing opt-in hosted runner now asserts neutral heading/no form/real next actor for Persona tickets outside waiting_for_input. Not executed with credentials by this worker.",
+    "normal_ci": "Existing PR #1142 Branch CI will run the full component and integration gates on the newly pushed exact head. Current revision full suite is not claimed locally passed.",
+    "failed_attempts": [
+      "Initial focused run exit 127 before npm ci: vitest not installed.",
+      "Initial app typecheck exit 2: new RTL role queries used the Playwright exact option. Removed the unsupported option; role-name strings are exact by default. Final focused tests/typecheck passed."
+    ]
   }
 }

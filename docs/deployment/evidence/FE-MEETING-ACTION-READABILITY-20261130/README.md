@@ -1,6 +1,14 @@
 # Meeting action readability — candidate evidence
 
-Task: FE-MEETING-ACTION-READABILITY-20261130. Owner: Codex2. Independent reviewer: Claude.
+Task: FE-MEETING-ACTION-READABILITY-20261130. Owner: Codex2. Independent reviewer: Antigravity.
+
+## Reopened response-prompt repair
+
+The coordinator's settled candidate read (`candidate-browser-settled.json` beside the source witnesses below) reproduced a false personal call to action on the original open Persona work order. Its owner and next actor were correctly shown as the chair, and the operator had no response form, but the heading still said the work needed the reader's response. That candidate failed acceptance; the earlier browser assertions checked the form and missed the misleading heading.
+
+The canonical Inbox fallback now avoids inventing a human-input transition for a non-actionable Persona ticket. The shared card uses the same permitted-response condition for its heading and form, including after a successful response. A readable ticket or transition name alone grants no permission. Human assignee `submit` and requested human `provide_input` still use the BFF's scoped `can_respond` projection. Other readers see the neutral work-order heading and the actual next actor in the existing shared row. No ACL or write behavior changed.
+
+New regressions exercise the ordinary operator deep link with the redacted hosted Persona ticket, genuine human submission and input-request recipient projections versus denied readers, both locales, and the return to a neutral heading after input is saved. The existing normal-route and opt-in hosted browser checks now explicitly reject a personal response heading on the open Persona work order. Revision commands and terminal outcomes are in `evidence.json`; previous candidate checks are retained as historical evidence. The revised candidate still requires independent review, integration and a credentialed read of the actually served pair.
 
 The existing meeting action row now resolves the authorized returned name or the same role/number used by the discussion, labels Persona versus human execution, translates known deliverables and capability reasons, and shows due/review, result and next actor before the full source requirements. Each source sentence remains visible; the complete unchanged acceptance criterion is expandable. Dates use the existing UTC formatter. A structured relative next review stays relative, with its source scope and no invented deadline. Authored titles, criteria, reasons and other free text remain source text; there is no model translation or hardcoded W48 requirement in product code.
 
@@ -31,7 +39,7 @@ npx playwright test e2e/meeting-action-followthrough.spec.ts \
   --output=/tmp/meeting-action-hosted-results
 ```
 
-The check runs both locales at 1440 and 390 for both real principals. It binds deployment/version before and after, verifies tenant and role, reads full criteria from the actual meeting and ticket, follows the exact original ticket URL, checks viewer 404/no form and hidden owner in expanded details, and checks overflow. It permits only auth login/refresh/logout writes and records zero business writes. Hosted screenshots, trace and video are disabled; the attachment records only the pair, principal, viewport, source state and checks. It does not create research work or submit a response. The ordinary local run leaves this opt-in suite out of fixture CI.
+The check runs both locales at 1440 and 390 for both real principals. It binds deployment/version before and after, verifies tenant and role, reads full criteria from the actual meeting and ticket, follows the exact original ticket URL, checks the neutral heading/no form for a Persona action outside human input, viewer 404/no form and hidden owner in expanded details, and checks overflow. It permits only auth login/refresh/logout writes and records zero business writes. Hosted screenshots, trace and video are disabled; the attachment records only the pair, principal, viewport, source state and checks. It does not create research work or submit a response. The ordinary local run leaves this opt-in suite out of fixture CI.
 
 ## Verification
 
