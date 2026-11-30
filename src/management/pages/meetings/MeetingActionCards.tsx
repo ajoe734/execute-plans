@@ -622,7 +622,7 @@ export function MeetingActionResponseCard({
     <Card className="min-w-0 [overflow-wrap:anywhere] space-y-3 p-4" data-testid="inbox-meeting-action-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          {t(`${FT}.${["submit", "provide_input"].includes(transition) ? "inboxTitle" : "taskTitle"}`)}
+          {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
           {work.overdue ? (

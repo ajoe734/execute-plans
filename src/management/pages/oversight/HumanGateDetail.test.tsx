@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
+import hostedShape from "../../../../docs/deployment/evidence/FE-MEETING-ACTION-READABILITY-20261130/w48-redacted.json";
 import { setMockResolver } from "@/lib/bff-v1/client";
 import { makeBffError } from "@/lib/bff-v1/errors";
 import { adaptHumanInboxDetail } from "@/lib/bff-v1/management";
@@ -131,6 +132,52 @@ describe("HumanGateDetailPage", () => {
   afterEach(() => {
     setMockResolver(undefined);
     vi.restoreAllMocks();
+  });
+
+  for (const locale of ["en-US", "zh-TW"]) {
+    it(`shows the actual Persona next actor without a personal response prompt on an operator deep link in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const ticket = hostedShape.ticket;
+      mocks.useV5Live.mockReturnValue({ data: undefined, loading: false,
+        error: Object.assign(new Error("HTTP 404"), { status: 404 }), refresh: vi.fn() });
+      setMockResolver((method, path) => {
+        if (method === "GET" && path === `/api/v1/research/tickets/${ticket.ticket_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: ticket } });
+        }
+        if (method === "GET" && path === `/bff/management/meetings/${hostedShape.operator.meeting_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: hostedShape.operator } });
+        }
+        return undefined;
+      });
+      const { unmount } = renderDetail(`meeting_action:${ticket.ticket_id}`);
+      const chair = locale === "zh-TW" ? "主席" : "Chair";
+      await waitFor(() => expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chair));
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response" })).toBeNull();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(screen.getByTestId("inbox-meeting-action-ticket-id")).toHaveTextContent(ticket.ticket_id);
+      unmount();
+      await i18n.changeLanguage("en-US");
+    });
+  }
+
+  it.each([
+    ["human", "submit", true], ["human", "submit", false],
+    ["persona", "provide_input", true], ["persona", "provide_input", false],
+  ] as const)("uses the scoped response permission for %s %s (can_respond=%s)", async (kind, transition, canRespond) => {
+    const detail = adaptHumanInboxDetail({ data: { item: {
+      id: "meeting_action:rt-action-human-response", kind: "meeting_action",
+      ticket_id: "rt-action-human-response", title: "Supply observations",
+      assignee: kind === "human" ? "operator" : "persona-chair", assignee_kind: kind,
+      required_actor: "operator", response_action: transition, can_respond: canRespond,
+      status: transition === "submit" ? "open" : "waiting_for_input",
+    } } })!;
+    mocks.useV5Live.mockReturnValue({ data: detail, loading: false, refresh: vi.fn() });
+    const { unmount } = renderDetail(detail.id);
+    expect(screen.getByRole("heading", { name: canRespond ? "Meeting task needs your response" : "Meeting work order", exact: true })).toBeInTheDocument();
+    expect(Boolean(screen.queryByTestId("inbox-meeting-action-form"))).toBe(canRespond);
+    unmount();
   });
 
   it("does not render the deterministic seed approval form while live detail is loading", () => {

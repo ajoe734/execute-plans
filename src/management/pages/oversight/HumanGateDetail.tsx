@@ -71,8 +71,10 @@ function synthesizeDetailFromCanonicalTicket(
       (ticket.state === "open" || ticket.state === "in_progress" || ticket.state === "returned"));
   const responseAction =
     ticket.next_transition ??
-    retainedItem?.meetingAction?.responseAction ??
-    (ticket.owner_kind === "human" ? "submit" : "provide_input");
+    (actionable
+      ? retainedItem?.meetingAction?.responseAction ??
+        (ticket.owner_kind === "human" ? "submit" : "provide_input")
+      : undefined);
   const work: HumanInboxMeetingAction = {
     ...(retainedItem?.meetingAction ?? {}),
     ticketId: ticket.ticket_id ?? ticket.action_id,

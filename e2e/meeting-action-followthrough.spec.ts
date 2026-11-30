@@ -228,6 +228,8 @@ test.describe("Meeting action readability from hosted shapes", () => {
         if (principal === "operator") {
           const inbox = page.getByTestId("inbox-meeting-action-card");
           await expect(inbox.getByTestId("meeting-action-owner")).toHaveText(owner);
+          await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeVisible();
+          await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response", exact: true })).toHaveCount(0);
           await expect(inbox.getByTestId("inbox-meeting-action-criterion")).toContainText(hostedShape.ticket.acceptance_criterion);
           await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         } else {
@@ -325,6 +327,17 @@ test.describe("@approval-hosted meeting action readability", () => {
           const envelope = await ticketResponse.json(), ticket = envelope.data ?? envelope;
           await expect(page.getByTestId("inbox-meeting-action-ticket-id")).toHaveText(tid);
           if (ticket.acceptance_criterion) await expect(page.getByTestId("inbox-meeting-action-criterion").locator("details p")).toHaveText(ticket.acceptance_criterion);
+          // This original work order belongs to the Persona. A response transition
+          // alone must never turn the operator's read into a personal request.
+          const ownerKind = ticket.assignee_kind ?? ticket.owner_kind ?? ticket.meeting_action?.assignee_kind;
+          const state = ticket.action_state ?? ticket.state ?? ticket.status;
+          if (ownerKind === "persona" && state !== "waiting_for_input") {
+            const inbox = page.getByTestId("inbox-meeting-action-card");
+            await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeVisible();
+            await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response", exact: true })).toHaveCount(0);
+            await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+            await expect(inbox.getByTestId("meeting-action-next")).not.toBeEmpty();
+          }
         } else await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         await noHorizontalOverflow(page);
         expect(writes).toBe(0);

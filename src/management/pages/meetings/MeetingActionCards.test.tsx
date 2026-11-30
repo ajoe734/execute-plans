@@ -392,6 +392,8 @@ describe("meeting action follow-through", () => {
       fireEvent.change(form.querySelector("textarea")!, { target: { value: "Account holder supplied scoped inputs" } });
       fireEvent.click(screen.getByTestId("inbox-meeting-action-submit"));
       await waitFor(() => expect(screen.getByTestId("inbox-meeting-action-saved")).toBeInTheDocument());
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeInTheDocument();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
       expect(mocks.submit.mock.calls[0][0]).toMatchObject({ ticketId: work().ticketId, transition: "provide_input", revision: 3 });
       expect(screen.getByTestId("inbox-meeting-action-next-actor")).toHaveTextContent(chair);
       expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
@@ -594,9 +596,19 @@ describe("meeting action follow-through", () => {
     });
   });
 
-  it("renders view-only without a form when the source denies response (can_respond=false)", () => {
-    wrap(<MeetingActionResponseCard work={work({ canRespond: false })} />);
-    expect(screen.getByTestId("inbox-meeting-action-view-only")).toBeInTheDocument();
+  for (const locale of ["en-US", "zh-TW"]) {
+    it.each(["submit", "provide_input"])(`keeps a denied %s response neutral in ${locale}`, async (transition) => {
+      await i18n.changeLanguage(locale);
+      wrap(<MeetingActionResponseCard work={work({ canRespond: false, responseAction: transition })} />);
+      expect(screen.getByTestId("inbox-meeting-action-view-only")).toBeInTheDocument();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeInTheDocument();
+    });
+  }
+
+  it("keeps the heading neutral when no permitted response transition is available", () => {
+    wrap(<MeetingActionResponseCard work={work({ responseAction: "accept" })} />);
+    expect(screen.getByRole("heading", { name: "Meeting work order", exact: true })).toBeInTheDocument();
     expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
   });
 
