@@ -404,6 +404,14 @@ export function foldFinalObservations(row, label) {
   }
 }
 
+// Anonymous cold-load auth probes the real app issues before sign-in (src/lib/auth/sessionExpiry.ts).
+// Only these exact same-origin GET paths may 401, and only when the request STARTED before a successful
+// dev login (its response may land after login). Everything else >=400 stays an http_api_error.
+export const PRELOGIN_PROBE_PATHS = Object.freeze(["/bff/me", "/bff/auth/readiness"]);
+export function isPreloginExpected401({ method, path, status, startedAt, loginAcceptedAt }) {
+  return status === 401 && method === "GET" && PRELOGIN_PROBE_PATHS.includes(path) && Number.isFinite(startedAt) && startedAt < loginAcceptedAt;
+}
+
 export function observe(ctx, page, row, API, { onBlockedWrite }) {
   const requestStarts = new WeakMap();
   const state = { loginAcceptedAt: Infinity, observeHttp: true, firstFleetStarted: undefined, firstFleetUrl: undefined };
@@ -432,8 +440,9 @@ export function observe(ctx, page, row, API, { onBlockedWrite }) {
       request_started_at: new Date(started).toISOString(),
       dispatched_before_successful_login: started < state.loginAcceptedAt,
     };
-    const expected401 = r.status() === 401 && started < state.loginAcceptedAt && ["/bff/me", "/bff/readiness"].includes(url.pathname);
-    (expected401 ? row.prelogin_expected_401 : row.http_api_errors).push(witness);
+    (isPreloginExpected401({ method: req.method(), path: url.pathname, status: r.status(), startedAt: started, loginAcceptedAt: state.loginAcceptedAt })
+      ? row.prelogin_expected_401
+      : row.http_api_errors).push(witness);
   });
   page.on("pageerror", (e) => row.page_errors.push(row.__redact(e.message)));
   // net::ERR_ABORTED is ignorable ONLY with real navigation/frame/page-close evidence.
@@ -969,7 +978,7 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
       const run = { locale, width, checks: [], failures: [], reads: [] }; report.runs.push(run);
       const context = await browser.newContext({ locale, viewport: { width, height: 1000 }, serviceWorkers: "block" });
       const page = await context.newPage(); page.setDefaultTimeout(TIMEOUT);
-      const observed = [], pending = new Set(); let authenticated = false;
+      const observed = [], pending = new Set(); let authenticated = false, closing = false;
       const check = async (name, work) => {
         try { await work(); run.checks.push(name); } catch (e) { run.failures.push(`${name}: ${redact(e.message)}`); }
       };
@@ -982,6 +991,8 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
         if (u.origin !== BFF || !u.pathname.startsWith("/bff/")) return;
         run.reads.push({ path: u.pathname, method: res.request().method(), status: res.status() });
         if (authenticated && res.status() >= 400) run.failures.push(`authenticated_http_${res.status()}: ${u.pathname}`);
+        // Checks are complete once closing; keep status checks but skip body capture racing context close.
+        if (closing) return;
         const task = readObservedJson(res).then((capture) => { if (capture) observed.push({ ...capture, status: res.status() }); })
           .catch((e) => run.failures.push(`response_body: ${redact(e.message)}`)).finally(() => pending.delete(task));
         pending.add(task);
@@ -1108,7 +1119,7 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
         await Promise.all([...pending]);
         assert.ok(run.reads.some((r) => r.path.endsWith("/trading-pulse/rankings") && r.status === 200), "actual rankings browser read missing");
       } catch (e) { run.failures.push(redact(e.message)); }
-      finally { await context.close(); await Promise.all([...pending]); }
+      finally { closing = true; while (pending.size) await Promise.all([...pending]); await context.close(); }
     }
     report.pair_after = await pair();
     assert.ok(eq(report.pair_before, report.pair_after), "deployment pair changed during proof");
