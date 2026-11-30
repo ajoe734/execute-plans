@@ -1,0 +1,13 @@
+{
+  "task": "FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130",
+  "change": "run-name: ${{ github.workflow }} ${{ github.event.inputs.head_sha || github.event.pull_request.head.sha }} added to .github/workflows/pantheon-canonical-review-gate.yml; nothing else changed",
+  "source_evidence_sha256": "7b794b62b00f75b0f5fe2e5cb4de0cfa12882e820f7984758ea1eb853b12195c",
+  "replay_matcher": "scripts/git/auto_integrator.py outstanding_gate_dispatch_wait",
+  "replay": {
+    "old_title_result": null,
+    "new_title_exact_head_result": "dispatched gate run 46451064059 is pending (0m old)",
+    "new_title_other_head_result": null,
+    "head": "dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3"
+  },
+  "post_merge_verification": "pending: dispatch an ordinary proof run after merge and confirm title includes SHA and required status published"
+}

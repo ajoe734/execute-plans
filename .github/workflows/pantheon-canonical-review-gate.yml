@@ -13,6 +13,8 @@ name: Pantheon canonical review gate
 # pull_request_target is intentional: candidate workflow code is never
 # executed by the wrapper.
 
+run-name: ${{ github.workflow }} ${{ github.event.inputs.head_sha || github.event.pull_request.head.sha }}
+
 on:
   pull_request_target:
     types:
