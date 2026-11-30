@@ -78,6 +78,13 @@ function synthesizeDetailFromCanonicalTicket(
     ticketId: ticket.ticket_id ?? ticket.action_id,
     meetingId: meetingId ?? undefined,
     title: ticket.title ?? retainedItem?.meetingAction?.title,
+    owner: ticket.owner_id ?? undefined,
+    assignee: ticket.owner_id ?? undefined,
+    assigneeKind: ticket.owner_kind ?? undefined,
+    ownerDisplayName: ticket.owner_label ?? undefined,
+    ownerRole: ticket.owner_role ?? undefined,
+    requiredActorDisplayName: ticket.required_actor_label ?? undefined,
+    requiredActorRole: ticket.required_actor_role ?? undefined,
     deliverable: ticket.deliverable ?? retainedItem?.meetingAction?.deliverable,
     requestedMaterial: ticket.deliverable ?? retainedItem?.meetingAction?.requestedMaterial,
     acceptanceCriterion:
@@ -204,7 +211,7 @@ export const HumanGateDetailPage = () => {
       ? synthesizeDetailFromCanonicalTicket(id, canonicalTicket, retainedActionItem)
       : undefined);
   const isMeetingReview = item?.kind === "meeting_review";
-  const meetingId = item && isMeetingReview ? meetingIdFromInboxItem(item) : undefined;
+  const meetingId = item?.kind === "meeting_action" ? item.meetingAction?.meetingId : item && isMeetingReview ? meetingIdFromInboxItem(item) : undefined;
   const meetingHref = item && isMeetingReview ? meetingReviewHrefFromInboxItem(item) : undefined;
   const notFound = Boolean(error) && isNotFoundError(error) && !item;
   const hasLoadError = Boolean(error) && !notFound && !item;
@@ -215,7 +222,7 @@ export const HumanGateDetailPage = () => {
     setMeetingReviewNote("");
     setMeetingReviewError(null);
     meetingReviewIdemRef.current = null;
-    if (!isMeetingReview || !meetingId) return;
+    if (!meetingId) return;
     void getMeetingDetail(meetingId).then((res) => {
       if (live) setMeetingRead(res);
     });
@@ -489,6 +496,7 @@ export const HumanGateDetailPage = () => {
       {item.kind === "meeting_action" && item.meetingAction ? (
         <MeetingActionResponseCard
           work={item.meetingAction}
+          meeting={meetingRead?.state === "ok" ? meetingRead.data : undefined}
           meetingHref={
             item.meetingAction.meetingHref ??
             (item.meetingAction.meetingId

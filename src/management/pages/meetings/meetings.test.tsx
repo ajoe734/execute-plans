@@ -2077,7 +2077,7 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
 
     // 3. Prior action shows returned review reason, navigable artifact link, and evidence note body
     expect(priorSection).toHaveTextContent("Validate chip concentration threshold");
-    expect(within(priorSection).getByTestId("meeting-action-owner")).toHaveTextContent("#1");
+    expect(within(priorSection).getByTestId("meeting-action-owner")).toHaveTextContent("Chair");
     expect(within(priorSection).getByTestId("meeting-action-owner")).not.toHaveTextContent("澄川");
     expect(priorSection).toHaveTextContent(
       "Sharpe below 1.25 acceptance criterion; add liquidity tier filter.",

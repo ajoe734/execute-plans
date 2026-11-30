@@ -729,6 +729,7 @@ export interface MeetingActionItem {
   owner_label?: string | null;
   owner_id?: string | null;
   owner_kind?: string | null;
+  owner_role?: string | null;
   deliverable?: string | null;
   acceptance_criterion?: string | null;
   due_at?: string | null;
@@ -746,6 +747,8 @@ export interface MeetingActionItem {
   review_reason?: string | null;
   review_source?: string | null;
   required_actor?: string | null;
+  required_actor_label?: string | null;
+  required_actor_role?: string | null;
   next_transition?: string | null;
   human_requirement?: string | null;
   missing_input?: string | null;
@@ -766,6 +769,7 @@ export type MeetingActionsRead =
 
 export interface MeetingParticipantCapability {
   label: string;
+  role?: string | null;
   persona_id?: string | null;
   persona_display_name?: string | null;
   status?: string | null;
@@ -1312,6 +1316,34 @@ function normalizeLiveOwnerStatus(raw: unknown): MeetingActionLiveOwnerStatus | 
   };
 }
 
+/** Apply the same response's reveal boundary to every work card, including ticket readback. */
+export function projectMeetingActionIdentity(
+  action: MeetingActionItem,
+  projection?: { anonymised_labels_revealed?: unknown; label_reveal?: unknown },
+): MeetingActionItem {
+    if (projection?.anonymised_labels_revealed !== false) return action;
+    const labels = isRecord(projection.label_reveal) ? projection.label_reveal : {};
+    const anonymous = (id: string | null | undefined) =>
+      Object.entries(labels).find(([, value]) => value === id)?.[0] ?? "#?";
+    const hiddenOwner = action.owner_kind === "persona" ||
+      Boolean(action.owner_id?.startsWith("persona-"));
+    const hiddenNext = action.required_actor === action.owner_id && hiddenOwner ||
+      Boolean(action.required_actor?.startsWith("persona-"));
+    let nextReview = action.next_review;
+    for (const id of [action.owner_id, action.required_actor]) {
+      if (id?.startsWith("persona-") && nextReview) nextReview = nextReview.split(id).join(anonymous(id));
+    }
+    return {
+      ...action,
+      ...(hiddenOwner ? { owner_id: null, owner_label: action.owner_id ? anonymous(action.owner_id) : /^#/.test(action.owner_label || "") ? action.owner_label : "#?", owner_role: null } : {}),
+      ...(hiddenNext ? {
+        required_actor: anonymous(action.required_actor), required_actor_label: null, required_actor_role: null,
+        live_owner_status: action.live_owner_status ? { ...action.live_owner_status, required_actor: anonymous(action.required_actor) } : action.live_owner_status,
+      } : {}),
+      next_review: nextReview,
+    };
+}
+
 export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
   if (!isRecord(raw)) return null;
   const origin = isRecord(raw.meeting_action) ? raw.meeting_action : {};
@@ -1355,7 +1387,8 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
   const ownerId = optText(
     raw.owner_id ?? raw.assignee_id ?? owner.id ?? origin.owner_id ?? origin.assignee_id ??
       (typeof raw.assignee === "string" ? raw.assignee : null) ??
-      (typeof origin.assignee === "string" ? origin.assignee : null),
+      (typeof origin.assignee === "string" ? origin.assignee : null) ??
+      (typeof raw.owner === "string" ? raw.owner : null),
   );
   const ownerLabel = optText(
     raw.owner_display_name ?? raw.assignee_label ?? raw.owner_label ?? owner.display_name ??
@@ -1414,6 +1447,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
     owner_label: ownerLabel,
     owner_id: ownerId,
     owner_kind: ownerKind,
+    owner_role: optText(raw.owner_role ?? owner.role ?? origin.owner_role),
     deliverable: optText(raw.deliverable ?? raw.requested_material ?? origin.deliverable),
     acceptance_criterion: optText(raw.acceptance_criterion ?? origin.acceptance_criterion),
     due_at: optText(raw.due_at ?? origin.due_at),
@@ -1432,6 +1466,8 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
       raw.review_source ?? reviewDecisionObj.review_source ?? recordedDispObj.review_source ?? review.source,
     ),
     required_actor: optText(raw.required_actor ?? liveOwnerStatus?.required_actor),
+    required_actor_label: optText(raw.required_actor_display_name ?? raw.required_actor_label),
+    required_actor_role: optText(raw.required_actor_role),
     next_transition: optText(raw.response_action ?? raw.next_transition),
     human_requirement: humanRequirement,
     missing_input: missingInput,
@@ -1659,6 +1695,7 @@ function normalizeCapabilities(
             : null;
     return {
       label,
+      role: optText(c.role),
       persona_id: personaId,
       persona_display_name: personaDisplayName,
       status: optText(c.status),
@@ -1966,13 +2003,7 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
       synthesisRecord?.action_reviews ??
       synthesisRecord?.prior_action_reviews,
   );
-  const displayActionOwner = (action: MeetingActionItem): MeetingActionItem => {
-    if (cleaned.anonymised_labels_revealed !== false || action.owner_kind === "human") return action;
-    const labels = isRecord(cleaned.label_reveal) ? cleaned.label_reveal : {};
-    const label = Object.entries(labels).find(([, id]) => id === action.owner_id)?.[0];
-    if (action.owner_kind !== "persona" && !label) return action;
-    return { ...action, owner_label: label ?? "#?" };
-  };
+  const displayActionOwner = (action: MeetingActionItem) => projectMeetingActionIdentity(action, cleaned);
   if (priorActions?.state === "ok") priorActions.items = priorActions.items.map(displayActionOwner);
   const capabilities = normalizeCapabilities(
     cleaned.participant_capabilities ??

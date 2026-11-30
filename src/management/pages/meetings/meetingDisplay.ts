@@ -140,6 +140,99 @@ function isDistinctDisplayName(name: unknown, rawId?: string | null): name is st
   return true;
 }
 
+/** One role vocabulary and stable same-role numbering for discussion and work cards. */
+export function formatMeetingSpeakerLabel(
+  label: string,
+  role: string | undefined,
+  speakers: Map<string, string>,
+  t: TFunction,
+): string {
+  const effectiveRole = role || "participant";
+  const roleName = t(`meetingsCenter.detail.roles.${effectiveRole}`, {
+    defaultValue: t("meetingsCenter.detail.roles.participant"),
+  });
+  const peers = [...speakers].filter(([, value]) => value === effectiveRole);
+  const index = peers.findIndex(([value]) => value === label);
+  return peers.length > 1 && index >= 0
+    ? t("meetingsCenter.detail.speakerNumber", { role: roleName, number: index + 1 })
+    : roleName;
+}
+
+export function meetingSpeakerRoles(meeting?: MeetingDetail): Map<string, string> {
+  return new Map((meeting?.rounds ?? []).flatMap((round) =>
+    round.positions.map((position) => [position.label, position.role || "participant"] as const)));
+}
+
+export function formatMeetingActor(
+  actor: { id?: string | null; label?: string | null; role?: string | null; kind?: string | null },
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+): string {
+  const label = actor.label?.trim() || "";
+  const speakers = meetingSpeakerRoles(meeting);
+  const revealed = meeting?.anonymised_labels_revealed !== false;
+  // A round label is already scoped to this response. Never join a hidden id
+  // against participants/label_reveal to reconstruct an unrevealed identity.
+  const scopedRole = speakers.get(label);
+  if (!revealed && actor.kind !== "human") {
+    if (scopedRole) return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
+    return label && /^#[\d]+$/.test(label)
+      ? label
+      : t("meetingsCenter.detail.followThrough.anonymousParticipant");
+  }
+  if (label && label !== actor.id && !RAW_ID_PATTERN.test(label) &&
+      !/^(?:role:|#\?)/.test(label)) {
+    if (scopedRole) return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
+    return label;
+  }
+  if (label && label === actor.id && !actor.kind && !RAW_ID_PATTERN.test(label) && !/^role:|^#\?/.test(label)) return label;
+  const participant = actor.id
+    ? meeting?.participants?.find((p) => p.persona_id === actor.id)
+    : undefined;
+  if (isDistinctDisplayName(participant?.persona_display_name, actor.id)) {
+    return participant.persona_display_name.trim();
+  }
+  const roundLabel = actor.id
+    ? Object.entries(meeting?.label_reveal ?? {}).find(([, id]) => id === actor.id)?.[0]
+    : undefined;
+  const role = actor.role || participant?.role || speakers.get(roundLabel || label) ||
+    (actor.id && actor.id === meeting?.chair_persona_id ? "chair" : undefined) ||
+    /^role:([^|]+)/.exec(label)?.[1];
+  if (role) return formatMeetingSpeakerLabel(roundLabel || label, role, speakers, t);
+  if (actor.kind === "human" || actor.id === "human" || actor.id === "operator") {
+    return t("meetingsCenter.detail.followThrough.humanOwner");
+  }
+  return t("meetingsCenter.detail.followThrough.personaParticipant");
+}
+
+/** Translate enum tokens only; authored prose is never treated as an enum. */
+export function formatMeetingDeliverable(value: string | null | undefined, t: TFunction): string {
+  if (!value) return t("meetingsCenter.detail.followThrough.notRecorded");
+  return t(`meetingsCenter.detail.followThrough.deliverables.${value}`, { defaultValue: value });
+}
+
+export function formatMeetingActionWhen(
+  value: string | null | undefined,
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d\d-\d\d(?:T|$)/.test(value) && !Number.isNaN(Date.parse(value))) {
+    return formatMeetingDateTimeText(value);
+  }
+  // The owner supplies a relative review, not a deadline. Keep arbitrary prose
+  // verbatim; localize only this structured owner format without making a date.
+  const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
+  if (relative) {
+    const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+    return t("meetingsCenter.detail.followThrough.relativeReview", {
+      type,
+      actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
+    });
+  }
+  return value;
+}
+
 export function resolveGatePanelSubjectPersona(
   meeting: MeetingSummaryItem,
   t: TFunction,
