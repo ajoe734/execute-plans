@@ -486,6 +486,7 @@ export default {
           cannotAssign: "不可接手會後工作",
         },
         taskTitle: "會議工作",
+        taskHeading: "會議工作：{{title}}",
         inboxTitle: "會議工作需要您回覆",
         missingInput: "所需內容",
         resumes: "回覆後由誰接續",

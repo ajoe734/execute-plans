@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { mgmt } from "@/lib/bff-v1";
 import { MeetingActionResponseCard } from "@/management/pages/meetings/MeetingActionCards";
+import { formatMeetingDeliverable } from "@/management/pages/meetings/meetingDisplay";
 import {
   MEETING_OPERATOR_REVIEW_NOTE_MAX_CHARS,
   collectMeetingEvidenceRefs,
@@ -274,11 +275,13 @@ export const HumanGateDetailPage = () => {
     );
   }
 
-  const hasConsequences = Boolean(
+  const isMeetingAction = item.kind === "meeting_action";
+  const work = isMeetingAction ? item.meetingAction : undefined;
+  const hasConsequences = !isMeetingAction && Boolean(
     item.consequenceIfApproved || item.consequenceIfRejected || item.consequenceIfIgnored,
   );
-  const hasSignatures = item.signatures.length > 0;
-  const hasDecisionHistory = item.decisionHistory.length > 0;
+  const hasSignatures = !isMeetingAction && item.signatures.length > 0;
+  const hasDecisionHistory = !isMeetingAction && item.decisionHistory.length > 0;
   const meetingDetail = meetingRead?.state === "ok" ? meetingRead.data : null;
   const meetingEvidenceRefs = meetingDetail
     ? collectMeetingEvidenceRefs(meetingDetail as unknown as Record<string, unknown>)
@@ -422,11 +425,23 @@ export const HumanGateDetailPage = () => {
   };
 
   return (
-    <section className="p-6 space-y-4" aria-label={t("mgmt.inbox.title")}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{item.title}</h1>
-          {item.kind === "incident" ? (
+    <section className="min-w-0 p-6 space-y-4 [overflow-wrap:anywhere]" aria-label={t("mgmt.inbox.title")}>
+      <header className="flex flex-wrap items-center justify-between gap-2" data-testid="inbox-detail-header">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold text-foreground">
+            {isMeetingAction
+              ? t("meetingsCenter.detail.followThrough.taskHeading", {
+                  title: formatMeetingDeliverable(work?.title || work?.deliverable || item.title, t),
+                })
+              : item.title}
+          </h1>
+          {isMeetingAction ? (
+            <p className="text-sm text-muted-foreground">
+              {t(`meetingsCenter.detail.followThrough.state.${work?.state || "unknown"}`, {
+                defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
+              })}
+            </p>
+          ) : item.kind === "incident" ? (
             item.requiredRole ? (
               <p className="text-sm text-muted-foreground">
                 {t("mgmt.inbox.requiredRoleFmt", { role: item.requiredRole })}
@@ -443,7 +458,24 @@ export const HumanGateDetailPage = () => {
         </Button>
       </header>
 
-      <Card className="p-4">
+      {isMeetingAction ? (
+        <details className="rounded-md border border-border p-4 text-xs" data-testid="inbox-action-source-details">
+          <summary className="cursor-pointer text-muted-foreground">
+            {t("meetingsCenter.detail.followThrough.technicalDetails")}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap font-mono">{JSON.stringify({
+            id: item.id,
+            title: item.title,
+            // Apply the same identity boundary as the shared action row. The
+            // generic gate summary/required role can contain a raw Persona id.
+            ...(meetingDetail?.anonymised_labels_revealed !== false ? {
+              summary: item.summary,
+              required_role: item.requiredRole,
+            } : {}),
+            decision_type: item.decisionType,
+          }, null, 2)}</pre>
+        </details>
+      ) : <Card className="p-4">
         <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
           <div>
             <dt className="text-muted-foreground">Gate ID</dt>
@@ -467,9 +499,9 @@ export const HumanGateDetailPage = () => {
             <dd className="text-foreground">{summaryValue || "—"}</dd>
           </div>
         </dl>
-      </Card>
+      </Card>}
 
-      {!item.canProceed && !isMeetingReviewed && (
+      {!isMeetingAction && !item.canProceed && !isMeetingReviewed && (
         <Card className="border-status-failed/40 bg-status-failed/5 p-3">
           <h2 className="text-sm font-semibold text-status-failed">{t("mgmt.inbox.cannotProceedTitle")}</h2>
           <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">

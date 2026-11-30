@@ -493,6 +493,7 @@ export default {
           cannotAssign: "Cannot receive post-meeting tasks",
         },
         taskTitle: "Meeting work order",
+        taskHeading: "Meeting work order: {{title}}",
         inboxTitle: "Meeting task needs your response",
         missingInput: "What is needed",
         resumes: "Resumes with",
