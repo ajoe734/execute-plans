@@ -11,7 +11,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const cliUrl = pathToFileURL(path.resolve(process.cwd(), "scripts/accept-persona-strategy-hosted-readonly.mjs")).href;
 let cli: any;
@@ -100,9 +100,9 @@ function startFixture(opts: Opts = {}) {
       receivedWrites.push(`${req.method} ${url.pathname}`);
       return json(200, { ok: true });
     }
-    if (url.pathname === "/bff/me" || url.pathname === "/bff/readiness") {
+    if (url.pathname === "/bff/me" || url.pathname === "/bff/auth/readiness") {
       if (!user) return json(401, { error: "unauth" });
-      if (url.pathname === "/bff/readiness") return json(200, {});
+      if (url.pathname === "/bff/auth/readiness") return json(200, {});
       const roles = opts.wrongRoleFor === user ? ["admin", "extra"] : ROLES[user];
       return json(200, { data: { user_id: `subject-${user}`, tenant_id: "tenant-x", roles } });
     }
@@ -147,7 +147,7 @@ function startFixture(opts: Opts = {}) {
 function pageHtml(url: URL, loggedIn: boolean, opts: Opts) {
   if (!loggedIn) {
     return `<h2>Login</h2><input id="dev-account"><input id="dev-password" type="password">
-<button onclick="fetch('/bff/me').catch(()=>{});fetch('/bff/auth/dev-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_id:document.getElementById('dev-account').value,client_secret:document.getElementById('dev-password').value})}).then(r=>r.ok&&location.reload())">Sign in</button>`;
+<button onclick="fetch('/bff/me').catch(()=>{});fetch('/bff/auth/readiness').catch(()=>{});fetch('/bff/auth/dev-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_id:document.getElementById('dev-account').value,client_secret:document.getElementById('dev-password').value})}).then(r=>r.ok&&location.reload())">Sign in</button>`;
   }
   const p = url.pathname;
   const poll = opts.lateTeardown500 ? "<script>setInterval(()=>fetch('/bff/teardown-probe',{credentials:'include'}).catch(()=>{}),10)</script>" : "";
@@ -320,6 +320,85 @@ describe("pure acceptance logic", () => {
     for (const leaked of ["review-fixture-opaque", "opaque-idtok", "opaque-cs", "opaque-json", "opaque-struct", "opaque-nested"]) expect(text).not.toContain(leaked);
     expect(text).toContain("keep=1");
     expect(text).toContain("fine");
+  });
+
+  describe("prelogin auth-probe 401 classification", () => {
+    const API = "https://api.test";
+    const mk = () => {
+      const h: Record<string, Array<(x?: unknown) => void>> = {};
+      const page = { on: (ev: string, fn: (x?: unknown) => void) => void (h[ev] ||= []).push(fn), isClosed: () => false };
+      const row: any = { errors: [], page_errors: [], failed_api_requests: [], cancelled_api_requests: [], http_api_errors: [], prelogin_expected_401: [] };
+      cli.observe({ route: async () => {} }, page, row, API, { onBlockedWrite: () => {} });
+      const emit = (ev: string, x?: unknown) => (h[ev] || []).forEach((f) => f(x));
+      let now = 1_000_000;
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+      const tick = () => { now += 10; };
+      const req = (url: string, method = "GET") => ({ url: () => url, method: () => method, frame: () => ({ parentFrame: () => null }), isNavigationRequest: () => false });
+      const res = (rq: ReturnType<typeof req>, status: number) => ({ url: rq.url, request: () => rq, status: () => status });
+      const login = () => { const l = req(API + "/bff/auth/dev-login", "POST"); emit("request", l); tick(); emit("response", res(l, 200)); tick(); };
+      return { row, emit, tick, req, res, login, restore: () => spy.mockRestore() };
+    };
+
+    it("classifies GET /bff/me and /bff/auth/readiness dispatched before login as expected even when the response lands after login", () => {
+      const t = mk();
+      try {
+        const ready = t.req(API + "/bff/auth/readiness");
+        const me = t.req(API + "/bff/me");
+        t.emit("request", ready); t.emit("request", me); t.tick();
+        t.emit("response", t.res(me, 401));
+        t.login();
+        t.emit("response", t.res(ready, 401));
+        expect(t.row.http_api_errors).toEqual([]);
+        expect(t.row.prelogin_expected_401.map((w: any) => w.path)).toEqual(["/bff/me", "/bff/auth/readiness"]);
+        expect(t.row.prelogin_expected_401.every((w: any) => w.dispatched_before_successful_login === true && w.method === "GET")).toBe(true);
+        cli.foldFinalObservations(t.row, "TEST_ADMIN");
+        expect(t.row.errors).toEqual([]);
+      } finally { t.restore(); }
+    });
+
+    it("keeps post-login readiness 401, retired alias, unrelated 401/403, non-GET and foreign-origin out of the expected bucket", () => {
+      const t = mk();
+      try {
+        const pre = [
+          [t.req(API + "/bff/readiness"), 401],
+          [t.req(API + "/bff/personas"), 401],
+          [t.req(API + "/bff/auth/readiness"), 403],
+          [t.req(API + "/bff/me", "POST"), 401],
+          [t.req("https://foreign.test/bff/auth/readiness"), 401],
+        ] as const;
+        for (const [rq] of pre) t.emit("request", rq);
+        t.tick();
+        for (const [rq, st] of pre) t.emit("response", t.res(rq, st));
+        t.login();
+        const post = t.req(API + "/bff/auth/readiness");
+        t.emit("request", post); t.tick();
+        t.emit("response", t.res(post, 401));
+        expect(t.row.prelogin_expected_401).toEqual([]);
+        expect(t.row.http_api_errors.map((w: any) => `${w.method} ${w.path} ${w.status} ${w.dispatched_before_successful_login}`)).toEqual([
+          "GET /bff/readiness 401 true",
+          "GET /bff/personas 401 true",
+          "GET /bff/auth/readiness 403 true",
+          "POST /bff/me 401 true",
+          "GET /bff/auth/readiness 401 false",
+        ]);
+        cli.foldFinalObservations(t.row, "TEST_ADMIN");
+        expect(t.row.errors).toHaveLength(1);
+        expect(t.row.errors[0]).toContain("http_api_errors");
+      } finally { t.restore(); }
+    });
+
+    it("pure predicate requires exact path, GET, 401 and a known start strictly before login", () => {
+      const base = { method: "GET", path: "/bff/auth/readiness", status: 401, startedAt: 1, loginAcceptedAt: 2 };
+      expect(cli.PRELOGIN_PROBE_PATHS).toEqual(["/bff/me", "/bff/auth/readiness"]);
+      expect(cli.isPreloginExpected401(base)).toBe(true);
+      expect(cli.isPreloginExpected401({ ...base, loginAcceptedAt: Infinity })).toBe(true);
+      expect(cli.isPreloginExpected401({ ...base, startedAt: 2 })).toBe(false);
+      expect(cli.isPreloginExpected401({ ...base, startedAt: undefined })).toBe(false);
+      expect(cli.isPreloginExpected401({ ...base, path: "/bff/readiness" })).toBe(false);
+      expect(cli.isPreloginExpected401({ ...base, path: "/bff/auth/readiness/" })).toBe(false);
+      expect(cli.isPreloginExpected401({ ...base, method: "HEAD" })).toBe(false);
+      expect(cli.isPreloginExpected401({ ...base, status: 403 })).toBe(false);
+    });
   });
 
   describe("aborted request accounting", () => {
@@ -533,6 +612,8 @@ describe("sequential protocol against a local fixture (not hosted proof)", () =>
     for (const n of NAMES) {
       expect(out.profiles[n].api_logout_status).toBe(200);
       expect(out.profiles[n].after_logout_me_status).toBe(401);
+      expect(out.profiles[n].http_api_errors).toEqual([]);
+      expect(out.profiles[n].prelogin_expected_401.map((w: { path: string }) => w.path).sort()).toEqual(["/bff/auth/readiness", "/bff/me"]);
       expect(out.profiles[n].fresh_entry_pass).toBe(true);
       const m = out.profiles[n].fresh_entry_measurement;
       expect(Date.parse(m.started_utc)).not.toBeNaN();

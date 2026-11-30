@@ -404,6 +404,14 @@ export function foldFinalObservations(row, label) {
   }
 }
 
+// Anonymous cold-load auth probes the real app issues before sign-in (src/lib/auth/sessionExpiry.ts).
+// Only these exact same-origin GET paths may 401, and only when the request STARTED before a successful
+// dev login (its response may land after login). Everything else >=400 stays an http_api_error.
+export const PRELOGIN_PROBE_PATHS = Object.freeze(["/bff/me", "/bff/auth/readiness"]);
+export function isPreloginExpected401({ method, path, status, startedAt, loginAcceptedAt }) {
+  return status === 401 && method === "GET" && PRELOGIN_PROBE_PATHS.includes(path) && Number.isFinite(startedAt) && startedAt < loginAcceptedAt;
+}
+
 export function observe(ctx, page, row, API, { onBlockedWrite }) {
   const requestStarts = new WeakMap();
   const state = { loginAcceptedAt: Infinity, observeHttp: true, firstFleetStarted: undefined, firstFleetUrl: undefined };
@@ -432,8 +440,9 @@ export function observe(ctx, page, row, API, { onBlockedWrite }) {
       request_started_at: new Date(started).toISOString(),
       dispatched_before_successful_login: started < state.loginAcceptedAt,
     };
-    const expected401 = r.status() === 401 && started < state.loginAcceptedAt && ["/bff/me", "/bff/readiness"].includes(url.pathname);
-    (expected401 ? row.prelogin_expected_401 : row.http_api_errors).push(witness);
+    (isPreloginExpected401({ method: req.method(), path: url.pathname, status: r.status(), startedAt: started, loginAcceptedAt: state.loginAcceptedAt })
+      ? row.prelogin_expected_401
+      : row.http_api_errors).push(witness);
   });
   page.on("pageerror", (e) => row.page_errors.push(row.__redact(e.message)));
   // net::ERR_ABORTED is ignorable ONLY with real navigation/frame/page-close evidence.

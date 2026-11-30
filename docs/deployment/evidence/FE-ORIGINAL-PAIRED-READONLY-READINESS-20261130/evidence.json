@@ -1,0 +1,48 @@
+{
+  "task_id": "FE-ORIGINAL-PAIRED-READONLY-READINESS-20261130",
+  "owner": "Claude",
+  "reviewer": "Codex",
+  "delivery_repository": "ajoe734/execute-plans",
+  "branch": "task/FE-ORIGINAL-PAIRED-READONLY-READINESS-20261130",
+  "base_commit": "dc895af41",
+  "status": "ready_for_independent_review",
+  "root_cause": "ORIGINAL_READONLY_QA_PRELOGIN_401_ROOT_46438111175: the observer allowlisted the retired /bff/readiness alias instead of /bff/auth/readiness (the path the real app's anonymous cold-load probe uses, src/lib/bff-v1/paths.ts authReadiness), so every role's prelogin readiness 401 was counted as an http_api_error.",
+  "hosted_witness": {
+    "run": "https://github.com/ajoe734/pantheon/actions/runs/46438111175/artifacts/15397329507",
+    "local_replay_sha256": "47d057fc631a7fa69e555edf493af3ae9640b9517eb63840384b6498c460fa4f",
+    "observation": "All four roles (TEST_ADMIN, OPERATOR_A, OPERATOR_B, VIEWER) had sole_http_failure GET /bff/auth/readiness 401 with dispatched_before_successful_login=true."
+  },
+  "scope": {
+    "owned": "Existing QA CLI observer classification (isPreloginExpected401 / PRELOGIN_PROBE_PATHS), its loopback fixture and its tests",
+    "unchanged": [
+      "browser GUI auth route and dev-login flow",
+      "credential loading and redaction",
+      "read-only write guard and allowed origins",
+      "performance thresholds and sample counts",
+      "strategy baseline capture/diff tests",
+      "product auth code (src/lib/auth)",
+      "original Persona acceptance verdict and unverified strategy measurements (remain with existing owners)"
+    ]
+  },
+  "functional_evidence": [
+    "A >=400 response is classified prelogin_expected_401 only when: same origin as API (pre-existing exact origin check), method GET, status exactly 401, path exactly /bff/me or /bff/auth/readiness, and the request start time is known and strictly earlier than the successful POST /bff/auth/dev-login 200. Anything else stays in http_api_errors and fails via foldFinalObservations.",
+    "Classification uses request START time, so a readiness GET dispatched before login whose 401 response arrives after login is expected (exact_observer_replay rows 2 and 3 now classify expected).",
+    "Retired /bff/readiness 401, post-login readiness 401, unrelated GET 401, readiness 403, non-GET 401 and foreign-origin 401 remain errors / unobserved (exact_observer_replay rows 4-7; row 7 retired alias flips from expected to error).",
+    "The loopback fixture now serves /bff/auth/readiness instead of /bff/readiness and its Sign-in button issues the anonymous readiness probe alongside /bff/me; the end-to-end test asserts each of the four roles reports both probes in prelogin_expected_401 with empty http_api_errors."
+  ],
+  "changed_existing_assertions": [],
+  "test_integrity": "No existing assertion removed or weakened. Fixture route renamed from retired alias to the real path; three new observer tests and two additive end-to-end assertions.",
+  "runtime_budget": "Test-tool only; runtime writer delta zero; no hosted calls made by the worker.",
+  "validation": [
+    { "command": "npm ci --no-audit --no-fund", "exit_code": 0 },
+    { "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts", "exit_code": 0, "passed": 47, "failed": 0, "duration_seconds": 170.41, "note": "run before the two additive end-to-end assertions; targeted rerun below" },
+    { "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts -t 'prelogin|passes end to end'", "exit_code": 0, "passed": 4, "failed": 0 },
+    { "command": "npx eslint scripts/accept-persona-strategy-hosted-readonly.mjs src/test/persona-strategy-hosted-readonly.test.ts", "exit_code": 0 },
+    { "command": "npx tsc --noEmit -p .", "exit_code": 0 }
+  ],
+  "pending": [
+    "Independent review by Codex",
+    "Required frontend CI on the exact PR head",
+    "Next normal protected release QA run should report prelogin readiness under prelogin_expected_401 rather than http_api_errors"
+  ]
+}
