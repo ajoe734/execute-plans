@@ -147,7 +147,7 @@ function startFixture(opts: Opts = {}) {
 function pageHtml(url: URL, loggedIn: boolean, opts: Opts) {
   if (!loggedIn) {
     return `<h2>Login</h2><input id="dev-account"><input id="dev-password" type="password">
-<button onclick="fetch('/bff/me').catch(()=>{});fetch('/bff/auth/readiness').catch(()=>{});fetch('/bff/auth/dev-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_id:document.getElementById('dev-account').value,client_secret:document.getElementById('dev-password').value})}).then(r=>r.ok&&location.reload())">Sign in</button>`;
+<button onclick="Promise.all(['/bff/me','/bff/auth/readiness'].map(u=>fetch(u).then(r=>r.text()).catch(()=>{}))).then(()=>fetch('/bff/auth/dev-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({client_id:document.getElementById('dev-account').value,client_secret:document.getElementById('dev-password').value})}).then(r=>r.ok&&location.reload()))">Sign in</button>`;
   }
   const p = url.pathname;
   const poll = opts.lateTeardown500 ? "<script>setInterval(()=>fetch('/bff/teardown-probe',{credentials:'include'}).catch(()=>{}),10)</script>" : "";
