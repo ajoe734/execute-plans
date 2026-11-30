@@ -34,15 +34,71 @@
   "test_integrity": "No existing assertion removed or weakened. Fixture route renamed from retired alias to the real path; three new observer tests and two additive end-to-end assertions.",
   "runtime_budget": "Test-tool only; runtime writer delta zero; no hosted calls made by the worker.",
   "validation": [
-    { "command": "npm ci --no-audit --no-fund", "exit_code": 0 },
-    { "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts", "exit_code": 0, "passed": 47, "failed": 0, "duration_seconds": 170.41, "note": "run before the two additive end-to-end assertions; targeted rerun below" },
-    { "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts -t 'prelogin|passes end to end'", "exit_code": 0, "passed": 4, "failed": 0 },
-    { "command": "npx eslint scripts/accept-persona-strategy-hosted-readonly.mjs src/test/persona-strategy-hosted-readonly.test.ts", "exit_code": 0 },
-    { "command": "npx tsc --noEmit -p .", "exit_code": 0 }
+    {
+      "command": "npm ci --no-audit --no-fund",
+      "exit_code": 0
+    },
+    {
+      "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0,
+      "passed": 47,
+      "failed": 0,
+      "duration_seconds": 170.41,
+      "note": "run before the two additive end-to-end assertions; targeted rerun below"
+    },
+    {
+      "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts -t 'prelogin|passes end to end'",
+      "exit_code": 0,
+      "passed": 4,
+      "failed": 0
+    },
+    {
+      "command": "npx eslint scripts/accept-persona-strategy-hosted-readonly.mjs src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0
+    },
+    {
+      "command": "npx tsc --noEmit -p .",
+      "exit_code": 0
+    },
+    {
+      "command": "npx --no-install vitest run src/test/persona-strategy-hosted-readonly.test.ts (after lifecycle fix, run 1)",
+      "exit_code": 0,
+      "passed": 47,
+      "failed": 0,
+      "duration_seconds": 174.34
+    },
+    {
+      "command": "npx --no-install vitest run src/test/persona-strategy-hosted-readonly.test.ts (after lifecycle fix, run 2)",
+      "exit_code": 0,
+      "passed": 47,
+      "failed": 0,
+      "duration_seconds": 173.0
+    },
+    {
+      "command": "npx --no-install vitest run src/test/persona-strategy-hosted-readonly.test.ts -t 'Trading Pulse' under 12 busy-loop CPU hogs",
+      "exit_code": 0,
+      "passed": 6,
+      "failed": 0,
+      "duration_seconds": 63.42
+    },
+    {
+      "command": "npx --no-install eslint scripts/accept-persona-strategy-hosted-readonly.mjs src/test/persona-strategy-hosted-readonly.test.ts (after lifecycle fix)",
+      "exit_code": 0
+    },
+    {
+      "command": "npx --no-install tsc --noEmit -p . (after lifecycle fix)",
+      "exit_code": 0
+    }
   ],
   "pending": [
     "Independent review by Codex",
     "Required frontend CI on the exact PR head",
     "Next normal protected release QA run should report prelogin readiness under prelogin_expected_401 rather than http_api_errors"
-  ]
+  ],
+  "reopen_followup": {
+    "review": "Codex reopen of dea5e7ed5 (review 6116435370): Trading Pulse full-roundtrip test failed with response_body: response.json: Target page, context or browser has been closed; reproduced by reviewer on frozen base dc895af41 too (pre-existing).",
+    "root_cause": "runTradingPulse finally-block closed the browser context before draining body captures; a BFF JSON response arriving after the last in-try drain (e.g. the Pulse refetch after the final returnViaScreen) had its response.json() aborted by context.close(), recorded as a run failure. Timing-dependent, so it surfaced only on slower/loaded hosts.",
+    "fix": "In the same test tool: on teardown set closing=true so no NEW body captures start (status reads and authenticated_http_* checks still run for every response), drain pending captures until empty, then close the context. No assertion removed or weakened; every body capture started during the run is still awaited and its errors still fail the run.",
+    "scope_note": "Lifecycle fix is confined to runTradingPulse teardown in scripts/accept-persona-strategy-hosted-readonly.mjs; readiness classification unchanged."
+  }
 }
