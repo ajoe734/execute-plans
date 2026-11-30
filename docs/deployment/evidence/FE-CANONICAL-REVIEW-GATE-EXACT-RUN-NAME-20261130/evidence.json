@@ -3,11 +3,16 @@
   "change": "run-name: ${{ github.workflow }} ${{ github.event.inputs.head_sha || github.event.pull_request.head.sha }} added to .github/workflows/pantheon-canonical-review-gate.yml; triggers, concurrency, permissions, status context and trusted verifier unchanged",
   "replay_matcher": "scripts/git/auto_integrator.py outstanding_gate_dispatch_wait",
   "replay_matcher_revision": "ajoe734/pantheon@9e9b0154111f7b8c3f940368d6e0e4decc6002fb",
-  "replay_command": "python3 -I docs/deployment/evidence/FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130/replay.py <pantheon-runtime-root@replay_matcher_revision> docs/deployment/evidence/FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130/evidence.json",
+  "replay_command": "python3 -I -c 'import json,sys;exec(json.load(open(sys.argv[2]))[\"replay_script\"])' <pantheon-runtime-root@replay_matcher_revision> docs/deployment/evidence/FE-CANONICAL-REVIEW-GATE-EXACT-RUN-NAME-20261130/evidence.json",
   "replay_fixture": {
     "source": "gh api repos/ajoe734/execute-plans/actions/runs/46451064059 (now completed/cancelled); fields below reconstruct its pending snapshot at dispatch for head dcc5539e54c7c241b5c4b768f05ac5e1bc391ce3",
     "repository": "ajoe734/execute-plans",
-    "workflow": {"id": 342891579, "name": "Pantheon canonical review gate", "path": ".github/workflows/pantheon-canonical-review-gate.yml", "state": "active"},
+    "workflow": {
+      "id": 342891579,
+      "name": "Pantheon canonical review gate",
+      "path": ".github/workflows/pantheon-canonical-review-gate.yml",
+      "state": "active"
+    },
     "captured_pending_run": {
       "id": 46451064059,
       "event": "workflow_dispatch",
@@ -28,5 +33,6 @@
     "new_title_exact_head_result": "dispatched gate run 46451064059 is pending (0m old)",
     "new_title_other_head_result": null
   },
-  "post_merge_verification": "pending: dispatch an ordinary proof run after merge and confirm title includes SHA and required status published"
+  "post_merge_verification": "pending: dispatch an ordinary proof run after merge and confirm title includes SHA and required status published",
+  "replay_script": "\"\"\"Replay the captured pending canonical-review-gate run through the admitted\nPantheon integrator matcher (auto_integrator.outstanding_gate_dispatch_wait).\n\nRun via replay_command (argv[1]=pantheon runtime root, argv[2]=this evidence.json)\nExits non-zero unless: the old title is ignored, the new run-name title is\nrecognized for the exact dispatched head, and an unrelated head is ignored.\n\"\"\"\nimport copy\nimport datetime\nimport json\nimport sys\nfrom pathlib import Path\n\nruntime, evidence_path = Path(sys.argv[1]), Path(sys.argv[2])\nsys.path.insert(0, str(runtime / \"scripts\" / \"git\"))\nimport auto_integrator  # noqa: E402\n\nfixture = json.loads(evidence_path.read_text())[\"replay_fixture\"]\nrun = fixture[\"captured_pending_run\"]\nnow = datetime.datetime.fromisoformat(run[\"created_at\"].replace(\"Z\", \"+00:00\")).timestamp() + fixture[\"replay_age_seconds\"]\n\n\nclass Runner:\n    def __init__(self, title):\n        self.run = dict(copy.deepcopy(run), display_title=title, name=title)\n\n    def run_json(self, argv):\n        path = argv[-1]\n        if \"actions/workflows?\" in path:\n            return {\"workflows\": [fixture[\"workflow\"]]}\n        if \"/runs?event=workflow_dispatch\" in path:\n            return {\"workflow_runs\": [self.run]}\n        raise AssertionError(path)\n\n\ndef check(title, head):\n    return auto_integrator.outstanding_gate_dispatch_wait(\n        Runner(title), repository=fixture[\"repository\"], head_sha=head, now=now\n    )\n\n\nhead, other = fixture[\"head_sha\"], fixture[\"unrelated_head_sha\"]\nresult = {\n    \"old_title_result\": check(fixture[\"old_title\"], head),\n    \"new_title_exact_head_result\": check(fixture[\"new_title\"], head),\n    \"new_title_other_head_result\": check(fixture[\"new_title\"], other),\n}\nprint(json.dumps(result, indent=2))\nok = (result[\"old_title_result\"] is None\n      and result[\"new_title_exact_head_result\"] is not None\n      and result[\"new_title_other_head_result\"] is None)\nsys.exit(0 if ok else 1)\n"
 }
