@@ -66,7 +66,7 @@
     {"command": "timeout 120 npm run typecheck", "exit_code": 0, "result": "No TypeScript errors; product source identical to source_commit, later test-only isolation/query changes do not affect product types"},
     {"command": "timeout 180 env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build", "exit_code": 0, "result": "Build passed in 1m24s; existing chunk-size warning only", "tested_source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de"}
   ],
-  "full_test_suite": {"status": "in_progress", "command": "timeout 1200 npm run test", "result": "Awaiting terminal output; not counted as passed"},
+  "full_test_suite": {"status": "passed", "command": "timeout 1200 npm run test", "exit_code": 0, "result": "297 files and 3850 tests passed in 621.75 seconds", "tested_source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de"},
   "incomplete_validation_batches": [
     {"command": "timeout 600 npm run test", "exit_code": 124, "result": "Timed out after 296 of 297 files completed without assertion failures. persona-strategy-hosted-readonly.test.ts was still running. This batch is NOT counted as passed; rerunning the entire suite with a larger finite timeout."},
     {"command": "timeout 1200 npm run test -- --maxWorkers=4", "exit_code": 1, "result": "CLI rejected duplicate maxWorkers options before running tests. Retried using the unchanged npm run test script and its original two-worker setting."}
