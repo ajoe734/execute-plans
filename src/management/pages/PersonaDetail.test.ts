@@ -291,7 +291,7 @@ describe("PersonaDetail", () => {
     let requests: Array<{ path: string; body: Record<string, unknown>; headers: Headers }>;
 
     beforeEach(() => {
-      vi.restoreAllMocks();
+      vi.spyOn(writes, "runAction").mockRestore();
       liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://persona-bff.test" });
       usePlatform.getState().setEnv("paper");
       requests = [];
@@ -373,7 +373,7 @@ describe("PersonaDetail", () => {
       if (result === "failure") {
         await within(dialog).findByText(/Retire confirmation service unavailable/);
       } else {
-        await within(dialog).findByText(/token:/i);
+        await within(dialog).findByText(i18n.t("confirm.typeToConfirm", { token: phrase }));
       }
       fireEvent.change(dialog.querySelector("input")!, { target: { value: phrase } });
       const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
