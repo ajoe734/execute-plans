@@ -74,6 +74,24 @@ async function noHorizontalOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
 
+async function assertWorkHeader(page: Page, locale: string, title: string, state: string) {
+  const zh = locale === "zh-TW";
+  const displayTitle = title === "research_note" ? zh ? "研究筆記" : "Research note" : title;
+  const states: Record<string, string> = zh ? {
+    open: "待處理", in_progress: "進行中", waiting_for_input: "等待人工補充",
+    submitted: "已提交，尚未驗收", returned: "退回修正", accepted: "已驗收",
+  } : {
+    open: "Open", in_progress: "In progress", waiting_for_input: "Waiting for human input",
+    submitted: "Submitted, not yet accepted", returned: "Returned for correction", accepted: "Accepted",
+  };
+  const header = page.getByTestId("inbox-detail-header");
+  await expect(header.getByRole("heading", { level: 1 })).toHaveText(
+    zh ? `會議工作：${displayTitle}` : `Meeting work order: ${displayTitle}`,
+  );
+  await expect(header.locator("p")).toHaveText(states[state] ?? (zh ? "狀態無法取得" : "Status unavailable"));
+  await expect(header).not.toContainText(/research_note|persona-|需要角色|Required role|single/);
+}
+
 test.describe("Meeting action follow-through normal routes", () => {
   test.skip(targetsExternalE2eEnvironment(), "Contained contract fixtures require loopback");
   for (const locale of ["en-US", "zh-TW"]) {
@@ -136,8 +154,14 @@ test.describe("Meeting action follow-through normal routes", () => {
         expect(patches).toBe(0);
 
         // View-only principal as declared by the source, on the original detail URL.
+        await page.goto(detailPath);
+        await assertWorkHeader(page, locale, "Confirm licensed observations", "open");
+        await expect(page.getByTestId("inbox-meeting-action-form")).toBeVisible();
+        await noHorizontalOverflow(page);
+        await capture(page, info, "detail-human-actionable");
         canRespond = false;
         await page.goto(detailPath);
+        await assertWorkHeader(page, locale, "Confirm licensed observations", "open");
         await expect(page.getByTestId("inbox-meeting-action-view-only")).toBeVisible();
         await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         await expect(page.getByTestId("inbox-meeting-action-evidence").getByRole("link")).toHaveAttribute("href", evidenceHref);
@@ -150,6 +174,7 @@ test.describe("Meeting action follow-through normal routes", () => {
         await page.reload();
         await expect(page.getByTestId("inbox-meeting-action-ticket-id")).toHaveText(ticketId);
         await expect(page.getByTestId("inbox-meeting-action-notes")).toContainText("Vendor permits paper research.");
+        await assertWorkHeader(page, locale, "Confirm licensed observations", "submitted");
         expect(reads[`/api/v1/research/tickets/${ticketId}`]).toBeGreaterThan(0);
         await capture(page, info, "detail-readback");
 
@@ -227,6 +252,9 @@ test.describe("Meeting action readability from hosted shapes", () => {
         expect((await canonicalRead).status()).toBe(principal === "operator" ? 200 : 404);
         if (principal === "operator") {
           const inbox = page.getByTestId("inbox-meeting-action-card");
+          await assertWorkHeader(page, locale, hostedShape.ticket.title, hostedShape.ticket.action_state);
+          await page.getByTestId("inbox-action-source-details").locator("summary").click();
+          await expect(page.getByTestId("inbox-action-source-details")).toContainText(hostedShape.ticket.assignee);
           await expect(inbox.getByTestId("meeting-action-owner")).toHaveText(owner);
           await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeVisible();
           await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response", exact: true })).toHaveCount(0);
@@ -236,6 +264,9 @@ test.describe("Meeting action readability from hosted shapes", () => {
           await expect(page.getByRole("heading", { name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
           await expect(page.getByTestId("inbox-meeting-action-card")).toHaveCount(0);
           await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+          await expect(page.getByTestId("inbox-detail-header")).toHaveCount(0);
+          await expect(page.getByTestId("inbox-action-source-details")).toHaveCount(0);
+          await expect(page.locator("main")).not.toContainText(hostedShape.ticket.assignee);
         }
         await noHorizontalOverflow(page);
         await capture(page, info, "readable-inbox");
@@ -331,6 +362,7 @@ test.describe("@approval-hosted meeting action readability", () => {
           // alone must never turn the operator's read into a personal request.
           const ownerKind = ticket.assignee_kind ?? ticket.owner_kind ?? ticket.meeting_action?.assignee_kind;
           const state = ticket.action_state ?? ticket.state ?? ticket.status;
+          await assertWorkHeader(page, locale, ticket.title || ticket.deliverable, state);
           if (ownerKind === "persona" && state !== "waiting_for_input") {
             const inbox = page.getByTestId("inbox-meeting-action-card");
             await expect(inbox.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order", exact: true })).toBeVisible();
@@ -338,7 +370,12 @@ test.describe("@approval-hosted meeting action readability", () => {
             await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
             await expect(inbox.getByTestId("meeting-action-next")).not.toBeEmpty();
           }
-        } else await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+        } else {
+          await expect(page.getByRole("heading", { level: 1, name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
+          await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+          await expect(page.getByTestId("inbox-action-source-details")).toHaveCount(0);
+          await expect(page.locator("main")).not.toContainText(ownerId);
+        }
         await noHorizontalOverflow(page);
         expect(writes).toBe(0);
         expect(await pair()).toEqual(before);
