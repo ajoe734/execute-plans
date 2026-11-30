@@ -31,6 +31,7 @@ function ticket(submitted = false) {
 function inbox(canRespond: boolean) {
   return {
     ...ticket(), id: inboxId, item_id: ticketId, inbox_id: inboxId, kind: "meeting_action", inbox_type: "meeting",
+    assignee: "operator", assignee_kind: "human",
     source_type: "meeting_action", source_id: ticketId, meeting_id: meetingId,
     human_requirement: "Only the license holder can confirm scope.", reason: "Attach signed vendor terms",
     requested_material: "Licensed observations", response_action: "submit", can_respond: canRespond,
@@ -157,6 +158,8 @@ test.describe("Meeting action follow-through normal routes", () => {
         await page.goto(detailPath);
         await assertWorkHeader(page, locale, "Confirm licensed observations", "open");
         await expect(page.getByTestId("inbox-meeting-action-form")).toBeVisible();
+        await expect(page.getByTestId("meeting-action-owner")).toHaveText("Operator");
+        await expect(page.getByTestId("inbox-meeting-action-card")).toContainText(locale === "zh-TW" ? "人類執行" : "Human execution");
         await noHorizontalOverflow(page);
         await capture(page, info, "detail-human-actionable");
         canRespond = false;

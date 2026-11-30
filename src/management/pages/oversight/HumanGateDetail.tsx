@@ -466,13 +466,13 @@ export const HumanGateDetailPage = () => {
           <pre className="mt-2 whitespace-pre-wrap font-mono">{JSON.stringify({
             id: item.id,
             title: item.title,
-            // Apply the same identity boundary as the shared action row. The
-            // generic gate summary/required role can contain a raw Persona id.
+            // Keep source work identity, not the generic gate role/decision
+            // defaults synthesized for Inbox. Match the shared identity boundary.
             ...(meetingDetail?.anonymised_labels_revealed !== false ? {
               summary: item.summary,
-              required_role: item.requiredRole,
+              owner: work?.assignee || work?.owner,
+              required_actor: work?.requiredActor,
             } : {}),
-            decision_type: item.decisionType,
           }, null, 2)}</pre>
         </details>
       ) : <Card className="p-4">

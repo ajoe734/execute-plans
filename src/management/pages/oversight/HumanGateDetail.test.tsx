@@ -166,6 +166,7 @@ describe("HumanGateDetailPage", () => {
       ));
       expect(screen.getByTestId("inbox-action-source-details")).toHaveTextContent("research_note");
       expect(screen.getByTestId("inbox-action-source-details")).toHaveTextContent(ticket.assignee);
+      expect(screen.getByTestId("inbox-action-source-details")).not.toHaveTextContent(/required_role|decision_type/);
       expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response" })).toBeNull();
       expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
