@@ -174,17 +174,18 @@ export function formatMeetingActor(
   // A round label is already scoped to this response. Never join a hidden id
   // against participants/label_reveal to reconstruct an unrevealed identity.
   const scopedRole = speakers.get(label);
+  if (!actor.id && !label && !actor.role && !actor.kind) return t("meetingsCenter.detail.followThrough.ownerMissing");
   if (!revealed && actor.kind !== "human") {
-    if (scopedRole) return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
+    if (scopedRole && scopedRole !== "participant") return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
     return label && /^#[\d]+$/.test(label)
       ? label
       : t("meetingsCenter.detail.followThrough.anonymousParticipant");
   }
   if (label && label !== actor.id && !RAW_ID_PATTERN.test(label) &&
       !/^(?:role:|#\?)/.test(label)) {
-    if (scopedRole) return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
-    return label;
+    if (!scopedRole) return label;
   }
+  if (actor.id === "human" || actor.id === "operator") return t("meetingsCenter.detail.followThrough.humanOwner");
   if (label && label === actor.id && !actor.kind && !RAW_ID_PATTERN.test(label) && !/^role:|^#\?/.test(label)) return label;
   const participant = actor.id
     ? meeting?.participants?.find((p) => p.persona_id === actor.id)
@@ -193,12 +194,23 @@ export function formatMeetingActor(
     return participant.persona_display_name.trim();
   }
   const roundLabel = actor.id
-    ? Object.entries(meeting?.label_reveal ?? {}).find(([, id]) => id === actor.id)?.[0]
+    ? Object.entries(meeting?.label_reveal ?? {}).find(([, id]) => id === actor.id)?.[0] ||
+      meeting?.rounds?.flatMap((round) => round.positions).find((position) =>
+        position.persona_id === actor.id || position.revealed_persona_id === actor.id)?.label
     : undefined;
   const role = actor.role || participant?.role || speakers.get(roundLabel || label) ||
     (actor.id && actor.id === meeting?.chair_persona_id ? "chair" : undefined) ||
     /^role:([^|]+)/.exec(label)?.[1];
-  if (role) return formatMeetingSpeakerLabel(roundLabel || label, role, speakers, t);
+  if (role) {
+    const peers = meeting?.participants?.filter((p) => p.role === role) ?? [];
+    const index = peers.findIndex((p) => p.persona_id === actor.id);
+    if (!roundLabel && peers.length > 1 && index >= 0) {
+      return t("meetingsCenter.detail.speakerNumber", {
+        role: formatMeetingSpeakerLabel("", role, new Map(), t), number: index + 1,
+      });
+    }
+    return formatMeetingSpeakerLabel(roundLabel || label, role, speakers, t);
+  }
   if (actor.kind === "human" || actor.id === "human" || actor.id === "operator") {
     return t("meetingsCenter.detail.followThrough.humanOwner");
   }
@@ -208,7 +220,9 @@ export function formatMeetingActor(
 /** Translate enum tokens only; authored prose is never treated as an enum. */
 export function formatMeetingDeliverable(value: string | null | undefined, t: TFunction): string {
   if (!value) return t("meetingsCenter.detail.followThrough.notRecorded");
-  return t(`meetingsCenter.detail.followThrough.deliverables.${value}`, { defaultValue: value });
+  return t(`mgmt.evidence.code.${value}`, {
+    defaultValue: t(`meetingsCenter.detail.followThrough.deliverables.${value}`, { defaultValue: value }),
+  });
 }
 
 export function formatMeetingActionWhen(
@@ -228,6 +242,7 @@ export function formatMeetingActionWhen(
     return t("meetingsCenter.detail.followThrough.relativeReview", {
       type,
       actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
+      scope: value.slice(`Next ${relative[1]} `.length, value.lastIndexOf(" review for ")),
     });
   }
   return value;

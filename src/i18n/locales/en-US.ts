@@ -468,8 +468,8 @@ export default {
         personaParticipant: "Persona participant",
         humanOwner: "Human owner",
         ownerKind: { persona: "Persona execution", human: "Human execution" },
-        deliverables: { research_note: "Research note", research_artifact: "Research artifact" },
-        relativeReview: "At {{actor}}’s next {{type}} (date not specified)",
+        deliverables: { research_artifact: "Research artifact" },
+        relativeReview: "At {{actor}}’s next {{type}} ({{scope}}; date not specified)",
         capabilityReasons: {
           owner_access_and_daily_workflow_verified: "Access and daily execution workflow verified",
           persona_not_enrolled_for_daily_execution: "Not enrolled in daily execution, so can only advise",
@@ -479,6 +479,7 @@ export default {
         capabilitiesTitle: "What each participant can and cannot do",
         capabilitiesNone: "No limits recorded",
         capabilityStatus: {
+          unknown: "Unrecognized capability status; see technical details",
           allowed: "Can execute assigned research in the daily cycle (deliverables: {{deliverables}}); cannot change trading state in a meeting",
           allowedDefault: "Can execute assigned research in the daily cycle; cannot change trading state in a meeting",
           advisory_only: "Advisory only — cannot be assigned post-meeting execution",
@@ -491,6 +492,7 @@ export default {
           denied: "Capability lookup denied — assignment eligibility could not be verified",
           cannotAssign: "Cannot receive post-meeting tasks",
         },
+        taskTitle: "Meeting work order",
         inboxTitle: "Meeting task needs your response",
         missingInput: "What is needed",
         resumes: "Resumes with",

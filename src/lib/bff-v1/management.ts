@@ -3753,7 +3753,7 @@ const adaptInboxMeetingAction = (
     meetingId,
     title: asOptionalString(src.title),
     owner: asOptionalString(src.owner),
-    ownerDisplayName: asOptionalString(src.owner_display_name ?? src.assignee_label ?? src.owner_label),
+    ownerDisplayName: asOptionalString(src.owner_display_name ?? src.assignee_display_name ?? src.assignee_label ?? src.owner_label),
     ownerRole: asOptionalString(src.owner_role),
     assignee: asOptionalString(src.assignee ?? src.owner),
     assigneeKind: asOptionalString(src.assignee_kind ?? nested.assignee_kind),

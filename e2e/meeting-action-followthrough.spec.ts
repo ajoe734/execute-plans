@@ -1,7 +1,10 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
+const hostedShape = JSON.parse(readFileSync(new URL("../docs/deployment/evidence/FE-MEETING-ACTION-READABILITY-20261130/w48-redacted.json", import.meta.url), "utf8"));
 import { expect, test, type Page, type Route, type TestInfo } from "@playwright/test";
-import { installContainedLoopbackAuth, installContainedLoopbackAuthAuthority, targetsExternalE2eEnvironment } from "./helpers/auth";
+import { installContainedLoopbackAuth, installContainedLoopbackAuthAuthority, installHostedDevLogin, targetsExternalE2eEnvironment } from "./helpers/auth";
+
+if (process.env.MEETING_ACTION_HOSTED === "1") test.use({ trace: "off", screenshot: "off", video: "off" });
 
 // Contract-boundary fixtures on the original product routes. No backend writes or hosted proof.
 const meetingId = "mtg-followthrough";
@@ -160,6 +163,174 @@ test.describe("Meeting action follow-through normal routes", () => {
         const resultPath = root ? path.join(root, `${locale}-${width}.json`) : info.outputPath("outcome.json");
         writeFileSync(resultPath, `${JSON.stringify(result, null, 2)}\n`);
         await info.attach("outcome", { path: resultPath, contentType: "application/json" });
+      });
+    }
+  }
+});
+
+// Source-derived W48 shapes, including the separate unrelated-viewer projection.
+// Runs on the normal routes and production adapters; no per-row request is added.
+test.describe("Meeting action readability from hosted shapes", () => {
+  test.skip(targetsExternalE2eEnvironment(), "Redacted response fixtures require loopback");
+  for (const locale of ["en-US", "zh-TW"]) for (const width of [1440, 390]) {
+    for (const principal of ["operator", "viewer"] as const) {
+      test(`${principal}-${locale}-${width}`, async ({ page }, info) => {
+        const roles = [principal];
+        await page.setViewportSize({ width, height: 1000 });
+        await page.addInitScript((language) => localStorage.setItem("pantheon.locale", language), locale);
+        await installContainedLoopbackAuth(page, { roles });
+        let businessWrites = 0;
+        const reads: string[] = [];
+        const fixture = hostedShape[principal];
+        const mid = fixture.meeting_id, tid = hostedShape.ticket.ticket_id;
+        await page.route("**/*", async (route) => {
+          const p = new URL(route.request().url()).pathname;
+          if (!p.startsWith("/bff/") && !p.startsWith("/api/")) return route.fallback();
+          if (route.request().method() === "OPTIONS") return json(route, {});
+          if (route.request().method() !== "GET") { businessWrites++; return json(route, {}, 403); }
+          reads.push(p);
+          if (p === `/bff/management/meetings/${mid}`) return json(route, { status: "ok", data: fixture });
+          if (p === `/bff/management/meetings/${hostedShape.historical.meeting_id}`) return json(route, { status: "ok", data: hostedShape.historical });
+          if (p === `/api/v1/research/tickets/${tid}`) return principal === "operator"
+            ? json(route, { status: "ok", data: hostedShape.ticket }) : json(route, { error: { code: "RESOURCE_NOT_FOUND" } }, 404);
+          if (p.startsWith("/bff/management/human-inbox/")) return json(route, { error: { code: "RESOURCE_NOT_FOUND" } }, 404);
+          if (p === "/bff/events/stream") return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" });
+          return json(route, { data: { items: [] }, items: [] });
+        });
+        await installContainedLoopbackAuthAuthority(page, { roles });
+        await page.goto(`/management/meetings/${mid}`);
+        const action = page.getByTestId(`meeting-action-${tid}`);
+        const owner = principal === "operator" ? locale === "zh-TW" ? "主席" : "Chair"
+          : locale === "zh-TW" ? "匿名參與者" : "Anonymous participant";
+        await expect(action.getByTestId("meeting-action-owner")).toHaveText(owner);
+        await expect(action.getByTestId("meeting-action-next")).toContainText(owner);
+        await expect(action.getByTestId("meeting-action-result")).toHaveText(locale === "zh-TW" ? "尚未執行" : "Not executed yet");
+        await expect(action.getByTestId("meeting-action-criterion").locator("li")).toHaveCount(7);
+        await expect(action.getByTestId("meeting-action-criterion")).toContainText("without imputation");
+        const capability = page.getByTestId("meeting-capabilities");
+        await expect(capability).toContainText(locale === "zh-TW" ? "只能提供建議" : "can only advise");
+        await expect(capability).toContainText(locale === "zh-TW" ? "研究筆記" : "Research note");
+        // Audit originals remain available, but never recover a viewer's hidden identity.
+        await action.getByTestId("meeting-action-technical").locator("summary").click();
+        if (principal === "viewer") {
+          await expect(action).not.toContainText("persona-redacted-chair");
+          await expect(capability).not.toContainText("persona-redacted-chair");
+        }
+        await noHorizontalOverflow(page);
+        await capture(page, info, "readable-meeting");
+        const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
+        await expect(action.getByRole("link")).toHaveAttribute("href", href);
+        await action.getByRole("link").click();
+        if (principal === "operator") {
+          const inbox = page.getByTestId("inbox-meeting-action-card");
+          await expect(inbox.getByTestId("meeting-action-owner")).toHaveText(owner);
+          await expect(inbox.getByTestId("inbox-meeting-action-criterion")).toContainText(hostedShape.ticket.acceptance_criterion);
+          await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+        } else {
+          await expect(page.getByTestId("inbox-meeting-action-card")).toHaveCount(0);
+          await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+        }
+        await noHorizontalOverflow(page);
+        await capture(page, info, "readable-inbox");
+        await page.goto(`/management/meetings/${hostedShape.historical.meeting_id}`);
+        await expect(page.getByTestId("meeting-adopted-actions-empty")).toBeVisible();
+        await expect(page.getByTestId("meeting-detail-rounds")).toContainText("Existing recorded discussion");
+        expect(businessWrites).toBe(0);
+        // No persona lookup or participant enumeration to fabricate display names.
+        expect(reads.filter((p) => p.includes("/personas/") || p.includes("/persona-fleet"))).toEqual([]);
+        await noHorizontalOverflow(page);
+      });
+    }
+  }
+});
+
+// Opt-in, same Playwright runner, read-only hosted check. No source screenshots,
+// trace or video; credentials stay in runtime memory. See task evidence README.
+test.describe("@approval-hosted meeting action readability", () => {
+  test.skip(!targetsExternalE2eEnvironment() || process.env.MEETING_ACTION_HOSTED !== "1", "Explicit hosted credentials and exact pair required");
+  for (const locale of ["zh-TW", "en-US"]) for (const width of [1440, 390]) {
+    for (const principal of ["OPERATOR_A", "VIEWER"]) {
+      test(`${principal}-${locale}-${width}`, async ({ page, request }, info) => {
+        const bff = "https://api.dev.mvl-cap.tw";
+        const fe = "https://app.dev.mvl-cap.tw";
+        expect(process.env.PANTHEON_FE_BASE_URL).toBe(fe);
+        const required = (key: string) => { const value = process.env[key]; if (!value) throw new Error(`Missing ${key}`); return value; };
+        const expectedFe = required("MEETING_ACTION_EXPECTED_FE");
+        const expectedBff = required("MEETING_ACTION_EXPECTED_BFF");
+        const mid = required("MEETING_ACTION_MEETING_ID"), tid = required("MEETING_ACTION_TICKET_ID");
+        const ownerId = required("MEETING_ACTION_OWNER_ID");
+        const pair = async () => {
+          const manifest = await (await request.get(fe + "/deployment.json")).json();
+          const version = await (await request.get(bff + "/bff/version")).json();
+          expect(manifest.frontendSha).toBe(expectedFe);
+          expect(manifest.bffCommit).toBe(expectedBff);
+          expect(version.source_commit_sha).toBe(expectedBff);
+          return { fe: manifest.frontendSha, bff: version.source_commit_sha };
+        };
+        const before = await pair();
+        let writes = 0;
+        await page.context().route("**/*", async (route) => {
+          const req = route.request(), u = new URL(req.url());
+          if (["GET", "HEAD", "OPTIONS"].includes(req.method()) ||
+            (u.origin === bff && ["/bff/auth/dev-login", "/bff/auth/refresh", "/bff/logout"].includes(u.pathname))) return route.continue();
+          writes++;
+          return route.abort("blockedbyclient");
+        });
+        await page.setViewportSize({ width, height: 1000 });
+        await page.addInitScript((language) => localStorage.setItem("pantheon.locale", language), locale);
+        await installHostedDevLogin(page, {
+          clientId: required(`PANTHEON_BFF_DEV_LOGIN_${principal}_CLIENT_ID`),
+          clientSecret: required(`PANTHEON_BFF_DEV_LOGIN_${principal}_CLIENT_SECRET`),
+          tenantId: required("MEETING_ACTION_TENANT_ID"),
+        });
+        const meRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/me" && r.status() === 200);
+        const meetingRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/bff/management/meetings/${mid}` && r.status() === 200);
+        // Immediately attach handlers so a failed navigation cannot leave a rejected promise.
+        meRead.catch(() => {}); meetingRead.catch(() => {});
+        await page.goto(`${fe}/management/meetings/${encodeURIComponent(mid)}`);
+        const identityResponse = await meRead;
+        const identityEnvelope = await identityResponse.json();
+        const me = identityEnvelope.data ?? identityEnvelope;
+        expect(me.tenant_id ?? me.tenant?.id ?? me.user?.tenant_id).toBe(process.env.MEETING_ACTION_TENANT_ID);
+        expect(me.roles).toContain(principal === "VIEWER" ? "viewer" : "operator");
+        if (principal === "VIEWER") expect(me.roles).not.toContain("operator");
+        const meetingEnvelope = await (await meetingRead).json();
+        const source = meetingEnvelope.data ?? meetingEnvelope;
+        const sourceAction = source.adopted_actions.find((a: Record<string, unknown>) => (a.ticket_id ?? a.action_id) === tid);
+        expect(Boolean(sourceAction)).toBe(true);
+        const action = page.getByTestId(`meeting-action-${tid}`);
+        await expect(action.getByTestId("meeting-action-owner")).not.toBeEmpty();
+        await expect(action.getByTestId("meeting-action-owner")).not.toContainText("persona-");
+        if (sourceAction.acceptance_criterion) await expect(action.getByTestId("meeting-action-criterion").locator("details p")).toHaveText(sourceAction.acceptance_criterion);
+        await action.getByTestId("meeting-action-technical").locator("summary").click();
+        if (principal === "VIEWER") {
+          await expect(action).not.toContainText(ownerId);
+          await expect(page.getByTestId("meeting-capabilities")).not.toContainText(ownerId);
+        }
+        await noHorizontalOverflow(page);
+        const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
+        await expect(action.getByRole("link")).toHaveAttribute("href", href);
+        const ticketRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/research/tickets/${tid}`);
+        ticketRead.catch(() => {});
+        await action.getByRole("link").click();
+        const ticketResponse = await ticketRead;
+        expect(ticketResponse.status()).toBe(principal === "VIEWER" ? 404 : 200);
+        if (principal !== "VIEWER") {
+          const envelope = await ticketResponse.json(), ticket = envelope.data ?? envelope;
+          await expect(page.getByTestId("inbox-meeting-action-ticket-id")).toHaveText(tid);
+          if (ticket.acceptance_criterion) await expect(page.getByTestId("inbox-meeting-action-criterion").locator("details p")).toHaveText(ticket.acceptance_criterion);
+        } else await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+        await noHorizontalOverflow(page);
+        expect(writes).toBe(0);
+        expect(await pair()).toEqual(before);
+        await info.attach("hosted-readonly-result", { contentType: "application/json", body: JSON.stringify({
+          principal, locale, width, pair: before, ticketHttp: ticketResponse.status(),
+          sourceState: sourceAction.action_state ?? sourceAction.state, businessWrites: writes,
+          criteria: "matches full owner source", horizontalOverflow: false,
+        }) });
+        const authorization = identityResponse.request().headers().authorization;
+        const logout = await request.post(bff + "/bff/logout", { headers: authorization ? { authorization } : {}, data: {} });
+        expect(logout.status()).toBe(200);
       });
     }
   }

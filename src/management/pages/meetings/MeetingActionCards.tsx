@@ -174,12 +174,6 @@ export function MeetingActionRow({
           <dt className="text-muted-foreground">{t(`${FT}.deliverable`)}</dt>
           <dd data-testid={inbox ? "inbox-meeting-action-deliverable" : undefined} className="break-words">{formatMeetingDeliverable(action.deliverable, t)}</dd>
         </div>
-        {action.acceptance_criterion ? (
-          <div className="sm:col-span-2">
-            <dt className="text-muted-foreground">{t(`${FT}.criterion`)}</dt>
-            <dd data-testid={inbox ? "inbox-meeting-action-criterion" : undefined} className="mt-1"><ActionCriterion value={action.acceptance_criterion} /></dd>
-          </div>
-        ) : null}
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.due`)}</dt>
           <dd>
@@ -219,6 +213,18 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
+      {action.required_actor && action.state !== "accepted" ? (
+        <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
+          {t(`${FT}.nextStep`, { actor: next })}
+          {action.missing_input ? ` — ${action.missing_input}` : ""}
+        </p>
+      ) : null}
+      {action.acceptance_criterion ? (
+        <div data-testid={inbox ? "inbox-meeting-action-criterion" : undefined} className="space-y-1">
+          <h3 className="text-xs text-muted-foreground">{t(`${FT}.criterion`)}</h3>
+          <ActionCriterion value={action.acceptance_criterion} />
+        </div>
+      ) : null}
       {action.dispatch_error ? (
         <p
           className="text-xs text-status-warning"
@@ -263,12 +269,6 @@ export function MeetingActionRow({
           {t(`${FT}.evidenceUnavailable`)}
         </p>
       ) : null}
-      {action.required_actor && action.state !== "accepted" ? (
-        <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
-          {t(`${FT}.nextStep`, { actor: next })}
-          {action.missing_input ? ` — ${action.missing_input}` : ""}
-        </p>
-      ) : null}
       <div className="text-[11px] text-muted-foreground">
         {hasRealTicket && action.ticket_href ? (
           <Link to={action.ticket_href} className="text-primary underline-offset-4 hover:underline">
@@ -278,7 +278,7 @@ export function MeetingActionRow({
         <details className="mt-2" data-testid="meeting-action-technical">
           <summary className="cursor-pointer">{t(`${FT}.technicalDetails`)}</summary>
           <dl className="mt-1 space-y-1 break-all font-mono">
-            {Object.entries({ action_id: action.action_id, ticket_id: action.ticket_id, owner_kind: action.owner_kind,
+            {Object.entries({ action_id: action.action_id, source_action_id: action.source_action_id, source_state: action.source_state, ticket_id: action.ticket_id, owner_kind: action.owner_kind,
               owner_id: action.owner_id, owner_label: action.owner_label, required_actor: action.required_actor,
               state: action.state, deliverable: action.deliverable, title: action.title, due_at: action.due_at,
               next_review: action.next_review, revision: action.revision }).filter(([, value]) => value != null).map(([key, value]) =>
@@ -453,6 +453,9 @@ export function ParticipantCapabilities({
       const reason = c.reason?.trim() ? t(`${FT}.capabilityReasons.${c.reason}`, { defaultValue: c.reason }) : "";
       parts.push(reason ? `${base} (${reason})` : base);
     }
+    if (status && !KNOWN_CAPABILITY_STATUSES.has(status) && c.can_receive_persona_action !== false) {
+      parts.push(t(`${FT}.capabilityStatus.unknown`));
+    }
     if (c.limits.length > 0) {
       parts.push(...c.limits.map((value) => t(`${FT}.capabilityReasons.${value}`, { defaultValue: value })));
     }
@@ -616,10 +619,10 @@ export function MeetingActionResponseCard({
     : null;
 
   return (
-    <Card className="space-y-3 p-4" data-testid="inbox-meeting-action-card">
+    <Card className="min-w-0 [overflow-wrap:anywhere] space-y-3 p-4" data-testid="inbox-meeting-action-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          {t(`${FT}.inboxTitle`)}
+          {t(`${FT}.${["submit", "provide_input"].includes(transition) ? "inboxTitle" : "taskTitle"}`)}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
           {work.overdue ? (
@@ -711,7 +714,7 @@ export function MeetingActionResponseCard({
           </div>
           {continuedTicket.required_actor ? (
             <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
-              {t(`${FT}.nextStep`, { actor: formatMeetingActor({ id: continuedTicket.required_actor, label: continuedTicket.required_actor_label || continuedTicket.required_actor }, meeting, t) })}
+              {t(`${FT}.nextStep`, { actor: formatMeetingActor({ id: continuedTicket.required_actor, label: continuedTicket.required_actor_label || (continuedTicket.required_actor === continuedTicket.owner_id ? continuedTicket.owner_label : continuedTicket.required_actor) }, meeting, t) })}
             </p>
           ) : null}
           {continuedTicket.evidence_notes && continuedTicket.evidence_notes.length > 0 ? (

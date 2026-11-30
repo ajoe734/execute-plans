@@ -461,8 +461,8 @@ export default {
         personaParticipant: "Persona 參與者",
         humanOwner: "人類負責人",
         ownerKind: { persona: "Persona 執行", human: "人類執行" },
-        deliverables: { research_note: "研究筆記", research_artifact: "研究產物" },
-        relativeReview: "於 {{actor}} 的下一次{{type}}檢視（尚未指定日期）",
+        deliverables: { research_artifact: "研究產物" },
+        relativeReview: "於 {{actor}} 的下一次{{type}}檢視（{{scope}}；尚未指定日期）",
         capabilityReasons: {
           owner_access_and_daily_workflow_verified: "已確認存取權限與日常執行流程",
           persona_not_enrolled_for_daily_execution: "未加入日常執行流程，因此只能提供建議",
@@ -472,6 +472,7 @@ export default {
         capabilitiesTitle: "各參與者能做與不能做的事",
         capabilitiesNone: "未記錄限制",
         capabilityStatus: {
+          unknown: "尚無可辨識的能力狀態，請查看技術明細",
           allowed: "可於日常週期執行指派研究（可交付：{{deliverables}}）；會議中不可直接變更交易狀態",
           allowedDefault: "可於日常週期執行指派研究；會議中不可直接變更交易狀態",
           advisory_only: "僅供諮詢建議 — 不可指派會後執行工作",
@@ -484,6 +485,7 @@ export default {
           denied: "能力查詢被拒 — 無法驗證是否可指派",
           cannotAssign: "不可接手會後工作",
         },
+        taskTitle: "會議工作",
         inboxTitle: "會議工作需要您回覆",
         missingInput: "所需內容",
         resumes: "回覆後由誰接續",

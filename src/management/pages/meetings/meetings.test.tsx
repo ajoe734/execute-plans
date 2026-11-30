@@ -2095,7 +2095,7 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
     expect(adoptedSection).toHaveTextContent("Confirm exchange fee schedule update");
     expect(adoptedSection).toHaveTextContent("Requires operator sign-off on exchange fee schedule.");
     const humanActionRow = within(adoptedSection).getByTestId("meeting-action-tkt-adopt-human");
-    expect(within(humanActionRow).getByTestId("meeting-action-owner")).toHaveTextContent("operator");
+    expect(within(humanActionRow).getByTestId("meeting-action-owner")).toHaveTextContent("Human owner");
     expect(
       within(humanActionRow).getByTestId("meeting-action-live-status"),
     ).toHaveTextContent("Submitted, not yet accepted");
