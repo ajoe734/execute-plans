@@ -1,0 +1,100 @@
+{
+  "task_id": "FE-PERSONA-RETIRE-CONFIRM-TOKEN-20261130",
+  "owner": "Codex",
+  "assigned_independent_reviewer": "Claude2",
+  "evidence_kind": "local_validation_not_hosted_acceptance",
+  "problem_register_class": "RC2 persona-loop",
+  "source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de",
+  "anchor_commit": "11815f0e2",
+  "change": {
+    "file": "src/management/pages/PersonaDetail.tsx",
+    "behavior": "Retire passes canonicalCommand RetirePaperPersonaCase / Persona / current p.id to the existing HighRiskConfirm. Its issued token reaches runPersonaAction(retire) and X-Confirm-Token on POST /bff/v1/commands.",
+    "preserved": ["Retire title and description", "high-risk memo policy", "existing actionId persona.retire", "existing command envelope PersonaAction with action retire", "all existing test assertions"],
+    "unchanged_layers": ["backend", "src/lib/v3/highRiskActions.ts", "HighRiskConfirm implementation", "other Persona actions"]
+  },
+  "contract": {
+    "reference_repository": "ajoe734/pantheon",
+    "reference_commit": "9e9b0154111f7b8c3f940368d6e0e4decc6002fb",
+    "reference_files": [
+      "services/control-plane/bff/BFF_API_CONTRACT.md: Retire a paper Persona case or a never-provisioned Persona",
+      "services/control-plane/bff/command_adapters/contracts.py: PersonaAction retire alias to RetirePaperPersonaCase",
+      "services/control-plane/bff/command_adapters/preconditions.py: require_final_command_confirm_token",
+      "services/control-plane/bff/tests/test_persona_case_retire_command.py: _issue_token and test_verbs_are_admitted_as_canonical_command"
+    ],
+    "token_request": {"method": "POST", "path": "/bff/confirm-tokens", "command": "RetirePaperPersonaCase", "target": {"type": "Persona", "id": "current Persona ID"}},
+    "submission": {"method": "POST", "path": "/bff/v1/commands", "command": "PersonaAction", "action": "retire", "target": {"type": "Persona", "id": "same Persona ID"}, "headers": ["X-Confirm-Token: issued token", "Idempotency-Key"], "audit_context": {"reason": "operator memo"}},
+    "acceptance_basis": "Frontend intercepted live transport plus read-only inspection of the BFF contract and existing BFF acceptance tests. No hosted token issuance or Persona mutation was performed by this worker."
+  },
+  "high_risk_confirm_inventory": [
+    {
+      "callsite": "PersonaDetail suspend dialog",
+      "actionId": "persona.suspend",
+      "requests_token": true,
+      "effective_token_command": "persona.suspend",
+      "effective_token_entity_type": "persona",
+      "submitted_command": "PersonaAction / suspend / Persona",
+      "bff_accepts_command_bound_token": false,
+      "assessment": "The dotted token command differs from PersonaAction. BFF binding comparison normalizes punctuation/case but does not map personasuspend to personaaction. PersonaAction currently requires no token, and its suspend verb has no canonical alias; PersonaCommandAdapter rejects unsupported generic PersonaAction execution. Therefore token issuance is possible, but there is no verified executable suspend flow or accepted command-bound token. This is a residual finding, not a claim of a reproduced 428.",
+      "changed_here": false
+    },
+    {
+      "callsite": "PersonaDetail retire dialog",
+      "actionId": "persona.retire",
+      "requests_token": true,
+      "effective_token_command": "RetirePaperPersonaCase",
+      "effective_token_entity_type": "Persona",
+      "submitted_command": "PersonaAction / retire / Persona, canonicalized by BFF to RetirePaperPersonaCase",
+      "bff_accepts_command_bound_token": true,
+      "assessment": "Canonical action, target type and target ID now match the BFF contract and its existing token admission test. Frontend transport regression checks both issuance and X-Confirm-Token submission. Hosted acceptance remains pending.",
+      "changed_here": true
+    }
+  ],
+  "inventory_scope": "Both direct HighRiskConfirm callsites in PersonaDetail.tsx; its imported detail/persona components contain no additional HighRiskConfirm instances on this page.",
+  "residual_findings": [
+    {"id": "persona-suspend-canonical-command-gap", "scope": "PersonaDetail suspend", "disposition": "Recorded only; separate governed action/contract task required. No change to suspend, restrict_tools, activate or any Persona registration."}
+  ],
+  "regression_coverage": [
+    "Opening retire requests exactly one token for RetirePaperPersonaCase on the current Persona; no token request before opening",
+    "Valid high-risk memo alone cannot submit; the server-issued phrase is required",
+    "Submission keeps PersonaAction/retire and carries the issued token in X-Confirm-Token, Idempotency-Key, and the operator memo in audit_context.reason",
+    "Token issuance failure shows its error and disables submission; no command is sent",
+    "An empty issued token keeps submission disabled even with the phrase and memo",
+    "All transport calls in the new tests are intercepted; synthetic Persona ps_retire_confirmation_test only"
+  ],
+  "local_validation": [
+    {"command": "timeout 120 npm run test -- src/management/pages/PersonaDetail.test.ts", "exit_code": 0, "result": "1 file, 56 tests passed", "tested_source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de"},
+    {"command": "timeout 120 npm run typecheck", "exit_code": 0, "result": "No TypeScript errors; product source identical to source_commit, later test-only isolation/query changes do not affect product types"},
+    {"command": "timeout 180 env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build", "exit_code": 0, "result": "Build passed in 1m24s; existing chunk-size warning only", "tested_source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de"}
+  ],
+  "full_test_suite": {"status": "passed", "command": "timeout 1200 npm run test", "exit_code": 0, "result": "297 files and 3850 tests passed in 621.75 seconds", "tested_source_commit": "25daa105075692e3a27b855f4ae79cd375fd06de"},
+  "incomplete_validation_batches": [
+    {"command": "timeout 600 npm run test", "exit_code": 124, "result": "Timed out after 296 of 297 files completed without assertion failures. persona-strategy-hosted-readonly.test.ts was still running. This batch is NOT counted as passed; rerunning the entire suite with a larger finite timeout."},
+    {"command": "timeout 1200 npm run test -- --maxWorkers=4", "exit_code": 1, "result": "CLI rejected duplicate maxWorkers options before running tests. Retried using the unchanged npm run test script and its original two-worker setting."}
+  ],
+  "runtime_budget": {
+    "recurring_jobs": 0,
+    "emitters": 0,
+    "persistent_writers_added": 0,
+    "request_budget": "One existing confirm-token request per dialog opening; one command only after operator confirmation. Existing in-dialog TTL UI interval is cleaned up when closed. No background server job or persistent writer is introduced."
+  },
+  "write_safety": {"backend_changes": false, "hosted_persona_writes": 0, "hosted_token_requests": 0, "development_or_ci_persona_writes": 0, "build_real_writes": false},
+  "hosted_acceptance": {
+    "status": "pending_coordinator_after_review_merge_and_deploy",
+    "coordinator_session": "d10d818c",
+    "principal": "admintest",
+    "worker_authorized_to_press": false,
+    "exact_allowed_persona_ids": [
+      "persona-strat-hosted-all12-h12-01a11-20261023-9aeb-src-e018ff6d0eb8",
+      "persona-strat-hosted-all12-h12-claude-20261027-4923-src-106b4057d07a",
+      "persona-strat-tw-official:tw_price_daily:TWSE:2330:e4b598d99f084c19-60f9c8a78715"
+    ],
+    "required_evidence": [
+      "Target commit merged into dev; integration gate and governed dev deployment successful; deployment.json and browser/BFF gate bind the deployed commit",
+      "Coordinator presses retire once per allowed Persona using the normal dialog; record command receipts executed with no 428",
+      "Read-only owner readback reports lifecycle_state retired for all three",
+      "Baseline and after readbacks show the three trading Personas and the two consult panel Personas unchanged; Risk Officer and Red Team must not be retired"
+    ],
+    "deployed_by_this_worker": false,
+    "result": "Not run; this manifest does not assert hosted acceptance or deployment."
+  }
+}
