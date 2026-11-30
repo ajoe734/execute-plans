@@ -1,0 +1,104 @@
+{
+  "task_id": "FE-RESEARCH-REASON-SEARCH-REFUSALS-20261130",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "delivery_repository": "ajoe734/execute-plans",
+  "branch": "task/FE-RESEARCH-REASON-SEARCH-REFUSALS-20261130",
+  "base_commit": "36e13adc2e7454017b07eb9b856c9a62d7d3a86e",
+  "presentation_anchor": "cdfb91c4a",
+  "status": "ready_for_independent_review",
+  "scope": {
+    "owned": "Frontend shared reason parsing, zh-TW/en-US explanations, completed zero-attempt card stop explanations and regression tests",
+    "unchanged": [
+      "BFF/backend",
+      "trial accounting",
+      "hosted data",
+      "problem register",
+      "request and job topology",
+      "deployment workflows",
+      "credentials"
+    ]
+  },
+  "functional_evidence": [
+    "The three new reason tokens live only in KNOWN_REASON_TOKENS. Sentences and coverage labels live only in research.demand.reasons in both locales. Research list, ResearchDetail, Alpha Factory and persona strategy pool all use demandReasonText.",
+    "Survivorship text names only false includes_delisted/includes_suspended flags and explains that no template was tried and no trial spent. It never reports a service failure or exposes the code.",
+    "Token, flag and parameter parsing ignores everything after the first semicolon, including English colons, JSON detail lists, ellipses, injected known tokens and a 2048-character truncation. Alpha reason/detail selection also ignores the diagnostic suffix.",
+    "Both prefixed failed refusals and bare completed memory/size stop reasons are explained. Size text includes 60 symbols, 485 days and a 5200 symbol-day cap; memory text exposes no byte counts.",
+    "Completed cards show the stop explanation in muted text only when their recorded/inferred per-run attempted count is zero. Completed cards with one attempt show no stop sentence; the older checksum-exclusion card retains its existing presentation.",
+    "ResearchDetail renders all nine rtask-20261125-014 hosted run shapes supplied in the brief. All six failed hosted cards have a specific plain reason without raw code or the generic service-failure sentence. Both zero-attempt completed cards show their recorded stop explanation without failure styling.",
+    "Additional ResearchDetail rows exercise a survivorship diagnostic suffix cut at 2048 characters, suspended-only missing coverage, new prefixed memory/size refusals and completed searches that already attempted a template.",
+    "Lists.test.tsx renders the full ResearchList with a real BFF envelope shape for rtask-20261125-014/rrun-20261130-042 and verifies the survivorship sentence in both the search row and demand section. Alpha Factory uses detailed reason parameters despite a short reason_code. Persona pool verifies the same shared sentence.",
+    "Unit tests cover full diagnostic lists containing all four detail keys, single false coverage flags, unreadable memory values and unknown future refusals. Unchanged ResearchList.test.tsx verifies generic and unknown raw-code fallback compatibility."
+  ],
+  "hosted_run_ids": [
+    "rrun-20261125-026",
+    "rrun-20261125-027",
+    "rrun-20261126-030",
+    "rrun-20261127-032",
+    "rrun-20261128-034",
+    "rrun-20261129-036",
+    "rrun-20261129-038",
+    "rrun-20261129-040",
+    "rrun-20261130-042"
+  ],
+  "fixture_source": "Task brief coordinator read-only observations, 2026-11-30; no worker hosted calls.",
+  "changed_existing_assertions": [],
+  "test_integrity": "No existing test or assertion was weakened, deleted or replaced. Existing four-run checks are preserved; new nine-run checks are additive. The previously absent, explicitly contracted researchPresentation.test.ts is added. ResearchList.test.tsx is run unchanged.",
+  "runtime_budget": "No new request, job, persistent writer or product hook. Changes are pure presentation over existing BFF fields. No VM/SSH access or operator key reads performed.",
+  "validation": [
+    {
+      "command": "timeout 240 npm ci --no-audit --no-fund",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 180 npm test -- src/management/pages/researchPresentation.test.ts src/management/pages/ResearchDetail.test.tsx src/management/pages/Lists.test.tsx src/management/pages/ResearchList.test.tsx src/management/pages/phase2/AlphaFactoryBoard.test.tsx src/management/components/persona/PersonaStrategyPoolPanel.test.tsx",
+      "exit_code": 0,
+      "files_passed": 6,
+      "passed": 86,
+      "failed": 0,
+      "duration_seconds": 15.49
+    },
+    {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 90 npx eslint src/management/pages/researchPresentation.ts src/management/pages/researchPresentation.test.ts src/management/pages/ResearchDetail.tsx src/management/pages/ResearchDetail.test.tsx src/management/pages/Lists.test.tsx src/management/pages/phase2/AlphaFactoryBoard.tsx src/management/pages/phase2/AlphaFactoryBoard.test.tsx src/management/components/persona/PersonaStrategyPoolPanel.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 120 env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "result": "Built in 1m 4s; existing large-chunk advisory. Generated dist excluded from commits."
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "previous_validation": [
+    {
+      "command": "timeout 120 npm run typecheck",
+      "exit_code": 2,
+      "result": "Duplicate i18n import in Lists.test.tsx found and removed; subsequent typecheck passed."
+    }
+  ],
+  "validation_notes": "React act/router future warnings in existing suites are non-failing; new tests unmount before restoring locale.",
+  "hosted_acceptance": {
+    "status": "pending coordinator after frontend release; not executed by worker",
+    "command": "PANTHEON_FE_BASE_URL=https://app.dev.mvl-cap.tw PANTHEON_BFF_BASE_URL=https://api.dev.mvl-cap.tw node scripts/accept-management-hosted-production.mjs --readability-only true --routes /management/experiments/rtask-20261125-014 --out-dir /tmp/fe-research-reason-search-refusals-20261130",
+    "authentication": "Coordinator supplies the existing read-only viewer token through BFF_AUTH_TOKEN; no token recorded here.",
+    "expected": {
+      "failedResearchRunsWithoutReason": 0,
+      "enum_code_absent": [
+        "template_search_unavailable",
+        "survivorship_unattested",
+        "includes_delisted",
+        "includes_suspended",
+        "market_evaluation_over_memory",
+        "market_evaluation_over_limit"
+      ]
+    },
+    "release_claim": "No dev deployment or hosted success claimed. Only functional evidence recorded per task brief."
+  }
+}
