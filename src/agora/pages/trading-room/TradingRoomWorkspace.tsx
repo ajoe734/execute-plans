@@ -4,22 +4,35 @@ import type { TFunction } from "i18next";
 import {
   acceptTradingRoomWorkspaceProposalWithMeta,
   createTradingRoomWorkspaceProposal,
+  getTradingRoomPaperBook,
   getTradingRoomWorkspaceByStrategyWithMeta,
   type TradingRoomAggregate,
+  type TradingRoomPaperBookReadback,
   type TradingRoomStrategyEntry,
   type TradingDecisionEvent,
   type TradingRoomWorkspaceResult,
+  type TradingRoomStreamMode,
 } from "@/lib/bff-v1/agora/tradingRoom";
-import { BffError } from "@/lib/bff-v1/errors";
+import { BffError, isTimeoutError } from "@/lib/bff-v1/errors";
+import { ensurePaperBook } from "@/lib/bff-v1/agora/paperBook";
 import type { TradingRoomWorkspaceProposal } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import { WorkspaceProposalPreview } from "@/agora/trading-room/WorkspaceProposalPreview";
 import { WorkspaceGridEditor } from "@/agora/trading-room/WorkspaceGridEditor";
 import { TradeDecisionCard } from "@/agora/components/TradeDecisionCard";
 import { SystemSuggestionsPanel } from "./SystemSuggestionsPanel";
-import { ShadowComparisonPanel } from "./ShadowComparisonPanel";
+import { ShadowComparisonPanel, PaperBookRow } from "./ShadowComparisonPanel";
 
 function newUUID(): string {
   return crypto.randomUUID();
+}
+
+function safeResolveFn<T>(getter: () => T): T | null {
+  try {
+    const fn = getter();
+    return typeof fn === "function" ? fn : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface TradingRoomUiError {
@@ -144,35 +157,23 @@ export function DecisionEventDetailPanel({ event, etag }: DecisionEventDetailPan
 
 // ── Trading Event Queue ───────────────────────────────────────────────────────
 
-const EVENT_KIND_LABEL: Record<string, string> = {
-  add: "Add",
-  entry: "Entry",
-  exit: "Exit",
-  reduce: "Reduce",
-  review: "Review",
-};
-
-const STATE_LABEL: Record<string, string> = {
-  approaching: "Approaching",
-  decided: "Decided",
-  expired: "Expired",
-  invalidated: "Invalidated",
-  pending_review: "Pending Review",
-  superseded: "Superseded",
-  triggered: "Triggered",
-};
-
 export interface TradingEventQueueProps {
   events: TradingDecisionEvent[];
   loading: boolean;
   /** ETag from listDecisionEvents — forwarded to each DecisionEventDetailPanel as If-Match. */
   eventsEtag?: string | null;
   onSelectEvent?: (decisionEventId: string) => void;
+  /** Expands this event when chosen elsewhere (e.g. the in-view decision queue widget). */
+  focusEventId?: string | null;
 }
 
-export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent }: TradingEventQueueProps): JSX.Element {
+export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent, focusEventId }: TradingEventQueueProps): JSX.Element {
   const { t } = useTranslation();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusEventId) setExpandedId(focusEventId);
+  }, [focusEventId]);
 
   function toggleExpand(id: string) {
     setExpandedId((prev) => (prev === id ? null : id));
@@ -203,7 +204,7 @@ export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent }
               <th style={{ color: "#8c96a6", fontWeight: 500, padding: "6px 8px", textAlign: "left" }}>{t("agora.tradingRoom.page.kind")}</th>
               <th style={{ color: "#8c96a6", fontWeight: 500, padding: "6px 8px", textAlign: "left" }}>{t("agora.tradingRoom.page.state")}</th>
               <th style={{ color: "#8c96a6", fontWeight: 500, padding: "6px 8px", textAlign: "right" }}>{t("agora.tradingRoom.page.confidence")}</th>
-              <th style={{ color: "#8c96a6", fontWeight: 500, padding: "6px 16px", textAlign: "right" }}>EV (net)</th>
+              <th style={{ color: "#8c96a6", fontWeight: 500, padding: "6px 16px", textAlign: "right" }}>{t("agora.tradingRoom.candidateContext.evNet")}</th>
             </tr>
           </thead>
           <tbody>
@@ -220,8 +221,8 @@ export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent }
                   }}
                 >
                   <td style={{ padding: "6px 16px" }}>{ev.subject.symbol}</td>
-                  <td style={{ padding: "6px 8px" }}>{t(`agora.tradingRoom.page.eventKinds.${ev.event_kind}`, { defaultValue: EVENT_KIND_LABEL[ev.event_kind] ?? ev.event_kind })}</td>
-                  <td style={{ padding: "6px 8px" }}>{t(`agora.tradingRoom.page.states.${ev.state}`, { defaultValue: STATE_LABEL[ev.state] ?? ev.state })}</td>
+                  <td style={{ padding: "6px 8px" }}>{t(`agora.tradingRoom.page.eventKinds.${ev.event_kind}`, { defaultValue: ev.event_kind })}</td>
+                  <td style={{ padding: "6px 8px" }}>{t(`agora.tradingRoom.page.states.${ev.state}`, { defaultValue: ev.state })}</td>
                   <td style={{ padding: "6px 8px", textAlign: "right" }}>
                     {(ev.confidence.value * 100).toFixed(0)}%
                   </td>
@@ -246,31 +247,198 @@ export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent }
 
 export interface PositionActionQueueProps {
   positionSummaries: unknown[];
+  paperBook?: TradingRoomPaperBookReadback | null;
 }
 
-export function PositionActionQueue({ positionSummaries }: PositionActionQueueProps): JSX.Element {
+/** Owner-scoped first-use action, available even before a strategy is ready. */
+export function PaperBookPanel({ strategyId, positionSummaries = [] }: {
+  strategyId?: string;
+  positionSummaries?: unknown[];
+}): JSX.Element {
   const { t } = useTranslation();
+  const [book, setBook] = useState<TradingRoomPaperBookReadback | null>(null);
+  const [state, setState] = useState<"loading" | "missing" | "ready" | "ensuring" | "readError">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const attempt = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+
+  const describeError = (err: unknown): string => {
+    if (isTimeoutError(err)) return t("agora.tradingRoom.page.paperBook.timeout");
+    if (err instanceof BffError) {
+      const reason = err.details?.reason ?? err.details?.error ?? err.details?.precondition_failed ?? err.envelope.error.cause ?? err.message;
+      return `${err.status} · ${err.code} · ${String(reason)}`;
+    }
+    return err instanceof Error ? err.message : t("agora.tradingRoom.page.paperBook.failed");
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; attempt.current?.abort(); };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setBook(null);
+    setState("loading");
+    setError(null);
+    const read = safeResolveFn(() => getTradingRoomPaperBook);
+    if (read) void Promise.resolve(read({ strategyId })).then((result) => {
+      if (cancelled) return;
+      setBook(result);
+      setState(result ? "ready" : "missing");
+    }).catch((err) => {
+      if (cancelled) return;
+      setState("readError");
+      setError(describeError(err));
+    });
+    return () => { cancelled = true; };
+    // Error text is captured for this read; language changes must not trigger reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strategyId, revision]);
+
+  const openBook = async () => {
+    if (attempt.current || state !== "missing") return;
+    const controller = new AbortController();
+    attempt.current = controller;
+    setState("ensuring");
+    setError(null);
+    try {
+      await ensurePaperBook(newUUID(), controller.signal);
+      if (!mounted.current) return;
+      // Re-read authoritative state, including the operator's starting capital.
+      setRevision((value) => value + 1);
+    } catch (err) {
+      if (!mounted.current) return;
+      setError(describeError(err));
+      setState("missing");
+    } finally {
+      attempt.current = null;
+    }
+  };
+
+  return <div data-testid="paper-book-panel" style={{ background: "#171b22", width: 280, flexShrink: 0 }}>
+    {state !== "ready" && <section aria-busy={state === "ensuring"} style={{ padding: 12, color: "#c5cad2", fontSize: 12 }}>
+      <h3>{t("agora.tradingRoom.page.paperBook.setupTitle")}</h3>
+      {(state === "missing" || state === "ensuring") && <p>{t("agora.tradingRoom.page.paperBook.startingCapitalNotice")}</p>}
+      {(state === "loading" || state === "ensuring") && <p role="status">{t(`agora.tradingRoom.page.paperBook.${state === "ensuring" ? "opening" : "loading"}`)}</p>}
+      {error && <p role="alert">{t("agora.tradingRoom.page.paperBook.failed")} {error}</p>}
+      {(state === "missing" || state === "ensuring") && <button type="button" disabled={state === "ensuring"} onClick={() => void openBook()} data-testid="paper-book-ensure" className="rounded bg-[#e8b750] px-3 py-2 font-semibold text-[#111417] disabled:opacity-50">
+        {t(`agora.tradingRoom.page.paperBook.${error ? "retry" : "open"}`)}
+      </button>}
+      {state === "readError" && <button type="button" onClick={() => setRevision((value) => value + 1)}>{t("agora.tradingRoom.page.paperBook.reload")}</button>}
+    </section>}
+    <PositionActionQueue paperBook={book} positionSummaries={positionSummaries} />
+  </div>;
+}
+
+export function PositionActionQueue({ positionSummaries, paperBook }: PositionActionQueueProps): JSX.Element {
+  const { t } = useTranslation();
+  const hasPaperPositions = Boolean(paperBook && paperBook.positions.length > 0);
+  const hasPaperFills = Boolean(paperBook && paperBook.fills.length > 0);
   return (
     <div
       data-testid="position-action-queue"
-      style={{ background: "#171b22", borderLeft: "1px solid #2a2e38", flexShrink: 0, overflow: "auto", width: 240 }}
+      style={{ background: "#171b22", borderLeft: "1px solid #2a2e38", flexShrink: 0, overflow: "auto", width: 280 }}
     >
       <div style={{ borderBottom: "1px solid #2a2e38", fontSize: 13, fontWeight: 600, padding: "8px 12px" }}>
-        {t("agora.tradingRoom.page.positionActions", { defaultValue: "Position Actions" })}
-      </div>
-      {positionSummaries.length === 0 ? (
-        <div style={{ color: "#737d8e", fontSize: 13, padding: 12 }}>
-          {t("agora.tradingRoom.page.noPositions", { defaultValue: "No position actions" })}
+        <div>{t("agora.tradingRoom.page.positionActions")}</div>
+        <div style={{ color: "#e8b750", fontSize: 11, fontWeight: 600, marginTop: 2 }}>
+          {t("agora.tradingRoom.page.paperBook.title")}
         </div>
-      ) : (
-        <ul style={{ listStyle: "none", margin: 0, padding: "8px 12px" }}>
-          {positionSummaries.map((p, i) => (
-            <li key={i} style={{ borderBottom: "1px solid #2a2e38", fontSize: 13, padding: "4px 0" }}>
-              {JSON.stringify(p)}
-            </li>
-          ))}
-        </ul>
-      )}
+        <div
+          data-testid="paper-book-proxy-badge"
+          style={{ color: "#38bdf8", fontFamily: "monospace", fontSize: 10, marginTop: 2 }}
+        >
+          {t("agora.tradingRoom.page.paperBook.proxyBadge")}
+        </div>
+        <div
+          data-testid="paper-book-no-order-action"
+          style={{ color: "#43cf94", fontSize: 10, marginTop: 2 }}
+        >
+          {t("agora.tradingRoom.page.paperBook.noOrderNotice")}
+        </div>
+      </div>
+
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid #2a2e38" }}>
+        <div style={{ color: "#8c96a6", fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
+          {t("agora.tradingRoom.page.paperBook.positionsHeading", {
+            count: hasPaperPositions ? paperBook!.positions.length : positionSummaries.length,
+          })}
+        </div>
+        {hasPaperPositions ? (
+          <ul
+            data-testid="paper-book-positions-list"
+            style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}
+          >
+            {paperBook!.positions.map((pos) => (
+              <li
+                key={pos.position_id}
+                data-testid={`paper-book-position-${pos.symbol}`}
+                style={{
+                  background: "#12161f",
+                  border: "1px solid #2a2e38",
+                  borderRadius: 6,
+                  fontSize: 11,
+                  padding: "6px 8px",
+                }}
+              >
+                <div style={{ color: "#f0ece4", fontWeight: 600 }}>
+                  <PaperBookRow value={pos} currency={paperBook?.paper_book?.currency} asOf={paperBook?.as_of} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : positionSummaries.length === 0 ? (
+          <div style={{ color: "#737d8e", fontSize: 13, padding: "4px 0" }}>
+            {t("agora.tradingRoom.page.noPositions")}
+          </div>
+        ) : (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {positionSummaries.map((p, i) => (
+              <li key={i} style={{ borderBottom: "1px solid #2a2e38", fontSize: 13, padding: "4px 0" }}>
+                <PaperBookRow value={p} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div style={{ padding: "8px 12px" }}>
+        <div style={{ color: "#8c96a6", fontSize: 11, fontWeight: 600, marginBottom: 4 }}>
+          {t("agora.tradingRoom.page.paperBook.fillsHeading", {
+            count: paperBook?.fills.length ?? 0,
+          })}
+        </div>
+        {hasPaperFills ? (
+          <ul
+            data-testid="paper-book-fills-list"
+            style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}
+          >
+            {paperBook!.fills.map((fill) => (
+              <li
+                key={fill.fill_id}
+                data-testid={`paper-book-fill-${fill.fill_id}`}
+                style={{
+                  background: "#12161f",
+                  border: "1px solid #2a2e38",
+                  borderRadius: 6,
+                  fontSize: 11,
+                  padding: "6px 8px",
+                }}
+              >
+                <div style={{ color: "#f0ece4" }}>
+                  <PaperBookRow value={fill} currency={paperBook?.paper_book?.currency} fill />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div data-testid="paper-book-fills-empty" style={{ color: "#737d8e", fontSize: 11 }}>
+            {t("agora.tradingRoom.page.paperBook.noFills")}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -302,12 +470,12 @@ export function TradingRoomGenerationProgress({
       }}
     >
       <div>
-        <div style={{ color: "#8c96a6", fontSize: 12, fontWeight: 700 }}>{t("agora.tradingRoom.page.servant", { defaultValue: "Agora Servant" })}</div>
+        <div style={{ color: "#8c96a6", fontSize: 12, fontWeight: 700 }}>{t("agora.tradingRoom.page.servant")}</div>
         <h2 style={{ color: "#f0ece4", fontSize: 18, fontWeight: 800, letterSpacing: 0, margin: "2px 0 0" }}>
-          {t("agora.tradingRoom.page.generatingTitle", { defaultValue: `Generating Workspace Proposal for ${strategyTitle || strategyVersion}`, strategy: strategyTitle || strategyVersion })}
+          {t("agora.tradingRoom.page.generatingTitle", { strategy: strategyTitle || strategyVersion })}
         </h2>
         <p style={{ color: "#8c96a6", fontSize: 13, lineHeight: 1.5, margin: "6px 0 0", maxWidth: 840 }}>
-          {t("agora.tradingRoom.page.generatingDescription", { defaultValue: "Synthesizing widgets and layout proposal from active signals, candidate pools, and decision events." })}
+          {t("agora.tradingRoom.page.generatingDescription")}
         </p>
       </div>
       <ol
@@ -375,6 +543,9 @@ export interface TradingRoomWorkspaceProps {
   strategyVersion?: string;
   onBackToWorkshop?: () => void;
   onSwitchStrategy?: () => void;
+  /** Live decision-queue transport state from the page-level stream subscription. */
+  streamMode?: TradingRoomStreamMode;
+  queueUpdatedAt?: string | null;
 }
 
 export function TradingRoomWorkspace({
@@ -389,6 +560,8 @@ export function TradingRoomWorkspace({
   strategyVersion,
   onBackToWorkshop,
   onSwitchStrategy,
+  streamMode,
+  queueUpdatedAt,
 }: TradingRoomWorkspaceProps): JSX.Element {
   const { t } = useTranslation();
   const filteredEvents = events.filter((ev) => ev.strategy_id === strategyId);
@@ -403,6 +576,9 @@ export function TradingRoomWorkspace({
   const [selectedPreviewViewId, setSelectedPreviewViewId] = useState<string | null>(null);
   const [workspaceResult, setWorkspaceResult] = useState<TradingRoomWorkspaceResult | null>(null);
   const [accepting, setAccepting] = useState(false);
+  // 先調整版面: accept the reviewed preview, then open the grid editor in edit mode.
+  const [openInEditMode, setOpenInEditMode] = useState(false);
+  const [focusedDecisionEventId, setFocusedDecisionEventId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"decisions" | "workspace">("decisions");
   const [selectedDecisionEventId, setSelectedDecisionEventId] = useState<string | null>(
     () => filteredEvents[0]?.decision_event_id ?? null,
@@ -411,6 +587,7 @@ export function TradingRoomWorkspace({
   // restore for that revision only (StrictMode-safe: never consumed/reset).
   const regenerateRevisionRef = useRef<number | null>(null);
 
+
   const activeDecisionEvent =
     filteredEvents.find((ev) => ev.decision_event_id === selectedDecisionEventId) ??
     filteredEvents[0] ??
@@ -418,6 +595,7 @@ export function TradingRoomWorkspace({
 
   useEffect(() => {
     setWorkspaceResult(null);
+    setOpenInEditMode(false);
     setSelectedPreviewViewId(null);
     setMobilePane("decisions");
     setSelectedDecisionEventId(filteredEvents[0]?.decision_event_id ?? null);
@@ -484,7 +662,7 @@ export function TradingRoomWorkspace({
       })
       .catch((err) => {
         if (cancelled) return;
-        const nextError = toTradingRoomUiError(err, "Workspace proposal generation failed.", t);
+        const nextError = toTradingRoomUiError(err, t("agora.tradingRoom.page.proposalUnavailable"), t);
         if (shouldClearStaleWorkspaceState(nextError)) {
           setProposal(null);
           setWorkspaceResult(null);
@@ -508,8 +686,9 @@ export function TradingRoomWorkspace({
     t,
   ]);
 
-  async function handleAcceptProposal() {
+  async function handleAcceptProposal(options: { openEditMode?: boolean } = {}) {
     if (!proposal) return;
+    setOpenInEditMode(Boolean(options.openEditMode));
     setAccepting(true);
     setProposalError(null);
     try {
@@ -521,7 +700,8 @@ export function TradingRoomWorkspace({
       );
       setWorkspaceResult(nextWorkspace);
     } catch (err) {
-      const nextError = toTradingRoomUiError(err, "Workspace proposal acceptance failed.", t);
+      setOpenInEditMode(false);
+      const nextError = toTradingRoomUiError(err, t("agora.tradingRoom.layoutProposal.applyFailed"), t);
       if (shouldClearStaleWorkspaceState(nextError)) {
         setProposal(null);
         setWorkspaceResult(null);
@@ -533,7 +713,14 @@ export function TradingRoomWorkspace({
     }
   }
 
+  function handleSelectDecisionEvent(decisionEventId: string) {
+    setSelectedDecisionEventId(decisionEventId);
+    setFocusedDecisionEventId(decisionEventId);
+    setMobilePane("decisions");
+  }
+
   function retryProposal() {
+    setOpenInEditMode(false);
     setWorkspaceResult(null);
     setProposal(null);
     setSelectedPreviewViewId(null);
@@ -577,7 +764,7 @@ export function TradingRoomWorkspace({
           onClick={() => setMobilePane("decisions")}
           type="button"
         >
-          Decisions ({filteredEvents.length})
+          {t("agora.tradingRoom.mobile.decisions", { count: filteredEvents.length })}
         </button>
         <button
           aria-pressed={mobilePane === "workspace"}
@@ -585,7 +772,7 @@ export function TradingRoomWorkspace({
           onClick={() => setMobilePane("workspace")}
           type="button"
         >
-          Workspace
+          {t("agora.tradingRoom.mobile.workspace")}
         </button>
       </div>
 
@@ -596,12 +783,12 @@ export function TradingRoomWorkspace({
       >
         <div
           data-testid="trading-room-workspace-column"
-          style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0, overflow: "hidden" }}
+          style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0, overflowX: "hidden", overflowY: "auto" }}
         >
           <div
             data-mobile-pane-hidden={mobilePane !== "workspace"}
             data-testid="trading-room-workspace-surface"
-            style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflow: "hidden" }}
+            style={{ display: "flex", flex: "1 0 560px", flexDirection: "column", minHeight: 560, overflow: "hidden" }}
           >
           {!resolvedStrategyVersion ? (
             <div
@@ -613,14 +800,21 @@ export function TradingRoomWorkspace({
           ) : workspaceResult ? (
             <WorkspaceGridEditor
               dataCutoff={aggregate?.data_cutoff}
+              initialEditMode={openInEditMode}
               initialEtag={workspaceResult.etag}
               initialWorkspace={workspaceResult.workspace}
               onBackToWorkshop={onBackToWorkshop}
               onSwitchStrategy={onSwitchStrategy}
-              onWorkspaceChange={setWorkspaceResult}
+              onSelectDecisionEvent={handleSelectDecisionEvent}
+              onWorkspaceChange={(next) => {
+                setOpenInEditMode(false);
+                setWorkspaceResult(next);
+              }}
+              queueUpdatedAt={queueUpdatedAt}
               riskSummary={aggregate?.risk_summary}
               strategy={strategy}
-              workspaceEvents={events}
+              streamMode={streamMode}
+              workspaceEvents={filteredEvents}
             />
           ) : proposalLoading ? (
             <TradingRoomGenerationProgress
@@ -632,8 +826,8 @@ export function TradingRoomWorkspace({
               <WorkspaceProposalPreview
                 busy={accepting}
                 error={proposalError?.message ?? null}
-                onAccept={handleAcceptProposal}
-                onAdjustLayout={() => setSelectedPreviewViewId(proposal.views[0]?.id ?? null)}
+                onAccept={() => handleAcceptProposal()}
+                onAdjustLayout={() => handleAcceptProposal({ openEditMode: true })}
                 onBackToWorkshop={onBackToWorkshop}
                 onPreviewView={(view) => setSelectedPreviewViewId(view.id)}
                 onRegenerate={regenerateProposal}
@@ -676,11 +870,12 @@ export function TradingRoomWorkspace({
           <div
             data-mobile-pane-hidden={mobilePane !== "decisions"}
             data-testid="trading-room-decision-surface"
-            style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflow: "auto" }}
+            style={{ display: "flex", flex: "0 0 auto", flexDirection: "column", minHeight: 0 }}
           >
             <TradingEventQueue
               events={filteredEvents}
               eventsEtag={eventsEtag}
+              focusEventId={focusedDecisionEventId}
               loading={eventsLoading}
               onSelectEvent={setSelectedDecisionEventId}
             />
@@ -702,7 +897,11 @@ export function TradingRoomWorkspace({
           </div>
         </div>
         <div data-mobile-pane-hidden={mobilePane !== "decisions"} data-testid="trading-room-position-surface">
-          <PositionActionQueue positionSummaries={aggregate.position_summaries ?? []} />
+          <PaperBookPanel
+            key={strategyId}
+            strategyId={strategyId}
+            positionSummaries={aggregate.position_summaries ?? []}
+          />
         </div>
       </div>
     </div>

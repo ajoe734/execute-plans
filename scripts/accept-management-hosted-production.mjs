@@ -25,6 +25,8 @@
 //   node scripts/accept-management-hosted-production.mjs --load-gate-only
 //   node scripts/accept-management-hosted-production.mjs --readability-only true  (read-only advisory probe;
 //     PANTHEON_FE_BASE_URL + viewer token via BFF_AUTH_TOKEN; writes management-readability-*.json)
+//     Optional --routes /management/experiments/rtask-20261125-014 (comma-separated paths;
+//     replaces baseline routes in readability-only mode).
 //
 // Env overrides mirror the sibling hosted probes (see
 // scripts/probe-hosted-browser-bff.mjs / scripts/validate-management-live-deep.mjs):
@@ -41,12 +43,6 @@ import {
 import { installPinnedBffBearer, pinnedTargetProblem } from "./lib/pinned-browser-bff-bearer.mjs";
 import { readabilityResult, summarizeReadability, readabilityMarkdown } from "./lib/management-readability.mjs";
 import { BASELINE_ROUTES, expectedCanonicalPath, ENTITY_LIST_ENDPOINTS } from "./lib/management-routes.mjs";
-
-// An honest not-found message may legitimately be short (zh-TW "找不到策略
-// stg_001。" is 14 chars); only non-not-found content is held to the minimum.
-function shortContentIncomplete(content, honestNotFound) {
-  return !honestNotFound && String(content).trim().length <= 15;
-}
 
 // --- argv / env --------------------------------------------------------
 
@@ -205,11 +201,174 @@ async function gotoRouteWithRetry(page, targetUrl, transport, beforeAttempt = ()
   return lastError;
 }
 
+// An honest not-found message may legitimately be short (zh-TW "找不到策略
+// stg_001。" is 14 chars); only non-not-found content is held to the minimum.
+function shortContentIncomplete(content, honestNotFound) {
+  return !honestNotFound && String(content).trim().length <= 15;
+}
+
 // These routes deliberately have no finite route-specific BFF read. Shell/auth
 // reads and all other readiness/error rules still apply; no implicit exemption.
 const NO_ROUTE_DATA_READS = Object.freeze({
   "/management/settings": "Local preferences and static forms; no route-specific BFF data is read.",
 });
+
+const SHADOW_PROMPT_NO_DATA_READ_REASON =
+  'Shadow comparison prompt awaits an operator-supplied decision id ([data-testid="shadow-prompt"]); no route-specific BFF data is read until a decision id is submitted.';
+
+const LOADING_TEXT_PATTERN =
+  /(?:^|\n)\s*(?:Loading(?:\s*[.…]+)?|Verifying (?:Pantheon session|Agora access)[.…]*|正在載入(?:中)?(?:\s*[.…]+)?|(?:資料)?載入中(?:\s*[.…]+)?|載入\s*[.…]+)\s*(?:$|\n)/iu;
+
+function resolveNoDataReadReason(routePath, snapshot) {
+  const requestedPathname = String(routePath || "").split("?")[0];
+  if (Object.hasOwn(NO_ROUTE_DATA_READS, requestedPathname)) {
+    return NO_ROUTE_DATA_READS[requestedPathname];
+  }
+  if (requestedPathname === "/management/performance" && snapshot?.shadowPrompt) {
+    try {
+      const params = new URL(String(routePath || ""), "http://local").searchParams;
+      if (params.get("tab") === "shadow" && !(params.get("decision") || "").trim()) {
+        return SHADOW_PROMPT_NO_DATA_READ_REASON;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// FE-CRAWL-FAILED-READ-DETAIL-20261126: explicit stream rule. The live event
+// stream is a long-lived transport, never a finite route data read (isDataUrl
+// excludes it). When a Last-Event-ID falls outside the BFF replay window the
+// BFF answers 409 replay_unavailable, and the FE contract (liveSse fetchSse)
+// drops the id and reconnects. That 409 is a handled resync, not a page data
+// failure. Only the listed method/path/status is excused; every other stream
+// status >= 400 (401/403/5xx) and any 409 on another path still fails.
+const STREAM_RESPONSE_RULES = Object.freeze({
+  "/bff/events/stream": Object.freeze({ method: "GET", excusedStatuses: Object.freeze([409]), rule: "stream_replay_resync" }),
+});
+
+function streamResponseRule(method, pathname, status) {
+  if (!Object.hasOwn(STREAM_RESPONSE_RULES, pathname)) return null;
+  const rule = STREAM_RESPONSE_RULES[pathname];
+  return method === rule.method && rule.excusedStatuses.includes(status) ? rule.rule : null;
+}
+
+// FE-VIEWER-APPROVALS-NO-PERMISSION-STATE-20261126: honest no-permission rule.
+// The BFF answers a read the role cannot perform with a typed 403:
+//   { error: { code, details: { permission_state: "no_permission", surface } } }
+// (or the same error under `detail.error`). Mirroring the honest-not-found
+// rule, such a read is honest only when the response is that typed 403 AND
+// the page visibly renders the no-permission state
+// ([data-permission-state="no_permission"]) for the same surface. An untyped
+// 403, a typed 403 without the rendered state, a 401 and a 5xx still fail.
+function typedNoPermission(status, body) {
+  if (status !== 403 || !body || typeof body !== "object") return null;
+  const payload = body.error && typeof body.error === "object" ? body.error
+    : body.detail && typeof body.detail === "object" && body.detail.error && typeof body.detail.error === "object" ? body.detail.error
+    : null;
+  if (!payload || typeof payload.code !== "string") return null;
+  const details = payload.details;
+  if (!details || typeof details !== "object" || details.permission_state !== "no_permission") return null;
+  const surface = typeof details.surface === "string" && details.surface.trim() ? details.surface : null;
+  return { surface };
+}
+
+// `renderedSurfaces` lists the surface of each visible no-permission marker
+// ("" when the marker names none). A typed answer naming a surface needs a
+// marker for that surface; one naming none needs any marker.
+function honestNoPermission(status, noPermission, renderedSurfaces) {
+  if (status !== 403 || !noPermission || !Array.isArray(renderedSurfaces) || renderedSurfaces.length === 0) return false;
+  return noPermission.surface === null || renderedSurfaces.includes(noPermission.surface);
+}
+
+// Per-route failed-read detail is bounded so a bad release cannot balloon the
+// crawl artifact: at most FAILED_READ_CAP_PER_ROUTE entries per route (counted
+// failures first) and FAILED_READ_CAP_PER_RUN entries across the whole run.
+const FAILED_READ_CAP_PER_ROUTE = 12;
+const FAILED_READ_CAP_PER_RUN = 300;
+
+// Keep the pathname and query keys only; query values, tokens, cookies and
+// response bodies are never recorded in the failed-read detail.
+function sanitizeReadPath(url) {
+  try {
+    const parsed = new URL(url);
+    const keys = [...new Set(parsed.searchParams.keys())];
+    const query = keys.length ? `?${keys.map((key) => `${encodeURIComponent(key)}=`).join("&")}` : "";
+    return `${parsed.pathname}${query}`.slice(0, 200);
+  } catch {
+    return "(unparseable)";
+  }
+}
+
+// Classify one attributed request of the current document at the verdict
+// boundary. Returns null when the request did not fail and is not incomplete.
+// `counted` mirrors the verdict: true only when the read contributed to
+// api_data_failure or data_reads_incomplete.
+function readProblem({ entry, isDataRead, read, honestNotFound, renderedNoPermission = [], atMs }) {
+  let reason = null;
+  let counted = false;
+  let notFoundExcused = false;
+  let noPermissionExcused = false;
+  let streamRule = null;
+  let pathname = "";
+  try { pathname = new URL(entry.url).pathname; } catch { /* keep empty */ }
+  if (typeof entry.status === "number" && entry.status >= 400) {
+    reason = "http_status";
+    notFoundExcused = entry.status === 404 && honestNotFound;
+    noPermissionExcused = honestNoPermission(entry.status, entry.noPermission, renderedNoPermission);
+    streamRule = streamResponseRule(entry.method, pathname, entry.status);
+    counted = !notFoundExcused && !noPermissionExcused && !streamRule;
+  } else if (entry.failedAtMs !== null && entry.failedAtMs !== undefined) {
+    reason = "network_error";
+    counted = isDataRead; // a failed data read leaves data_reads_incomplete
+  } else if (isDataRead) {
+    if (entry.status === null || entry.status === undefined) reason = "pending_response";
+    else if (!read || !read.complete) reason = "pending_body";
+    else if (!(entry.status >= 200 && entry.status < 300)) reason = "unexpected_status";
+    else if (!read.valid) reason = "invalid_body";
+    counted = reason !== null;
+  }
+  if (!reason) return null;
+  const endAt = entry.responseAtMs ?? entry.failedAtMs;
+  return {
+    method: entry.method,
+    path: sanitizeReadPath(entry.url),
+    status: typeof entry.status === "number" ? entry.status : null,
+    error: reason === "network_error" ? String(entry.failure || "request failed").replace(/\s+/g, " ").slice(0, 120) : null,
+    elapsedMs: Math.max(0, Math.round((endAt ?? atMs) - entry.startedAtMs)),
+    pending: endAt === null || endAt === undefined,
+    reason,
+    honestNotFound: notFoundExcused,
+    honestNoPermission: noPermissionExcused,
+    streamRule,
+    counted,
+  };
+}
+
+function failedReadDetail(inputs, { honestNotFound, renderedNoPermission = [], atMs, cap = FAILED_READ_CAP_PER_ROUTE }) {
+  const problems = inputs.map((input) => readProblem({ ...input, honestNotFound, renderedNoPermission, atMs })).filter(Boolean);
+  // Stable: counted failures first, then excused/diagnostic entries in request order.
+  const ordered = [...problems.filter((p) => p.counted), ...problems.filter((p) => !p.counted)];
+  return { reads: ordered.slice(0, cap), omitted: Math.max(0, ordered.length - cap) };
+}
+
+// Apply the per-run cap in crawl order; truncated routes keep an omitted count.
+function capFailedReadsPerRun(routes, cap = FAILED_READ_CAP_PER_RUN) {
+  let remaining = cap;
+  let omitted = 0;
+  for (const route of routes) {
+    const reads = route.failedReads || [];
+    const keep = Math.min(reads.length, remaining);
+    if (keep < reads.length) {
+      route.failedReadsOmitted = (route.failedReadsOmitted || 0) + (reads.length - keep);
+      route.failedReads = reads.slice(0, keep);
+    }
+    remaining -= keep;
+    omitted += route.failedReadsOmitted || 0;
+  }
+  return { capPerRoute: FAILED_READ_CAP_PER_ROUTE, capPerRun: cap, recorded: cap - remaining, omitted };
+}
 
 async function crawlRoute(page, route, { source, transport }) {
   const requests = [];
@@ -218,6 +377,7 @@ async function crawlRoute(page, route, { source, transport }) {
   const consoleErrors = [];
   const routeRequests = new Set();
   const dataReads = [];
+  const readByRequest = new Map();
   const startedAt = Date.now();
   const requestTimeline = new Map();
   const navigationAttempts = [];
@@ -231,6 +391,7 @@ async function crawlRoute(page, route, { source, transport }) {
     }
     requests.length = responses.length = failedRequests.length = dataReads.length = 0;
     routeRequests.clear();
+    readByRequest.clear();
   };
   const beforeAttempt = (number) => {
     attempt = number;
@@ -272,7 +433,7 @@ async function crawlRoute(page, route, { source, transport }) {
       attributed, exclusionReason: attributed ? null : "outside_current_document",
       startedAtMs: timingStart > 0 ? timingStart - startedAt : elapsed(),
       observedAtMs: elapsed(), responseAtMs: null, finishedAtMs: null, failedAtMs: null,
-      status: null, failure: null,
+      status: null, failure: null, noPermission: null,
     };
     requestTimeline.set(req, entry);
     if (!attributed) return;
@@ -287,15 +448,26 @@ async function crawlRoute(page, route, { source, transport }) {
     entry.status = res.status();
     if (!entry.attributed || entry.attempt !== attempt) return;
     const url = res.url();
-    responses.push({ status: res.status(), method: req.method(), url });
-    if (!routeRequests.has(req)) return;
-    const read = { path: new URL(url).pathname, status: res.status(), complete: false, valid: false };
-    dataReads.push(read);
+    const status = res.status();
+    responses.push({ status, method: req.method(), url, entry });
+    const isRouteRead = routeRequests.has(req);
+    if (!isRouteRead && status !== 403) return;
+    const read = isRouteRead ? { path: new URL(url).pathname, status, complete: false, valid: false, noPermission: null } : null;
+    if (read) {
+      dataReads.push(read);
+      readByRequest.set(req, read);
+    }
     // Do not keep response bodies or credentials. A response header alone does
     // not establish that finite route data arrived; open streams are excluded.
+    // A 403 body is inspected only for the typed no-permission shape.
     void res.json().then((body) => {
-      read.valid = body !== null && typeof body === "object" && !body.error && body.ok !== false && body.success !== false;
-    }, () => {}).finally(() => { read.complete = true; });
+      const noPermission = typedNoPermission(status, body);
+      entry.noPermission = noPermission;
+      if (read) {
+        read.noPermission = noPermission;
+        read.valid = body !== null && typeof body === "object" && !body.error && body.ok !== false && body.success !== false;
+      }
+    }, () => {}).finally(() => { if (read) read.complete = true; });
   };
   const onRequestFailed = (req) => {
     const entry = requestTimeline.get(req);
@@ -328,11 +500,19 @@ async function crawlRoute(page, route, { source, transport }) {
   let finalUrl = "";
   let bodyText = "";
   let dataReasons = ["navigation_incomplete"];
+  let noDataReadReason = NO_ROUTE_DATA_READS[requestedPathname] || null;
   let verdictReads = [];
   let verdictRequests = [];
-  const freezeEvidence = () => {
+  let verdictFailedReads = { reads: [], omitted: 0 };
+  const freezeEvidence = (honestNotFound = false, renderedNoPermission = []) => {
     verdictReads = dataReads.map((read) => ({ ...read }));
     verdictRequests = [...requestTimeline.values()].map((entry) => ({ ...entry }));
+    const inputs = [];
+    for (const [req, entry] of requestTimeline) {
+      if (!entry.attributed || entry.attempt !== attempt) continue;
+      inputs.push({ entry: { ...entry }, isDataRead: routeRequests.has(req), read: readByRequest.get(req) && { ...readByRequest.get(req) } });
+    }
+    verdictFailedReads = failedReadDetail(inputs, { honestNotFound, renderedNoPermission, atMs: elapsed() });
   };
 
   try {
@@ -346,28 +526,45 @@ async function crawlRoute(page, route, { source, transport }) {
     do {
       const snapshot = await page.evaluate(() => {
         const content = document.querySelector("main") || document.body;
+        const clone = content ? content.cloneNode(true) : null;
+        if (clone) {
+          clone.querySelectorAll('button, [role="button"], input, select, textarea').forEach((el) => el.remove());
+          clone.querySelectorAll(
+            "address, article, aside, blockquote, br, details, dialog, dd, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, li, main, nav, ol, p, pre, section, table, tbody, td, tfoot, th, thead, tr, ul",
+          ).forEach((el) => { el.before("\n"); el.after("\n"); });
+        }
         return {
           path: window.location.pathname, finalUrl: window.location.pathname + window.location.search,
           body: document.body?.innerText || "", content: content?.innerText || "",
+          loadingText: clone ? (clone.innerText || clone.textContent || "") : (content?.innerText || ""),
+          shadowPrompt: Boolean(content?.querySelector('[data-testid="shadow-prompt"]') || document.querySelector('[data-testid="shadow-prompt"]')),
           busy: Boolean(document.querySelector('[data-testid="route-chunk-loading"]') ||
             content?.matches('[aria-busy="true"], [data-state="loading"]') ||
             content?.querySelector('[aria-busy="true"], [data-state="loading"]')),
           login: Boolean(document.querySelector('input[type="password"]')),
+          // Visible no-permission markers (FE NoPermissionState / NoPermissionBadge).
+          noPermissionSurfaces: Array.from(document.querySelectorAll('[data-permission-state="no_permission"]'))
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => el.getAttribute("data-permission-surface") || ""),
         };
       });
       finalUrl = snapshot.finalUrl;
       bodyText = snapshot.body;
-      const loading = /(?:^|\n)\s*(?:Loading(?:\s*[.…]+)?|Verifying (?:Pantheon session|Agora access)[.…]*|(?:正在)?載入(?:中)?[.…]*|資料載入中[.…]*)\s*(?:$|\n)/iu.test(snapshot.content);
+      const loading = LOADING_TEXT_PATTERN.test(snapshot.loadingText ?? snapshot.content);
       const dataError = /(?:^|\n)\s*(?:Failed to (?:load|fetch)|Unable to load|載入失敗|無法載入|資料讀取失敗)/iu.test(snapshot.content);
       // Historical fixture ids may honestly render not-found. Live-id details
       // must return real data; a 404 there is a failure.
       const honestNotFound = route.kind === "detail-or-alias" && source === "baseline-or-live-nav" &&
         /not found|找不到|不存在/iu.test(snapshot.content);
+      // A typed no-permission 403 is honest only while the page shows it.
+      const renderedNoPermission = Array.isArray(snapshot.noPermissionSurfaces) ? snapshot.noPermissionSurfaces : [];
+      noDataReadReason = resolveNoDataReadReason(route.path, snapshot);
       // Freeze reads and request evidence at this verdict boundary; a pending
       // res.json() or later navigation must not mutate the returned result.
-      freezeEvidence();
+      freezeEvidence(honestNotFound, renderedNoPermission);
       const validReads = verdictReads.filter((read) => read.complete &&
-        ((read.status >= 200 && read.status < 300 && read.valid) || (read.status === 404 && honestNotFound)));
+        ((read.status >= 200 && read.status < 300 && read.valid) || (read.status === 404 && honestNotFound) ||
+          honestNoPermission(read.status, read.noPermission, renderedNoPermission)));
       const failedReads = verdictReads.filter((read) => read.complete && !validReads.includes(read));
       // The route segment and the API path may spell the same opaque id
       // differently (":" vs "%3A"). Compare exactly one decoded segment each;
@@ -379,14 +576,17 @@ async function crawlRoute(page, route, { source, transport }) {
       const entityDataReady = !entityEndpoint || validReads.some((read) =>
         read.path.startsWith(`${entityEndpoint}/`) && !read.path.slice(entityEndpoint.length + 1).includes("/") &&
         decodeSegment(read.path.slice(entityEndpoint.length + 1)) === expectedSegment);
-      const apiFailure = responses.some((response) => response.status >= 400 && !(response.status === 404 && honestNotFound));
+      const apiFailure = responses.some((response) => response.status >= 400 &&
+        !(response.status === 404 && honestNotFound) &&
+        !honestNoPermission(response.status, response.entry?.noPermission, renderedNoPermission) &&
+        !streamResponseRule(response.method, new URL(response.url).pathname, response.status));
       dataReasons = [
         snapshot.path !== expectedPath && "route_or_redirect_unresolved",
         snapshot.login && "auth_unresolved",
         (snapshot.busy || loading) && "loading_unresolved",
         dataError && "rendered_data_error",
         shortContentIncomplete(snapshot.content, honestNotFound) && "content_incomplete",
-        validReads.length === 0 && !Object.hasOwn(NO_ROUTE_DATA_READS, requestedPathname) && "no_completed_route_data",
+        validReads.length === 0 && !noDataReadReason && "no_completed_route_data",
         (failedReads.length > 0 || apiFailure) && "api_data_failure",
         !entityDataReady && "entity_detail_data_missing",
         (verdictReads.length !== routeRequests.size || verdictReads.some((read) => !read.complete)) && "data_reads_incomplete",
@@ -451,6 +651,13 @@ async function crawlRoute(page, route, { source, transport }) {
     };
   }
 
+  const researchRunCards = typeof readabilityResult === "function" ? await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-testid="research-task-runs"] [data-run-status]')).map((card) => ({
+      status: card.getAttribute("data-run-status"),
+      hasReason: Boolean(card.querySelector('[data-testid="research-task-run-reason"]')),
+    })),
+  ).catch(() => []) : [];
+
   return {
     path: route.path,
     kind: route.kind || "unknown",
@@ -461,7 +668,10 @@ async function crawlRoute(page, route, { source, transport }) {
     alias,
     controls,
     dataCheck: { pass: status === "ok", reasons: dataReasons, reads: verdictReads,
-      noDataReadReason: NO_ROUTE_DATA_READS[requestedPathname] || null },
+      noDataReadReason },
+    // Which reads made a non-ok route fail (sanitized, bounded; see caps above).
+    failedReads: status === "ok" ? [] : verdictFailedReads.reads,
+    failedReadsOmitted: status === "ok" ? 0 : verdictFailedReads.omitted,
     timing: { startedAt: new Date(startedAt).toISOString(), elapsedMs: elapsed(), navigationAttempts },
     bffRequests: verdictRequests,
     bffRequestCount: requests.length,
@@ -478,8 +688,15 @@ async function crawlRoute(page, route, { source, transport }) {
     detailHonestyViolations: findings.honesty,
     textSampleLen: bodyText.trim().length,
     // typeof guard: the attribution harness evaluates this file with imports stripped.
-    readability: typeof readabilityResult === "function" ? readabilityResult(route.path, bodyText) : null,
+    readability: typeof readabilityResult === "function" ? readabilityResult(route.path, bodyText, researchRunCards) : null,
   };
+}
+
+function failedReadsSummary(route) {
+  const counted = (route.failedReads || []).filter((read) => read.counted);
+  if (!counted.length) return "";
+  const parts = counted.map((read) => `${read.method} ${read.path} ${read.status ?? read.error ?? read.reason} ${read.elapsedMs}ms`);
+  return ` — failed reads: ${parts.join("; ")}${route.failedReadsOmitted ? ` (+${route.failedReadsOmitted} omitted)` : ""}`;
 }
 
 function requestTimingReport(routes) {
@@ -550,12 +767,15 @@ const GENERIC_ID_KEYS = ["id", "itemId", "entityId", "refId", "ref_id", "strateg
 const ENTITY_ID_KEYS = {
   evolution: ["id", "program_id", "programId", "evolution_program_id"],
   deployments: ["id", "plan_id", "planId", "deployment_id"],
+  experiments: ["task_id", "taskId", "id"],
 };
 
 function firstLiveId(body, entity) {
   const items = Array.isArray(body) ? body : body?.items || body?.data?.items || body?.data || [];
   if (!Array.isArray(items) || items.length === 0) return null;
-  const first = items[0];
+  const first = entity === "experiments"
+    ? items.find((item) => item?.task_type !== "collector_query_plan")
+    : items[0];
   for (const key of ENTITY_ID_KEYS[entity] || GENERIC_ID_KEYS) {
     if (first && typeof first[key] === "string" && first[key]) return first[key];
   }
@@ -572,7 +792,8 @@ async function resolveLiveIdRoutes() {
   }
   for (const [entity, fixturePath] of entities) {
     const endpoint = ENTITY_LIST_ENDPOINTS[entity];
-    const { status, body, error } = await fetchJson(`${BFF_BASE}${endpoint}`, authHeaders(BEARER_TOKEN, TENANT_ID));
+    const query = entity === "experiments" ? "?view=research" : "";
+    const { status, body, error } = await fetchJson(`${BFF_BASE}${endpoint}${query}`, authHeaders(BEARER_TOKEN, TENANT_ID));
     const items = Array.isArray(body) ? body : body?.items || body?.data?.items || body?.data;
     if (status !== 200 || !body || body.error || body.ok === false || body.success === false || !Array.isArray(items)) {
       results.push({ entity, endpoint, status, error: error || "non-200 or invalid list data", liveId: null });
@@ -749,7 +970,13 @@ async function main() {
 
   if (READABILITY_ONLY) {
     const crawled = [];
-    for (const route of BASELINE_ROUTES) {
+    const routes = argv.routes
+      ? argv.routes.split(",").map((route) => ({ path: route.trim(), kind: "readability-custom" }))
+      : BASELINE_ROUTES;
+    if (routes.some((route) => !route.path.startsWith("/management/") || route.path.includes("://"))) {
+      throw new Error("--routes must contain comma-separated /management/ paths");
+    }
+    for (const route of routes) {
       crawled.push((await crawlRoute(page, { path: route.path, kind: route.kind }, { source: "readability-only", transport })).readability);
     }
     let closeFailed = false;
@@ -816,6 +1043,7 @@ async function main() {
   const sourceScan = fs.existsSync(SRC_SCAN_DIR) ? sourceScanWriteCtas(SRC_SCAN_DIR) : { scannedFiles: 0, totalToastSuccess: 0, ungoverned: [], findings: [], note: `${SRC_SCAN_DIR} not found in cwd; run from the frontend-checkout root` };
 
   const allResults = [...results, ...liveIdResults];
+  const failedReadDetailSummary = capFailedReadsPerRun(allResults);
   const crashRoutes = allResults.filter((r) => r.status === "crash" || r.status === "blank" || r.status === "navfail");
   const dataFailRoutes = allResults.filter((r) => !r.dataCheck.pass);
   const liveIdDataFailures = liveIdResolution.filter((r) => r.error);
@@ -880,6 +1108,7 @@ async function main() {
       liveIdDetailRoutesCrawled: liveIdResults.length,
     },
     totals,
+    failedReadDetail: failedReadDetailSummary,
     liveIdResolution,
     sessionRbac,
     loadGate,
@@ -937,7 +1166,7 @@ async function main() {
     `## Route and detail data failures`,
     ``,
     dataFailRoutes.length || liveIdDataFailures.length ? [
-      ...dataFailRoutes.map((r) => `- \`${r.path}\`: ${r.dataCheck.reasons.join(", ")}`),
+      ...dataFailRoutes.map((r) => `- \`${r.path}\`: ${r.dataCheck.reasons.join(", ")}${failedReadsSummary(r)}`),
       ...liveIdDataFailures.map((r) => `- entity discovery \`${r.entity}\`: status ${r.status}, invalid or missing list data`),
     ].join("\n") : "None",
     ``,

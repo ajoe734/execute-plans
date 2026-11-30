@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 
@@ -16,6 +16,15 @@ import { StrategyPerformancePage } from "./StrategyPerformancePage";
 
 const tradingRoomMocks = vi.hoisted(() => ({
   getTradingRoom: vi.fn(),
+  listDecisionEvents: vi.fn(),
+  getTradingRoomShadowComparison: vi.fn(),
+  getTraderImitationComparison: vi.fn(),
+  getTradingRoomPaperBook: vi.fn(),
+}));
+
+const servantReportMocks = vi.hoisted(() => ({
+  listServantTraderReports: vi.fn(),
+  createServantTraderReport: vi.fn(),
 }));
 
 const performanceMocks = vi.hoisted(() => ({
@@ -32,6 +41,15 @@ const zhPerformance = i18n.getFixedT("zh-TW", undefined, "agora.performance");
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
   getTradingRoom: tradingRoomMocks.getTradingRoom,
+  listDecisionEvents: tradingRoomMocks.listDecisionEvents,
+  getTradingRoomShadowComparison: tradingRoomMocks.getTradingRoomShadowComparison,
+  getTraderImitationComparison: tradingRoomMocks.getTraderImitationComparison,
+  getTradingRoomPaperBook: tradingRoomMocks.getTradingRoomPaperBook,
+}));
+
+vi.mock("@/lib/bff-v1/agora/servant", () => ({
+  listServantTraderReports: servantReportMocks.listServantTraderReports,
+  createServantTraderReport: servantReportMocks.createServantTraderReport,
 }));
 
 vi.mock("@/lib/bff-v1/agora/performance", () => ({
@@ -277,6 +295,8 @@ function arrangeLoaded(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("crypto", { randomUUID: () => "00000000-0000-4000-8000-000000000001" });
+  tradingRoomMocks.listDecisionEvents.mockResolvedValue({ items: [], etag: null });
+  tradingRoomMocks.getTradingRoomShadowComparison.mockResolvedValue({ state: "not_found", reason: "decision_not_found" });
   accessMocks.useAgoraWriteAccess.mockReturnValue({
     actorId: "operator-1",
     agoraCapabilities: ["agora.performance.truth.v1"],
@@ -457,6 +477,68 @@ describe("StrategyPerformancePage", () => {
     expect(screen.queryByText("order-1")).toBeNull();
   });
 
+  it("shows the rule-versus-human comparison side by side for a linked intervention (V6 §15.5)", async () => {
+    const detail = performanceEnvelope();
+    detail.data.interventions.items = [{
+      intervention_id: "intervention-1",
+      kind: "manual_override",
+      status: "recorded",
+      occurred_at: "2026-07-22T09:00:00Z",
+      source_id: "intervention-ledger",
+      evidence_refs: ["evt-linked"],
+    }];
+    arrangeLoaded(baseAggregate, attributionResponse(), detail);
+    tradingRoomMocks.listDecisionEvents.mockResolvedValue({
+      items: [{
+        decision_event_id: "evt-linked", strategy_id: "strat-alpha", event_kind: "reduce", state: "decided",
+        subject: { symbol: "2330.TW" }, suggested_action: "reduce", triggered_at: "2026-07-22T08:00:00Z",
+      }],
+      etag: null,
+    });
+    tradingRoomMocks.getTradingRoomShadowComparison.mockResolvedValue({
+      state: "ok",
+      data: {
+        decision_id: "hd-1", decision_event_id: "evt-linked", comparison_state: "settled",
+        execution_authority: "none", no_order_route_proof: "agora_decision_support_only",
+        arms: [
+          { arm: "human_actual", decision_detail: { available: true, decision: "defer", rationale: "財報前先觀望" }, settlement_source: "pantheon_paper_proxy", settlement_source_kind: "paper_proxy", outcome: { pnl: 0.012 }, settled_at: "2026-07-23T00:00:00Z", unavailable_reason: null },
+          { arm: "base_strategy", decision_detail: { available: true, suggested_action: "reduce" }, settlement_source: "market_data_replay", settlement_source_kind: "market_data_replay", outcome: { pnl: -0.008 }, settled_at: "2026-07-23T00:00:00Z", unavailable_reason: null },
+        ],
+      },
+    });
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+    await screen.findByText("Policy compliance");
+
+    fireEvent.click(screen.getByRole("button", { name: "干預追蹤" }));
+    await screen.findByTestId("rule-vs-human-intervention-1");
+    expect(screen.getByText("照規則 vs 人工干預")).toBeDefined();
+    await waitFor(() => expect(screen.getByTestId("rule-vs-human-intervention-1-reason").textContent).toContain("財報前先觀望"));
+    expect(screen.getByTestId("rule-vs-human-intervention-1-rule").textContent).toContain("reduce");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-human").textContent).toContain("延後觀察");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-result").textContent).toContain("pnl: +1.20%");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-shadow").textContent).toContain("pnl: -0.80%");
+    expect(tradingRoomMocks.getTradingRoomShadowComparison).toHaveBeenCalledWith("evt-linked");
+    // The shadow comparison section reads decisions through the Agora owner route client.
+    expect(screen.getByTestId("performance-shadow-section")).toBeDefined();
+  });
+
+  it("reads missing rule-versus-human values in zh-TW and never guesses a decision link", async () => {
+    arrangeLoaded();
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+    await screen.findByText("Policy compliance");
+
+    fireEvent.click(screen.getByRole("button", { name: "干預追蹤" }));
+    const rule = await screen.findByTestId("rule-vs-human-intervention-1-rule");
+    expect(rule.textContent).toContain("未回報");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-reason").textContent).toContain("未回報");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-result").textContent).toContain("未回報");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-shadow").textContent).toContain("未回報");
+    expect(screen.getByTestId("rule-vs-human-intervention-1-unlinked").textContent).toContain("未連結裁示事件");
+    expect(tradingRoomMocks.getTradingRoomShadowComparison).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toMatch(/not reported/i);
+    expect(screen.getByTestId("performance-shadow-empty").textContent).toContain("沒有可比較的裁示事件");
+  });
+
   it("keeps one explicit narrow pane active with keyboard-addressable controls", async () => {
     arrangeLoaded();
     render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
@@ -539,5 +621,282 @@ describe("StrategyPerformancePage", () => {
     expect(await screen.findByText("已套用")).toBeDefined();
     expect(screen.queryByRole("button", { name: "套用" })).toBeNull();
     expect(performanceMocks.actOnPerformanceSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("shows the zh-TW empty state when the trader has no workshop strategy and hides internal source names", async () => {
+    const emptyAggregate: TradingRoomAggregate = {
+      ...baseAggregate,
+      strategies: [],
+    };
+    const emptyAttribution = attributionResponse({
+      data: {
+        ...attributionResponse().data,
+        items: [],
+      },
+      meta: {
+        composition_sources: ["strategy_directory", "telemetry", "trade_journeys"],
+        policy: "read_only_performance_attribution",
+        snapshot_at: "2026-11-26T15:00:00Z",
+        surfaces: {
+          strategy_directory: { status: "empty_fresh", reason: "no_workshop_strategies" },
+          telemetry: { status: "empty_fresh", reason: "no_workshop_strategies" },
+          trade_journeys: { status: "empty_fresh", reason: "no_workshop_strategies" },
+        },
+      },
+    });
+    arrangeLoaded(emptyAggregate, emptyAttribution, performanceEnvelope());
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+
+    expect(await screen.findByText("你還沒有工坊策略")).toBeDefined();
+    expect(screen.getByText("策略執行與績效會顯示你在策略工坊完成並加入的策略。")).toBeDefined();
+    const workshopLink = screen.getByTestId("strategy-performance-open-workshop");
+    expect(workshopLink).toHaveTextContent("前往策略工坊");
+    expect(workshopLink.getAttribute("href")).toBe("/agora/strategy-workshop");
+    expect(screen.getByTestId("strategy-performance-page")).toBeDefined();
+    const bodyText = screen.getByTestId("strategy-performance-page").textContent ?? "";
+    expect(bodyText).not.toContain("strategy_directory");
+    expect(bodyText).not.toContain("telemetry");
+    expect(bodyText).not.toContain("trade_journeys");
+    expect(bodyText).not.toContain("read_only_performance_attribution");
+  });
+
+  it("never renders internal snake_case source or policy identifiers even when strategies are present", async () => {
+    const populatedAttribution = attributionResponse({
+      meta: {
+        composition_sources: ["strategy_directory", "telemetry", "trade_journeys"],
+        policy: "read_only_performance_attribution",
+        snapshot_at: "2026-11-26T15:00:00Z",
+        surfaces: {
+          strategy_directory: { status: "available" },
+          telemetry: { status: "available" },
+          trade_journeys: { status: "available" },
+        },
+      },
+    });
+    arrangeLoaded(baseAggregate, populatedAttribution, performanceEnvelope());
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+
+    await screen.findByText("Policy compliance");
+    const bodyText = screen.getByTestId("strategy-performance-page").textContent ?? "";
+    expect(bodyText).not.toContain("strategy_directory");
+    expect(bodyText).not.toContain("telemetry");
+    expect(bodyText).not.toContain("trade_journeys");
+    expect(bodyText).not.toContain("read_only_performance_attribution");
+  });
+
+  it("shows a timeout message with a retry button after 10 s when the performance request stays pending", async () => {
+    vi.useFakeTimers();
+    try {
+      tradingRoomMocks.getTradingRoom.mockReturnValue(new Promise(() => {}));
+      performanceMocks.getAgoraPerformanceAttribution.mockReturnValue(new Promise(() => {}));
+
+      render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+      expect(screen.getByTestId("strategy-performance-page")).toBeDefined();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      vi.useRealTimers();
+
+      expect(await screen.findByText("載入績效資料逾時（超過 10 秒），請重試。")).toBeDefined();
+      expect(screen.getByTestId("strategy-performance-retry")).toHaveTextContent("重試");
+      expect(screen.getByTestId("strategy-performance-page")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders 「僕人模仿您」 with 1,000-resample bootstrap intervals and luck label 「可能是運氣」, report history with on-demand request, and read-only paper book (AC4, AC5, AC6)", async () => {
+    arrangeLoaded(baseAggregate, attributionResponse(), performanceEnvelope());
+    tradingRoomMocks.getTraderImitationComparison.mockResolvedValue({
+      agora_user_id: "admintest",
+      strategy_id: "strat-alpha",
+      title_zh_tw: "僕人模仿您",
+      as_of: "2026-11-27T08:00:00Z",
+      settlement_source: "pantheon_paper_proxy",
+      execution_authority: "none",
+      sample_size: 10,
+      agreement_rate: {
+        point_estimate: 0.7,
+        ci_lower: 0.4,
+        ci_upper: 0.9,
+        confidence_level: 0.95,
+        resamples: 1000,
+        sample_size: 10,
+        contains_zero: false,
+        luck_label_zh_tw: null,
+        status: "ready",
+      },
+      outcome_gap_vs_trader: {
+        point_estimate: 0.012,
+        ci_lower: -0.008,
+        ci_upper: 0.031,
+        confidence_level: 0.95,
+        resamples: 1000,
+        sample_size: 10,
+        contains_zero: true,
+        luck_label_zh_tw: "可能是運氣",
+        status: "ready",
+      },
+      differences: [
+        {
+          decision_id: "dec-im-001",
+          symbol: "2330.TW",
+          trader_choice: "approve",
+          servant_choice: "modify",
+          rule_choice: "approve",
+          outcome_gap: 0.015,
+          settled_at: "2026-11-27T06:00:00Z",
+        },
+      ],
+    });
+
+    servantReportMocks.listServantTraderReports.mockResolvedValue({
+      items: [
+        {
+          report_id: "rep-weekly-001",
+          report_kind: "scheduled_weekly",
+          agora_user_id: "admintest",
+          persona_id: "persona-1",
+          strategy_id: "strat-alpha",
+          title: "每週交易員執行與偏離報告",
+          generated_at: "2026-11-27T07:00:00Z",
+          period_start: "2026-11-20T00:00:00Z",
+          period_end: "2026-11-27T07:00:00Z",
+          narrative: "本週共執行 17 筆模擬交易，僕人模仿一致率 70%，結果差距區間跨零屬可能是運氣。",
+          citations: [
+            {
+              fact_id: "fact-01",
+              owner: "performance_attribution",
+              source: "agora_performance",
+              as_of: "2026-11-27T07:00:00Z",
+              statement: "累積模擬損益 +$1,250（共 17 筆成交）",
+            },
+          ],
+          suggested_next_steps: [
+            {
+              suggestion_id: "sug-01",
+              label: "維持五日均量過濾規則並觀察下一週樣本",
+            },
+          ],
+          execution_authority: "none",
+        },
+      ],
+      total: 1,
+      quota: {
+        daily_limit: 5,
+        used_today: 1,
+        remaining_today: 4,
+      },
+    });
+
+    servantReportMocks.createServantTraderReport.mockResolvedValue({
+      report_id: "rep-ondemand-002",
+      report_kind: "on_demand",
+      agora_user_id: "admintest",
+      persona_id: "persona-1",
+      strategy_id: "strat-alpha",
+      title: "即時申請交易員重點報告",
+      generated_at: "2026-11-27T08:15:00Z",
+      period_start: "2026-11-20T00:00:00Z",
+      period_end: "2026-11-27T08:15:00Z",
+      narrative: "即時整理完成：最新模擬部位 2330.TW 持有 1,000 股，未實現損益 +$15,000。",
+      citations: [
+        {
+          fact_id: "fact-02",
+          owner: "paper_execution_book",
+          source: "pantheon_paper_proxy",
+          as_of: "2026-11-27T08:15:00Z",
+          statement: "2330.TW 模擬部位 1,000 股（均價 940）",
+        },
+      ],
+      suggested_next_steps: [
+        {
+          suggestion_id: "sug-02",
+          label: "檢視停利條件是否需於策略工坊微調",
+        },
+      ],
+      execution_authority: "none",
+    });
+
+    tradingRoomMocks.getTradingRoomPaperBook.mockResolvedValue({
+      agora_user_id: "admintest",
+      as_of: "2026-11-27T08:00:00Z",
+      settlement_source: "pantheon_paper_proxy",
+      execution_authority: "none",
+      no_order_route_proof: "agora_paper_book_readback_only",
+      summary: {
+        open_position_count: 1,
+        fill_count: 1,
+        realized_pnl: 0,
+        unrealized_pnl: 15000,
+      },
+      positions: [
+        {
+          position_id: "pos-2330",
+          symbol: "2330.TW",
+          side: "long",
+          quantity: 1000,
+          avg_entry_price: 940,
+          mark_price: 955,
+          unrealized_pnl: 15000,
+          settlement_source: "pantheon_paper_proxy",
+        },
+      ],
+      fills: [
+        {
+          fill_id: "fill-2330-01",
+          symbol: "2330.TW",
+          side: "buy",
+          quantity: 1000,
+          price: 940,
+          filled_at: "2026-11-27T01:30:00Z",
+          settlement_source: "pantheon_paper_proxy",
+        },
+      ],
+    });
+
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+
+    const imitationSection = await screen.findByTestId("performance-servant-imitation-section");
+    expect(imitationSection.textContent).toContain("僕人模仿您");
+    const luckLabel = await screen.findByTestId("imitation-outcome-gap-luck-label");
+    expect(luckLabel.textContent).toBe("可能是運氣");
+    const gapInterval = screen.getByTestId("imitation-outcome-gap-interval");
+    expect(gapInterval.textContent).toContain("[-0.80%, 3.10%]");
+    expect(gapInterval.textContent).toContain("1000 次重抽樣");
+    expect(screen.getByTestId("imitation-diff-row-dec-im-001").textContent).toContain("2330.TW");
+
+    const reportsSection = await screen.findByTestId("performance-trader-reports-section");
+    expect(reportsSection.textContent).toContain("交易員定期與即時報告歷史");
+    expect(screen.getByTestId("trader-report-narrative").textContent).toContain(
+      "本週共執行 17 筆模擬交易",
+    );
+    expect(screen.getByTestId("trader-report-fact-fact-01").textContent).toContain(
+      "performance_attribution · agora_performance",
+    );
+
+    fireEvent.click(screen.getByTestId("request-trader-report-btn"));
+
+    await waitFor(() => {
+      expect(servantReportMocks.createServantTraderReport).toHaveBeenCalledWith({
+        report_kind: "on_demand",
+        strategy_id: "strat-alpha",
+      });
+      expect(screen.getByTestId("trader-report-narrative").textContent).toContain(
+        "即時整理完成：最新模擬部位 2330.TW 持有 1,000 股",
+      );
+    });
+
+    const paperBookSection = await screen.findByTestId("performance-paper-book-section");
+    expect(paperBookSection.textContent).toContain("模擬帳本成交與部位（唯讀 · 無下單動作）");
+    expect(paperBookSection.textContent).toContain("2330.TW");
+    expect(paperBookSection).toHaveTextContent("Pantheon 紙上交易模擬成交（非實際成交）");
+    expect(paperBookSection).toHaveTextContent("無任何下單按鈕");
+    expect(paperBookSection).toHaveTextContent("多單 · 數量 1,000 股");
+    expect(paperBookSection).toHaveTextContent("買入 · 數量 1,000 股");
+    expect(paperBookSection).toHaveTextContent("未實現損益 15,000 （幣別未提供）");
+    expect(paperBookSection.textContent).not.toMatch(/pantheon_paper_proxy|agora_paper_book_readback_only|fill-2330-01|pos-2330|[{}]/);
+
   });
 });

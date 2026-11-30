@@ -36,17 +36,34 @@ import { BASELINE_ROUTES, expectedCanonicalPath, ENTITY_LIST_ENDPOINTS } from ".
 
 const FE = "http://127.0.0.1:4173";
 const BFF = "https://api.dev.mvl-cap.tw";
+type FailedRead = {
+  method: string; path: string; status: number | null; error: string | null; elapsedMs: number; pending: boolean;
+  reason: string; honestNotFound: boolean; honestNoPermission: boolean; streamRule: string | null; counted: boolean;
+};
+type CrawlResult = { status: string; dataCheck: { pass: boolean; reasons: string[] }; failedReads: FailedRead[]; failedReadsOmitted: number };
+type Harness = {
+  crawlRoute: (page: unknown, route: object, opts: object) => Promise<CrawlResult>;
+  streamResponseRule: (method: string, pathname: string, status: number) => string | null;
+  sanitizeReadPath: (url: string) => string;
+  failedReadDetail: (inputs: object[], opts: object) => { reads: FailedRead[]; omitted: number };
+  capFailedReadsPerRun: (routes: object[], cap?: number) => { capPerRoute: number; capPerRun: number; recorded: number; omitted: number };
+  typedNoPermission: (status: number, body: unknown) => { surface: string | null } | null;
+  honestNoPermission: (status: number, noPermission: { surface: string | null } | null, rendered: string[]) => boolean;
+  FAILED_READ_CAP_PER_ROUTE: number;
+  FAILED_READ_CAP_PER_RUN: number;
+};
 function crawlHarness() {
   return runInNewContext(`${source
     .replace(/^#![^\n]*\n/, "")
     .replace(/^import[\s\S]*?from "[^"]+";\n/gm, "")
     .replace(/\nmain\(\);\s*$/, "")}
-    ({ crawlRoute });`, {
+    ({ crawlRoute, streamResponseRule, sanitizeReadPath, failedReadDetail, capFailedReadsPerRun,
+      typedNoPermission, honestNoPermission, FAILED_READ_CAP_PER_ROUTE, FAILED_READ_CAP_PER_RUN });`, {
     process: { argv: ["node", "offline"], env: { PANTHEON_FE_BASE_URL: FE, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "2" } },
     URL, URLSearchParams, Date, Object,
     BASELINE_ROUTES, expectedCanonicalPath, ENTITY_LIST_ENDPOINTS,
     normalizeOptionalBearerToken: () => "",
-  }) as { crawlRoute: (page: unknown, route: object, opts: object) => Promise<{ dataCheck: { pass: boolean; reasons: string[] } }> };
+  }) as Harness;
 }
 function fakeReq(page: any, url: string, navigation = false) {
   return {
@@ -93,5 +110,325 @@ describe("crawlRoute data check: honest not-found vs short content", () => {
   it("AC3: live-id detail with the same 404 still fails", async () => {
     const r = await crawlWith(stg, "找不到策略 stg_001。", "/bff/strategies/stg_001", 404, stgRoute, "live-id:strategies");
     expect(r.dataCheck.pass).toBe(false);
+  });
+});
+
+// --- FE-CRAWL-FAILED-READ-DETAIL-20261126: per-route failed-read detail. ---
+type Read = { endpoint: string; status?: number; method?: string; networkError?: string; body?: unknown };
+async function crawlReads(path: string, content: string, reads: Read[], route: object, source = "baseline-or-live-nav", noPermissionSurfaces: string[] = []) {
+  const frame = {};
+  const page: any = Object.assign(new EventEmitter(), {
+    mainFrame: () => frame,
+    waitForTimeout: async () => {},
+    evaluate: async () => ({ path, finalUrl: path, body: `Pantheon management navigation shell\n${content}`, content, busy: false, login: false, noPermissionSurfaces }),
+  });
+  return crawlHarness().crawlRoute(page, route, {
+    source,
+    transport: { navigate: async () => {
+      page.emit("request", fakeReq(page, `${FE}${path}`, true));
+      page.emit("framenavigated", frame);
+      for (const read of reads) {
+        const req = { ...fakeReq(page, `${BFF}${read.endpoint}`), method: () => read.method || "GET",
+          failure: () => (read.networkError ? { errorText: read.networkError } : null) };
+        page.emit("request", req);
+        if (read.networkError) { page.emit("requestfailed", req); continue; }
+        const status = read.status ?? 200;
+        const body = read.body ?? (status === 200 ? { items: [] } : { error: "http_error" });
+        page.emit("response", { request: () => req, url: req.url, status: () => status, json: async () => body });
+        page.emit("requestfinished", req);
+      }
+      return null;
+    } },
+  });
+}
+const counted = (r: CrawlResult) => r.failedReads.filter((read) => read.counted);
+
+// Hosted evidence (Root 45740904149, viewer crawl 04:13-04:30Z): these four
+// fixture details rendered an honest not-found yet failed api_data_failure.
+// Their kind/source classification is honest-not-found eligible; the extra
+// >= 400 reads were (a) the viewer-only GET /bff/approvals 403 that the
+// rebalance, deployment and evolution detail pages issue whether or not the
+// entity exists, and (b) GET /bff/events/stream 409 replay_unavailable, which
+// the FE handles by dropping Last-Event-ID and reconnecting.
+describe("why the four fixture-id details failed while rendering an honest not-found", () => {
+  const fixtures = [
+    { path: "/management/strategies/stg_001", entity: "strategies", api: "/bff/strategies/stg_001", text: "找不到策略 stg_001。" },
+    { path: "/management/rebalance/rb_q2_2026", entity: "rebalance", api: "/bff/rebalances/rb_q2_2026", text: "Rebalance Not Found" },
+    { path: "/management/evolution/ev_001", entity: "evolution", api: "/bff/evolution-programs/ev_001", text: "找不到 Evolution Program" },
+    { path: "/management/deployments/dp_001", entity: "deployments", api: "/bff/deployments/dp_001", text: "Deployment Not Found" },
+  ];
+
+  it("classification is not the cause: all four are baseline detail-or-alias fixtures with an entity endpoint", () => {
+    for (const f of fixtures) {
+      expect(BASELINE_ROUTES).toContainEqual({ path: f.path, kind: "detail-or-alias", entity: f.entity });
+      expect(f.api.startsWith(`${ENTITY_LIST_ENDPOINTS[f.entity as keyof typeof ENTITY_LIST_ENDPOINTS]}/`)).toBe(true);
+    }
+  });
+
+  it("rebalance, deployment and evolution detail pages gate /bff/approvals on a loaded entity (as strategy does)", () => {
+    // FE-VIEWER-APPROVALS-NO-PERMISSION-STATE-20261126: a not-found id no
+    // longer issues the approvals read; a loaded one renders a typed 403 as a
+    // no-permission section.
+    for (const file of ["RebalanceDetail", "DeploymentDetail", "EvolutionDetail"]) {
+      const src = readFileSync(`src/management/pages/${file}.tsx`, "utf8");
+      expect(src).toMatch(/bffV1\.approvals\s*\.list\(\)/);
+      expect(src).toMatch(/const loadedId = \w+ \? id : undefined;/);
+      expect(src).toContain("sectionReadFailure(err)");
+    }
+    const strategy = readFileSync("src/management/pages/StrategyDetail.tsx", "utf8");
+    expect(strategy).toContain("if (!s || !activeEntityId || primaryLoadSeq <= 0) return;");
+  });
+
+  for (const f of fixtures) {
+    const route = { path: f.path, kind: "detail-or-alias", entity: f.entity };
+    it(`${f.path}: 404 + stream 409 is an honest not-found and passes`, async () => {
+      const r = await crawlReads(f.path, f.text, [
+        { endpoint: f.api, status: 404 },
+        { endpoint: "/bff/events/stream", status: 409 },
+      ], route);
+      expect(r.dataCheck.reasons).toEqual([]);
+      expect(r.status).toBe("ok");
+      expect(r.failedReads).toEqual([]);
+    });
+  }
+
+  for (const f of fixtures.slice(1)) {
+    const route = { path: f.path, kind: "detail-or-alias", entity: f.entity };
+    it(`${f.path}: the viewer-only GET /bff/approvals 403 still fails and is named`, async () => {
+      const r = await crawlReads(f.path, f.text, [
+        { endpoint: f.api, status: 404 },
+        { endpoint: "/bff/approvals", status: 403 },
+        { endpoint: "/bff/events/stream", status: 409 },
+      ], route);
+      expect(r.dataCheck.reasons).toEqual(["api_data_failure"]);
+      expect(counted(r)).toEqual([expect.objectContaining({ method: "GET", path: "/bff/approvals", status: 403, reason: "http_status", honestNotFound: false })]);
+      expect(r.failedReads).toContainEqual(expect.objectContaining({ path: f.api, status: 404, honestNotFound: true, counted: false }));
+      expect(r.failedReads).toContainEqual(expect.objectContaining({ path: "/bff/events/stream", status: 409, streamRule: "stream_replay_resync", counted: false }));
+    });
+  }
+});
+
+describe("failed-read detail per non-ok route", () => {
+  const stg = "/management/strategies/stg_001";
+  const stgRoute = { path: stg, kind: "detail-or-alias", entity: "strategies" };
+
+  it("live-id detail returning 404 still fails and names the 404 as not an honest not-found", async () => {
+    const r = await crawlReads(stg, "找不到策略 stg_001。", [{ endpoint: "/bff/strategies/stg_001", status: 404 }], stgRoute, "live-id:strategies");
+    expect(r.dataCheck.pass).toBe(false);
+    expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/strategies/stg_001", status: 404, honestNotFound: false, counted: true })]);
+  });
+
+  it("a 503 read fails and is named with method, path, status and elapsed ms", async () => {
+    const p = "/management/persona-fleet";
+    const r = await crawlReads(p, "Persona fleet overview with finite content", [
+      { endpoint: "/bff/management/persona-fleet", status: 503 },
+    ], { path: p, kind: "nav" });
+    expect(r.dataCheck.reasons).toContain("api_data_failure");
+    expect(counted(r)).toEqual([{
+      method: "GET", path: "/bff/management/persona-fleet", status: 503, error: null, elapsedMs: expect.any(Number),
+      pending: false, reason: "http_status", honestNotFound: false, honestNoPermission: false, streamRule: null, counted: true,
+    }]);
+  });
+
+  it("a fixture id whose page shows an error still fails, even with an honest 404", async () => {
+    const r = await crawlReads(stg, "載入失敗\n找不到策略 stg_001。", [{ endpoint: "/bff/strategies/stg_001", status: 404 }], stgRoute);
+    expect(r.dataCheck.reasons).toContain("rendered_data_error");
+    expect(r.status).toBe("datafail");
+  });
+
+  it("a fixture id whose page is blank still fails", async () => {
+    const r = await crawlReads(stg, "", [{ endpoint: "/bff/strategies/stg_001", status: 404 }], stgRoute);
+    expect(r.dataCheck.pass).toBe(false);
+    expect(r.dataCheck.reasons).toContain("content_incomplete");
+  });
+
+  it("records the network error of a failed data read and strips query values", async () => {
+    const p = "/management/strategies";
+    const r = await crawlReads(p, "Strategy list with finite visible content", [
+      { endpoint: "/bff/strategies?exclude_state=draft&page_size=1&access_token=secret", networkError: "net::ERR_CONNECTION_RESET" },
+    ], { path: p, kind: "nav" });
+    expect(r.dataCheck.reasons).toContain("data_reads_incomplete");
+    expect(counted(r)).toEqual([expect.objectContaining({
+      path: "/bff/strategies?exclude_state=&page_size=&access_token=", status: null,
+      error: "net::ERR_CONNECTION_RESET", reason: "network_error",
+    })]);
+    expect(JSON.stringify(r.failedReads)).not.toMatch(/secret|draft|Bearer|cookie/i);
+  });
+
+  it("names a 2xx data read whose body is an error as invalid_body, without the body", async () => {
+    const p = "/management/strategies";
+    const r = await crawlReads(p, "Strategy list with finite visible content", [
+      { endpoint: "/bff/strategies", status: 200, body: { error: "upstream_secret_detail" } },
+    ], { path: p, kind: "nav" });
+    expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/strategies", status: 200, reason: "invalid_body" })]);
+    expect(JSON.stringify(r.failedReads)).not.toContain("upstream_secret_detail");
+  });
+
+  it("ok routes record no failed reads", async () => {
+    const p = "/management/strategies";
+    const r = await crawlReads(p, "Strategy list with finite visible content", [{ endpoint: "/bff/strategies" }], { path: p, kind: "nav" });
+    expect(r.status).toBe("ok");
+    expect(r.failedReads).toEqual([]);
+    expect(r.failedReadsOmitted).toBe(0);
+  });
+});
+
+describe("explicit stream endpoint rule", () => {
+  const h = crawlHarness();
+  it("excuses only GET /bff/events/stream 409 (replay_unavailable resync)", () => {
+    expect(h.streamResponseRule("GET", "/bff/events/stream", 409)).toBe("stream_replay_resync");
+    for (const status of [401, 403, 500, 503]) expect(h.streamResponseRule("GET", "/bff/events/stream", status)).toBeNull();
+    expect(h.streamResponseRule("POST", "/bff/events/stream", 409)).toBeNull();
+    expect(h.streamResponseRule("GET", "/bff/strategies", 409)).toBeNull();
+    expect(h.streamResponseRule("GET", "/bff/events", 409)).toBeNull();
+    expect(h.streamResponseRule("GET", "constructor", 409)).toBeNull();
+  });
+
+  it("a stream 503 or 403 still fails the route and is named", async () => {
+    const p = "/management/strategies";
+    for (const status of [503, 403]) {
+      const r = await crawlReads(p, "Strategy list with finite visible content", [
+        { endpoint: "/bff/strategies" }, { endpoint: "/bff/events/stream", status },
+      ], { path: p, kind: "nav" });
+      expect(r.dataCheck.reasons).toEqual(["api_data_failure"]);
+      expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/events/stream", status, streamRule: null })]);
+    }
+  });
+
+  it("a 409 on a non-stream read still fails", async () => {
+    const p = "/management/strategies";
+    const r = await crawlReads(p, "Strategy list with finite visible content", [
+      { endpoint: "/bff/strategies" }, { endpoint: "/bff/approvals", status: 409 },
+    ], { path: p, kind: "nav" });
+    expect(r.dataCheck.reasons).toEqual(["api_data_failure"]);
+  });
+});
+
+describe("failed-read detail size bounds", () => {
+  const h = crawlHarness();
+  const entry = (i: number, status = 500) => ({
+    entry: { method: "GET", url: `${BFF}/bff/r${i}?q=${i}`, status, startedAtMs: 0, responseAtMs: 5, failedAtMs: null, failure: null },
+    isDataRead: true, read: { complete: true, valid: false },
+  });
+
+  it("caps each route at FAILED_READ_CAP_PER_ROUTE, counted failures first", () => {
+    expect(h.FAILED_READ_CAP_PER_ROUTE).toBe(12);
+    const inputs = [entry(0, 404), ...Array.from({ length: 20 }, (_, i) => entry(i + 1))];
+    const detail = h.failedReadDetail(inputs, { honestNotFound: true, atMs: 10 });
+    expect(detail.reads).toHaveLength(12);
+    expect(detail.omitted).toBe(9);
+    expect(detail.reads.every((r) => r.counted)).toBe(true);
+    expect(detail.reads[0].path).toBe("/bff/r1?q=");
+  });
+
+  it("caps the run at FAILED_READ_CAP_PER_RUN and reports omitted entries", () => {
+    expect(h.FAILED_READ_CAP_PER_RUN).toBe(300);
+    const read = { method: "GET", path: "/bff/x", status: 500, counted: true };
+    const routes = Array.from({ length: 30 }, () => ({ failedReads: Array(12).fill(read), failedReadsOmitted: 1 }));
+    const summary = h.capFailedReadsPerRun(routes);
+    expect(summary).toEqual({ capPerRoute: 12, capPerRun: 300, recorded: 300, omitted: 30 + 60 });
+    expect(routes.reduce((n, r) => n + r.failedReads.length, 0)).toBe(300);
+    expect(routes[25].failedReads).toHaveLength(0);
+    expect(routes[25].failedReadsOmitted).toBe(13);
+  });
+
+  it("sanitizes paths: query values removed, unparseable urls masked", () => {
+    expect(h.sanitizeReadPath(`${BFF}/bff/a?x=1&x=2&y=secret`)).toBe("/bff/a?x=&y=");
+    expect(h.sanitizeReadPath("not a url")).toBe("(unparseable)");
+  });
+});
+
+// --- FE-VIEWER-APPROVALS-NO-PERMISSION-STATE-20261126: honest no-permission. ---
+// A viewer's approvals read answers a typed 403. It is honest only when the
+// response is that typed 403 AND the page renders the no-permission state
+// for the same surface; everything else still fails.
+describe("honest no-permission rule (typed 403 + rendered state)", () => {
+  const h = crawlHarness();
+  const typed = { error: { code: "FORBIDDEN", message: "forbidden", details: { permission_state: "no_permission", surface: "approvals" } } };
+  const untyped = { error: { code: "FORBIDDEN", message: "forbidden" } };
+  const approvalsRoute = { path: "/management/approvals", kind: "nav" };
+  const content = "Approvals\nReview pending decisions\nNo permission\nYour role cannot view this section.";
+
+  it("recognises only the typed 403 shape (error or detail.error envelope)", () => {
+    expect(h.typedNoPermission(403, typed)).toEqual({ surface: "approvals" });
+    expect(h.typedNoPermission(403, { detail: typed })).toEqual({ surface: "approvals" });
+    expect(h.typedNoPermission(403, { error: { code: "FORBIDDEN", details: { permission_state: "no_permission" } } })).toEqual({ surface: null });
+    expect(h.typedNoPermission(403, untyped)).toBeNull();
+    expect(h.typedNoPermission(403, { error: { code: "FORBIDDEN", details: { permission_state: "read_only" } } })).toBeNull();
+    expect(h.typedNoPermission(403, { error: { details: { permission_state: "no_permission" } } })).toBeNull();
+    expect(h.typedNoPermission(401, typed)).toBeNull();
+    expect(h.typedNoPermission(500, typed)).toBeNull();
+    expect(h.typedNoPermission(403, null)).toBeNull();
+  });
+
+  it("needs a rendered marker for the same surface", () => {
+    expect(h.honestNoPermission(403, { surface: "approvals" }, ["approvals"])).toBe(true);
+    expect(h.honestNoPermission(403, { surface: null }, [""])).toBe(true);
+    expect(h.honestNoPermission(403, { surface: "approvals" }, [])).toBe(false);
+    expect(h.honestNoPermission(403, { surface: "approvals" }, ["audit"])).toBe(false);
+    expect(h.honestNoPermission(403, null, ["approvals"])).toBe(false);
+    expect(h.honestNoPermission(500, { surface: "approvals" }, ["approvals"])).toBe(false);
+  });
+
+  it("/management/approvals: typed 403 + rendered no-permission state passes", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 403, body: typed }], approvalsRoute,
+      "baseline-or-live-nav", ["approvals"]);
+    expect(r.dataCheck.reasons).toEqual([]);
+    expect(r.status).toBe("ok");
+    expect(r.failedReads).toEqual([]);
+  });
+
+  it("an untyped 403 fails even with the rendered state", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 403, body: untyped }], approvalsRoute,
+      "baseline-or-live-nav", ["approvals"]);
+    expect(r.dataCheck.pass).toBe(false);
+    expect(r.dataCheck.reasons).toContain("api_data_failure");
+    expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/approvals", status: 403, honestNoPermission: false })]);
+  });
+
+  it("a typed 403 without the rendered state fails", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 403, body: typed }], approvalsRoute);
+    expect(r.dataCheck.pass).toBe(false);
+    expect(r.dataCheck.reasons).toContain("api_data_failure");
+    expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/approvals", status: 403, honestNoPermission: false })]);
+  });
+
+  it("a typed 403 whose surface is not the rendered one fails", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 403, body: typed }], approvalsRoute,
+      "baseline-or-live-nav", ["audit"]);
+    expect(r.dataCheck.pass).toBe(false);
+    expect(r.dataCheck.reasons).toContain("api_data_failure");
+  });
+
+  it("a 5xx with a no-permission-shaped body and the rendered state still fails", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 503, body: typed }], approvalsRoute,
+      "baseline-or-live-nav", ["approvals"]);
+    expect(r.dataCheck.pass).toBe(false);
+    expect(r.dataCheck.reasons).toContain("api_data_failure");
+    expect(counted(r)).toEqual([expect.objectContaining({ path: "/bff/approvals", status: 503, honestNoPermission: false })]);
+  });
+
+  it("a 401 still fails", async () => {
+    const r = await crawlReads(approvalsRoute.path, content, [{ endpoint: "/bff/approvals", status: 401, body: typed }], approvalsRoute,
+      "baseline-or-live-nav", ["approvals"]);
+    expect(r.dataCheck.pass).toBe(false);
+  });
+
+  it("live-id rebalance detail: entity 200 + typed approvals 403 + rendered badge passes", async () => {
+    const p = "/management/rebalance/rb_live";
+    const r = await crawlReads(p, "Rebalance rb_live\nQ3 2026 · target pool_1\nApprovals No permission", [
+      { endpoint: "/bff/rebalances/rb_live", status: 200, body: { data: { id: "rb_live" } } },
+      { endpoint: "/bff/approvals", status: 403, body: typed },
+    ], { path: p, kind: "detail-or-alias", entity: "rebalance" }, "live-id:rebalance", ["approvals"]);
+    expect(r.dataCheck.reasons).toEqual([]);
+    expect(r.status).toBe("ok");
+  });
+
+  it("the honest no-permission read is recorded as excused, not counted", () => {
+    const detail = h.failedReadDetail([
+      { entry: { method: "GET", url: `${BFF}/bff/approvals`, status: 403, noPermission: { surface: "approvals" }, startedAtMs: 0, responseAtMs: 3, failedAtMs: null, failure: null },
+        isDataRead: true, read: { complete: true, valid: false } },
+    ], { honestNotFound: false, renderedNoPermission: ["approvals"], atMs: 5 });
+    expect(detail.reads).toEqual([expect.objectContaining({ status: 403, honestNoPermission: true, counted: false })]);
   });
 });

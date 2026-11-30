@@ -2,11 +2,14 @@ import React from "react";
 import { act } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensurePaperBook } from "@/lib/bff-v1/agora/paperBook";
 import type { Layout } from "react-grid-layout";
 
 const gridCallbacks = vi.hoisted(() => ({
   onLayoutChange: undefined as ((layout: Layout[]) => void) | undefined,
 }));
+
+vi.mock("@/lib/bff-v1/agora/paperBook", () => ({ ensurePaperBook: vi.fn() }));
 
 const operationalReadinessMocks = vi.hoisted(() => ({
   getAgoraOperationalReadiness: vi.fn(),
@@ -18,12 +21,14 @@ vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
   createTradingRoomWorkspaceProposal: vi.fn(),
   createWidgetRevisionProposal: vi.fn(),
   getTradingRoom: vi.fn(),
+  getTradingRoomPaperBook: vi.fn(),
   getTradingRoomWorkspaceByStrategyWithMeta: vi.fn(),
   listDecisionEvents: vi.fn(),
   listTradingRoomWorkspaceVersions: vi.fn(),
   patchTradingRoomWorkspaceLayout: vi.fn(),
   rollbackTradingRoomWorkspaceVersion: vi.fn(),
   decideOnEvent: vi.fn(),
+  subscribeTradingRoomStream: vi.fn(() => () => undefined),
 }));
 
 vi.mock("@/lib/bff-v1/agora/operationalReadiness", () => ({
@@ -838,6 +843,7 @@ describe("TradingRoomPage", () => {
   });
 
   it("renders workshop intake as the default entry when the BFF returns no strategies", async () => {
+    vi.mocked(tradingRoomModule.getTradingRoomPaperBook).mockResolvedValue(null);
     vi.mocked(tradingRoomModule.getTradingRoom).mockResolvedValue({
       ...MOCK_AGGREGATE,
       strategies: [],
@@ -845,8 +851,79 @@ describe("TradingRoomPage", () => {
     });
     render(<TradingRoomPage />);
     const entry = await screen.findByTestId("trading-room-default-entry");
+    expect(await screen.findByRole("button", { name: "開通我的 paper 帳本" })).toBeEnabled();
+    expect(ensurePaperBook).not.toHaveBeenCalled();
     expect(entry.getAttribute("data-entry-state")).toBe("empty");
-    expect(screen.getByTestId("trading-room-workshop-empty-entry")).toBeDefined();
+    const emptySection = screen.getByTestId("trading-room-workshop-empty-entry");
+    expect(emptySection).toBeDefined();
+    expect(emptySection).toHaveTextContent("你還沒有工坊策略");
+    expect(emptySection).toHaveTextContent("交易操盤室會顯示你在策略工坊完成並加入的策略。");
+    expect(screen.getByTestId("trading-room-open-workshop")).toHaveTextContent("前往策略工坊");
+    expect(screen.queryByTestId("trading-room-operational-readiness")).toBeNull();
+    expect(screen.queryByTestId("trading-room-operational-readiness-loading")).toBeNull();
+    expect(screen.queryByTestId("trading-room-readiness-producer")).toBeNull();
+    expect(screen.queryByTestId("candidate-review-context")).toBeNull();
+    expect(screen.queryByTestId("queue-summary-strip")).toBeNull();
+    expect(screen.queryByTestId("strategy-lens-switcher")).toBeNull();
+  });
+
+  it("never draws readiness not_configured with reason no_workshop_strategies as a red UNAVAILABLE badge", async () => {
+    operationalReadinessMocks.getAgoraOperationalReadiness.mockResolvedValue({
+      ...MOCK_OPERATIONAL_READINESS,
+      status: "not_configured",
+      source: {
+        ...MOCK_OPERATIONAL_READINESS.source,
+        snapshot_id: null,
+        source_instance_id: null,
+        freshness: "not_configured",
+        desired_state: "not_configured",
+        observed_state: "not_configured",
+      },
+      signal_producer: {
+        ...MOCK_OPERATIONAL_READINESS.signal_producer,
+        status: "not_configured",
+        active_binding: null,
+        consumed_snapshot_id: null,
+        last_success_at: null,
+        enqueued: 0,
+        reason: "no_workshop_strategies",
+      },
+      surfaces: {
+        signals: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+        decision_events: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+        candidates: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+      },
+    });
+    const view = render(<TradingRoomPage />);
+    await screen.findByTestId("trading-room-page");
+    expect(screen.queryByTestId("trading-room-operational-readiness")).toBeNull();
+    expect(view.container.textContent).not.toMatch(/UNAVAILABLE/i);
+  });
+
+  it("renders zh-TW readiness labels without duplicated words and one plain phrase when source identity is missing", async () => {
+    operationalReadinessMocks.getAgoraOperationalReadiness.mockResolvedValue({
+      ...MOCK_OPERATIONAL_READINESS,
+      status: "degraded",
+      source: {
+        ...MOCK_OPERATIONAL_READINESS.source,
+        snapshot_id: null,
+        source_instance_id: null,
+        freshness: "degraded",
+      },
+      signal_producer: {
+        ...MOCK_OPERATIONAL_READINESS.signal_producer,
+        status: "degraded",
+        active_binding: null,
+        reason: "source_snapshot_stale",
+      },
+    });
+    render(<TradingRoomPage />);
+
+    const readiness = await screen.findByTestId("trading-room-operational-readiness");
+    expect(readiness).toHaveTextContent("營運就緒狀態");
+    expect(screen.getByTestId("trading-room-readiness-source").textContent).toBe("資料來源：未回報");
+    expect(readiness.textContent).not.toMatch(/snapshot\s+snapshot/i);
+    expect(readiness.textContent).not.toMatch(/快照\s*快照/);
   });
 
   it("routes the default entry workshop CTA through the parent callback", async () => {
@@ -939,7 +1016,7 @@ describe("TradingRoomPage", () => {
 
     const readiness = await screen.findByTestId("trading-room-operational-readiness");
     expect(readiness).toHaveAttribute("data-source-freshness", "stale");
-    expect(readiness).toHaveTextContent("Source snapshot is stale");
+    expect(readiness).toHaveTextContent("資料來源快照已過期");
     expect(screen.getByTestId("trading-room-readiness-source")).toHaveTextContent("source-twse-daily");
     expect(screen.getByTestId("trading-room-readiness-producer")).toHaveTextContent("paper-signal-producer");
     expect(screen.getByTestId("trading-room-readiness-surface-signals")).toHaveTextContent("upstream_stale");
@@ -956,8 +1033,8 @@ describe("TradingRoomPage", () => {
 
     const readiness = await screen.findByTestId("trading-room-operational-readiness");
     expect(readiness).toHaveAttribute("data-source-freshness", "empty_fresh");
-    expect(readiness).toHaveTextContent("fresh but produced zero qualifying signals");
-    expect(readiness).not.toHaveTextContent("cannot be confirmed");
+    expect(readiness).toHaveTextContent("資料來源為最新，但目前沒有符合條件的訊號");
+    expect(readiness).not.toHaveTextContent("目前無法確認資料來源可用性");
   });
 
   it("shows position action queue panel", async () => {
@@ -1109,14 +1186,14 @@ describe("TradingRoomPage", () => {
     await screen.findByTestId("workspace-proposal-preview");
 
     expect(screen.getByTestId("trading-room-mobile-priority").textContent).toContain("Alpha Momentum");
-    expect(screen.getByTestId("trading-room-mobile-priority").textContent).toContain("Pending 4");
+    expect(screen.getByTestId("trading-room-mobile-priority").textContent).toContain("待處理 4");
     expect(screen.getByTestId("trading-room-navigation").getAttribute("data-mobile-collapsed")).toBe("true");
     expect(screen.getByTestId("trading-room-workspace-layout").getAttribute("data-mobile-workspace-pane")).toBe("workspace");
     expect(screen.getByTestId("trading-room-workspace-surface").getAttribute("data-mobile-pane-hidden")).toBe("false");
     expect(screen.getByTestId("trading-room-decision-surface").getAttribute("data-mobile-pane-hidden")).toBe("true");
     expect(screen.getByTestId("workspace-proposal-actions").className).toContain("workspace-proposal-actions");
 
-    fireEvent.click(screen.getByRole("button", { name: "Decisions (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "裁示（1）" }));
     expect(screen.getByTestId("trading-room-workspace-layout").getAttribute("data-mobile-workspace-pane")).toBe("decisions");
     expect(screen.getByTestId("trading-room-workspace-surface").getAttribute("data-mobile-pane-hidden")).toBe("true");
     expect(screen.getByTestId("trading-room-decision-surface").getAttribute("data-mobile-pane-hidden")).toBe("false");
@@ -1158,6 +1235,49 @@ describe("TradingRoomPage", () => {
     expect(screen.getByTestId("mock-chart-spec-renderer").textContent).toBe("metric");
   });
 
+  it("先調整版面 accepts the reviewed preview and opens the workspace in edit mode", async () => {
+    render(<TradingRoomPage strategyId="strat-001" strategyVersion="winner-branch-v4" />);
+    await screen.findByTestId("workspace-proposal-preview");
+    fireEvent.click(screen.getByTestId("workspace-proposal-adjust-layout"));
+    await screen.findByTestId("trading-room-workspace-shell");
+
+    expect(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).toHaveBeenCalledWith(
+      "strat-001",
+      "proposal-001",
+      { expectedStatus: "preview" },
+      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    );
+    expect(screen.getByTestId("workspace-edit-toolbar")).toBeDefined();
+    expect(screen.getByTestId("workspace-edit-mode-toggle").textContent).toBe("完成調整");
+  });
+
+  it("subscribes to the trading-room stream and refreshes the decision queue without reload", async () => {
+    let streamOptions: Parameters<typeof tradingRoomModule.subscribeTradingRoomStream>[0] | undefined;
+    const unsubscribe = vi.fn();
+    vi.mocked(tradingRoomModule.subscribeTradingRoomStream).mockImplementation((options) => {
+      streamOptions = options;
+      return unsubscribe;
+    });
+    const { unmount } = render(<TradingRoomPage />);
+    await screen.findByTestId("event-queue-table");
+    expect(tradingRoomModule.subscribeTradingRoomStream).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("event-row-evt-new")).toBeNull();
+
+    vi.mocked(tradingRoomModule.listDecisionEvents).mockResolvedValue({
+      items: [MOCK_DECISION_EVENT, { ...MOCK_DECISION_EVENT, decision_event_id: "evt-new" }],
+      etag: '"events-etag-v2"',
+    });
+    act(() => {
+      streamOptions?.onModeChange?.("live");
+      streamOptions?.onChange({ id: "e2", type: "trading_room.decision.recorded", data: { decision_event_id: "evt-new" } });
+    });
+
+    expect(await screen.findByTestId("event-row-evt-new")).toBeDefined();
+    expect(tradingRoomModule.getTradingRoom).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the accepted workspace shell and widgets on the dark Trading Room surface", async () => {
     render(<TradingRoomPage strategyId="strat-001" strategyVersion="winner-branch-v4" />);
     await screen.findByTestId("workspace-proposal-preview");
@@ -1179,7 +1299,7 @@ describe("TradingRoomPage", () => {
     act(() => {
       gridCallbacks.onLayoutChange?.([{ i: "w-status", x: 1, y: 2, w: 5, h: 4 }]);
     });
-    expect(screen.getByTestId("workspace-unsaved-bar").textContent).toContain("2 unsaved layout operations");
+    expect(screen.getByTestId("workspace-unsaved-bar").textContent).toContain("2 項未儲存的版面調整");
 
     fireEvent.click(screen.getByTestId("workspace-save-layout"));
 
@@ -1711,7 +1831,7 @@ describe("TradingRoomPage", () => {
     fireEvent.click(screen.getByTestId("event-row-evt-001"));
     fireEvent.click(screen.getByTestId("decide-approve-evt-001"));
     await screen.findByTestId("detail-decision-confirmed");
-    expect(screen.getByTestId("detail-decision-confirmed").textContent).toContain("approve");
+    expect(screen.getByTestId("detail-decision-confirmed").textContent).toContain("已記錄裁示：確認執行");
   });
 
   it("shows error message when decideOnEvent fails", async () => {
@@ -1790,7 +1910,7 @@ describe("TradingRoomPage", () => {
     const propIdInput = screen.getByTestId("modify-proposal-id-evt-001");
     const propRevInput = screen.getByTestId("modify-proposal-revision-evt-001");
     const wsIdInput = screen.getByTestId("modify-workshop-id-evt-001");
-    const rationaleInput = screen.getByPlaceholderText("Explain the changes to sizes, bounds, or limits...");
+    const rationaleInput = screen.getByPlaceholderText("說明規模、界線或限制的調整…");
 
     fireEvent.change(propIdInput, { target: { value: "prop-xyz" } });
     fireEvent.change(propRevInput, { target: { value: "2" } });
@@ -1850,7 +1970,7 @@ describe("TradingRoomPage", () => {
     render(<TradingRoomPage />);
 
     expect(await screen.findByTestId("candidate-pool-unavailable")).toHaveTextContent(
-      "unavailable",
+      "此策略規格沒有可用的候選池。",
     );
     expect(screen.getByTestId("open-candidate-review")).toBeDisabled();
   });
