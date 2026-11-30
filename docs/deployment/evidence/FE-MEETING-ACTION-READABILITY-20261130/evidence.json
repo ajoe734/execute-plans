@@ -1,10 +1,10 @@
 {
   "task_id": "FE-MEETING-ACTION-READABILITY-20261130",
   "owner": "Codex2",
-  "assigned_independent_reviewer": "Antigravity",
+  "assigned_independent_reviewer": "Codex",
   "evidence_kind": "candidate_local_validation_not_hosted_acceptance",
-  "tested_product_source_commit": "8a268c02632c62aa9cf2167756834be490c3ca0c",
-  "final_diff_after_product_build": "Final commit corrects RTL test query options and updates evidence/screenshots only; product and browser test source remain the tested anchor. Exact final PR/head is frozen by governed handoff.",
+  "tested_product_source_commit": "b8c6d0fc9a67040b9a4528ed89d1f10d78053186",
+  "final_diff_after_product_build": "Final commit changes evidence, README and redacted captures only; product, component and browser test source are byte-identical to the tested anchor. Exact final PR/head and manifest are frozen by governed handoff to Codex.",
   "candidate": {
     "base_branch": "dev",
     "branch": "task/FE-MEETING-ACTION-READABILITY-20261130",
@@ -17,34 +17,34 @@
   },
   "checks": [
     {
-      "command": "timeout 240 npm ci",
-      "exit_code": 0,
-      "result": "Lockfile install completed; no dependency changes."
-    },
-    {
       "command": "timeout 180 npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
       "exit_code": 0,
-      "result": "86 passed in 4 files; final rerun 9.26s. Includes operator Persona deep link in both locales, genuine human submit/provide_input permission and denied readers, neutral saved state."
+      "result": "90 passed in 4 files, 8.24s. Includes actual outer h1/subtitle in zh-TW/en-US, canonical Persona fallback, human submission and Persona human-input DTOs, source originals and suppression of generic gate decision sections. Existing other-gate regressions passed."
     },
     {
       "command": "timeout 180 npm run typecheck",
       "exit_code": 0,
-      "result": "Full app passed after correcting the RTL query options."
+      "result": "Full application passed with current product and component tests."
     },
     {
-      "command": "timeout 180 npx eslint src/management/pages/meetings/MeetingActionCards.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/oversight/HumanGateDetail.tsx src/management/pages/oversight/HumanGateDetail.test.tsx e2e/meeting-action-followthrough.spec.ts",
+      "command": "timeout 180 npx eslint src/management/pages/oversight/HumanGateDetail.tsx src/management/pages/oversight/HumanGateDetail.test.tsx e2e/meeting-action-followthrough.spec.ts",
       "exit_code": 0,
-      "result": "0 errors, 1 existing Fast Refresh warning in HumanGateDetail.tsx; final rerun passed."
+      "result": "0 errors, 1 existing Fast Refresh warning. Final fixture correction rechecked."
     },
     {
-      "command": "timeout 360 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-response-browser --reporter=list",
+      "command": "MEETING_ACTION_EVIDENCE_DIR=/tmp/fe-meeting-header-browser timeout 360 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-header-playwright --reporter=list",
       "exit_code": 0,
-      "result": "12 passed in 1.4m including safe live/strict build (real writes false). Both locales, 1440/390, operator/viewer; neutral heading and no form on open Persona canonical read; exact ticket/criterion and viewer 404 preserved. Local response fixtures; not hosted."
+      "result": "12 passed in 1.4m, including safe live/strict build, real writes false. Both locales at 1440/390; actual h1/action-state subtitle on human-actionable, view-only, submitted and W48 Persona routes; canonical 200/viewer 404; full criterion, exact links, W47 history, zero business writes and no overflow. Repeated after correcting existing human fixture to include source assignee/assignee_kind; explicit human owner/execution assertions passed. Final product audit-values revision was revalidated; synthetic required-role and decision-type fields are absent even from meeting-work original-value details."
     },
     {
       "command": "git diff --check",
       "exit_code": 0,
       "result": "No whitespace errors."
+    },
+    {
+      "command": "curl --fail --silent --show-error --max-time 20 https://app.dev.mvl-cap.tw/deployment.json && curl --fail --silent --show-error --max-time 20 https://api.dev.mvl-cap.tw/bff/version",
+      "exit_code": 0,
+      "result": "Public pair reread 2026-11-30 remains FE 14c5441fe09d57f30cd089f7512811bb9b72f431 / BFF 7a71cef60ddde06310ca479e5b2e7843a23965fc, controller Root 46279698137. Candidate not deployed."
     }
   ],
   "browser_matrix": {
@@ -70,7 +70,8 @@
       "W47 historical discussion without adopted action",
       "source submitted remains distinct from reviewer accepted",
       "expanded identity technical details respect reveal boundary",
-      "Open Persona work order heading stays neutral for the ordinary operator canonical deep link; human response heading follows scoped response permission."
+      "Open Persona work order heading stays neutral for the ordinary operator canonical deep link; human response heading follows scoped response permission.",
+      "Outer level-one title uses shared deliverable labels; subtitle is the source action state. Generic required-role/single decision fields and approval sections are absent for meeting_action. Actual authorized owner/required actor values remain in identity-projected technical details."
     ],
     "business_writes": 0,
     "horizontal_overflow": false,
@@ -111,24 +112,48 @@
     },
     {
       "file": "browser/operator-en-US-1440-readable-inbox.png",
-      "sha256": "de5f27cdaa5bcfeb07874c32797f5518c527149f7da4fce111e93238a2910170",
+      "sha256": "c79255eff46b0282a34b94d6eff84d232c986c0da055514119eb8e98450465cf",
       "role": "operator",
       "locale": "en-US",
       "width": 1440,
-      "source": "Revised candidate redacted response fixtures; not hosted. Visually inspected neutral work-order heading and Chair next actor."
+      "source": "Revised outer-header candidate, redacted response fixtures; not hosted. Full-page h1/status, permitted raw details and human/Persona/denied-viewer state."
     },
     {
       "file": "browser/operator-zh-TW-390-readable-inbox.png",
-      "sha256": "cca01f39bc740eb37438514095b0c72524808daa69878325985da1fc50c04850",
+      "sha256": "161e8675f4382cca2dd10ebd8b9e9827bda689a76047223357cfb70bb4f5e7f0",
       "role": "operator",
       "locale": "zh-TW",
       "width": 390,
-      "source": "Revised candidate redacted response fixtures; not hosted. Visually inspected neutral work-order heading and Chair next actor."
+      "source": "Revised outer-header candidate, redacted response fixtures; not hosted. Full-page h1/status, permitted raw details and human/Persona/denied-viewer state."
+    },
+    {
+      "file": "browser/zh-TW-390-detail-human-actionable.png",
+      "sha256": "45b8322f21ccdb3b0e347201cad0c209d04fadecd767098d64c3ed57a7bbe5af",
+      "role": "operator",
+      "locale": "zh-TW",
+      "width": 390,
+      "source": "Revised outer-header candidate, redacted response fixtures; not hosted. Full-page h1/status, permitted raw details and human/Persona/denied-viewer state."
+    },
+    {
+      "file": "browser/en-US-1440-detail-human-actionable.png",
+      "sha256": "19b041634460bc7fef3768443d62e12b34a139302c64bcb01233c0921c0d7ba8",
+      "role": "operator",
+      "locale": "en-US",
+      "width": 1440,
+      "source": "Revised outer-header candidate, redacted response fixtures; not hosted. Full-page h1/status, permitted raw details and human/Persona/denied-viewer state."
+    },
+    {
+      "file": "browser/viewer-zh-TW-390-readable-inbox.png",
+      "sha256": "f87b42e7af8654195348f58c4a5339f8a021e1202ce086929f4dad87ab70f953",
+      "role": "viewer",
+      "locale": "zh-TW",
+      "width": 390,
+      "source": "Revised outer-header candidate, redacted response fixtures; not hosted. Full-page h1/status, permitted raw details and human/Persona/denied-viewer state."
     }
   ],
   "hosted": {
     "candidate_deployed": false,
-    "candidate_authenticated_check": "not run in this worker; coordinator must use README command after deployment",
+    "candidate_authenticated_check": "Not run: required operator and viewer client credential environment keys are absent. Existing opt-in read-only runner now checks actual outer h1/subtitle and denied viewer h1/no raw-owner details. Coordinator must run against actually served exact pair after integration.",
     "prechange_public_pair_observed": {
       "fe": "14c5441fe09d57f30cd089f7512811bb9b72f431",
       "bff": "7a71cef60ddde06310ca479e5b2e7843a23965fc",
@@ -144,7 +169,7 @@
   ],
   "review": {
     "status": "ready_for_independent_exact_head_review",
-    "reviewer": "Antigravity",
+    "reviewer": "Codex",
     "merge_authority": "supervisor integration runner after canonical approval; auto-merge off"
   },
   "prior_candidate_checks": {
@@ -217,5 +242,49 @@
       "Initial focused run exit 127 before npm ci: vitest not installed.",
       "Initial app typecheck exit 2: new RTL role queries used the Playwright exact option. Removed the unsupported option; role-name strings are exact by default. Final focused tests/typecheck passed."
     ]
+  },
+  "prior_response_prompt_candidate_checks": {
+    "tested_product_source_commit": "8a268c02632c62aa9cf2167756834be490c3ca0c",
+    "checks": [
+      {
+        "command": "timeout 240 npm ci",
+        "exit_code": 0,
+        "result": "Lockfile install completed; no dependency changes."
+      },
+      {
+        "command": "timeout 180 npm test -- src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/bff-v1/meetings.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
+        "exit_code": 0,
+        "result": "86 passed in 4 files; final rerun 9.26s. Includes operator Persona deep link in both locales, genuine human submit/provide_input permission and denied readers, neutral saved state."
+      },
+      {
+        "command": "timeout 180 npm run typecheck",
+        "exit_code": 0,
+        "result": "Full app passed after correcting the RTL query options."
+      },
+      {
+        "command": "timeout 180 npx eslint src/management/pages/meetings/MeetingActionCards.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/oversight/HumanGateDetail.tsx src/management/pages/oversight/HumanGateDetail.test.tsx e2e/meeting-action-followthrough.spec.ts",
+        "exit_code": 0,
+        "result": "0 errors, 1 existing Fast Refresh warning in HumanGateDetail.tsx; final rerun passed."
+      },
+      {
+        "command": "timeout 360 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --output=/tmp/fe-meeting-response-browser --reporter=list",
+        "exit_code": 0,
+        "result": "12 passed in 1.4m including safe live/strict build (real writes false). Both locales, 1440/390, operator/viewer; neutral heading and no form on open Persona canonical read; exact ticket/criterion and viewer 404 preserved. Local response fixtures; not hosted."
+      },
+      {
+        "command": "git diff --check",
+        "exit_code": 0,
+        "result": "No whitespace errors."
+      }
+    ],
+    "acceptance_result": "Rejected at 83feefce9: shared card repaired but actual outer h1/subtitle still raw research_note and generic required-role/single approval language. Coordinator candidate-browser-full.json roles.operator.headingContext."
+  },
+  "outer_header_repair": {
+    "source_witness": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/meeting-followthrough-20261130.1uo81kGt/candidate-browser-full.json roles.operator.headingContext",
+    "rejected_head": "83feefce9e1750f2523288fb860633d5d71acb4e",
+    "scope": "Existing HumanGateDetail header uses shared title formatter and authorized meetingAction.state. Actual work identity/title/summary is expandable/auditable; synthetic generic role/decision defaults and generic approval blockers/consequences/signatures/history do not render for meeting_action. Other gate kinds, permissions, network and write behavior are unchanged.",
+    "regression_gap_closed": "Tests now select actual level-one heading and subtitle on normal routes rather than only the shared action card heading. Human DTO fixture supplies actual assignee projection; screenshot review and explicit owner/execution assertions added.",
+    "normal_ci": "PR #1142 existing Branch CI Gate must pass on final head; no local full-suite rerun is claimed for this repair. Supervisor performs merge only after Codex independent final-head approval.",
+    "candidate_hosted_boundary": "Local redacted source-boundary checks passed. Actual served pair is still prechange; no authenticated candidate-hosted acceptance claimed."
   }
 }

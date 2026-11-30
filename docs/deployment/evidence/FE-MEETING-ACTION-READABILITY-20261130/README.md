@@ -1,6 +1,14 @@
 # Meeting action readability — candidate evidence
 
-Task: FE-MEETING-ACTION-READABILITY-20261130. Owner: Codex2. Independent reviewer: Antigravity.
+Task: FE-MEETING-ACTION-READABILITY-20261130. Owner: Codex2. Current independent reviewer: Codex.
+
+## Reopened outer-page header repair
+
+The coordinator's full-page candidate witness (`candidate-browser-full.json`, `roles.operator.headingContext`, beside the source records below) rejected head `83feefce9`: the shared card was neutral, but the actual h1 still said `research_note` and its subtitle presented the chair's Persona ID as a required human role with decision type `single`.
+
+The existing `HumanGateDetail` outer header now uses the shared deliverable formatter for the work title and the authorized action row's localized state. Authored titles remain intact. Original work IDs, title, summary, owner and required actor are available in explicitly labelled expandable details. Generic required-role/decision-type defaults, approval blockers, consequences, signatures and decision history are omitted for `meeting_action`. This avoids labelling the fallback's synthetic `single` default as an original source decision. The shared action card continues to show the actual ownership, next actor, requirements, evidence and permitted response controls. Raw owner material follows the shared unrevealed-identity boundary. Other gate kinds retain their existing header and decision rendering.
+
+The added regressions inspect the actual level-one heading and its subtitle for the ordinary operator canonical-ticket fallback and both human submission and Persona input-request DTOs in both locales. Normal-route browser coverage includes the outer header, human response permission, submitted readback, original W48 link and criterion, unrelated viewer 404, expanded audit values, and no overflow at 1440/390. The same opt-in hosted check now inspects the full-page h1/status and denied viewer page. This candidate still requires Codex's independent final-head proof and supervisor integration; no worker merge or hosted acceptance is claimed.
 
 ## Reopened response-prompt repair
 
@@ -39,7 +47,7 @@ npx playwright test e2e/meeting-action-followthrough.spec.ts \
   --output=/tmp/meeting-action-hosted-results
 ```
 
-The check runs both locales at 1440 and 390 for both real principals. It binds deployment/version before and after, verifies tenant and role, reads full criteria from the actual meeting and ticket, follows the exact original ticket URL, checks the neutral heading/no form for a Persona action outside human input, viewer 404/no form and hidden owner in expanded details, and checks overflow. It permits only auth login/refresh/logout writes and records zero business writes. Hosted screenshots, trace and video are disabled; the attachment records only the pair, principal, viewport, source state and checks. It does not create research work or submit a response. The ordinary local run leaves this opt-in suite out of fixture CI.
+The check runs both locales at 1440 and 390 for both real principals. It binds deployment/version before and after, verifies tenant and role, reads full criteria from the actual meeting and ticket, follows the exact original ticket URL, checks the localized outer h1 and action-state subtitle plus the neutral card heading/no form for a Persona action outside human input, viewer 404/no form/no owner details and hidden owner in expanded meeting details, and checks overflow. It permits only auth login/refresh/logout writes and records zero business writes. Hosted screenshots, trace and video are disabled; the attachment records only the pair, principal, viewport, source state and checks. It does not create research work or submit a response. The ordinary local run leaves this opt-in suite out of fixture CI.
 
 ## Verification
 
