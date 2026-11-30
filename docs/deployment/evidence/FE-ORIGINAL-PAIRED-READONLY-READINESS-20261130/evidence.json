@@ -100,5 +100,50 @@
     "root_cause": "runTradingPulse finally-block closed the browser context before draining body captures; a BFF JSON response arriving after the last in-try drain (e.g. the Pulse refetch after the final returnViaScreen) had its response.json() aborted by context.close(), recorded as a run failure. Timing-dependent, so it surfaced only on slower/loaded hosts.",
     "fix": "In the same test tool: on teardown set closing=true so no NEW body captures start (status reads and authenticated_http_* checks still run for every response), drain pending captures until empty, then close the context. No assertion removed or weakened; every body capture started during the run is still awaited and its errors still fail the run.",
     "scope_note": "Lifecycle fix is confined to runTradingPulse teardown in scripts/accept-persona-strategy-hosted-readonly.mjs; readiness classification unchanged."
+  },
+  "dev_regression_repair": {
+    "trigger": "Official dev push integration gate 46484194606 on the exact #1145 merge 446f2c97479c3a98f7bff91fd45d1ab9c1b95f42 failed mandatory npm test: 3866 passed, 1 failed at src/test/persona-strategy-hosted-readonly.test.ts:616 (prelogin_expected_401 paths).",
+    "ci_run": "https://github.com/ajoe734/execute-plans/actions/runs/46484194606/job/142079235142",
+    "ci_artifact": "https://github.com/ajoe734/execute-plans/actions/runs/46484194606/artifacts/15410593935",
+    "root_cause": "The loopback fixture Sign-in button launched GET /bff/me, GET /bff/auth/readiness and POST /bff/auth/dev-login concurrently; the login-triggered location.reload() could cancel both anonymous GETs before their 401 response was observable, so the fixture (not the observer) was racy.",
+    "replay_evidence": {
+      "path": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/fe-readiness-fixture-order-20261130._dco8ntc/result.json",
+      "sha256": "3d1bf8e599781863ddae761d669ef0b7df6a1737d856bbc52f3409139e84c66c",
+      "observation": "Exact fixture: zero 401s collected, two cancelled requests. Waiting for both response bodies before login: both 401s collected, zero cancellations."
+    },
+    "fix": "Fixture-only: Sign-in now awaits both anonymous GET response bodies (Promise.all of fetch().then(r=>r.text())) before POSTing dev-login and reloading. The probes still start before the successful login, so they still exercise the observer's prelogin classification.",
+    "unchanged": [
+      "scripts/accept-persona-strategy-hosted-readonly.mjs (observer, exact-origin and GET-method guards, request-start classification)",
+      "late-response unit case (GET readiness dispatched before login, response after login)",
+      "all existing expected 401 assertions including line 616",
+      "browser auth route, credential loading, network guards, performance thresholds, strategy baseline tests",
+      "prior frozen review_file blob fccaad4446324f5b12e6b2968fdbd994b99e992c remains in history at 21e43f5a6009134fdf83ee463617cca0002cb454"
+    ],
+    "changed_existing_assertions": [],
+    "validation": [
+      {
+        "command": "npm ci --no-audit --no-fund",
+        "exit_code": 0
+      },
+      {
+        "command": "npx vitest run src/test/persona-strategy-hosted-readonly.test.ts (x3 consecutive)",
+        "exit_code": 0,
+        "passed": 47,
+        "failed": 0
+      },
+      {
+        "command": "npm test (full mandatory suite, local)",
+        "exit_code": 0,
+        "test_files_passed": 298,
+        "tests_passed": 3867,
+        "failed": 0,
+        "duration_seconds": 539.01
+      }
+    ],
+    "pending": [
+      "Renewed exact-head independent review by Codex",
+      "Required execute-plans CI on the exact head",
+      "First exact paired dev release containing this revision runs the protected four-role read-only QA and records prelogin readiness 401 separately per role (hosted milestone, external_wait)"
+    ]
   }
 }
