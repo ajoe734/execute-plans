@@ -1,0 +1,22 @@
+{
+  "task_id": "FE-MEETING-CONVENE-SAME-KEY-RETRY-20261130",
+  "changes": [
+    "MeetingsCenterPage.tsx keeps one Idempotency-Key per convene form signature (type, topic, participants, attribution id) in a component ref; reused on retry, re-minted on change, cleared on success",
+    "owner_write_outcome_unknown shows 'meeting may already have been convened; retry reuses the same request' and keeps the form; other failures keep their text"
+  ],
+  "tests": {
+    "file": "src/management/pages/meetings/meetings.test.tsx",
+    "command": "npx vitest run src/management/pages/meetings src/lib/bff-v1/meetings.test.ts",
+    "result": "3 files, 69 tests passed"
+  },
+  "runtime_budget": {
+    "recurring_job": false,
+    "emitter": false,
+    "persistent_writer": false,
+    "note": "The key lives only in component state (useRef); no storage, no growth, nothing to clean."
+  },
+  "hosted_acceptance": {
+    "status": "pending",
+    "criteria": "Hosted /deployment.json names this commit or a descendant as frontend identity. No meeting is convened on hosted."
+  }
+}
