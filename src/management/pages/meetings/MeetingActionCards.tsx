@@ -19,6 +19,9 @@ import {
   submitMeetingActionResponse,
   validateMeetingActionResponse,
   type MeetingActionEvidenceRef,
+  normalizeMeetingAction,
+  projectMeetingActionIdentity,
+  type MeetingDetail,
   type MeetingActionItem,
   type MeetingActionResponseResult,
   type MeetingActionsRead,
@@ -27,12 +30,23 @@ import {
 import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
 import type { HumanInboxMeetingAction } from "@/lib/v5/management/humanInbox";
 
+import { formatMeetingActor, formatMeetingActionWhen, formatMeetingDeliverable } from "./meetingDisplay";
+
 const FT = "meetingsCenter.detail.followThrough";
 
-function formatWhen(value?: string | null): string | null {
-  if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toISOString().slice(0, 16).replace("T", " ");
+function ActionCriterion({ value }: { value: string }) {
+  const { t } = useTranslation();
+  // Read the source sentence by sentence, without summarizing away conditions,
+  // missing-data fallbacks or prohibitions. Full original remains auditable.
+  const parts = value.split(/(?<=[.!?。])\s+(?=[A-Z\u3400-\u9fff])/u);
+  return <div data-testid="meeting-action-criterion" className="space-y-2">
+    <ul className="list-disc space-y-2 pl-4">{parts.map((part, i) =>
+      <li key={i} className="whitespace-pre-wrap break-words">{part}</li>)}</ul>
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">{t(`${FT}.originalCriterion`)}</summary>
+      <p className="mt-1 whitespace-pre-wrap break-words">{value}</p>
+    </details>
+  </div>;
 }
 
 function EvidenceLink({
@@ -69,15 +83,26 @@ function EvidenceLink({
 }
 
 export function MeetingActionRow({
-  action,
+  action: sourceAction,
   focused = false,
+  meeting,
+  inbox = false,
 }: {
+  inbox?: boolean;
+  meeting?: MeetingDetail;
   action: MeetingActionItem;
   focused?: boolean;
 }) {
   const { t } = useTranslation();
-  const due = formatWhen(action.due_at);
-  const review = formatWhen(action.next_review);
+  const action = projectMeetingActionIdentity(sourceAction, meeting);
+  const due = formatMeetingActionWhen(action.due_at, meeting, t);
+  const review = formatMeetingActionWhen(action.next_review, meeting, t);
+  const owner = formatMeetingActor({ id: action.owner_id, label: action.owner_label,
+    role: action.owner_role, kind: action.owner_kind }, meeting, t);
+  const next = formatMeetingActor({ id: action.required_actor,
+    label: action.required_actor_label || (action.required_actor === action.owner_id ? action.owner_label : action.required_actor),
+    role: action.required_actor_role || (action.required_actor === action.owner_id ? action.owner_role : null),
+    kind: action.required_actor === action.owner_id ? action.owner_kind : undefined }, meeting, t);
   // submitted ≠ accepted: evidence exists, but only an authorized review accepts it.
   const stateBadge = t(`${FT}.state.${action.state}`, {
     defaultValue: t(`${FT}.state.unknown`),
@@ -111,14 +136,14 @@ export function MeetingActionRow({
 
   return (
     <li
-      className={`space-y-2 rounded-md border p-3 text-sm ${
+      className={`min-w-0 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
         focused ? "border-primary bg-primary/5" : "border-border"
       }`}
       data-testid={`meeting-action-${action.action_id}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium break-words">
-          {action.title || action.deliverable || action.action_id}
+          {formatMeetingDeliverable(action.title || action.deliverable, t)}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {action.overdue ? (
@@ -142,18 +167,13 @@ export function MeetingActionRow({
       <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.owner`)}</dt>
-          <dd data-testid="meeting-action-owner">{action.owner_label || t(`${FT}.ownerMissing`)}</dd>
+          <dd data-testid="meeting-action-owner">{owner}</dd>
+          {action.owner_kind ? <dd className="text-muted-foreground">{t(`${FT}.ownerKind.${action.owner_kind}`, { defaultValue: action.owner_kind })}</dd> : null}
         </div>
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.deliverable`)}</dt>
-          <dd className="break-words">{action.deliverable || t(`${FT}.notRecorded`)}</dd>
+          <dd data-testid={inbox ? "inbox-meeting-action-deliverable" : undefined} className="break-words">{formatMeetingDeliverable(action.deliverable, t)}</dd>
         </div>
-        {action.acceptance_criterion ? (
-          <div>
-            <dt className="text-muted-foreground">{t(`${FT}.criterion`)}</dt>
-            <dd className="break-words">{action.acceptance_criterion}</dd>
-          </div>
-        ) : null}
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.due`)}</dt>
           <dd>
@@ -193,6 +213,18 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
+      {action.required_actor && action.state !== "accepted" ? (
+        <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
+          {t(`${FT}.nextStep`, { actor: next })}
+          {action.missing_input ? ` — ${action.missing_input}` : ""}
+        </p>
+      ) : null}
+      {action.acceptance_criterion ? (
+        <div data-testid={inbox ? "inbox-meeting-action-criterion" : undefined} className="space-y-1">
+          <h3 className="text-xs text-muted-foreground">{t(`${FT}.criterion`)}</h3>
+          <ActionCriterion value={action.acceptance_criterion} />
+        </div>
+      ) : null}
       {action.dispatch_error ? (
         <p
           className="text-xs text-status-warning"
@@ -237,20 +269,23 @@ export function MeetingActionRow({
           {t(`${FT}.evidenceUnavailable`)}
         </p>
       ) : null}
-      {action.required_actor && action.state !== "accepted" ? (
-        <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
-          {t(`${FT}.nextStep`, { actor: action.required_actor })}
-          {action.missing_input ? ` — ${action.missing_input}` : ""}
-        </p>
-      ) : null}
-      <p className="text-[11px] text-muted-foreground">
+      <div className="text-[11px] text-muted-foreground">
         {hasRealTicket && action.ticket_href ? (
           <Link to={action.ticket_href} className="text-primary underline-offset-4 hover:underline">
             {t(`${FT}.openTicket`)}
           </Link>
         ) : null}
-        <span className="ml-2 font-mono">{action.ticket_id ?? action.action_id}</span>
-      </p>
+        <details className="mt-2" data-testid="meeting-action-technical">
+          <summary className="cursor-pointer">{t(`${FT}.technicalDetails`)}</summary>
+          <dl className="mt-1 space-y-1 break-all font-mono">
+            {Object.entries({ action_id: action.action_id, source_action_id: action.source_action_id, source_state: action.source_state, ticket_id: action.ticket_id, owner_kind: action.owner_kind,
+              owner_id: action.owner_id, owner_label: action.owner_label, required_actor: action.required_actor,
+              state: action.state, deliverable: action.deliverable, title: action.title, due_at: action.due_at,
+              next_review: action.next_review, revision: action.revision }).filter(([, value]) => value != null).map(([key, value]) =>
+              <div key={key}><dt className="inline">{key}: </dt><dd className="inline">{value}</dd></div>)}
+          </dl>
+        </details>
+      </div>
     </li>
   );
 }
@@ -258,7 +293,9 @@ export function MeetingActionRow({
 export function PriorActionsSection({
   read,
   focusedActionId,
+  meeting,
 }: {
+  meeting?: MeetingDetail;
   read: MeetingActionsRead | undefined;
   focusedActionId?: string;
 }) {
@@ -302,6 +339,7 @@ export function PriorActionsSection({
               <MeetingActionRow
                 key={a.action_id}
                 action={a}
+                meeting={meeting}
                 focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
               />
             ))}
@@ -322,7 +360,9 @@ export function AdoptedActionsSection({
   noActionReason,
   decisionKind,
   focusedActionId,
+  meeting,
 }: {
+  meeting?: MeetingDetail;
   actions: MeetingActionItem[];
   noActionReason?: string | null;
   decisionKind?: string | null;
@@ -358,6 +398,7 @@ export function AdoptedActionsSection({
             <MeetingActionRow
               key={a.action_id}
               action={a}
+              meeting={meeting}
               focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
             />
           ))}
@@ -382,7 +423,9 @@ const KNOWN_CAPABILITY_STATUSES = new Set([
 export function ParticipantCapabilities({
   items,
   revealed,
+  meeting,
 }: {
+  meeting?: MeetingDetail;
   items: MeetingParticipantCapability[];
   revealed: boolean;
 }) {
@@ -394,7 +437,7 @@ export function ParticipantCapabilities({
     const status = (c.status ?? "").trim().toLowerCase();
     if (status && KNOWN_CAPABILITY_STATUSES.has(status)) {
       if (status === "allowed") {
-        const deliverables = (c.allowed_deliverables ?? []).join(", ");
+        const deliverables = (c.allowed_deliverables ?? []).map((value) => formatMeetingDeliverable(value, t)).join(", ");
         parts.push(
           deliverables
             ? t(`${FT}.capabilityStatus.allowed`, { deliverables })
@@ -402,16 +445,19 @@ export function ParticipantCapabilities({
         );
       } else {
         const base = t(`${FT}.capabilityStatus.${status}`);
-        const reason = c.reason?.trim();
+        const reason = c.reason?.trim() ? t(`${FT}.capabilityReasons.${c.reason}`, { defaultValue: c.reason }) : "";
         parts.push(reason && reason !== status ? `${base} (${reason})` : base);
       }
     } else if (c.can_receive_persona_action === false) {
       const base = t(`${FT}.capabilityStatus.cannotAssign`);
-      const reason = c.reason?.trim();
+      const reason = c.reason?.trim() ? t(`${FT}.capabilityReasons.${c.reason}`, { defaultValue: c.reason }) : "";
       parts.push(reason ? `${base} (${reason})` : base);
     }
+    if (status && !KNOWN_CAPABILITY_STATUSES.has(status) && c.can_receive_persona_action !== false) {
+      parts.push(t(`${FT}.capabilityStatus.unknown`));
+    }
     if (c.limits.length > 0) {
-      parts.push(...c.limits);
+      parts.push(...c.limits.map((value) => t(`${FT}.capabilityReasons.${value}`, { defaultValue: value })));
     }
     return parts.length > 0 ? parts.join("；") : t(`${FT}.capabilitiesNone`);
   };
@@ -421,18 +467,22 @@ export function ParticipantCapabilities({
       <h2 className="text-sm font-semibold">{t(`${FT}.capabilitiesTitle`)}</h2>
       <ul className="space-y-1 text-xs">
         {items.map((c, i) => {
-          const identityLabel =
-            revealed && c.persona_id
-              ? c.persona_display_name && c.persona_display_name !== c.persona_id
-                ? `${c.label} (${c.persona_display_name} · ${c.persona_id})`
-                : `${c.label} (${c.persona_id})`
-              : c.label;
+          const identityLabel = formatMeetingActor({ id: revealed ? c.persona_id : null,
+            label: revealed ? c.persona_display_name || c.label : c.label,
+            role: c.role, kind: "persona" }, meeting ?? { anonymised_labels_revealed: revealed } as MeetingDetail, t);
           return (
-            <li key={`${c.label}-${i}`} data-testid={`meeting-capability-${i}`}>
+            <li className="min-w-0 break-words [overflow-wrap:anywhere]" key={`${c.label}-${i}`} data-testid={`meeting-capability-${i}`}>
               {/* Anonymised rounds: only the round label is shown until the operator reveal. */}
               <span className="font-medium">{identityLabel}</span>
               {": "}
               <span>{describeCapability(c)}</span>
+              <details className="mt-1 text-muted-foreground">
+                <summary className="cursor-pointer">{t(`${FT}.technicalDetails`)}</summary>
+                <pre className="whitespace-pre-wrap break-all">{JSON.stringify({ label: c.label, role: c.role,
+                  ...(revealed ? { persona_id: c.persona_id, persona_display_name: c.persona_display_name } : {}),
+                  status: c.status, reason: c.reason, allowed_deliverables: c.allowed_deliverables,
+                  denial_reasons: c.denial_reasons, limits: c.limits }, null, 2)}</pre>
+              </details>
             </li>
           );
         })}
@@ -452,9 +502,11 @@ export function MeetingActionResponseCard({
   work,
   meetingHref,
   initialContinuation = null,
+  meeting,
   onSaved,
 }: {
   work: HumanInboxMeetingAction;
+  meeting?: MeetingDetail;
   meetingHref?: string;
   initialContinuation?: MeetingActionItem | null;
   /** Called after the owner confirmed the write so the caller can re-read the original ticket. */
@@ -478,8 +530,14 @@ export function MeetingActionResponseCard({
   }, [initialContinuation]);
 
   const transition = work.responseAction ?? work.nextTransition ?? "";
-  const resumesLabel = work.resumesWith ?? work.resumesLabel;
-  const deliverable = work.requestedMaterial ?? work.deliverable;
+  const resumeActor = work.resumesWith ?? work.resumesLabel;
+  const resumesLabel = resumeActor ? formatMeetingActor({ id: resumeActor, label: resumeActor }, meeting, t) : undefined;
+  const displayAction = continuedTicket ?? normalizeMeetingAction({ ticket_id: work.ticketId, owner: work.assignee || work.owner,
+    owner_display_name: work.ownerDisplayName, owner_role: work.ownerRole, assignee_kind: work.assigneeKind,
+    title: work.title, deliverable: work.requestedMaterial ?? work.deliverable, acceptance_criterion: work.acceptanceCriterion,
+    due_at: work.dueAt, next_review: work.nextReview, state: work.state, required_actor: work.requiredActor,
+    required_actor_display_name: work.requiredActorDisplayName, required_actor_role: work.requiredActorRole,
+    revision: work.revision, human_requirement: work.humanRequirement, review_reason: work.reviewReason });
   const primaryMissing = work.reason ?? work.missingInput ?? work.humanRequirement;
   const distinctHumanRequirement =
     work.humanRequirement && work.humanRequirement !== primaryMissing
@@ -561,10 +619,10 @@ export function MeetingActionResponseCard({
     : null;
 
   return (
-    <Card className="space-y-3 p-4" data-testid="inbox-meeting-action-card">
+    <Card className="min-w-0 [overflow-wrap:anywhere] space-y-3 p-4" data-testid="inbox-meeting-action-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-          {t(`${FT}.inboxTitle`)}
+          {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
           {work.overdue ? (
@@ -581,6 +639,7 @@ export function MeetingActionResponseCard({
           ) : null}
         </div>
       </div>
+      {displayAction ? <ul><MeetingActionRow action={displayAction} meeting={meeting} inbox /></ul> : null}
       <dl className="space-y-1 text-sm">
         {primaryMissing ? (
           <div data-testid="inbox-meeting-action-missing">
@@ -598,22 +657,6 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{distinctHumanRequirement}</dd>
           </div>
         ) : null}
-        {deliverable ? (
-          <div data-testid="inbox-meeting-action-deliverable">
-            <dt className="text-xs text-muted-foreground">{t(`${FT}.deliverable`)}</dt>
-            <dd className="break-words">{deliverable}</dd>
-          </div>
-        ) : null}
-        {work.acceptanceCriterion ? (
-          <div data-testid="inbox-meeting-action-criterion">
-            <dt className="text-xs text-muted-foreground">{t(`${FT}.criterion`)}</dt>
-            <dd className="break-words">{work.acceptanceCriterion}</dd>
-          </div>
-        ) : null}
-        <div>
-          <dt className="text-xs text-muted-foreground">{t(`${FT}.due`)}</dt>
-          <dd>{formatWhen(work.dueAt) ?? formatWhen(work.nextReview) ?? t(`${FT}.notRecorded`)}</dd>
-        </div>
         {resumesLabel ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
@@ -671,7 +714,7 @@ export function MeetingActionResponseCard({
           </div>
           {continuedTicket.required_actor ? (
             <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
-              {t(`${FT}.nextStep`, { actor: continuedTicket.required_actor })}
+              {t(`${FT}.nextStep`, { actor: formatMeetingActor({ id: continuedTicket.required_actor, label: continuedTicket.required_actor_label || (continuedTicket.required_actor === continuedTicket.owner_id ? continuedTicket.owner_label : continuedTicket.required_actor) }, meeting, t) })}
             </p>
           ) : null}
           {continuedTicket.evidence_notes && continuedTicket.evidence_notes.length > 0 ? (

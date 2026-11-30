@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
+import hostedShape from "../../../../docs/deployment/evidence/FE-MEETING-ACTION-READABILITY-20261130/w48-redacted.json";
 import { setMockResolver } from "@/lib/bff-v1/client";
 import { makeBffError } from "@/lib/bff-v1/errors";
 import { adaptHumanInboxDetail } from "@/lib/bff-v1/management";
@@ -131,6 +132,102 @@ describe("HumanGateDetailPage", () => {
   afterEach(() => {
     setMockResolver(undefined);
     vi.restoreAllMocks();
+  });
+
+  for (const locale of ["en-US", "zh-TW"]) {
+    it(`shows the actual Persona next actor without a personal response prompt on an operator deep link in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const ticket = hostedShape.ticket;
+      mocks.useV5Live.mockReturnValue({ data: undefined, loading: false,
+        error: Object.assign(new Error("HTTP 404"), { status: 404 }), refresh: vi.fn() });
+      setMockResolver((method, path) => {
+        if (method === "GET" && path === `/api/v1/research/tickets/${ticket.ticket_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: ticket } });
+        }
+        if (method === "GET" && path === `/bff/management/meetings/${hostedShape.operator.meeting_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: hostedShape.operator } });
+        }
+        return undefined;
+      });
+      const { unmount } = renderDetail(`meeting_action:${ticket.ticket_id}`);
+      const chair = locale === "zh-TW" ? "主席" : "Chair";
+      await waitFor(() => expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chair));
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        locale === "zh-TW" ? "會議工作：研究筆記" : "Meeting work order: Research note",
+      );
+      const header = screen.getByTestId("inbox-detail-header");
+      expect(header).toHaveTextContent(locale === "zh-TW" ? "待處理" : "Open");
+      expect(header).not.toHaveTextContent("research_note");
+      expect(header).not.toHaveTextContent(ticket.assignee);
+      expect(header).not.toHaveTextContent(/single|需要角色|Required role/);
+      fireEvent.click(within(screen.getByTestId("inbox-action-source-details")).getByText(
+        locale === "zh-TW" ? "技術明細／原始值" : "Technical details / original values",
+      ));
+      expect(screen.getByTestId("inbox-action-source-details")).toHaveTextContent("research_note");
+      expect(screen.getByTestId("inbox-action-source-details")).toHaveTextContent(ticket.assignee);
+      expect(screen.getByTestId("inbox-action-source-details")).not.toHaveTextContent(/required_role|decision_type/);
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: locale === "zh-TW" ? "會議工作需要您回覆" : "Meeting task needs your response" })).toBeNull();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(screen.getByTestId("inbox-meeting-action-ticket-id")).toHaveTextContent(ticket.ticket_id);
+      unmount();
+      await i18n.changeLanguage("en-US");
+    });
+
+    it.each(["human", "persona"])(`uses the real work title/status without generic approval fields for %s work in ${locale}`, async (kind) => {
+      await i18n.changeLanguage(locale);
+      const detail = adaptHumanInboxDetail({ data: { item: {
+        id: "meeting_action:rt-header", kind: "meeting_action", ticket_id: "rt-header",
+        title: "Supply observations", summary: "Generic approval source text",
+        assignee: kind === "human" ? "operator" : "persona-chair", assignee_kind: kind,
+        required_actor: "operator", response_action: kind === "human" ? "submit" : "provide_input",
+        can_respond: true, status: kind === "human" ? "open" : "waiting_for_input",
+      } } })!;
+      Object.assign(detail, {
+        canProceed: false, blockingReasons: ["Generic approval blocker"],
+        consequenceIfApproved: "Generic approval consequence",
+        signatures: [{ role: "approver" }],
+        decisionHistory: [{ decision: "approve", decidedBy: "operator", decidedAt: "2026-11-30" }],
+      });
+      mocks.useV5Live.mockReturnValue({ data: detail, loading: false, refresh: vi.fn() });
+      const { unmount } = renderDetail(detail.id);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+        locale === "zh-TW" ? "會議工作：Supply observations" : "Meeting work order: Supply observations",
+      );
+      const header = screen.getByTestId("inbox-detail-header");
+      expect(header).toHaveTextContent(kind === "human"
+        ? locale === "zh-TW" ? "待處理" : "Open"
+        : locale === "zh-TW" ? "等待人工補充" : "Waiting for human input");
+      expect(header).not.toHaveTextContent(/single|需要角色|Required role/);
+      expect(screen.getByTestId("inbox-meeting-action-form")).toBeInTheDocument();
+      expect(screen.queryByText("Generic approval blocker")).toBeNull();
+      expect(screen.queryByText("Generic approval consequence")).toBeNull();
+      for (const key of ["consequences", "signatures", "decisionHistory"]) {
+        expect(screen.queryByRole("heading", { name: i18n.t(`mgmt.inbox.${key}`) })).toBeNull();
+      }
+      expect(screen.getByTestId("inbox-action-source-details")).toHaveTextContent("Generic approval source text");
+      unmount();
+      await i18n.changeLanguage("en-US");
+    });
+  }
+
+  it.each([
+    ["human", "submit", true], ["human", "submit", false],
+    ["persona", "provide_input", true], ["persona", "provide_input", false],
+  ] as const)("uses the scoped response permission for %s %s (can_respond=%s)", async (kind, transition, canRespond) => {
+    const detail = adaptHumanInboxDetail({ data: { item: {
+      id: "meeting_action:rt-action-human-response", kind: "meeting_action",
+      ticket_id: "rt-action-human-response", title: "Supply observations",
+      assignee: kind === "human" ? "operator" : "persona-chair", assignee_kind: kind,
+      required_actor: "operator", response_action: transition, can_respond: canRespond,
+      status: transition === "submit" ? "open" : "waiting_for_input",
+    } } })!;
+    mocks.useV5Live.mockReturnValue({ data: detail, loading: false, refresh: vi.fn() });
+    const { unmount } = renderDetail(detail.id);
+    expect(screen.getByRole("heading", { name: canRespond ? "Meeting task needs your response" : "Meeting work order" })).toBeInTheDocument();
+    expect(Boolean(screen.queryByTestId("inbox-meeting-action-form"))).toBe(canRespond);
+    unmount();
   });
 
   it("does not render the deterministic seed approval form while live detail is loading", () => {
