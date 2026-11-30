@@ -41,6 +41,8 @@ export interface CaseFileDecision extends CaseFileCitations {
   status?: string | null;
   case_file_id?: string | null;
   case_file_scope?: string | null;
+  /** Recorded public explanation on this decision; absent on historical views. */
+  reason?: string | null;
   none_applicable_reason?: string | null;
 }
 export interface CaseFileClaim extends CaseFileCitations {
