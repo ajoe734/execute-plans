@@ -1,0 +1,128 @@
+{
+  "task_id": "FE-TRADE-JOURNEY-AMOUNTS-AND-AT-TARGET-FIGURES-20261201",
+  "owner": "Antigravity",
+  "reviewer": "Claude2",
+  "register_class": "RC6",
+  "coordinator_id": "fb22ff9f",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "recorded_at": "2026-12-01T12:45:30Z",
+  "status": "implementation_verified; independent review, merge, deployment, and hosted acceptance pending",
+  "base_sha": "b1e8a163ebd553964f932a3d8832ec970cea04b9",
+  "verified_source_sha256": {
+    "src/management/pages/trade-journeys/journeyReadable.ts": "ffb6b73ce56a15945c1739b41c3c5834b5adf9736a2fd7d6a8e4868ab3be0226",
+    "src/lib/bff-v1/tradeJourneys.ts": "624b70ab57c8bd4d0587aefaaaa254d13c60c1a87d486f4276a76fd444d19355",
+    "src/i18n/locales/zh-TW.ts": "b299061b68bbf30098b82a17eeae01a2cb1c8ed42445de9e00c8801367f3da31",
+    "src/i18n/locales/en-US.ts": "2d626f90a2100cb8fbb0c62b0c043c2d7b20061d4ac4bb406e04515d446491e6",
+    "src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx": "8f782ae039eaed701b6541581b72b4ebd7d92b4bc3fde40806dc7a9ecc5c2442",
+    "src/management/pages/trade-journeys/TradeJourneysPage.atTarget.test.tsx": "f6376f275e6ff0bed693bb9ea5ee4422523b516123a4991187097e71b7cfec9f",
+    "src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx": "c6f8bce0c30c193585bdabc8a38836bed773afbee8ad5343643658eb902be8b0",
+    "src/management/pages/trade-journeys/TradeJourneysPage.failureCause.browser.test.ts": "a513f8459ed6e28f6b12ff3fafb52c02f5e6ea9f7baf5efd2531d70163555aa3"
+  },
+  "component_evidence_manifest": "src/management/pages/trade-journeys/__evidence__/FE-TRADE-JOURNEY-AMOUNTS-AND-AT-TARGET-FIGURES-20261201.evidence.json",
+  "acceptance_evidence": {
+    "1_whole_currency_units": {
+      "helper": "formatMoney(value, 0 | 2)",
+      "covered_surfaces": [
+        "risk figures in unit 'amount' (equity, reserveRequired, spendableCash)",
+        "required and available figures of insufficient_cash, insufficient_buying_power, and insufficient_initial_margin",
+        "already_at_target target_notional and existing_same_direction_exposure"
+      ],
+      "recorded_tj_2079f9fc": "單一標的持股上限 10%：買進後會到 20.2%、權益 100,309、委託 45 股 (en-US: Equity 100,309)"
+    },
+    "2_close_comparison_two_decimals": {
+      "helper": "needsTwoDecimalMoneyPair(a, b)",
+      "examples": [
+        "insufficient_cash { required: 10000.4, available: 10000.2 } -> 現金不足：需要 10,000.40、可用 10,000.20",
+        "insufficient_initial_margin { required: 10000.05, available: 10000 } -> 初始保證金不足：需要 10,000.05、可用 10,000.00",
+        "cash_reserve { required: 1000.4, available: 100309.1247, limit: 1000.2 } -> 現金保留下限：應保留金額 1,000.40、權益 100,309、可動用現金 1,000.20",
+        "already_at_target { target_notional: 10000.2, existing_same_direction_exposure: 10000.4, existing_same_direction_weight: 0.1 } -> 已達目標部位，不需下單：目標金額 10,000.20、現有部位 10,000.40（10%）"
+      ]
+    },
+    "3_unchanged_non_money_and_raw_data": "Quantities, prices, percentages, multiples, unknown-code generic figures, and reconciliation variance amounts remain formatted with formatAmount/formatRiskValue; raw unrounded payloads (including 100309.12468749999) remain untouched in 原始資料.",
+    "4_already_at_target_full": {
+      "zh_tw": "已達目標部位，不需下單：目標金額 10,000、現有部位 10,125（10.1%）、委託 45 股、同時已達 單一標的持股上限",
+      "en_us": "Already at the target position; no order needed: target notional 10,000, existing position 10,125 (10.1%), requested 45 shares, also reached single-name holding weight limit",
+      "caps_mapped": [
+        "max_single_name_weight -> 單一標的持股上限",
+        "max_sector_exposure -> 產業曝險上限",
+        "gross_limit -> 總曝險上限",
+        "net_limit -> 淨曝險上限",
+        "max_leverage -> 槓桿上限 (new)",
+        "available_cash_after_fees -> 扣除費用後現金不足",
+        "initial_margin -> 初始保證金不足",
+        "unknown cap -> raw cap name"
+      ]
+    },
+    "5_already_at_target_partial_and_missing": "Missing reason_detail renders today's sentence (已達目標部位，不需下單); partial or malformed keys render only valid finite fields with no NaN, undefined, or empty placeholders.",
+    "6_locale_parity": "All new tradeJourneys.atTarget.* keys and tradeJourneys.reasons.max_leverage have symmetric zh-TW and en-US entries; global i18nParity suite passes 17/17.",
+    "7_tests": "TradeJourneysPage.atTarget.test.tsx covers recorded tj_2079f9fc list/detail, close cash rejection, non-money invariance, and constructed full/partial/missing already_at_target fixtures; existing TradeJourneysPage.riskReasons.test.tsx, TradeJourneysPage.readable.test.tsx, and TradeJourneysPage.failureCause.browser.test.ts updated for whole-unit cash/equity assertions and all 11 trade-journeys + BFF test files pass (127/127).",
+    "8_hosted": {
+      "accepted": false,
+      "status": "pending_independent_review_merge_and_deployment",
+      "coordinator_id": "fb22ff9f",
+      "fe_host": "https://app.dev.mvl-cap.tw",
+      "bff_host": "https://api.dev.mvl-cap.tw",
+      "required_sequence": [
+        "Claude2 independently reviews the frozen PR head and manifest; supervisor merges into dev",
+        "Integration gate passes and Pantheon dev FE deploy updates deployment.json",
+        "Coordinator checks tj_2079f9fc read-only on hosted dev (equity 100,309 in list row and detail) and checks the first already_at_target no-trade journey after companion projector task TRADE-JOURNEY-AT-TARGET-NO-TRADE-DETAIL-20261201 (PR #8138) deploys"
+      ],
+      "claim": "No hosted deployment or hosted acceptance is claimed by these local verification runs."
+    },
+    "9_runtime_budget": {
+      "display_only": true,
+      "new_writers": 0,
+      "new_requests": 0,
+      "new_persisted_state": 0,
+      "request_counts_asserted": true
+    }
+  },
+  "verification": [
+    {
+      "command": "NODE_ENV=test timeout 180s npm test -- src/management/pages/trade-journeys src/lib/bff-v1/__tests__/tradeJourneys.test.ts",
+      "exit_status": 0,
+      "result": "11 files / 127 tests passed (including TradeJourneysPage.atTarget.test.tsx, TradeJourneysPage.riskReasons.test.tsx, TradeJourneysPage.readable.test.tsx, and Chromium browser regression TradeJourneysPage.failureCause.browser.test.ts)",
+      "terminal_log": "/tmp/at-target-trade-journeys.log",
+      "terminal_log_sha256": "dfd9f48e361ae092fde2550e72cdd20ad6481ea907f9b2ee99b6ea9553873e1c"
+    },
+    {
+      "command": "NODE_ENV=test timeout 60s npm test -- src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "1 file / 17 tests passed",
+      "terminal_log": "/tmp/at-target-i18n.log",
+      "terminal_log_sha256": "9c744dd08fb3bf0ce9274e6dcaaeace78007921cc0282b1e77df6bec88a21b37"
+    },
+    {
+      "command": "timeout 180s npm run typecheck:app && timeout 180s npm run typecheck:agora",
+      "exit_status": 0,
+      "result": "passed",
+      "terminal_log": "/tmp/at-target-typecheck.log",
+      "terminal_log_sha256": "dd28f336186e3834fa05c73831896ba5ab6000880523a542b48813e894372ce1"
+    },
+    {
+      "command": "timeout 60s npx eslint src/management/pages/trade-journeys/journeyReadable.ts src/lib/bff-v1/tradeJourneys.ts src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.atTarget.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.failureCause.browser.test.ts",
+      "exit_status": 0,
+      "result": "passed; no lint errors or warnings",
+      "terminal_log": "/tmp/at-target-eslint.log",
+      "terminal_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "timeout 180s env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && timeout 60s npm run scan:bundle-credentials",
+      "exit_status": 0,
+      "result": "passed; bundle digest a01f848d6a45fc26fc6ca723f1c61577cc0a3f2a64eb818d218803e07d2b2250",
+      "terminal_log": "/tmp/at-target-build.log",
+      "terminal_log_sha256": "51c6d7236b3507428e762fa7f116e243e6ed48e889841341a23da4f94ad4bead"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "passed"
+    }
+  ],
+  "review": {
+    "status": "pending",
+    "assigned_reviewer": "Claude2",
+    "instruction": "Independently review the frozen PR head and evidence manifest. Hosted deployment and acceptance remain pending for coordinator fb22ff9f."
+  }
+}
