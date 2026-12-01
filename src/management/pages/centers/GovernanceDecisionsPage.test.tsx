@@ -49,6 +49,8 @@ function renderPage(initialEntry: string) {
               )}
             />
             <Route path="/management/capital/:id" element={<LocationProbe />} />
+            <Route path="/management/rankings" element={<LocationProbe />} />
+            <Route path="/management/human-inbox/:id" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>
       </TooltipProvider>
@@ -56,7 +58,7 @@ function renderPage(initialEntry: string) {
   );
 }
 
-const recommendationItem: HumanInboxItem = {
+const inboxItemBase: HumanInboxItem = {
   id: "ranking_recommendation:persona-canary-alpha",
   kind: "ranking_recommendation",
   title: "Increase canary allocation — Canary Alpha",
@@ -69,58 +71,45 @@ const recommendationItem: HumanInboxItem = {
   links: { manageHref: "/management/human-inbox/ranking_recommendation%3Apersona-canary-alpha" },
 };
 
-describe("Governance Decisions — recommendations queue", () => {
+// FE-GOV-DECISIONS-DROP-RECS-20261201: the recommendations tab was removed
+// (operator decision 2026-12-01). Its queue/no-mutation/empty-state tests are
+// replaced by tab-set and redirect tests; the no-mutation and honest-empty
+// guarantees still apply to the capital queue and are asserted below.
+describe("Governance Decisions — tabs and retired recommendations links", () => {
   beforeEach(() => {
     mocks.useV5Live.mockReset();
     mocks.useLiveListV1.mockReset();
     mocks.useLiveListV1.mockReturnValue({ items: [], pending: 0, refresh: vi.fn(), meta: {} });
+    mocks.useV5Live.mockReturnValue({ data: [], loading: false, refresh: vi.fn() });
   });
 
-  it("renders the recommendations queue and a Rankings Center link without any embedded ranking table", () => {
-    mocks.useV5Live.mockReturnValue({ data: [recommendationItem], loading: false, refresh: vi.fn() }); // GovernanceDecisionQueue -> humanInbox.list
-
-    renderPage("/management/governance-decisions?tab=recommendations");
+  it("renders only the capital and policy tabs, with capital as the default", () => {
+    renderPage("/management/governance-decisions");
 
     expect(screen.getByRole("heading", { name: "Governance Decisions" })).toBeInTheDocument();
-    expect(screen.getByText("Increase canary allocation — Canary Alpha")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /View decision receipt/ })).toHaveAttribute(
-      "href",
-      "/management/human-inbox/ranking_recommendation%3Apersona-canary-alpha?returnUrl=%2Fmanagement%2Fgovernance-decisions%3Ftab%3Drecommendations",
-    );
-    expect(screen.getByRole("link", { name: /Open Rankings Center/ })).toHaveAttribute(
-      "href",
-      expect.stringContaining("/management/rankings"),
-    );
-
-    // Governance Decisions contains no competing full ranking table: per the
-    // gap-doc decision, this tab must never host a second sortable ranking
-    // table, only per-recommendation evidence links and a link out to
-    // Rankings Center — assert no table element and no rank/tier/target-weight
-    // columns render anywhere on the recommendations tab.
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.queryByText("Rank")).not.toBeInTheDocument();
-    expect(screen.queryByText("Tier")).not.toBeInTheDocument();
-    expect(screen.queryByText("League score")).not.toBeInTheDocument();
-    expect(screen.queryByText("Target weight")).not.toBeInTheDocument();
+    expect(screen.getByText("Capital proposals and ranking policy.")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Capital", "Policy"]);
+    expect(screen.getByRole("tab", { name: "Capital" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Capital & access decisions")).toBeInTheDocument();
+    expect(screen.queryByText(/Recommendations/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open Rankings Center/ })).not.toBeInTheDocument();
   });
 
-  it("never renders a mutating control on the recommendations queue — every decision links out to Human Inbox", () => {
-    mocks.useV5Live.mockReturnValue({ data: [recommendationItem], loading: false, refresh: vi.fn() });
+  it("redirects ?tab=recommendations to the Rankings Center quarterly tab and keeps the persona filter", () => {
+    renderPage("/management/governance-decisions?tab=recommendations&persona=persona-6507750312870d03a241");
 
-    renderPage("/management/governance-decisions?tab=recommendations");
-
-    expect(
-      screen.queryByRole("button", { name: /approve|reject|apply|promote|increase|rebalance/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/cannot approve, reject, or apply anything itself/i)).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/management/rankings?tab=quarterly&persona=persona-6507750312870d03a241",
+    );
+    expect(screen.queryByRole("heading", { name: "Governance Decisions" })).not.toBeInTheDocument();
   });
 
-  it("shows an honest empty queue instead of a fabricated recommendation", () => {
-    mocks.useV5Live.mockReturnValue({ data: [], loading: false, refresh: vi.fn() });
+  it("redirects ?tab=recommendations&item=<id> to that approval's Human Inbox detail", () => {
+    renderPage("/management/governance-decisions?tab=recommendations&item=dec-q4-persona-6507750312870d03a241");
 
-    renderPage("/management/governance-decisions?tab=recommendations");
-
-    expect(screen.getByText("No active governance decisions in this queue.")).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/management/human-inbox/approval%3Adec-q4-persona-6507750312870d03a241",
+    );
   });
 });
 
@@ -134,13 +123,13 @@ describe("Governance Decisions — capital queue", () => {
   it("keeps broker disconnect and sentinel containment items visible after the legacy route redirect", () => {
     const containmentItems: HumanInboxItem[] = [
       {
-        ...recommendationItem,
+        ...inboxItemBase,
         id: "broker_disconnect:kraken",
         kind: "broker_disconnect",
         title: "Kraken disconnected",
       },
       {
-        ...recommendationItem,
+        ...inboxItemBase,
         id: "sentinel:drawdown",
         kind: "sentinel",
         title: "Drawdown sentinel fired",
@@ -152,6 +141,18 @@ describe("Governance Decisions — capital queue", () => {
 
     expect(screen.getByText("Kraken disconnected")).toBeInTheDocument();
     expect(screen.getByText("Drawdown sentinel fired")).toBeInTheDocument();
+  });
+
+  it("never renders a mutating control on the capital queue and shows an honest empty state", () => {
+    mocks.useV5Live.mockReturnValue({ data: [], loading: false, refresh: vi.fn() });
+
+    renderPage("/management/governance-decisions?tab=capital");
+
+    expect(
+      screen.queryByRole("button", { name: /approve|reject|apply|promote|increase|rebalance/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/cannot approve, reject, or apply anything itself/i)).toBeInTheDocument();
+    expect(screen.getByText("No active governance decisions in this queue.")).toBeInTheDocument();
   });
 
   it("renders formal, paper, and archived capital pool scopes with counts, auto-switches on capital_id focus, and opens /management/capital/:id on row click", () => {
