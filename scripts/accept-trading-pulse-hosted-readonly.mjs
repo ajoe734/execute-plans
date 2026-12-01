@@ -290,19 +290,63 @@ export function hasCurrentPercentOrRatio(text) {
     /(?:區間|該次)?意向\s*\d+|(?:period\s+intent|requested)\s+\d+/i.test(value);
 }
 
+const CONTRADICTORY_STALE = /已過期|\bstale\b/i;
+const CONTRADICTORY_UNAVAILABLE = /無法取得|temporarily unavailable|(?:data|source)(?:\s+is)?\s+unavailable/i;
+const CONTRADICTORY_NO_ORDERS = /尚未有委託|尚無委託|no orders(?:\s+submitted)?/i;
+
 export function matchesFillRateStateMessage(text, state, locale = "zh-TW") {
   const value = String(text ?? "");
   if (hasCurrentPercentOrRatio(value)) return false;
   if (locale === "zh-TW") {
-    if (state === "stale") return /上次資料已過期|資料已過期/.test(value);
-    if (state === "unavailable") return /(?:資料|來源)?暫時無法取得|(?:資料|來源)無法取得/.test(value) && !/已過期|尚未有委託|尚無委託/.test(value);
-    if (state === "no_orders") return /尚未有委託|尚無委託/.test(value) && !/已過期|無法取得/.test(value);
-    if (state === "unknown") return /尚無可計算的成交率|成交率未知|無法計算成交率/.test(value) && !/已過期|無法取得|尚未有委託|尚無委託/.test(value);
+    if (state === "stale") {
+      return /上次資料已過期|資料已過期/.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/尚無可計算的成交率|成交率未知|無法計算成交率|fill rate (?:not available|unknown|cannot be calculated)/i.test(value);
+    }
+    if (state === "unavailable") {
+      return /(?:資料|來源)?暫時無法取得|(?:資料|來源)無法取得/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/尚無可計算的成交率|成交率未知|無法確認當期成交率|fill rate (?:not available|unknown)|current fill rate unavailable/i.test(value);
+    }
+    if (state === "no_orders") {
+      return /尚未有委託|尚無委託/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !/成交率未知|無法計算成交率|無法確認當期成交率|fill rate (?:unknown|cannot be calculated)|current fill rate unavailable/i.test(value);
+    }
+    if (state === "unknown") {
+      return /尚無可計算的成交率|成交率未知|無法計算成交率/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value);
+    }
   } else if (locale === "en-US") {
-    if (state === "stale") return /\bstale\b/i.test(value);
-    if (state === "unavailable") return /temporarily unavailable|source unavailable|data unavailable/i.test(value) && !/\bstale\b|no orders/i.test(value);
-    if (state === "no_orders") return /no orders(?:\s+submitted)?/i.test(value) && !/\bstale\b|temporarily unavailable/i.test(value);
-    if (state === "unknown") return /fill rate (?:not available|unknown|unavailable)/i.test(value) && !/\bstale\b|temporarily unavailable|source unavailable|no orders/i.test(value);
+    if (state === "stale") {
+      return /\bstale\b/i.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/fill rate (?:not available|unknown|cannot be calculated)|尚無可計算的成交率|成交率未知|無法計算成交率/i.test(value);
+    }
+    if (state === "unavailable") {
+      return /temporarily unavailable|(?:data|source)(?:\s+is)?\s+unavailable/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/fill rate (?:not available|unknown)|current fill rate unavailable|尚無可計算的成交率|成交率未知|無法確認當期成交率/i.test(value);
+    }
+    if (state === "no_orders") {
+      return /no orders(?:\s+submitted)?/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !/fill rate (?:unknown|cannot be calculated)|current fill rate unavailable|成交率未知|無法計算成交率|無法確認當期成交率/i.test(value);
+    }
+    if (state === "unknown") {
+      return /fill rate (?:not available|unknown|unavailable)/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value);
+    }
   }
   return false;
 }
@@ -677,52 +721,87 @@ export function assessWire(sources, overview, rankings) {
   return failures;
 }
 
-/** Deterministic source-state stamp excluding volatile request-time meta.snapshot_at. */
-export function wireSourceStamp(overview, rankings) {
-  const data = unwrap(overview), ranks = unwrap(rankings);
-  const rows = [...(data?.runtime_rows || [])]
+const SOURCE_TS_FIELDS = [
+  "latest_report_at",
+  "pnl_at",
+  "last_fill_at",
+  "collected_at",
+  "last_event_at",
+  "pnl_period_end_at",
+  "fill_rate_window_end_at",
+  "pnl_metric_as_of",
+];
+
+function extractWireSourceState(overview) {
+  const data = unwrap(overview);
+  return [...(data?.runtime_rows || [])]
     .sort((a, b) => String(a?.runtime_id || "").localeCompare(String(b?.runtime_id || "")))
     .map((r) => {
-      const c = r?.performance_context || {}, m = r?.telemetry_summary?.metrics || {};
+      const c = r?.performance_context || {}, t = r?.telemetry_summary || {};
+      const frWin = windowBounds(c.fill_rate_details?.window ?? c.metric_periods?.fill_rate);
       return {
         runtime_id: r?.runtime_id ?? null,
         binding_id: r?.runtime_binding_id ?? r?.binding_id ?? null,
         stage: r?.deployment_stage ?? null,
-        pnl: m.pnl ?? null,
-        fill_rate: m.fill_rate ?? null,
-        ledger_fill_count: c.ledger_fill_count ?? null,
-        source_status: c.source_status ?? null,
         latest_report_at: c.latest_report_at ?? null,
         pnl_at: c.pnl_at ?? null,
         last_fill_at: c.last_fill_at ?? null,
-        collected_at: r?.telemetry_summary?.collected_at ?? null,
-        last_event_at: r?.telemetry_summary?.last_event_at ?? null,
-        pnl_currency: c.pnl_currency ?? null,
-        pnl_period_start_at: c.pnl_period_start_at ?? c.pnl_period ?? null,
+        collected_at: t.collected_at ?? null,
+        last_event_at: t.last_event_at ?? null,
         pnl_period_end_at: c.pnl_period_end_at ?? null,
-        pnl_definition: c.pnl_definition ?? null,
-        fill_rate_details: c.fill_rate_details ?? null,
-        staleness: c.staleness ?? null,
+        fill_rate_window_end_at: frWin?.end ?? null,
+        pnl_metric_as_of: c.metric_periods?.pnl?.as_of ?? null,
       };
     });
-  const blocks = [...(ranks?.items || [])]
-    .sort((a, b) => String(a?.block_id || "").localeCompare(String(b?.block_id || "")))
-    .map((b) => ({
-      block_id: b?.block_id ?? null,
-      items: (b?.items || []).map((item) => ({
-        runtime_id: item?.runtime_id ?? null,
-        rank: item?.rank ?? null,
-        value: item?.ranking_metric_value ?? null,
-        scope: item?.comparison_scope ?? null,
-      })),
-    }));
-  return digest({ rows, pnl_groups: data?.summary?.pnl_groups || [], blocks });
 }
 
 /**
- * Bounded same-data reconciliation. Retries ONLY when a re-read demonstrates
- * that underlying source facts/timestamps actually changed; stops immediately
- * if the source is unchanged so a broken read model never retries away failures.
+ * Deterministic stamp of underlying overview source identity and source timestamps only.
+ * Excludes volatile request-time fields (meta.snapshot_at, performance_context.snapshot_at,
+ * staleness.age_seconds) and derived projections (summary.pnl_groups, rankings blocks).
+ */
+export function wireSourceStamp(overview) {
+  return digest({ rows: extractWireSourceState(overview) });
+}
+
+/**
+ * True only when nextOverview independently demonstrates forward underlying source
+ * progression (at least one source timestamp advanced on the same runtime roster,
+ * with zero timestamp regressions). Derived ranking/subtotal edits and volatile
+ * read-time clocks never qualify.
+ */
+export function hasSourceProgression(prevOverview, nextOverview) {
+  const prevRows = extractWireSourceState(prevOverview);
+  const nextRows = extractWireSourceState(nextOverview);
+  if (prevRows.length === 0 || prevRows.length !== nextRows.length) return false;
+  const prevById = new Map(prevRows.map((r) => [r.runtime_id, r]));
+  const nextById = new Map(nextRows.map((r) => [r.runtime_id, r]));
+  if (prevById.size !== prevRows.length || nextById.size !== nextRows.length) return false;
+  let advanced = false;
+  for (const next of nextRows) {
+    const prev = prevById.get(next.runtime_id);
+    if (!prev || prev.binding_id !== next.binding_id || prev.stage !== next.stage) return false;
+    for (const key of SOURCE_TS_FIELDS) {
+      const a = prev[key], b = next[key];
+      if (a === b) continue;
+      if (a == null && isIsoTimestamp(b)) { advanced = true; continue; }
+      if (isIsoTimestamp(a) && isIsoTimestamp(b)) {
+        const ta = Date.parse(a), tb = Date.parse(b);
+        if (tb > ta) { advanced = true; continue; }
+        if (tb < ta) return false;
+        continue;
+      }
+      return false;
+    }
+  }
+  return advanced;
+}
+
+/**
+ * Bounded same-data reconciliation. Retries ONLY when a re-read independently
+ * demonstrates forward underlying source progression; stops immediately as
+ * source_unchanged so ranking/subtotal-only or uncorroborated flips never
+ * retry away failures.
  */
 export async function reconcileWireReads({
   sources,
@@ -739,14 +818,14 @@ export async function reconcileWireReads({
   if (failures.length === 0) {
     return { failures, overview, rankings, attempts: 1, reconciled: false, source_updates: 0, stopped_reason: "passed" };
   }
-  let prevStamp = wireSourceStamp(overview, rankings);
+  let prevStamp = wireSourceStamp(overview);
   let sourceUpdates = 0;
   for (let attempt = 2; attempt <= maxAttempts; attempt++) {
     const nextOverview = await readOverview();
     const nextRankings = await readRankings();
-    const nextStamp = wireSourceStamp(nextOverview, nextRankings);
-    if (nextStamp === prevStamp) {
-      return { failures, overview: nextOverview, rankings: nextRankings, attempts: attempt, reconciled: false, source_updates: sourceUpdates, stopped_reason: "source_unchanged" };
+    const nextStamp = wireSourceStamp(nextOverview);
+    if (nextStamp === prevStamp || !hasSourceProgression(overview, nextOverview)) {
+      return { failures, overview, rankings, attempts: attempt, reconciled: false, source_updates: sourceUpdates, stopped_reason: "source_unchanged" };
     }
     sourceUpdates++;
     overview = nextOverview;

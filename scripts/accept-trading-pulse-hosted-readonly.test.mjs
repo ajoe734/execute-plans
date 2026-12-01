@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { chromium } from "@playwright/test";
 import { classifyRequest, makeRedactor, run as runQaCli } from "./accept-persona-strategy-hosted-readonly.mjs";
 import { assessJourney, assessJourneyReads, journeyHeadingPattern, assessOverview, assessPersona, assessRow, assessWire, enterPulseViaScreen, hasNumber,
-  hasPercent, hasVisibleDate, hasVisibleDateRange, isIsoCurrency, keyboardActivate, matchFillRateBasis, matchesFillRateStateMessage,
+  hasPercent, hasSourceProgression, hasVisibleDate, hasVisibleDateRange, isIsoCurrency, keyboardActivate, matchFillRateBasis, matchesFillRateStateMessage,
   MAX_BYTES, pnlDefinitionMatches, readObservedJson, reconcileWireReads, returnViaScreen, safeTarget, snapshotPage, validateInput,
   wireSourceStamp, writeEvidence,
 } from "./accept-trading-pulse-hosted-readonly.mjs";
@@ -2667,6 +2667,34 @@ test("all four non-known fill_rate_states require state-specific message in both
         assert.ok(fails.includes("fill_rate_unexpected_current_percent"), `${state}/${locale} must reject current printout: ${printedAsCurrent}`);
         assert.ok(fails.includes(`fill_rate_${state}`), `${state}/${locale} must fail state check on: ${printedAsCurrent}`);
       }
+      // Reject contradictory combined state messages in both locales (including stale + unavailable + no_orders)
+      const contradictory = locale === "zh-TW" ? [
+        "上次資料已過期 資料暫時無法取得 尚未有委託",
+        "上次資料已過期 資料暫時無法取得",
+        "上次資料已過期 尚未有委託",
+        "上次資料已過期 尚無可計算的成交率",
+        "資料暫時無法取得 尚未有委託",
+        "資料暫時無法取得 尚無可計算的成交率",
+        "尚未有委託 成交率未知",
+        "上次資料已過期 No orders submitted yet",
+      ] : [
+        "Last data is stale. No orders submitted yet. Data temporarily unavailable.",
+        "Last data is stale. Data temporarily unavailable.",
+        "Last data is stale. Data is unavailable.",
+        "Last data is stale. Source unavailable.",
+        "Last data is stale. No orders submitted yet.",
+        "Last data is stale. Fill rate not available yet.",
+        "Data temporarily unavailable. No orders submitted yet.",
+        "Data temporarily unavailable. Fill rate not available yet.",
+        "No orders submitted yet. Data unavailable.",
+        "No orders submitted yet. Fill rate unknown.",
+        "Last data is stale 尚未有委託",
+      ];
+      for (const combined of contradictory) {
+        okRow.fields[2].value = combined;
+        assert.equal(matchesFillRateStateMessage(combined, state, locale), false, `${state}/${locale} must reject contradictory text: ${combined}`);
+        assert.ok(assessRow(s, okRow, locale).includes(`fill_rate_${state}`), `${state}/${locale} assessRow must reject contradictory text: ${combined}`);
+      }
     }
   }
 });
@@ -2888,16 +2916,18 @@ test("reconcileWireReads retries ONLY on demonstrated source updates and stops i
   assert.equal(reads, 0);
 
   // 2. Unchanged broken read model stops immediately on attempt 2 (never calls attempt 3),
-  //    even when volatile meta.snapshot_at and performance_context.snapshot_at advance!
+  //    even when volatile meta.snapshot_at, performance_context.snapshot_at, and staleness.age_seconds advance!
   let unchangedCalls = 0;
   const brokenOv = (tick) => {
     const ov = okOv();
     ov.data.runtime_rows[0].telemetry_summary.metrics.pnl = -999; // real defect
     ov.meta = { snapshot_at: `2026-12-01T12:00:0${tick}Z` };
     ov.data.runtime_rows[0].performance_context.snapshot_at = `2026-12-01T12:00:0${tick}Z`;
+    ov.data.runtime_rows[0].performance_context.staleness.age_seconds = 5 + tick;
     return ov;
   };
-  assert.equal(wireSourceStamp(brokenOv(1), okRk()), wireSourceStamp(brokenOv(2), okRk()));
+  assert.equal(wireSourceStamp(brokenOv(1)), wireSourceStamp(brokenOv(2)));
+  assert.equal(hasSourceProgression(brokenOv(1), brokenOv(2)), false);
   const stopped = await reconcileWireReads({
     sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
     readOverview: async () => { unchangedCalls++; return brokenOv(unchangedCalls + 1); },
@@ -2910,11 +2940,84 @@ test("reconcileWireReads retries ONLY on demonstrated source updates and stops i
   assert.equal(unchangedCalls, 1); // stopped immediately after detecting unchanged source!
   assert.ok(stopped.failures.includes("row[0]:ledger_values"));
 
+  // 2b. Derived ranking-only corruption restored on re-read with unchanged overview/source timestamps
+  //     MUST preserve initial ranking failures and stop as source_unchanged (never retry away invalid rankings).
+  const badRank = okRk();
+  badRank.data.items[0].items[0].ranking_metric_value = -999;
+  badRank.data.items[0].items[0].pnl = -999;
+  let rankOnlyReads = 0;
+  const rankOnly = await reconcileWireReads({
+    sources: s, initialOverview: okOv(), initialRankings: badRank,
+    readOverview: async () => { rankOnlyReads++; return okOv(); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(rankOnly.stopped_reason, "source_unchanged");
+  assert.equal(rankOnly.attempts, 2);
+  assert.equal(rankOnly.reconciled, false);
+  assert.equal(rankOnly.source_updates, 0);
+  assert.equal(rankOnlyReads, 1);
+  assert.ok(rankOnly.failures.includes("rankings_name_or_value"));
+  assert.ok(rankOnly.failures.includes("rankings_invalid_order"));
+
+  // 2c. Derived subtotal (pnl_groups)-only corruption restored on re-read with unchanged underlying source
+  //     MUST preserve initial subtotal failure and stop as source_unchanged.
+  const badSubtotalOv = okOv();
+  badSubtotalOv.data.summary.pnl_groups[0].value = 0;
+  assert.equal(wireSourceStamp(badSubtotalOv), wireSourceStamp(okOv()));
+  assert.equal(hasSourceProgression(badSubtotalOv, okOv()), false);
+  let subtotalOnlyReads = 0;
+  const subtotalOnly = await reconcileWireReads({
+    sources: s, initialOverview: badSubtotalOv, initialRankings: okRk(),
+    readOverview: async () => { subtotalOnlyReads++; return okOv(); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(subtotalOnly.stopped_reason, "source_unchanged");
+  assert.equal(subtotalOnly.attempts, 2);
+  assert.equal(subtotalOnly.reconciled, false);
+  assert.equal(subtotalOnly.source_updates, 0);
+  assert.equal(subtotalOnlyReads, 1);
+  assert.ok(subtotalOnly.failures.includes("group[0]:wire_scope_sum"));
+
+  // 2d. Uncorroborated metric-only flip without source timestamp progression or timestamp regression
+  //     MUST stop as source_unchanged and preserve initial failure.
+  assert.equal(hasSourceProgression(brokenOv(1), okOv()), false);
+  const metricFlipOnly = await reconcileWireReads({
+    sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
+    readOverview: async () => okOv(),
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(metricFlipOnly.stopped_reason, "source_unchanged");
+  assert.equal(metricFlipOnly.reconciled, false);
+  assert.equal(metricFlipOnly.source_updates, 0);
+  assert.ok(metricFlipOnly.failures.includes("row[0]:ledger_values"));
+
+  const regressedOv = okOv();
+  regressedOv.data.runtime_rows[0].performance_context.latest_report_at = "2026-12-01T11:59:45Z";
+  assert.equal(hasSourceProgression(okOv(), regressedOv), false);
+  const regressed = await reconcileWireReads({
+    sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
+    readOverview: async () => regressedOv,
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(regressed.stopped_reason, "source_unchanged");
+  assert.equal(regressed.reconciled, false);
+  assert.equal(regressed.source_updates, 0);
+  assert.ok(regressed.failures.includes("row[0]:ledger_values"));
+
   // 3. Demonstrated source update (initial overview lagged before heartbeat, attempt 2 moved to current source) reconciles!
   const laggingOv = okOv();
   laggingOv.data.runtime_rows[0].telemetry_summary.metrics.pnl = 800;
   laggingOv.data.runtime_rows[0].performance_context.latest_report_at = "2026-12-01T11:59:45Z";
   laggingOv.data.runtime_rows[0].performance_context.pnl_at = "2026-12-01T11:59:45Z";
+  assert.equal(hasSourceProgression(laggingOv, okOv()), true);
+  // Null-to-ISO timestamp population (e.g., first fill arriving) also demonstrates source progression
+  const fillPopulatedOv = okOv();
+  fillPopulatedOv.data.runtime_rows[0].performance_context.last_fill_at = "2026-12-01T12:00:05Z";
+  assert.equal(hasSourceProgression(okOv(), fillPopulatedOv), true);
   let moveCalls = 0;
   const reconciled = await reconcileWireReads({
     sources: s, initialOverview: laggingOv, initialRankings: okRk(),
