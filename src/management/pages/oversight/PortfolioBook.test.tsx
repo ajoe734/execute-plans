@@ -348,7 +348,7 @@ describe("PortfolioBookPage monitor", () => {
       "Contract month",
       "Multiplier",
       "Margin reserved",
-      "Reason code",
+      "Order expression",
       "Stage / capital scope",
       "Runtime / broker",
       "Source confidence",
@@ -449,7 +449,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(screen.getByRole("columnheader", { name: "契約月" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "乘數" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "保留保證金" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "決策原因" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "下單方式" })).toBeInTheDocument();
     const zhRows = screen.getAllByTestId("portfolio-holding");
     const zhStaleCells = within(zhRows[0]).getAllByRole("cell");
     expect(zhStaleCells[1]).toHaveTextContent("-1");
@@ -1731,7 +1731,6 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
     expect(cells[4]).toHaveTextContent("NT$10,350");
   });
 });
-
 
 describe("PortfolioBookPage order expressions", () => {
   it.each([
