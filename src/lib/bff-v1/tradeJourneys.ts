@@ -34,7 +34,7 @@ export type JourneyOutcomeKind = "normal" | "no_trade" | "rejected" | "reconcili
 export interface JourneyOutcome {
   kind: JourneyOutcomeKind;
   reason_code?: string | null;
-  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}`; reconciliation: a list of per-check records. */
+  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}` with units defined by reason_code (weights, multiples, shares or amounts). Reconciliation: per-check records. No-trade reasons may omit detail. */
   reason_detail?: Record<string, unknown> | Array<Record<string, unknown>> | null;
   rejected_stage?: string | null;
   expression_reason_code?: string | null;

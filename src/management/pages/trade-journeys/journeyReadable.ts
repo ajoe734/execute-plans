@@ -45,6 +45,28 @@ export const KNOWN_REASON_CODES = [
   "broker_unavailable_at_reconciliation",
   "reconciliation_deferred_broker_unavailable",
   "reason_not_recorded",
+  "single_name_limit",
+  "max_sector_exposure",
+  "sector_exposures_unavailable",
+  "turnover_limit",
+  "turnover_unavailable",
+  "liquidity_order_pct_adv_breach",
+  "liquidity_min_adv_breach",
+  "liquidity_unavailable",
+  "leverage_limit",
+  "gross_limit",
+  "net_limit",
+  "cash_reserve",
+  "max_single_name_weight",
+  "available_cash_after_fees",
+  "competing_reservation",
+  "initial_margin",
+  "no_feasible_instrument",
+  "already_at_target",
+  "position_already_closed",
+  "target_notional",
+  "existing_holdings_target_notional",
+  "flat_view",
 ] as const;
 
 /** Expression-policy choice codes: how the order was expressed, not why it was rejected. */
@@ -189,6 +211,77 @@ function hasValue(value: unknown): boolean {
   return value !== null && value !== undefined && value !== "" && typeof value !== "boolean" && !isNanLike(value);
 }
 
+type RiskUnit = "percent" | "multiple" | "shares" | "amount";
+type RiskFigure = readonly [label: string, unit: RiskUnit];
+type RiskFigures = Record<"required" | "available" | "limit", RiskFigure>;
+const WEIGHT_FIGURES: RiskFigures = {
+  required: ["postTradeWeight", "percent"], available: ["equity", "amount"], limit: ["cap", "percent"],
+};
+const MULTIPLE_FIGURES: RiskFigures = {
+  required: ["postTradeExposure", "multiple"], available: ["equity", "amount"], limit: ["cap", "multiple"],
+};
+/** Runtime code_to_reason fields have different dimensions; available often means equity, not capacity. */
+const RISK_FIGURES: Record<string, RiskFigures> = {
+  single_name_limit: WEIGHT_FIGURES,
+  max_sector_exposure: WEIGHT_FIGURES,
+  sector_exposures_unavailable: { ...WEIGHT_FIGURES, required: ["orderWeight", "percent"] },
+  turnover_limit: { ...WEIGHT_FIGURES, required: ["turnover", "percent"] },
+  turnover_unavailable: { ...WEIGHT_FIGURES, required: ["orderWeight", "percent"] },
+  leverage_limit: MULTIPLE_FIGURES,
+  gross_limit: MULTIPLE_FIGURES,
+  net_limit: MULTIPLE_FIGURES,
+  liquidity_order_pct_adv_breach: {
+    required: ["orderPctAdv", "percent"], available: ["adv", "shares"], limit: ["cap", "percent"],
+  },
+  liquidity_min_adv_breach: {
+    required: ["minAdv", "shares"], available: ["adv", "shares"], limit: ["floor", "shares"],
+  },
+  liquidity_unavailable: {
+    required: ["orderQuantity", "shares"], available: ["adv", "shares"], limit: ["constraint", "shares"],
+  },
+  cash_reserve: {
+    required: ["reserveRequired", "amount"], available: ["equity", "amount"], limit: ["spendableCash", "amount"],
+  },
+};
+
+function formatRiskValue(value: unknown, unit: RiskUnit, t: T): string {
+  const number = Number(value);
+  if (!hasValue(value) || !Number.isFinite(number)) return "—";
+  if (unit === "percent") {
+    return t("tradeJourneys.riskFigures.percent", {
+      value: (number * 100).toLocaleString("en-US", { maximumFractionDigits: 1 }),
+    });
+  }
+  return unit === "amount" ? formatAmount(number) : t(`tradeJourneys.riskFigures.${unit}`, { value: formatAmount(number) });
+}
+
+function riskReasonText(code: string, base: string, record: Detail | undefined, t: T, side?: string | null): string | undefined {
+  const fields = Object.prototype.hasOwnProperty.call(RISK_FIGURES, code) ? RISK_FIGURES[code] : undefined;
+  if (!fields) return undefined;
+  const figures: string[] = [];
+  let sentence = base;
+  const singleName = code === "single_name_limit" && hasValue(record?.required) && hasValue(record?.limit);
+  if (singleName) {
+    sentence = t("tradeJourneys.riskFigures.singleName", {
+      reason: base,
+      limit: formatRiskValue(record?.limit, "percent", t),
+      required: formatRiskValue(record?.required, "percent", t),
+      afterTrade: t(`tradeJourneys.riskFigures.${side === "buy" ? "afterBuy" : side === "sell" ? "afterSell" : "afterTrade"}`),
+    });
+  }
+  for (const field of ["required", "available", "limit"] as const) {
+    if (singleName && field !== "available") continue;
+    if (!hasValue(record?.[field])) continue;
+    const [label, unit] = fields[field];
+    figures.push(t(`tradeJourneys.riskFigures.${label}`, { value: formatRiskValue(record?.[field], unit, t) }));
+  }
+  if (hasValue(record?.requested_quantity)) {
+    figures.push(t("tradeJourneys.figures.requestedQty", { value: formatAmount(record?.requested_quantity) }));
+  }
+  if (figures.length) sentence += `${singleName ? t("tradeJourneys.listSep") : "："}${figures.join(t("tradeJourneys.listSep"))}`;
+  return sentence;
+}
+
 /** Formats an array of missing evidence field tokens into an explicit insufficient-evidence phrase. */
 export function missingEvidenceText(missing: unknown, t: T): string {
   if (!Array.isArray(missing) || missing.length === 0) return "";
@@ -219,6 +312,7 @@ export function reasonText(
   detail: JourneyOutcome["reason_detail"],
   t: T,
   missingEvidence?: string[] | null,
+  side?: string | null,
 ): string {
   const rawCode = String(code ?? "").trim();
   const isExpressionCode = (EXPRESSION_CHOICE_CODES as readonly string[]).includes(rawCode);
@@ -230,11 +324,18 @@ export function reasonText(
     return passedReconChecksText(detail, t) ?? "";
   }
   const base = (KNOWN_REASON_CODES as readonly string[]).includes(effectiveCode)
-    ? t(`tradeJourneys.reasons.${effectiveCode}`)
+    ? t(effectiveCode === "max_single_name_weight"
+      ? "tradeJourneys.quantityAdjustment.reasons.max_single_name_weight"
+      : `tradeJourneys.reasons.${effectiveCode}`)
     : t("tradeJourneys.reasons.unknown", { code: effectiveCode });
 
   const record = asRecord(detail);
   const sep = t("tradeJourneys.listSep");
+  const riskSentence = riskReasonText(effectiveCode, base, record, t, side);
+  if (riskSentence !== undefined) {
+    const missingPhrase = missingEvidenceText(missingEvidence, t);
+    return missingPhrase ? `${riskSentence} · ${missingPhrase}` : riskSentence;
+  }
   if (effectiveCode === "pending_settlement") {
     const targetDay = String(record?.target_day ?? "").trim();
     const expiresAt = formatTaipeiDateTime(record?.expires_at);
@@ -774,11 +875,11 @@ export function outcomeView(row: JourneyRow, t: T): OutcomeView | undefined {
   if (!outcome || outcome.kind === "normal") return undefined;
   switch (outcome.kind as string) {
     case "no_trade": {
-      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence);
+      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence, row.side);
       return { kind: outcome.kind, tone: "gray", badge: t("tradeJourneys.outcome.noTrade"), sentence: reason };
     }
     case "expired": {
-      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence);
+      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence, row.side);
       if (isHoldDecision(row)) {
         const holdExpired = t("tradeJourneys.outcome.expiredHold");
         return {
@@ -806,7 +907,7 @@ export function outcomeView(row: JourneyRow, t: T): OutcomeView | undefined {
           : isMissingReason
             ? ["reject_reason"]
             : undefined;
-      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, missingList);
+      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, missingList, row.side);
       let sentence: string;
       if (preBroker) {
         const stageLabel = t("tradeJourneys.stages.risk_evaluation");
@@ -843,7 +944,7 @@ export function outcomeView(row: JourneyRow, t: T): OutcomeView | undefined {
       };
     }
     case "open": {
-      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence);
+      const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence, row.side);
       return reason ? { kind: outcome.kind, tone: "neutral", sentence: reason } : undefined;
     }
     default:
@@ -1438,7 +1539,7 @@ export function resolveDetailStagesAndTimeline(
               ? tlEv?.missing_evidence
               : undefined;
       if (code || (Array.isArray(missing) && missing.length > 0)) {
-        reason = reasonText(code, detail, t, missing);
+        reason = reasonText(code, detail, t, missing, row?.side);
       }
     }
     stageViews[stage] = {
@@ -1474,7 +1575,7 @@ export function resolveDetailStagesAndTimeline(
         ...ev,
         displayStage: stage,
         displayStatusLabel: `${riskLabel}${notSubLabel}`,
-        displayReason: reasonText(ev.reason_code || "reason_not_recorded", ev.reason_detail, t, effMissing),
+        displayReason: reasonText(ev.reason_code || "reason_not_recorded", ev.reason_detail, t, effMissing, row?.side),
       };
     }
 
@@ -1567,7 +1668,7 @@ export function resolveDetailStagesAndTimeline(
       const displayReason =
         passedReason ??
         (ev.reason_code || (Array.isArray(ev.missing_evidence) && ev.missing_evidence.length > 0)
-          ? reasonText(ev.reason_code, ev.reason_detail, t, ev.missing_evidence)
+          ? reasonText(ev.reason_code, ev.reason_detail, t, ev.missing_evidence, row?.side)
           : undefined);
       return {
         ...ev,
@@ -1606,7 +1707,7 @@ export function resolveDetailStagesAndTimeline(
     }
     const displayReason =
       evCode || (Array.isArray(ev.missing_evidence) && ev.missing_evidence.length > 0)
-        ? reasonText(evCode, evDetail, t, ev.missing_evidence)
+        ? reasonText(evCode, evDetail, t, ev.missing_evidence, row?.side)
         : undefined;
     return {
       ...ev,

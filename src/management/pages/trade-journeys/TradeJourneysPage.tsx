@@ -844,7 +844,7 @@ export function TradeJourneyDetailPage() {
                     tabIndex={0}
                     className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs"
                   >
-                    {JSON.stringify(row.quantity_adjustment ? { ...evidence, quantity_adjustment: row.quantity_adjustment } : evidence, null, 2)}
+                    {JSON.stringify({ evidence, outcome: row.outcome, stages: row.stages, stage_events: row.stage_events, timeline: timeline?.data.items, ...(row.quantity_adjustment ? { quantity_adjustment: row.quantity_adjustment } : {}) }, null, 2)}
                   </pre>
                 </details>
               ) : (
