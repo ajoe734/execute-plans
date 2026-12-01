@@ -2259,6 +2259,21 @@ export default {
     publishReport: { action: "發佈報告", toast: "調倉報告已發佈" },
   },
   persona: {
+    pool: {
+      history: "已套用的池版本（含已移除成員）",
+      measureUnknown: "尚無資料",
+      refusedSummary: "權重調整遭拒 {{count}} 次（{{first}} 至 {{last}}）。最近原因：{{reason}}",
+      reasonMissing: "尚未提供原因說明。",
+      reasonOther: "目前無法完成此項評估，原因待確認（{{code}}）。",
+      dateMissing: "日期未提供",
+      reasons: {
+        virtual_book_source_missing: "尚未取得成員的虛擬帳本資料。",
+        virtual_book_history_missing: "虛擬帳本尚無足夠的歷史資料。",
+        virtual_book_high_water_history_missing: "虛擬帳本尚缺少歷史高點資料，無法評估回撤。",
+        health_inputs_unknown: "健康評估所需的資料尚未齊備。",
+        health_window_missing_or_invalid: "尚無可用的健康評估觀察期間。",
+      },
+    },
     tabs: { routePolicy: "路由政策", toolsMcpSkills: "工具 · MCP · 技能", activity: "活動", training: "訓練與記憶" },
     meetings: {
       tab: "會議",

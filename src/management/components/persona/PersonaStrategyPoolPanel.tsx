@@ -1,7 +1,7 @@
 // Persona strategy pool view (FE-PERSONA-POOL-VIEWS-20261112).
 // Renders only what the BFF persona detail read returned. A null section or a
-// non-"ok" surface is shown as unavailable with the owner's reason; nothing is
-// derived, defaulted or synthesised here.
+// non-"ok" surface is shown as unavailable with the owner's reason. No runtime
+// values are derived, defaulted or synthesised here.
 
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,7 @@ import type {
   PoolMemberRecord,
   PoolHealthMeasure,
   PoolMemberRuleRow,
+  PoolVersionRecord,
 } from "@/lib/bff-v1/personas";
 
 interface Props {
@@ -29,6 +30,44 @@ const fmt = (value: unknown, digits = 3): string =>
   typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
 const pct = (value: unknown): string =>
   typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
+
+const POOL_REASON_KEYS: Record<string, string> = {
+  virtual_book_source_missing: "persona.pool.reasons.virtual_book_source_missing",
+  virtual_book_history_missing: "persona.pool.reasons.virtual_book_history_missing",
+  virtual_book_high_water_history_missing: "persona.pool.reasons.virtual_book_high_water_history_missing",
+  health_inputs_unknown: "persona.pool.reasons.health_inputs_unknown",
+  health_window_missing_or_invalid: "persona.pool.reasons.health_window_missing_or_invalid",
+};
+
+function poolReasonText(reason: string | null | undefined, t: ReturnType<typeof useT>): string {
+  if (!reason) return t("persona.pool.reasonMissing");
+  const key = POOL_REASON_KEYS[reason];
+  return key ? t(key) : t("persona.pool.reasonOther", { code: reason });
+}
+
+function RefusedAttempts({ versions }: { versions: PoolVersionRecord[] }) {
+  const t = useT();
+  // ISO dates come from the existing owner response; never mutate that response.
+  const attempts = [...versions].sort((a, b) =>
+    (b.created_at ?? "").localeCompare(a.created_at ?? "") || b.pool_version - a.pool_version);
+  const date = (v: PoolVersionRecord) => v.created_at?.slice(0, 10) || t("persona.pool.dateMissing");
+  const reason = (v: PoolVersionRecord) => v.decision?.reasons?.length
+    ? v.decision.reasons.map((code) => poolReasonText(code, t)).join(" ")
+    : poolReasonText(null, t);
+  return (
+    <details className="text-sm" data-testid="pool-refused-attempts">
+      <summary className="cursor-pointer" data-testid="pool-refused-summary">
+        {t("persona.pool.refusedSummary", {
+          count: attempts.length, first: date(attempts[attempts.length - 1]),
+          last: date(attempts[0]), reason: reason(attempts[0]),
+        })}
+      </summary>
+      <ul className="mt-2 space-y-1" data-testid="pool-refused-list">
+        {attempts.map((v) => <li key={v.pool_version}>{date(v)} · {reason(v)}</li>)}
+      </ul>
+    </details>
+  );
+}
 
 function Unavailable({ reason, testId }: { reason?: string | null; testId: string }) {
   const t = useT();
@@ -66,8 +105,8 @@ function Measure({ label, m }: { label: string; m?: PoolHealthMeasure }) {
         <div className="font-mono text-lg">{fmt(m.value)}</div>
       ) : (
         <div className="text-sm text-muted-foreground">
-          {t("persona.pool.measureUnknown", { defaultValue: "未知" })}
-          {m?.reason ? <span className="ml-1 font-mono text-xs">({m.reason})</span> : null}
+          <div>{t("persona.pool.measureUnknown")}</div>
+          <div className="mt-1 text-xs">{poolReasonText(m?.reason, t)}</div>
         </div>
       )}
     </div>
@@ -95,6 +134,9 @@ export function PersonaStrategyPoolPanel({ management, managementUnavailable }: 
   const versionsOk = sectionReady(management, "strategy_pool_versions", pool.versions);
   const cyclesOk = sectionReady(management, "autonomy_cycles", pool.cycles);
   const demandsOk = sectionReady(management, "open_demands", pool.openDemands);
+  const appliedVersions = (pool.versions ?? []).filter((v) => v.decision?.status !== "refused")
+    .sort((a, b) => b.pool_version - a.pool_version);
+  const refusedVersions = (pool.versions ?? []).filter((v) => v.decision?.status === "refused");
 
   const bookByRef = new Map<string, PoolMemberBookRow>();
   // Partial book data is shown row by row; a surface-level "unavailable" status only
@@ -246,26 +288,29 @@ export function PersonaStrategyPoolPanel({ management, managementUnavailable }: 
       </section>
 
       <section>
-        <h4 className="text-sm font-medium mb-2">{t("persona.pool.history", { defaultValue: "池版本歷史（含已移除成員）" })}</h4>
+        <h4 className="text-sm font-medium mb-2">{t("persona.pool.history")}</h4>
         {!versionsOk ? (
           <Unavailable testId="pool-versions-unavailable" reason={reasonOf(management, "strategy_pool_versions")} />
         ) : (
-          <ul className="space-y-2" data-testid="pool-versions">
-            {[...pool.versions!].sort((a, b) => b.pool_version - a.pool_version).map((v) => (
-              <li key={v.pool_version} className="rounded border border-border p-2 text-sm">
-                <div className="font-mono text-xs">v{v.pool_version} · {v.digest}{v.change_reason ? ` · ${v.change_reason}` : ""}</div>
-                <ul className="mt-1 text-xs">
-                  {v.members.map((m) => (
-                    <li key={`${m.artifact_ref}:${m.checksum}`}
-                        data-testid={m.stage === "removed" ? `pool-removed-${v.pool_version}-${m.artifact_ref}` : undefined}>
-                      <span className="font-mono">{m.artifact_ref}</span> · {m.stage} · {fmt(m.risk_weight, 2)}
-                      {m.stage === "removed" && m.removal_reason ? ` · ${m.removal_reason}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2">
+            <ul className="space-y-2" data-testid="pool-versions">
+              {appliedVersions.map((v) => (
+                <li key={v.pool_version} data-testid="pool-version" className="rounded border border-border p-2 text-sm">
+                  <div className="font-mono text-xs">v{v.pool_version} · {v.digest}{v.change_reason ? ` · ${v.change_reason}` : ""}</div>
+                  <ul className="mt-1 text-xs">
+                    {v.members.map((m) => (
+                      <li key={`${m.artifact_ref}:${m.checksum}`}
+                          data-testid={m.stage === "removed" ? `pool-removed-${v.pool_version}-${m.artifact_ref}` : undefined}>
+                        <span className="font-mono">{m.artifact_ref}</span> · {m.stage} · {fmt(m.risk_weight, 2)}
+                        {m.stage === "removed" && m.removal_reason ? ` · ${m.removal_reason}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+            {refusedVersions.length > 0 ? <RefusedAttempts versions={refusedVersions} /> : null}
+          </div>
         )}
       </section>
 

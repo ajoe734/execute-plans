@@ -1,0 +1,105 @@
+{
+  "task_id": "FE-PERSONA-POOL-REFUSED-VERSIONS-20261201",
+  "owner": "Codex2",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "84ab1549435b122f5e553108b57211c26e55ae5c",
+  "status": "functional verification passed; independent review, merge and hosted acceptance pending",
+  "acceptance_evidence": {
+    "history": "Only decision.status=refused is excluded from version cards. Null and absent decisions remain visible. Applied versions sort by descending pool_version. Refused attempts use one initially collapsed native details/summary with count, first and last dates and the latest decision reason; expansion lists each attempt with a date and sentence.",
+    "reasons": "All five specified codes have zh-TW and en-US sentences. Unknown codes use a generic sentence with the code, preserving diagnostics. Missing reasons and dates have explicit copy.",
+    "health": "All four unknown health measures show 尚無資料 / No data yet and the translated reason. The recorded health_window_missing_or_invalid and health_inputs_unknown codes never appear in the rendered text.",
+    "fixtures": {
+      "provenance": "The owner response shape and observations supplied by canonical task assignment 91366, reproduced in the generated task brief; no new hosted access was performed.",
+      "persona_id": "persona-6507750312870d03a241",
+      "member_artifact_ref": "artifact-persona-paper-039ad01f8bcd2b4aa466",
+      "observed_shape": "v1 on 2026-11-16 has decision null; v2-v10 have decision.status refused, unchanged single active member at weight 1.00, and the supplied source/history/high-water reason distribution. Health has pool_version 9, null window bounds, four unknown measures with null values, and demand_reasons=[health_inputs_unknown].",
+      "limits": "Only first/last refusal dates were supplied (2026-11-17 and 2026-11-30). Intermediate dates, tenant, checksum/digest and midnight timestamps are fixture scaffolding, not a byte-identical hosted capture. The same recorded member and decision shapes are used throughout.",
+      "assertions": "Both locales assert exactly one v1 version card, one summary of nine refusals with the supplied date endpoints and latest high-water sentence, nine expanded attempts in descending date order, collapse behaviour, all known codes absent from page text, four no-data cards, and no input mutation. Additional coverage checks newest applied versions first, legacy absent decisions, applied-only and refused-only pools, unknown reason fallback, and health_inputs_unknown."
+    },
+    "existing_tests": "No existing test or assertion was weakened or deleted. New assertions extend the original suite. cleanup runs before resetting the locale in new bilingual tests.",
+    "runtime_budget": {
+      "new_jobs": 0,
+      "new_persistent_writers": 0,
+      "new_requests": 0,
+      "basis": "Presentation-only component and optional owner decision DTO field; native disclosure requires no request or persisted state."
+    },
+    "scope": "Pool presentation, locale copy, optional decision DTO, tests and this manifest. Persona header/pause/Agora actions are left to the serialized subsequent task. No BFF, supervisor, register or deployment changes."
+  },
+  "verification": [
+    {
+      "command": "NODE_ENV=test npm run test -- src/management/components/persona/PersonaStrategyPoolPanel.test.tsx src/management/pages/PersonaDetail.test.ts",
+      "exit_status": 0,
+      "result": "2 files, 75 tests passed",
+      "terminal_log": "/tmp/fe-pool-tests-final.log",
+      "terminal_log_sha256": "86ff9c6390ede1e8f4e1eeae28657d6997580f7fdc577352d0670adc737b7758"
+    },
+    {
+      "command": "NODE_ENV=test timeout 90s npm run test -- src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "17 tests passed",
+      "terminal_log": "/tmp/fe-pool-parity.log",
+      "terminal_log_sha256": "4fd978822aeee95fb35d1ba9e67751cbb4055fe56bfd77acda40b57d4d911480"
+    },
+    {
+      "command": "npm run lint",
+      "exit_status": 0,
+      "result": "0 errors, 155 existing warnings",
+      "terminal_log": "/tmp/fe-pool-lint.log",
+      "terminal_log_sha256": "49896f1ab20f269f2dc8c97bccedc80b50663533d897bc5fef913504c8de4dd6"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_status": 0,
+      "result": "tsc -p tsconfig.app.json --noEmit passed",
+      "terminal_log": "/tmp/fe-pool-types.log",
+      "terminal_log_sha256": "e38c26b5e7b0982ac7fdacb4832749746b5c3c678e6de661d1a003afe6ce9d6d"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_status": 0,
+      "result": "passed; existing chunk size warning",
+      "terminal_log": "/tmp/fe-pool-build.log",
+      "terminal_log_sha256": "50a6ec5469896db1521273283d317aa5e864a200877ad1990da872d0d86fc5b6"
+    },
+    {
+      "command": "npx tsx inline recursive sorted locale-key comparison (en-US.ts vs zh-TW.ts)",
+      "exit_status": 0,
+      "result": "7387 keys in each locale, identical key sets"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "passed"
+    }
+  ],
+  "additional_diagnostic": {
+    "command": "npx tsx scripts/check-i18n.ts",
+    "exit_status": 1,
+    "result": "Global scanner reports 103 missing dictionary keys and hardcoded English in existing Management pages; locale asymmetry is zero. This broader scanner is not claimed as passing. Required locale parity and existing i18n parity tests pass.",
+    "terminal_log": "/tmp/fe-pool-i18n.log"
+  },
+  "hosted_acceptance": {
+    "accepted": false,
+    "owner": "Persona coordinator / operator acceptance task",
+    "fe_host": "https://app.dev.mvl-cap.tw",
+    "bff_host": "https://api.dev.mvl-cap.tw",
+    "route": "/management/personas/persona-6507750312870d03a241",
+    "required": "After approved source merge, record functional milestone to release the shared files. Coordinator then verifies exact deployed dev pair, readability-only probe finds none of the five known codes as enum_code, and browser screenshot shows the collapsed refused summary.",
+    "claim": "No VM, SSH or operator key access. No hosted deployment or hosted acceptance is claimed."
+  },
+  "review": {
+    "status": "pending",
+    "assigned_reviewer": "Claude2",
+    "instruction": "Review the committed manifest and exact PR head before supervisor integration. Hosted acceptance remains external_wait."
+  },
+  "recorded_at": "2026-12-01T06:54:09.491647+00:00",
+  "verified_source_sha256": {
+    "src/management/components/persona/PersonaStrategyPoolPanel.tsx": "2d0b9e8af66900752c43a8c78a3bfdefe8480d81ec81b320ed6215893939b989",
+    "src/management/components/persona/PersonaStrategyPoolPanel.test.tsx": "56811cf97379ed98325079c4e67e5b14b4ef86fa1cd65603c67a7f0295459b4d",
+    "src/lib/bff-v1/personas.ts": "73700d65d4acdf0cb44db9880fc0f0cec3ad55c957efb50c327de3d518fb2b71",
+    "src/i18n/locales/zh-TW.ts": "22f397dbe54d92314937a7c90f55c41f799f838bfb59aa8505f641f07ad0a08a",
+    "src/i18n/locales/en-US.ts": "d56bfbae0effe5146409d1acc1ab31d5338146d45498111d227a66bfd9c52884"
+  }
+}
