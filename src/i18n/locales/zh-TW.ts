@@ -1248,6 +1248,14 @@ export default {
       reserveRequired: "應保留金額 {{value}}",
       spendableCash: "可動用現金 {{value}}",
     },
+    atTarget: {
+      detail: "{{base}}：{{figures}}",
+      targetNotional: "目標金額 {{value}}",
+      existingWithWeight: "現有部位 {{exposure}}（{{weight}}）",
+      existingExposure: "現有部位 {{exposure}}",
+      existingWeight: "現有部位比重 {{weight}}",
+      alsoZeroCaps: "同時已達 {{caps}}",
+    },
     evidenceFields: {
       qualified: "{{check}}（{{field}}）",
       reject_reason: "駁回原因",
@@ -1281,6 +1289,7 @@ export default {
       liquidity_min_adv_breach: "日均成交量低於下限",
       liquidity_unavailable: "缺少流動性資料",
       leverage_limit: "槓桿上限",
+      max_leverage: "槓桿上限",
       gross_limit: "總曝險上限",
       net_limit: "淨曝險上限",
       cash_reserve: "現金保留下限",

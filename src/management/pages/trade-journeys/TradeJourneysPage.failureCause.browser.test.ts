@@ -484,10 +484,10 @@ describe("FE-TRADE-JOURNEY-FAILURE-CAUSE-20261121 real Chromium browser verifica
       // Flip backend to post-history-repair state and click 重新整理 in the browser
       historyRepaired = true;
       await page.click("button:has-text('重新整理')");
-      await page.waitForSelector("text=現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股");
+      await page.waitForSelector("text=現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股");
       detailText = await readableDomText();
       expect(detailText).toContain(
-        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
       );
       expect(detailText).toContain("檢查該 persona 的現金與風控額度");
       expect(detailText).toContain("風險評估 · 風控駁回 · 未送單");
@@ -495,7 +495,7 @@ describe("FE-TRADE-JOURNEY-FAILURE-CAUSE-20261121 real Chromium browser verifica
 
       // Also verify full browser reload preserves post-repair state
       await page.reload({ waitUntil: "networkidle" });
-      await page.waitForSelector("text=現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股");
+      await page.waitForSelector("text=現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股");
 
       // 3. Open tj_57418ba7 detail after history repair and verify fill 1 @ 218.5 + 對帳待確認 + runtime health
       await page.goto(

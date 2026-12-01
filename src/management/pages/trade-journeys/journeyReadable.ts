@@ -54,6 +54,7 @@ export const KNOWN_REASON_CODES = [
   "liquidity_min_adv_breach",
   "liquidity_unavailable",
   "leverage_limit",
+  "max_leverage",
   "gross_limit",
   "net_limit",
   "cash_reserve",
@@ -103,6 +104,36 @@ export function formatAmount(value: unknown): string {
     return "—";
   }
   return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+function toFiniteNumber(value: unknown): number | undefined {
+  if (typeof value !== "number" && typeof value !== "string") return undefined;
+  if (typeof value === "string" && value.trim() === "") return undefined;
+  if (isNanLike(value)) return undefined;
+  const n = typeof value === "number" ? value : Number(value.trim());
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/** Formats a money amount as whole currency units with thousands separators, or 2 decimals for close comparisons. */
+export function formatMoney(value: unknown, fractionDigits: 0 | 2 = 0): string {
+  const n = toFiniteNumber(value);
+  if (n === undefined) return "—";
+  const formatted = n.toLocaleString("en-US", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  return formatted === "-0" || formatted === "-0.00" ? formatted.slice(1) : formatted;
+}
+
+/** True when whole-unit rounding would make two distinct money amounts look equal or reverse their order. */
+function needsTwoDecimalMoneyPair(a: unknown, b: unknown): boolean {
+  const na = toFiniteNumber(a);
+  const nb = toFiniteNumber(b);
+  if (na === undefined || nb === undefined) return false;
+  if (Math.abs(na - nb) <= COMPARISON_TOLERANCE) return false;
+  const fa = Number(formatMoney(na, 0).replace(/,/g, ""));
+  const fb = Number(formatMoney(nb, 0).replace(/,/g, ""));
+  return fa === fb || (na < nb ? fa > fb : fa < fb);
 }
 
 /** "澄川｜2317 台股 Paper 學習 R2" → "澄川"; the long suffix repeats the symbol the row already shows. */
@@ -244,15 +275,17 @@ const RISK_FIGURES: Record<string, RiskFigures> = {
   },
 };
 
-function formatRiskValue(value: unknown, unit: RiskUnit, t: T): string {
-  const number = Number(value);
-  if (!hasValue(value) || !Number.isFinite(number)) return "—";
+function formatRiskValue(value: unknown, unit: RiskUnit, t: T, moneyDecimals: 0 | 2 = 0): string {
+  const number = toFiniteNumber(value);
+  if (number === undefined) return "—";
   if (unit === "percent") {
     return t("tradeJourneys.riskFigures.percent", {
       value: (number * 100).toLocaleString("en-US", { maximumFractionDigits: 1 }),
     });
   }
-  return unit === "amount" ? formatAmount(number) : t(`tradeJourneys.riskFigures.${unit}`, { value: formatAmount(number) });
+  return unit === "amount"
+    ? formatMoney(number, moneyDecimals)
+    : t(`tradeJourneys.riskFigures.${unit}`, { value: formatAmount(number) });
 }
 
 function riskReasonText(code: string, base: string, record: Detail | undefined, t: T, side?: string | null): string | undefined {
@@ -260,7 +293,10 @@ function riskReasonText(code: string, base: string, record: Detail | undefined, 
   if (!fields) return undefined;
   const figures: string[] = [];
   let sentence = base;
-  const singleName = code === "single_name_limit" && hasValue(record?.required) && hasValue(record?.limit);
+  const singleName =
+    code === "single_name_limit" &&
+    toFiniteNumber(record?.required) !== undefined &&
+    toFiniteNumber(record?.limit) !== undefined;
   if (singleName) {
     sentence = t("tradeJourneys.riskFigures.singleName", {
       reason: base,
@@ -269,17 +305,90 @@ function riskReasonText(code: string, base: string, record: Detail | undefined, 
       afterTrade: t(`tradeJourneys.riskFigures.${side === "buy" ? "afterBuy" : side === "sell" ? "afterSell" : "afterTrade"}`),
     });
   }
+  const amountKeys = (["required", "available", "limit"] as const).filter(
+    field =>
+      !(singleName && field !== "available") &&
+      fields[field][1] === "amount" &&
+      toFiniteNumber(record?.[field]) !== undefined,
+  );
+  const twoDecimalFields = new Set<"required" | "available" | "limit">();
+  for (let i = 0; i < amountKeys.length; i++) {
+    for (let j = i + 1; j < amountKeys.length; j++) {
+      const a = amountKeys[i];
+      const b = amountKeys[j];
+      if (needsTwoDecimalMoneyPair(record?.[a], record?.[b])) {
+        twoDecimalFields.add(a);
+        twoDecimalFields.add(b);
+      }
+    }
+  }
   for (const field of ["required", "available", "limit"] as const) {
     if (singleName && field !== "available") continue;
-    if (!hasValue(record?.[field])) continue;
+    if (toFiniteNumber(record?.[field]) === undefined) continue;
     const [label, unit] = fields[field];
-    figures.push(t(`tradeJourneys.riskFigures.${label}`, { value: formatRiskValue(record?.[field], unit, t) }));
+    const decimals: 0 | 2 = twoDecimalFields.has(field) ? 2 : 0;
+    figures.push(t(`tradeJourneys.riskFigures.${label}`, { value: formatRiskValue(record?.[field], unit, t, decimals) }));
   }
-  if (hasValue(record?.requested_quantity)) {
+  if (toFiniteNumber(record?.requested_quantity) !== undefined) {
     figures.push(t("tradeJourneys.figures.requestedQty", { value: formatAmount(record?.requested_quantity) }));
   }
   if (figures.length) sentence += `${singleName ? t("tradeJourneys.listSep") : "："}${figures.join(t("tradeJourneys.listSep"))}`;
   return sentence;
+}
+
+function atTargetReasonText(base: string, record: Detail | undefined, t: T): string {
+  if (!record) return base;
+  const sep = t("tradeJourneys.listSep");
+  const targetNotional = toFiniteNumber(record.target_notional);
+  const existingExposure = toFiniteNumber(record.existing_same_direction_exposure);
+  const existingWeight = toFiniteNumber(record.existing_same_direction_weight);
+  const requestedQty = toFiniteNumber(record.requested_quantity);
+  const moneyDecimals: 0 | 2 = needsTwoDecimalMoneyPair(targetNotional, existingExposure) ? 2 : 0;
+
+  const figures: string[] = [];
+  if (targetNotional !== undefined) {
+    figures.push(t("tradeJourneys.atTarget.targetNotional", { value: formatMoney(targetNotional, moneyDecimals) }));
+  }
+  if (existingExposure !== undefined && existingWeight !== undefined) {
+    figures.push(
+      t("tradeJourneys.atTarget.existingWithWeight", {
+        exposure: formatMoney(existingExposure, moneyDecimals),
+        weight: formatRiskValue(existingWeight, "percent", t),
+      }),
+    );
+  } else if (existingExposure !== undefined) {
+    figures.push(
+      t("tradeJourneys.atTarget.existingExposure", {
+        exposure: formatMoney(existingExposure, moneyDecimals),
+      }),
+    );
+  } else if (existingWeight !== undefined) {
+    figures.push(
+      t("tradeJourneys.atTarget.existingWeight", {
+        weight: formatRiskValue(existingWeight, "percent", t),
+      }),
+    );
+  }
+  if (requestedQty !== undefined) {
+    figures.push(t("tradeJourneys.figures.requestedQty", { value: formatAmount(requestedQty) }));
+  }
+  if (Array.isArray(record.also_zero_caps)) {
+    const capLabels: string[] = [];
+    for (const raw of record.also_zero_caps) {
+      if (typeof raw !== "string") continue;
+      const cap = raw.trim();
+      if (!cap) continue;
+      const label = (KNOWN_REASON_CODES as readonly string[]).includes(cap)
+        ? t(`tradeJourneys.reasons.${cap}`)
+        : cap;
+      if (label && !capLabels.includes(label)) capLabels.push(label);
+    }
+    if (capLabels.length > 0) {
+      figures.push(t("tradeJourneys.atTarget.alsoZeroCaps", { caps: capLabels.join(sep) }));
+    }
+  }
+  if (figures.length === 0) return base;
+  return t("tradeJourneys.atTarget.detail", { base, figures: figures.join(sep) });
 }
 
 /** Formats an array of missing evidence field tokens into an explicit insufficient-evidence phrase. */
@@ -334,6 +443,11 @@ export function reasonText(
     const missingPhrase = missingEvidenceText(missingEvidence, t);
     return missingPhrase ? `${riskSentence} · ${missingPhrase}` : riskSentence;
   }
+  if (effectiveCode === "already_at_target") {
+    const sentence = atTargetReasonText(base, record, t);
+    const missingPhrase = missingEvidenceText(missingEvidence, t);
+    return missingPhrase ? `${sentence} · ${missingPhrase}` : sentence;
+  }
   if (effectiveCode === "pending_settlement") {
     const targetDay = String(record?.target_day ?? "").trim();
     const expiresAt = formatTaipeiDateTime(record?.expires_at);
@@ -370,11 +484,16 @@ export function reasonText(
   }
   const figures: string[] = [];
   if (record) {
+    const isCashReject = CASH_REJECT_CODES.has(effectiveCode);
+    const cashDecimals: 0 | 2 =
+      isCashReject && needsTwoDecimalMoneyPair(record.required, record.available) ? 2 : 0;
     if (hasValue(record.required)) {
-      figures.push(t("tradeJourneys.figures.required", { value: formatAmount(record.required) }));
+      const value = isCashReject ? formatMoney(record.required, cashDecimals) : formatAmount(record.required);
+      figures.push(t("tradeJourneys.figures.required", { value }));
     }
     if (hasValue(record.available)) {
-      figures.push(t("tradeJourneys.figures.available", { value: formatAmount(record.available) }));
+      const value = isCashReject ? formatMoney(record.available, cashDecimals) : formatAmount(record.available);
+      figures.push(t("tradeJourneys.figures.available", { value }));
     }
     if (hasValue(record.limit)) {
       figures.push(t("tradeJourneys.figures.limit", { value: formatAmount(record.limit) }));
@@ -1528,6 +1647,14 @@ export function resolveDetailStagesAndTimeline(
           }
         }
       }
+      if (
+        code === "already_at_target" &&
+        detail === undefined &&
+        row?.outcome?.reason_code === "already_at_target" &&
+        row?.outcome?.reason_detail !== undefined
+      ) {
+        detail = row.outcome.reason_detail;
+      }
       const missing =
         stInfo?.missing_evidence !== undefined
           ? stInfo.missing_evidence
@@ -1702,6 +1829,15 @@ export function resolveDetailStagesAndTimeline(
           evDetail = stEv?.reason_detail ?? row?.outcome?.reason_detail;
         }
       }
+    }
+    if (
+      evCode === "already_at_target" &&
+      evDetail === undefined &&
+      row?.outcome?.reason_code === "already_at_target" &&
+      row?.outcome?.reason_detail !== undefined &&
+      hasMatchingEventIdentity(ev, row?.stage_events?.[stage ?? ""] ?? row?.outcome)
+    ) {
+      evDetail = row.outcome.reason_detail;
     }
     const displayReason =
       evCode || (Array.isArray(ev.missing_evidence) && ev.missing_evidence.length > 0)
