@@ -6,14 +6,14 @@
   "coordinator_id": "fb22ff9f",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "recorded_at": "2026-12-01T12:45:30Z",
+  "recorded_at": "2026-12-01T13:01:16Z",
   "status": "implementation_verified; independent review, merge, deployment, and hosted acceptance pending",
-  "base_sha": "b1e8a163ebd553964f932a3d8832ec970cea04b9",
+  "base_sha": "13428f81efce1fe33207d0addbb9a3a03f0e714e",
   "verified_source_sha256": {
     "src/management/pages/trade-journeys/journeyReadable.ts": "ffb6b73ce56a15945c1739b41c3c5834b5adf9736a2fd7d6a8e4868ab3be0226",
     "src/lib/bff-v1/tradeJourneys.ts": "624b70ab57c8bd4d0587aefaaaa254d13c60c1a87d486f4276a76fd444d19355",
-    "src/i18n/locales/zh-TW.ts": "b299061b68bbf30098b82a17eeae01a2cb1c8ed42445de9e00c8801367f3da31",
-    "src/i18n/locales/en-US.ts": "2d626f90a2100cb8fbb0c62b0c043c2d7b20061d4ac4bb406e04515d446491e6",
+    "src/i18n/locales/zh-TW.ts": "e80665418bd8bddf85c7cfd30cede9ff2c8a5f06a5a992056ec4ee5ba982da20",
+    "src/i18n/locales/en-US.ts": "b7630feacb2f9683c8cb153c155eaabfea0345ed0ac6ca91de6612f9c4298b1c",
     "src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx": "8f782ae039eaed701b6541581b72b4ebd7d92b4bc3fde40806dc7a9ecc5c2442",
     "src/management/pages/trade-journeys/TradeJourneysPage.atTarget.test.tsx": "f6376f275e6ff0bed693bb9ea5ee4422523b516123a4991187097e71b7cfec9f",
     "src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx": "c6f8bce0c30c193585bdabc8a38836bed773afbee8ad5343643658eb902be8b0",
@@ -83,36 +83,36 @@
       "command": "NODE_ENV=test timeout 180s npm test -- src/management/pages/trade-journeys src/lib/bff-v1/__tests__/tradeJourneys.test.ts",
       "exit_status": 0,
       "result": "11 files / 127 tests passed (including TradeJourneysPage.atTarget.test.tsx, TradeJourneysPage.riskReasons.test.tsx, TradeJourneysPage.readable.test.tsx, and Chromium browser regression TradeJourneysPage.failureCause.browser.test.ts)",
-      "terminal_log": "/tmp/at-target-trade-journeys.log",
-      "terminal_log_sha256": "dfd9f48e361ae092fde2550e72cdd20ad6481ea907f9b2ee99b6ea9553873e1c"
+      "terminal_log": "/tmp/at-target-trade-journeys-merged.log",
+      "terminal_log_sha256": "d8a20a3560496be349159ac91e129a7fec3f00186cca28fdaba04fd3182f55c6"
     },
     {
       "command": "NODE_ENV=test timeout 60s npm test -- src/lib/v5/management/__tests__/i18nParity.test.ts",
       "exit_status": 0,
       "result": "1 file / 17 tests passed",
-      "terminal_log": "/tmp/at-target-i18n.log",
-      "terminal_log_sha256": "9c744dd08fb3bf0ce9274e6dcaaeace78007921cc0282b1e77df6bec88a21b37"
+      "terminal_log": "/tmp/at-target-i18n-merged.log",
+      "terminal_log_sha256": "b9ae3ae08c8a0e5cbf1003a3e0ea6f46d3e697bbe8b13cacb07b40b8e5d60de8"
     },
     {
       "command": "timeout 180s npm run typecheck:app && timeout 180s npm run typecheck:agora",
       "exit_status": 0,
       "result": "passed",
-      "terminal_log": "/tmp/at-target-typecheck.log",
+      "terminal_log": "/tmp/at-target-typecheck-merged.log",
       "terminal_log_sha256": "dd28f336186e3834fa05c73831896ba5ab6000880523a542b48813e894372ce1"
     },
     {
       "command": "timeout 60s npx eslint src/management/pages/trade-journeys/journeyReadable.ts src/lib/bff-v1/tradeJourneys.ts src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.atTarget.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx src/management/pages/trade-journeys/TradeJourneysPage.failureCause.browser.test.ts",
       "exit_status": 0,
       "result": "passed; no lint errors or warnings",
-      "terminal_log": "/tmp/at-target-eslint.log",
+      "terminal_log": "/tmp/at-target-eslint-merged.log",
       "terminal_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
       "command": "timeout 180s env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && timeout 60s npm run scan:bundle-credentials",
       "exit_status": 0,
-      "result": "passed; bundle digest a01f848d6a45fc26fc6ca723f1c61577cc0a3f2a64eb818d218803e07d2b2250",
-      "terminal_log": "/tmp/at-target-build.log",
-      "terminal_log_sha256": "51c6d7236b3507428e762fa7f116e243e6ed48e889841341a23da4f94ad4bead"
+      "result": "passed; bundle digest ed4567e9a2b8b9ef39d8eb3f8d1dd74d0a4374a88caa8e0ba91164ee5a20b45d",
+      "terminal_log": "/tmp/at-target-build-merged.log",
+      "terminal_log_sha256": "9e902c9c3698b7c214c29d96411e85b41d2ec72016d4b6dece03fffeba1aa5f1"
     },
     {
       "command": "git diff --check",
