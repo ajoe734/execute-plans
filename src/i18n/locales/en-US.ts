@@ -2280,6 +2280,21 @@ export default {
     publishReport: { action: "Publish report", toast: "Rebalance report published" },
   },
   persona: {
+    pool: {
+      history: "Applied pool versions (including removed members)",
+      measureUnknown: "No data yet",
+      refusedSummary: "{{count}} reweight attempts were not applied ({{first}} to {{last}}). Latest reason: {{reason}}",
+      reasonMissing: "No reason has been provided yet.",
+      reasonOther: "This assessment could not be completed; the reason needs confirmation ({{code}}).",
+      dateMissing: "Date not provided",
+      reasons: {
+        virtual_book_source_missing: "Member virtual book data is not available yet.",
+        virtual_book_history_missing: "The virtual book does not yet have enough historical data.",
+        virtual_book_high_water_history_missing: "The virtual book lacks historical high-water marks needed to assess drawdown.",
+        health_inputs_unknown: "The data needed to assess pool health is not yet complete.",
+        health_window_missing_or_invalid: "No usable observation period is available to assess pool health yet.",
+      },
+    },
     tabs: { routePolicy: "Route Policy", toolsMcpSkills: "Tools · MCP · Skills", activity: "Activity", training: "Training & Memory" },
     meetings: {
       tab: "Meetings",

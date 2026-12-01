@@ -385,6 +385,8 @@ export interface PoolVersionRecord {
   members: PoolMemberRecord[];
   change_reason?: string | null;
   created_at?: string | null;
+  /** Owner decision; refused reweights are attempts, not applied pool changes. */
+  decision?: { status?: string | null; reasons?: string[] | null } | null;
 }
 export interface PoolNetMetrics {
   total_return?: number | null;
