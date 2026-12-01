@@ -1,0 +1,127 @@
+{
+  "task_id": "FE-TRADE-JOURNEY-RISK-REASON-LABELS-20261201",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "register_class": "RC6",
+  "coordinator_id": "fb22ff9f",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "recorded_at": "2026-12-01T00:51:27.627656+00:00",
+  "status": "implementation_verified; independent review and hosted acceptance pending",
+  "base_sha": "87b5571f489d8ca0603a81957810b132519f6cf9",
+  "verified_source_sha256": {
+    "src/management/pages/trade-journeys/journeyReadable.ts": "af635596ab2adf7ce9408523ee791dbad9798a6e66bcb175dfb4b012dac801c1",
+    "src/management/pages/trade-journeys/TradeJourneysPage.tsx": "e971ab2d9ddd4d4ae7d11737685bcc07d91c0fa988f7feec51156c5efa091523",
+    "src/lib/bff-v1/tradeJourneys.ts": "9d26eb45b031aa6f3b61c8da235968b3bebd44afcec29185db0995e1bcefd69f",
+    "src/i18n/locales/zh-TW.ts": "24d6f60c3a6c4ee0ef7db749162cf89202691d0018fccc1e3fbbcc60f7bae3c6",
+    "src/i18n/locales/en-US.ts": "e512c6abd5baec43076e3326823511735b39cf58b1e6d619761ec956045f5646",
+    "src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx": "33bd58bb0e4fdc7542352e1d753d0e811591505e0c1e9e503bcaba30b5a12eef"
+  },
+  "fixture_provenance": {
+    "task_id": "FE-TRADE-JOURNEY-RISK-REASON-LABELS-20261201",
+    "source": "/home/chloe_ong_dev_cctech_support_com/claude-evidence/trade-journey-readable-20261120/at-target-rejection-20261201/hosted_bff_bodies_tj_2079f9fc_20261201.json",
+    "source_sha256": "c716e662bf55ecb251c0b469c196dac8ddbc45bd81d9d9a2ce043d3069f42a8a",
+    "recorded_at": "2026-12-01",
+    "bff_commit": "18ebbbf6d7689be8fb1c8c17ff9021ac8d11a1c5",
+    "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+    "fixtures_sha256": {
+      "src/management/pages/trade-journeys/__fixtures__/recorded/detail_tj_2079f9fc_single_name_limit.json": "4b30498f1b41670773ac211b4dd7a7902cac8ee0cf89e02953b48851b542da27",
+      "src/management/pages/trade-journeys/__fixtures__/recorded/list_row_tj_2079f9fc_single_name_limit.json": "a0fd79e940095eed624728ac8d8507f4d7080639b3bbeaca33ec253e51208970"
+    },
+    "scope": "Read-only recorded hosted BFF bodies; fixture extraction only, values unchanged."
+  },
+  "recorded_timeline_manifest": "src/management/pages/trade-journeys/__evidence__/FE-TRADE-JOURNEY-RISK-REASON-LABELS-20261201.evidence.json",
+  "acceptance_evidence": {
+    "1_runtime_reasons": "All 12 runtime risk gates have zh-TW/en-US labels. Known codes do not reach the unknown-code sentence.",
+    "2_sizing_reasons": "All 5 sizing names are labelled. max_single_name_weight nests the existing quantityAdjustment wording.",
+    "3_dimensions": {
+      "single_name_example": "單一標的持股上限 10%：買進後會到 20.2%、權益 100,309.1247、委託 45 股",
+      "weights": "single_name_limit, max_sector_exposure, sector_exposures_unavailable, turnover_limit, turnover_unavailable: required/limit percentages; available equity amount",
+      "multiples": "leverage_limit, gross_limit, net_limit: required/limit multiples; available equity amount",
+      "liquidity_pct": "liquidity_order_pct_adv_breach: required/limit percentages; available ADV shares",
+      "liquidity_shares": "liquidity_min_adv_breach and liquidity_unavailable: required/available/limit shares",
+      "cash_reserve": "required reserve amount, available equity amount, limit spendable cash amount",
+      "precision": "Readable percentages have at most one decimal; raw outcome/stage/timeline values are preserved exactly. No currency inferred.",
+      "direction": "Single-name copy uses buy/sell wording when side is available; neutral trade wording otherwise"
+    },
+    "4_no_trade": "Five new labels. Constructed paper_order_simulated event with broker_submission_status=no_trade_at_submission, outcome.kind=no_trade and reason_code=already_at_target with no reason_detail renders without risk rejection; existing hold_signal unchanged.",
+    "5_compatibility": "Unknown code and existing insufficient_cash/hold_signal sentences asserted exactly. All existing journey tests pass. Raw disclosure retains original evidence plus unformatted outcome, stages, stage_events and timeline bodies.",
+    "6_locales": "Every new reason and riskFigures key has matching en-US copy; global i18n parity passes.",
+    "7_fixtures": "Supplied hosted list_row/detail copied unchanged; full supplied timeline committed in the task fixture evidence manifest and rendered by tests. Constructed render fixtures cover all numeric unit groups.",
+    "8_hosted": {
+      "accepted": false,
+      "status": "pending_independent_review_merge_and_deployment",
+      "coordinator_id": "fb22ff9f",
+      "fe_host": "https://app.dev.mvl-cap.tw",
+      "bff_host": "https://api.dev.mvl-cap.tw",
+      "required_sequence": [
+        "Claude2 reviews the frozen PR head; supervisor merges into dev",
+        "Integration gate passes for the merged FE commit; Pantheon dev FE deploy updates deployment.json",
+        "Coordinator checks the real tj_2079f9fc list row and detail read-only against hosted BFF, without response interception, and records deployed FE/BFF commits plus browser/BFF gate result"
+      ],
+      "routes": [
+        "/management/trade-journeys?tenant_id=tenant-dev&environment=paper&q=tj_2079f9fc",
+        "/management/trade-journeys/tj_2079f9fc-12a7-503a-839b-97218cf379c1?tenant_id=tenant-dev&environment=paper"
+      ],
+      "expected": "List row and detail show 單一標的持股上限 10%：買進後會到 20.2% with equity as an amount; raw code and full-precision values remain in 原始資料",
+      "claim": "No hosted deployment or hosted acceptance is claimed by these local tests."
+    },
+    "9_runtime_budget": {
+      "display_only": true,
+      "new_writers": 0,
+      "new_requests": 0,
+      "new_persisted_state": 0,
+      "request_counts_asserted": true
+    }
+  },
+  "verification": [
+    {
+      "command": "NODE_ENV=test timeout 180s npm test -- src/management/pages/trade-journeys src/lib/bff-v1/__tests__/tradeJourneys.test.ts",
+      "exit_status": 0,
+      "result": "10 files / 116 tests passed, including 41 new risk tests and existing Chromium regression",
+      "terminal_log": "/tmp/risk-reasons-regression.log",
+      "terminal_log_sha256": "777377431277f4a3deb09454c4478930b3319442884568f347e5da6680decd62"
+    },
+    {
+      "command": "NODE_ENV=test timeout 60s npm test -- src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "17 tests passed",
+      "terminal_log": "/tmp/risk-reasons-i18n.log",
+      "terminal_log_sha256": "a4e04d8e2e7768361c2d75c1b80d135a15990049d300caa21e59cf047f7ae04f"
+    },
+    {
+      "command": "timeout 180s npm run typecheck",
+      "exit_status": 0,
+      "result": "passed",
+      "terminal_log": "/tmp/risk-reasons-typecheck.log",
+      "terminal_log_sha256": "e38c26b5e7b0982ac7fdacb4832749746b5c3c678e6de661d1a003afe6ce9d6d"
+    },
+    {
+      "command": "timeout 180s env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_status": 0,
+      "result": "passed; existing chunk-size warning",
+      "terminal_log": "/tmp/risk-reasons-build.log",
+      "terminal_log_sha256": "03e374599b479d3c27b7f0c73bd9a9066ccacb3dd1ae2ecb4a0df167eb6398ce"
+    },
+    {
+      "command": "timeout 60s npx eslint src/management/pages/trade-journeys/journeyReadable.ts src/management/pages/trade-journeys/TradeJourneysPage.tsx src/lib/bff-v1/tradeJourneys.ts src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts src/management/pages/trade-journeys/TradeJourneysPage.riskReasons.test.tsx",
+      "exit_status": 0,
+      "result": "passed; no lint output"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "passed"
+    },
+    {
+      "command": "Python structural equality and SHA-256 verification of list_row, detail, and recorded_timeline against the supplied hosted capture",
+      "exit_status": 0,
+      "result": "passed; no fixture values changed"
+    }
+  ],
+  "review": {
+    "status": "pending",
+    "assigned_reviewer": "Claude2",
+    "instruction": "Independently review the frozen PR head and manifest. Hosted acceptance remains pending for the coordinator."
+  }
+}
