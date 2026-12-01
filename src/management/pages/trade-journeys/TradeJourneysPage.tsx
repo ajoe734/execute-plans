@@ -14,6 +14,7 @@ import {
   journeyTitle,
   nextStepHref,
   outcomeView,
+  quantityAdjustmentText,
   readStateText,
   resolveDetailStagesAndTimeline,
   sourceText,
@@ -554,7 +555,7 @@ function SummaryPanel({ row }: { row: JourneyRow }) {
   return (
     <section
       aria-label={t("tradeJourneys.summary.label")}
-      className={`rounded-lg border p-4 ${adverse ? "border-red-500/40 bg-red-500/5" : view ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}
+      className={`rounded-lg border p-4 ${adverse ? "border-red-500/40 bg-red-500/5" : view && kind !== "normal" ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}
     >
       <dl className="grid gap-3 md:grid-cols-3">
         <div>
@@ -562,6 +563,7 @@ function SummaryPanel({ row }: { row: JourneyRow }) {
           <dd className="text-sm">
             {title}
             {what}
+            {kind !== "normal" && row.quantity_adjustment && <> {quantityAdjustmentText(row, t)}</>}
           </dd>
         </div>
         <div>
@@ -842,7 +844,7 @@ export function TradeJourneyDetailPage() {
                     tabIndex={0}
                     className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs"
                   >
-                    {JSON.stringify(evidence, null, 2)}
+                    {JSON.stringify(row.quantity_adjustment ? { ...evidence, quantity_adjustment: row.quantity_adjustment } : evidence, null, 2)}
                   </pre>
                 </details>
               ) : (

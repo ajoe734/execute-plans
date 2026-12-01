@@ -72,6 +72,8 @@ export interface HumanInboxMeetingAction {
   meetingId?: string;
   title?: string;
   owner?: string;
+  ownerDisplayName?: string;
+  ownerRole?: string;
   assignee?: string;
   assigneeKind?: "persona" | "human" | string;
   reviewerId?: string;
@@ -92,6 +94,8 @@ export interface HumanInboxMeetingAction {
   responseAction?: string;
   nextTransition?: string;
   requiredActor?: string;
+  requiredActorDisplayName?: string;
+  requiredActorRole?: string;
   /** Persona or reviewer that resumes after the human responds (from resumes_with or resumes_label). */
   resumesWith?: string;
   resumesLabel?: string;
