@@ -4,9 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium } from "@playwright/test";
-import { classifyRequest, makeRedactor } from "./accept-persona-strategy-hosted-readonly.mjs";
+import { classifyRequest, makeRedactor, run as runQaCli } from "./accept-persona-strategy-hosted-readonly.mjs";
 import { assessJourney, assessJourneyReads, journeyHeadingPattern, assessOverview, assessPersona, assessRow, assessWire, enterPulseViaScreen, hasNumber,
-  keyboardActivate, MAX_BYTES, readObservedJson, returnViaScreen, safeTarget, snapshotPage, validateInput, writeEvidence,
+  hasPercent, hasSourceProgression, hasVisibleDate, hasVisibleDateRange, isIsoCurrency, keyboardActivate, matchFillRateBasis, matchesFillRateStateMessage,
+  MAX_BYTES, pnlDefinitionMatches, readObservedJson, reconcileWireReads, returnViaScreen, safeTarget, snapshotPage, validateInput,
+  wireSourceStamp, writeEvidence,
 } from "./accept-trading-pulse-hosted-readonly.mjs";
 
 // Deliberately synthetic names/IDs/numbers. These never become hosted data and
@@ -1473,4 +1475,1700 @@ test("actual ranking rejects reversed values within a scope", () => {
   const item = block.items[1]; item.fill_rate = item.ranking_metric_value = 0.5;
   f.overview.data.runtime_rows.find((r) => r.runtime_id === item.runtime_id).telemetry_summary.metrics.fill_rate = 0.5;
   assert.ok(assessWire(f.sources, f.overview, f.ranking).includes("rankings_invalid_order"));
+});
+
+
+// Projected verbatim from ManagementService at pantheon e2ea916a12c9fff34c91e1f11838ae80c0e5b6df
+// (3-persona fresh comparable + Dec 1 stale-telemetry shapes; unrelated ranking fields omitted).
+// Projected fixture SHA-256: 201773d8a8ac5d2cef65dee87dc41d509c29fb117dcee04b8dbbcfaf9b2a40a6
+const realProducerFixtures = {
+  "fresh": {
+    "overview": {
+      "data": {
+        "summary": {
+          "operator_scope": {
+            "status": "verified",
+            "tenant_id": "tenant-dev",
+            "persona_count": 3,
+            "runtime_count": 3,
+            "verified_runtime_count": 3,
+            "excluded_non_trading_runtime_count": 0,
+            "reason": null,
+            "by_stage": {
+              "paper": {
+                "persona_count": 3,
+                "runtime_count": 3
+              }
+            }
+          },
+          "pnl_groups": [
+            {
+              "stage": "paper",
+              "currency": "TWD",
+              "period_start_at": "2026-11-16T00:00:00Z",
+              "period_end_at": "2026-12-01T12:00:00Z",
+              "as_of": "2026-12-01T12:00:00Z",
+              "pnl_definition": "realized_plus_unrealized",
+              "value": 967.1700000000001,
+              "covered_runtime_count": 2,
+              "covered_persona_count": 2,
+              "eligible_persona_count": 3,
+              "eligible_runtime_count": 3
+            }
+          ]
+        },
+        "runtime_rows": [
+          {
+            "runtime_id": "r-hy",
+            "runtime_binding_id": "b-hy",
+            "persona_id": "p-hy",
+            "persona_name": "離線衡",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": 843.08,
+                "drawdown": 0.004,
+                "sharpe_ratio": null,
+                "fill_rate": 1.0,
+                "avg_slippage_bps": 0,
+                "total_trades": 1
+              },
+              "binding_id": "b-hy",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "positions": [
+                {
+                  "symbol": "0050.TWSE",
+                  "quantity": 50,
+                  "currency": "TWD"
+                }
+              ],
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 1,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": "2026-11-16T00:00:00Z",
+              "pnl_at": "2026-12-01T12:00:00Z",
+              "pnl_definition": "realized_plus_unrealized",
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 1,
+                "denominator": 1,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "sharpe_ratio": "not_observed"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "available",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          },
+          {
+            "runtime_id": "r-qh",
+            "runtime_binding_id": "b-qh",
+            "persona_id": "p-qh",
+            "persona_name": "離線青",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": 124.09,
+                "drawdown": 0.012,
+                "sharpe_ratio": null,
+                "fill_rate": 0.5,
+                "avg_slippage_bps": 0,
+                "total_trades": 2
+              },
+              "binding_id": "b-qh",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "positions": [
+                {
+                  "symbol": "2330.TWSE",
+                  "quantity": 100,
+                  "currency": "TWD"
+                }
+              ],
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 2,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": "2026-11-16T00:00:00Z",
+              "pnl_at": "2026-12-01T12:00:00Z",
+              "pnl_definition": "realized_plus_unrealized",
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 226,
+                "denominator": 452,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "sharpe_ratio": "not_observed"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "available",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          },
+          {
+            "runtime_id": "r-cc",
+            "runtime_binding_id": "b-cc",
+            "persona_id": "p-cc",
+            "persona_name": "離線澄",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": null,
+                "drawdown": null,
+                "sharpe_ratio": null,
+                "fill_rate": 0.0,
+                "avg_slippage_bps": null,
+                "total_trades": 0
+              },
+              "binding_id": "b-cc",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 0,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": null,
+              "pnl_at": null,
+              "pnl_definition": null,
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 0,
+                "denominator": 452,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": false,
+                "age_seconds": 5,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "pnl": "no_fills",
+                "drawdown": "no_fills",
+                "sharpe_ratio": "no_fills",
+                "avg_slippage_bps": "not_observed",
+                "pnl_comparison": "comparison_scope_unverified"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "available",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "ranking": {
+      "data": {
+        "id": "management-trading-pulse-rankings",
+        "summary": {
+          "operator_scope": {
+            "status": "verified",
+            "tenant_id": "tenant-dev",
+            "persona_count": 3,
+            "runtime_count": 3,
+            "verified_runtime_count": 3,
+            "excluded_non_trading_runtime_count": 0,
+            "reason": null,
+            "by_stage": {
+              "paper": {
+                "persona_count": 3,
+                "runtime_count": 3
+              }
+            }
+          },
+          "limit": 20
+        },
+        "items": [
+          {
+            "block_id": "pnl-leaders",
+            "metric": "pnl",
+            "sort_order": "desc",
+            "eligible_item_count": 2,
+            "missing_metric_count": 1,
+            "missing_metric_runtime_ids": [
+              "r-cc"
+            ],
+            "items": [
+              {
+                "persona_id": "p-hy",
+                "persona_name": "離線衡",
+                "runtime_id": "r-hy",
+                "runtime_binding_id": "b-hy",
+                "pnl": 843.08,
+                "drawdown": 0.004,
+                "sharpe_ratio": null,
+                "fill_rate": 1.0,
+                "rank": 1,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "as_of": "2026-12-01T12:00:00Z",
+                    "window": "1h"
+                  },
+                  "unit": "TWD",
+                  "definition": "realized_plus_unrealized"
+                },
+                "ranking_block_id": "pnl-leaders",
+                "ranking_metric": "pnl",
+                "ranking_metric_value": 843.08
+              },
+              {
+                "persona_id": "p-qh",
+                "persona_name": "離線青",
+                "runtime_id": "r-qh",
+                "runtime_binding_id": "b-qh",
+                "pnl": 124.09,
+                "drawdown": 0.012,
+                "sharpe_ratio": null,
+                "fill_rate": 0.5,
+                "rank": 2,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "as_of": "2026-12-01T12:00:00Z",
+                    "window": "1h"
+                  },
+                  "unit": "TWD",
+                  "definition": "realized_plus_unrealized"
+                },
+                "ranking_block_id": "pnl-leaders",
+                "ranking_metric": "pnl",
+                "ranking_metric_value": 124.09
+              }
+            ]
+          },
+          {
+            "block_id": "drawdown-control",
+            "metric": "drawdown",
+            "sort_order": "asc",
+            "eligible_item_count": 2,
+            "missing_metric_count": 1,
+            "missing_metric_runtime_ids": [
+              "r-cc"
+            ],
+            "items": [
+              {
+                "persona_id": "p-hy",
+                "persona_name": "離線衡",
+                "runtime_id": "r-hy",
+                "runtime_binding_id": "b-hy",
+                "pnl": 843.08,
+                "drawdown": 0.004,
+                "sharpe_ratio": null,
+                "fill_rate": 1.0,
+                "rank": 1,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "as_of": "2026-12-01T12:00:00Z",
+                    "window": "1h"
+                  },
+                  "unit": "fraction"
+                },
+                "ranking_block_id": "drawdown-control",
+                "ranking_metric": "drawdown",
+                "ranking_metric_value": 0.004
+              },
+              {
+                "persona_id": "p-qh",
+                "persona_name": "離線青",
+                "runtime_id": "r-qh",
+                "runtime_binding_id": "b-qh",
+                "pnl": 124.09,
+                "drawdown": 0.012,
+                "sharpe_ratio": null,
+                "fill_rate": 0.5,
+                "rank": 2,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "as_of": "2026-12-01T12:00:00Z",
+                    "window": "1h"
+                  },
+                  "unit": "fraction"
+                },
+                "ranking_block_id": "drawdown-control",
+                "ranking_metric": "drawdown",
+                "ranking_metric_value": 0.012
+              }
+            ]
+          },
+          {
+            "block_id": "execution-quality",
+            "metric": "fill_rate",
+            "sort_order": "desc",
+            "eligible_item_count": 3,
+            "missing_metric_count": 0,
+            "missing_metric_runtime_ids": [],
+            "items": [
+              {
+                "persona_id": "p-hy",
+                "persona_name": "離線衡",
+                "runtime_id": "r-hy",
+                "runtime_binding_id": "b-hy",
+                "pnl": 843.08,
+                "drawdown": 0.004,
+                "sharpe_ratio": null,
+                "fill_rate": 1.0,
+                "rank": 1,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "end_exclusive_at": "2026-12-01T12:00:00Z"
+                  },
+                  "unit": "fraction",
+                  "basis": "filled_quantity_over_submitted_quantity",
+                  "quantity_unit": "shares"
+                },
+                "ranking_block_id": "execution-quality",
+                "ranking_metric": "fill_rate",
+                "ranking_metric_value": 1.0
+              },
+              {
+                "persona_id": "p-qh",
+                "persona_name": "離線青",
+                "runtime_id": "r-qh",
+                "runtime_binding_id": "b-qh",
+                "pnl": 124.09,
+                "drawdown": 0.012,
+                "sharpe_ratio": null,
+                "fill_rate": 0.5,
+                "rank": 2,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "end_exclusive_at": "2026-12-01T12:00:00Z"
+                  },
+                  "unit": "fraction",
+                  "basis": "filled_quantity_over_submitted_quantity",
+                  "quantity_unit": "shares"
+                },
+                "ranking_block_id": "execution-quality",
+                "ranking_metric": "fill_rate",
+                "ranking_metric_value": 0.5
+              },
+              {
+                "persona_id": "p-cc",
+                "persona_name": "離線澄",
+                "runtime_id": "r-cc",
+                "runtime_binding_id": "b-cc",
+                "pnl": null,
+                "drawdown": null,
+                "sharpe_ratio": null,
+                "fill_rate": 0.0,
+                "rank": 3,
+                "ranking_eligible": true,
+                "comparison_scope": {
+                  "stage": "paper",
+                  "period": {
+                    "start_at": "2026-11-16T00:00:00Z",
+                    "end_exclusive_at": "2026-12-01T12:00:00Z"
+                  },
+                  "unit": "fraction",
+                  "basis": "filled_quantity_over_submitted_quantity",
+                  "quantity_unit": "shares"
+                },
+                "ranking_block_id": "execution-quality",
+                "ranking_metric": "fill_rate",
+                "ranking_metric_value": 0.0
+              }
+            ]
+          },
+          {
+            "block_id": "sharpe-leaders",
+            "metric": "sharpe_ratio",
+            "sort_order": "desc",
+            "eligible_item_count": 0,
+            "missing_metric_count": 3,
+            "missing_metric_runtime_ids": [
+              "r-hy",
+              "r-qh",
+              "r-cc"
+            ],
+            "items": []
+          }
+        ]
+      }
+    }
+  },
+  "stale": {
+    "overview": {
+      "data": {
+        "summary": {
+          "operator_scope": {
+            "status": "verified",
+            "tenant_id": "tenant-dev",
+            "persona_count": 3,
+            "runtime_count": 3,
+            "verified_runtime_count": 3,
+            "excluded_non_trading_runtime_count": 0,
+            "reason": null,
+            "by_stage": {
+              "paper": {
+                "persona_count": 3,
+                "runtime_count": 3
+              }
+            }
+          },
+          "pnl_groups": []
+        },
+        "runtime_rows": [
+          {
+            "runtime_id": "r-hy",
+            "runtime_binding_id": "b-hy",
+            "persona_id": "p-hy",
+            "persona_name": "離線衡",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": 843.08,
+                "drawdown": 0.004,
+                "sharpe_ratio": null,
+                "fill_rate": 1.0,
+                "avg_slippage_bps": 0,
+                "total_trades": 1
+              },
+              "binding_id": "b-hy",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "positions": [
+                {
+                  "symbol": "0050.TWSE",
+                  "quantity": 50,
+                  "currency": "TWD"
+                }
+              ],
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 1,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": "2026-11-16T00:00:00Z",
+              "pnl_at": "2026-12-01T12:00:00Z",
+              "pnl_definition": "realized_plus_unrealized",
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 1,
+                "denominator": 1,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "sharpe_ratio": "not_observed"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "stale",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          },
+          {
+            "runtime_id": "r-qh",
+            "runtime_binding_id": "b-qh",
+            "persona_id": "p-qh",
+            "persona_name": "離線青",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": 124.09,
+                "drawdown": 0.012,
+                "sharpe_ratio": null,
+                "fill_rate": 0.5,
+                "avg_slippage_bps": 0,
+                "total_trades": 2
+              },
+              "binding_id": "b-qh",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "positions": [
+                {
+                  "symbol": "2330.TWSE",
+                  "quantity": 100,
+                  "currency": "TWD"
+                }
+              ],
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 2,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": "2026-11-16T00:00:00Z",
+              "pnl_at": "2026-12-01T12:00:00Z",
+              "pnl_definition": "realized_plus_unrealized",
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 226,
+                "denominator": 452,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "sharpe_ratio": "not_observed"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "stale",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "as_of": "2026-12-01T12:00:00Z",
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          },
+          {
+            "runtime_id": "r-cc",
+            "runtime_binding_id": "b-cc",
+            "persona_id": "p-cc",
+            "persona_name": "離線澄",
+            "deployment_stage": "paper",
+            "telemetry_summary": {
+              "window": "1h",
+              "collected_at": "2026-12-01T12:00:00Z",
+              "metrics": {
+                "pnl": null,
+                "drawdown": null,
+                "sharpe_ratio": null,
+                "fill_rate": 0.0,
+                "avg_slippage_bps": null,
+                "total_trades": 0
+              },
+              "binding_id": "b-cc",
+              "deployment_stage": "paper",
+              "last_event_at": "2026-12-01T12:00:00Z",
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "pnl_currency": "TWD",
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null
+            },
+            "performance_context": {
+              "ledger_fill_count": 0,
+              "pnl_currency": "TWD",
+              "pnl_period_start_at": null,
+              "pnl_at": null,
+              "pnl_definition": null,
+              "fill_rate_details": {
+                "status": "known",
+                "numerator": 0,
+                "denominator": 452,
+                "unit": "shares",
+                "basis": "filled_quantity_over_submitted_quantity",
+                "window": {
+                  "start_at": "2026-11-16T00:00:00Z",
+                  "end_exclusive_at": "2026-12-01T12:00:00Z"
+                }
+              },
+              "sharpe_ratio_status": null,
+              "sharpe_ratio_reason": null,
+              "staleness": {
+                "is_stale": true,
+                "status": "stale",
+                "age_seconds": 3600,
+                "threshold_seconds": 60
+              },
+              "pnl_currency_status": "single_currency",
+              "pnl_currency_reason": null,
+              "metric_reasons": {
+                "pnl": "no_fills",
+                "drawdown": "no_fills",
+                "sharpe_ratio": "no_fills",
+                "avg_slippage_bps": "not_observed"
+              },
+              "latest_report_at": "2026-12-01T12:00:00Z",
+              "last_fill_at": null,
+              "snapshot_at": "2026-12-01T12:00:00Z",
+              "source_status": "stale",
+              "fill_rate_basis": "filled_quantity_over_submitted_quantity",
+              "metric_units": {
+                "pnl": "TWD",
+                "fill_rate": "fraction",
+                "drawdown": "fraction",
+                "sharpe_ratio": "ratio",
+                "avg_slippage_bps": "bps",
+                "total_trades": "fills"
+              },
+              "metric_periods": {
+                "pnl": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "drawdown": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "sharpe_ratio": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "fill_rate": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "avg_slippage_bps": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                },
+                "total_trades": {
+                  "start_at": null,
+                  "as_of": null,
+                  "window": "1h"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "ranking": {
+      "data": {
+        "id": "management-trading-pulse-rankings",
+        "summary": {
+          "operator_scope": {
+            "status": "verified",
+            "tenant_id": "tenant-dev",
+            "persona_count": 3,
+            "runtime_count": 3,
+            "verified_runtime_count": 3,
+            "excluded_non_trading_runtime_count": 0,
+            "reason": null,
+            "by_stage": {
+              "paper": {
+                "persona_count": 3,
+                "runtime_count": 3
+              }
+            }
+          },
+          "limit": 20
+        },
+        "items": [
+          {
+            "block_id": "pnl-leaders",
+            "metric": "pnl",
+            "sort_order": "desc",
+            "eligible_item_count": 0,
+            "missing_metric_count": 3,
+            "missing_metric_runtime_ids": [
+              "r-hy",
+              "r-qh",
+              "r-cc"
+            ],
+            "items": []
+          },
+          {
+            "block_id": "drawdown-control",
+            "metric": "drawdown",
+            "sort_order": "asc",
+            "eligible_item_count": 0,
+            "missing_metric_count": 3,
+            "missing_metric_runtime_ids": [
+              "r-hy",
+              "r-qh",
+              "r-cc"
+            ],
+            "items": []
+          },
+          {
+            "block_id": "execution-quality",
+            "metric": "fill_rate",
+            "sort_order": "desc",
+            "eligible_item_count": 0,
+            "missing_metric_count": 3,
+            "missing_metric_runtime_ids": [
+              "r-hy",
+              "r-qh",
+              "r-cc"
+            ],
+            "items": []
+          },
+          {
+            "block_id": "sharpe-leaders",
+            "metric": "sharpe_ratio",
+            "sort_order": "desc",
+            "eligible_item_count": 0,
+            "missing_metric_count": 3,
+            "missing_metric_runtime_ids": [
+              "r-hy",
+              "r-qh",
+              "r-cc"
+            ],
+            "items": []
+          }
+        ]
+      }
+    }
+  }
+};
+
+const realProducerWitness = (mode = "fresh") => {
+  const START = "2026-11-16T00:00:00Z", AT = "2026-12-01T12:00:00Z";
+  const isStale = mode === "stale";
+  const frState = isStale ? "stale" : "known";
+  const rows = [
+    {
+      persona_id: "p-hy", persona_name: "離線衡", runtime_id: "r-hy", binding_id: "b-hy",
+      underlying_symbol: "0050", stage: "paper", ledger_fill_count: 1, pnl: 843.08,
+      pnl_currency: "TWD", pnl_period: START, pnl_period_end_at: AT, pnl_definition: "realized_plus_unrealized",
+      filled_quantity: 1, requested_quantity: 1, quantity_unit: { "zh-TW": "股", "en-US": "shares" },
+      fill_rate_state: frState, fill_rate_window: { start_at: START, end_exclusive_at: AT },
+    },
+    {
+      persona_id: "p-qh", persona_name: "離線青", runtime_id: "r-qh", binding_id: "b-qh",
+      underlying_symbol: "2330", stage: "paper", ledger_fill_count: 2, pnl: 124.09,
+      pnl_currency: "TWD", pnl_period: START, pnl_period_end_at: AT, pnl_definition: "realized_plus_unrealized",
+      filled_quantity: 226, requested_quantity: 452, quantity_unit: "shares",
+      fill_rate_state: frState, fill_rate_window: { start_at: START, end_exclusive_at: AT },
+    },
+    {
+      persona_id: "p-cc", persona_name: "離線澄", runtime_id: "r-cc", binding_id: "b-cc",
+      underlying_symbol: "2317", stage: "paper", ledger_fill_count: 0, pnl: null,
+      pnl_currency: "TWD", pnl_period: null, pnl_period_end_at: null, pnl_definition: null,
+      filled_quantity: 0, requested_quantity: 452, quantity_unit: { "zh-TW": "股", "en-US": "shares" },
+      fill_rate_state: frState, fill_rate_window: { start_at: START, end_exclusive_at: AT },
+    },
+  ];
+  const pnl_groups = isStale ? [] : [{
+    stage: "paper", currency: "TWD", period: START, period_start_at: START, period_end_at: AT, as_of: AT,
+    pnl_definition: "realized_plus_unrealized", value: 967.17, covered_persona_count: 2, eligible_persona_count: 3,
+  }];
+  return {
+    tenant_id: "tenant-dev", captured_at: new Date().toISOString(),
+    provenance: [{ source: "ledger:/api/v1/telemetry/{runtime}/summary", sha256: "d".repeat(64) }],
+    rows, excluded: [{ persona_id: "p-probe", persona_name: "Dev Release Probe", runtime_id: "r-probe" }],
+    pnl_groups,
+  };
+};
+
+test("validateInput accepts optional fill_rate_state, fill_rate_window, pnl_period_end_at, pnl_definition and extended pnl_groups", () => {
+  for (const mode of ["fresh", "stale"]) {
+    const doc = { ...input(), expected: { ...input().expected, tenant_id: "tenant-dev" }, sources: realProducerWitness(mode) };
+    validateInput(doc);
+  }
+  for (const state of ["stale", "unavailable", "no_orders", "unknown"]) {
+    const i = input();
+    Object.assign(i.sources.rows[0], {
+      fill_rate_state: state,
+      fill_rate_window: state === "no_orders" ? null : "1h",
+      pnl_period: "2026-11-16T00:00:00Z",
+      pnl_period_end_at: "2026-12-01T12:00:00Z",
+      pnl_definition: "realized_plus_unrealized",
+    });
+    validateInput(i);
+  }
+  for (const [label, mutate] of [
+    ["invalid fill_rate_state", (i) => { i.sources.rows[0].fill_rate_state = "bogus"; }],
+    ["known state with zero denominator", (i) => { i.sources.rows[0].fill_rate_state = "known"; i.sources.rows[0].requested_quantity = 0; }],
+    ["known state with null numerator", (i) => { i.sources.rows[0].fill_rate_state = "known"; i.sources.rows[0].filled_quantity = null; }],
+    ["empty fill_rate_window object", (i) => { i.sources.rows[0].fill_rate_window = {}; }],
+    ["unknown fill_rate_window key", (i) => { i.sources.rows[0].fill_rate_window = { foo: "bar" }; }],
+    ["fill_rate_window end before start", (i) => { i.sources.rows[0].fill_rate_window = { start_at: "2026-12-01T12:00:00Z", end_exclusive_at: "2026-11-16T00:00:00Z" }; }],
+    ["pnl_period_end_at before pnl_period", (i) => { i.sources.rows[0].pnl_period = "2026-12-01T12:00:00Z"; i.sources.rows[0].pnl_period_end_at = "2026-11-16T00:00:00Z"; }],
+    ["placeholder currency UNKNOWN", (i) => { i.sources.rows[0].pnl_currency = "UNKNOWN"; }],
+    ["placeholder currency MIXED", (i) => { i.sources.rows[0].pnl_currency = "MIXED"; }],
+    ["non-ISO symbol currency", (i) => { i.sources.rows[0].pnl_currency = "$"; }],
+    ["extended group missing pnl_definition", (i) => {
+      Object.assign(i.sources.rows[0], { pnl: 10, pnl_period: "2026-11-16T00:00:00Z", pnl_period_end_at: "2026-12-01T12:00:00Z", pnl_definition: "realized_plus_unrealized" });
+      i.sources.pnl_groups = [{ stage: "paper", currency: "TWD", period: "2026-11-16T00:00:00Z", period_end_at: "2026-12-01T12:00:00Z", value: 10, covered_persona_count: 1, eligible_persona_count: 1 }];
+    }],
+    ["extended group conflicting period and period_start_at", (i) => {
+      Object.assign(i.sources.rows[0], { pnl: 10, pnl_period: "2026-11-16T00:00:00Z", pnl_period_end_at: "2026-12-01T12:00:00Z", pnl_definition: "realized_plus_unrealized" });
+      i.sources.pnl_groups = [{ stage: "paper", currency: "TWD", period: "2026-11-16T00:00:00Z", period_start_at: "2026-11-17T00:00:00Z", period_end_at: "2026-12-01T12:00:00Z", pnl_definition: "realized_plus_unrealized", value: 10, covered_persona_count: 1, eligible_persona_count: 1 }];
+    }],
+    ["extended group wrong stage denominator", (i) => {
+      const w = realProducerWitness("fresh");
+      w.pnl_groups[0].eligible_persona_count = 2;
+      i.expected.tenant_id = "tenant-dev"; i.sources = w;
+    }],
+  ]) {
+    const i = input(); mutate(i);
+    assert.throws(() => validateInput(i), `expected validateInput to reject: ${label}`);
+  }
+});
+
+test("all four non-known fill_rate_states require state-specific message in both locales and reject current percents or old ratios", () => {
+  const messages = {
+    stale: { "zh-TW": "上次資料已過期（無法確認當期成交率）", "en-US": "Last data is stale (current fill rate unavailable)" },
+    unavailable: { "zh-TW": "資料暫時無法取得（無法計算成交率）", "en-US": "Data temporarily unavailable (fill rate cannot be calculated)" },
+    no_orders: { "zh-TW": "尚未有委託（尚無可計算的成交率）", "en-US": "No orders submitted yet (fill rate not available)" },
+    unknown: { "zh-TW": "尚無可計算的成交率", "en-US": "Fill rate not available yet" },
+  };
+  for (const state of ["stale", "unavailable", "no_orders", "unknown"]) {
+    // Witness may still hold historical numerator/denominator (e.g. 0/452 on stale Dec 1 telemetry).
+    const s = { ...source, underlying_symbol: "2317", filled_quantity: 0, requested_quantity: 452,
+      quantity_unit: { "zh-TW": "股", "en-US": "shares" }, fill_rate_state: state };
+    for (const locale of ["zh-TW", "en-US"]) {
+      const okRow = row(); okRow.text = locale === "zh-TW" ? "離線甲 2317 模擬" : "離線甲 2317 Paper";
+      okRow.fields[2].value = messages[state][locale];
+      assert.deepEqual(assessRow(s, okRow, locale), [], `${state}/${locale} should accept exact message`);
+      assert.ok(matchesFillRateStateMessage(messages[state][locale], state, locale));
+      // Reject wrong locale's message
+      const otherLocale = locale === "zh-TW" ? "en-US" : "zh-TW";
+      okRow.fields[2].value = messages[state][otherLocale];
+      assert.ok(assessRow(s, okRow, locale).includes(`fill_rate_${state}`), `${state}/${locale} must reject ${otherLocale} message`);
+      // Reject every other state's message
+      for (const otherState of Object.keys(messages)) {
+        if (otherState === state) continue;
+        okRow.fields[2].value = messages[otherState][locale];
+        assert.ok(assessRow(s, okRow, locale).includes(`fill_rate_${state}`), `${state}/${locale} must reject ${otherState} message`);
+      }
+      // Reject stale/unavailable/no_orders/unknown data printed as current percent or old ratio
+      for (const printedAsCurrent of [
+        "0%（區間意向 452 股、成交 0 股）",
+        "0% (Period intent 452 shares, filled 0 shares)",
+        `${messages[state][locale]} 0%`,
+        `${messages[state][locale]} 0/452 股`,
+        "100%（區間意向 1 股、成交 1 股）",
+      ]) {
+        okRow.fields[2].value = printedAsCurrent;
+        const fails = assessRow(s, okRow, locale);
+        assert.ok(fails.includes("fill_rate_unexpected_current_percent"), `${state}/${locale} must reject current printout: ${printedAsCurrent}`);
+        assert.ok(fails.includes(`fill_rate_${state}`), `${state}/${locale} must fail state check on: ${printedAsCurrent}`);
+      }
+      // Reject contradictory combined state messages in both locales (including stale + unavailable + no_orders)
+      const contradictory = locale === "zh-TW" ? [
+        "上次資料已過期 資料暫時無法取得 尚未有委託",
+        "上次資料已過期 資料暫時無法取得",
+        "上次資料已過期 尚未有委託",
+        "上次資料已過期 尚無可計算的成交率",
+        "資料暫時無法取得 尚未有委託",
+        "資料暫時無法取得 尚無可計算的成交率",
+        "尚未有委託 成交率未知",
+        "上次資料已過期 No orders submitted yet",
+      ] : [
+        "Last data is stale. No orders submitted yet. Data temporarily unavailable.",
+        "Last data is stale. Data temporarily unavailable.",
+        "Last data is stale. Data is unavailable.",
+        "Last data is stale. Source unavailable.",
+        "Last data is stale. No orders submitted yet.",
+        "Last data is stale. Fill rate not available yet.",
+        "Data temporarily unavailable. No orders submitted yet.",
+        "Data temporarily unavailable. Fill rate not available yet.",
+        "No orders submitted yet. Data unavailable.",
+        "No orders submitted yet. Fill rate unknown.",
+        "Last data is stale 尚未有委託",
+      ];
+      for (const combined of contradictory) {
+        okRow.fields[2].value = combined;
+        assert.equal(matchesFillRateStateMessage(combined, state, locale), false, `${state}/${locale} must reject contradictory text: ${combined}`);
+        assert.ok(assessRow(s, okRow, locale).includes(`fill_rate_${state}`), `${state}/${locale} assessRow must reject contradictory text: ${combined}`);
+      }
+    }
+  }
+});
+
+test("known fill_rate verifies 0% with positive denominator, positive ratios, bound numerator/denominator, units and period in both locales", () => {
+  const START = "2026-11-16T00:00:00Z", END = "2026-12-01T12:00:00Z";
+  for (const [filled, requested, pct] of [[0, 452, "0%"], [226, 452, "50%"], [1, 1, "100%"], [2, 3, "66.67%"]]) {
+    const s = { ...source, underlying_symbol: "2317", filled_quantity: filled, requested_quantity: requested,
+      quantity_unit: "shares", fill_rate_state: "known", fill_rate_window: { start_at: START, end_exclusive_at: END } };
+    for (const locale of ["zh-TW", "en-US"]) {
+      const startVis = new Date(START).toLocaleString(locale, { timeZone: "UTC" });
+      const endVis = new Date(END).toLocaleString(locale, { timeZone: "UTC" });
+      const r = row(); r.text = locale === "zh-TW" ? "離線甲 2317 模擬" : "離線甲 2317 Paper";
+      r.fields[2].value = locale === "zh-TW"
+        ? `${pct}（區間意向 ${requested} 股、成交 ${filled} 股）\n計算期間：${startVis} 至 ${endVis}`
+        : `${pct} (Period intent ${requested} shares, filled ${filled} shares)\nPeriod: ${startVis} to ${endVis}`;
+      assert.deepEqual(assessRow(s, r, locale, { timeZone: "UTC" }), [], `${filled}/${requested} in ${locale}`);
+    }
+  }
+  // Bound numerator/denominator: reject swapped 1/4 vs 4/1 in labelled and slash forms
+  const sRatio = { ...source, filled_quantity: 1, requested_quantity: 4, quantity_unit: { "zh-TW": "股", "en-US": "shares" }, fill_rate_state: "known" };
+  for (const [locale, badBasis] of [
+    ["zh-TW", "25%（區間意向 1 股、成交 4 股）"],
+    ["zh-TW", "25% · 4/1 股"],
+    ["en-US", "25% (Period intent 1 shares, filled 4 shares)"],
+    ["en-US", "25% · 4/1 shares"],
+    // Mixed units & raw technical codes
+    ["zh-TW", "25%（區間意向 4 股、成交 1 shares）"],
+    ["zh-TW", "25%（區間意向 4 張、成交 1 股）"],
+    ["zh-TW", "25%（區間意向 4 SHARES、成交 1 SHARES）"],
+    ["en-US", "25% (Period intent 4 shares, filled 1 股)"],
+    ["en-US", "25% (Period intent 4 shares, filled 1 lots)"],
+    ["en-US", "25% (Period intent 4 SHARES, filled 1 SHARES)"],
+    ["en-US", "25% (Period intent 4 shares, filled 1 shares) absolute_order_quantity"],
+  ]) {
+    const r = row(); r.fields[2].value = badBasis;
+    assert.ok(assessRow(sRatio, r, locale).includes("fill_rate_basis_unit"), `must reject ${locale}: ${badBasis}`);
+  }
+  // Wrong percentage even with right basis or right number elsewhere in timestamp
+  const rWrongPct = row();
+  rWrongPct.fields[2].value = "0%（區間意向 4 股、成交 1 股）\n計算期間：2026/11/25 上午12:00:00 至 2026/12/01";
+  assert.ok(assessRow(sRatio, rWrongPct, "zh-TW").includes("fill_rate_percent"));
+  // Observed fill_rate_window rejects wrong/swapped/unverified period
+  const sWin = { ...sRatio, fill_rate_window: { start_at: START, end_exclusive_at: END } };
+  const sVis = new Date(START).toLocaleString("zh-TW", { timeZone: "UTC" });
+  const eVis = new Date(END).toLocaleString("zh-TW", { timeZone: "UTC" });
+  const badVis = new Date("2026-11-17T00:00:00Z").toLocaleString("zh-TW", { timeZone: "UTC" });
+  for (const badPeriod of [
+    "25%（區間意向 4 股、成交 1 股）\n計算期間未由來源標示",
+    `25%（區間意向 4 股、成交 1 股）\n計算期間：${badVis} 至 ${eVis}`,
+    `25%（區間意向 4 股、成交 1 股）\n計算期間：${eVis} 至 ${sVis}`,
+  ]) {
+    const r = row(); r.fields[2].value = badPeriod;
+    assert.ok(assessRow(sWin, r, "zh-TW", { timeZone: "UTC" }).includes("fill_rate_period"), `must reject period: ${badPeriod}`);
+  }
+  // String window label also supported
+  const sStrWin = { ...sRatio, fill_rate_window: "1h" };
+  const rStr = row(); rStr.fields[2].value = "25%（區間意向 4 股、成交 1 股）\n統計區間：1h";
+  assert.deepEqual(assessRow(sStrWin, rStr, "zh-TW"), []);
+  rStr.fields[2].value = "25%（區間意向 4 股、成交 1 股）\n統計區間：24h";
+  assert.ok(assessRow(sStrWin, rStr, "zh-TW").includes("fill_rate_period"));
+  assert.ok(isIsoCurrency("TWD") && !isIsoCurrency("UNKNOWN") && !isIsoCurrency("MIXED") && !isIsoCurrency("$"));
+  assert.ok(hasPercent("66.67% · 2/3", 200 / 3) && !hasPercent("66.67", 200 / 3));
+  assert.ok(matchFillRateBasis("25% (Period intent 4 shares, filled 1 shares)", 1, 4, "shares", "en-US"));
+  assert.ok(pnlDefinitionMatches("已實現＋未實現合計損益", "realized_plus_unrealized", "zh-TW"));
+  assert.ok(!pnlDefinitionMatches("損益定義未由來源證實", "fill_cash_ledger_mark_to_market", "zh-TW"));
+  assert.ok(!pnlDefinitionMatches("P&L definition not verified by source", "fill_cash_ledger_mark_to_market", "en-US"));
+});
+
+test("real ManagementService producer fixtures accept fresh comparable and stale Dec 1 shapes and reject fake zero, false subtotals and stale groups", () => {
+  const freshSources = realProducerWitness("fresh");
+  const staleSources = realProducerWitness("stale");
+  assert.deepEqual(assessWire(freshSources, realProducerFixtures.fresh.overview, realProducerFixtures.fresh.ranking), []);
+  assert.deepEqual(assessWire(staleSources, realProducerFixtures.stale.overview, realProducerFixtures.stale.ranking), []);
+
+  // Negative mutations against real fresh ManagementService producer shape
+  const freshMut = () => ({
+    sources: realProducerWitness("fresh"),
+    overview: structuredClone(realProducerFixtures.fresh.overview),
+    ranking: structuredClone(realProducerFixtures.fresh.ranking),
+  });
+  for (const [name, mutate, code] of [
+    ["fake zero PnL on zero-fill row", (f) => { f.overview.data.runtime_rows[2].telemetry_summary.metrics.pnl = 0; }, "row[2]:ledger_values"],
+    ["placeholder currency UNKNOWN on wire", (f) => { f.overview.data.runtime_rows[0].performance_context.pnl_currency = "UNKNOWN"; }, "row[0]:pnl_scope"],
+    ["mixed currency status on wire", (f) => { f.overview.data.runtime_rows[0].performance_context.pnl_currency_status = "mixed"; }, "row[0]:pnl_scope"],
+    ["wrong pnl_at vs witness pnl_period_end_at", (f) => { f.overview.data.runtime_rows[0].performance_context.pnl_at = "2026-12-01T11:59:00Z"; }, "row[0]:pnl_scope"],
+    ["wrong pnl_definition on wire row", (f) => { f.overview.data.runtime_rows[0].performance_context.pnl_definition = "realized_only"; }, "row[0]:pnl_scope"],
+    ["wrong fill_rate_window on wire row", (f) => { f.overview.data.runtime_rows[0].performance_context.fill_rate_details.window.start_at = "2026-11-17T00:00:00Z"; }, "row[0]:fill_rate_wire"],
+    ["false subtotal wrong period_end_at", (f) => { f.overview.data.summary.pnl_groups[0].period_end_at = "2026-12-01T11:00:00Z"; }, "unverified_comparable_subtotal"],
+    ["false subtotal wrong pnl_definition", (f) => { f.overview.data.summary.pnl_groups[0].pnl_definition = "realized_only"; }, "unverified_comparable_subtotal"],
+    ["false subtotal wrong eligible stage denominator", (f) => { f.overview.data.summary.pnl_groups[0].eligible_persona_count = 2; }, "group[0]:wire_scope_sum"],
+    ["stale row backing comparable pnl_group", (f) => { f.overview.data.runtime_rows[0].performance_context.source_status = "stale"; }, "group[0]:wire_stale_or_unbacked"],
+    ["fake zero fill_rate on no_orders row", (f) => {
+      f.sources.rows[2].fill_rate_state = "no_orders";
+      f.overview.data.runtime_rows[2].performance_context.fill_rate_details = { status: "unknown", reason: "no_submitted_orders", numerator: 0, denominator: 0, unit: "shares" };
+      f.overview.data.runtime_rows[2].telemetry_summary.metrics.fill_rate = 0;
+    }, "row[2]:fill_rate_wire"],
+  ]) {
+    const f = freshMut(); mutate(f);
+    assert.ok(assessWire(f.sources, f.overview, f.ranking).includes(code), `fresh producer wire must reject ${name}`);
+  }
+
+  // Negative mutations against real stale ManagementService producer shape
+  const staleMut = () => ({
+    sources: realProducerWitness("stale"),
+    overview: structuredClone(realProducerFixtures.stale.overview),
+    ranking: structuredClone(realProducerFixtures.stale.ranking),
+  });
+  // Stale group emitted in summary.pnl_groups must fail closed
+  const withStaleGroup = staleMut();
+  withStaleGroup.overview.data.summary.pnl_groups = structuredClone(realProducerFixtures.fresh.overview.data.summary.pnl_groups);
+  assert.ok(assessWire(withStaleGroup.sources, withStaleGroup.overview, withStaleGroup.ranking).includes("unverified_comparable_subtotal"));
+  // Stale row leaked into execution-quality ranking block must fail closed
+  const withStaleRank = staleMut();
+  withStaleRank.ranking.data.items[2].items = [structuredClone(realProducerFixtures.fresh.ranking.data.items[2].items[0])];
+  withStaleRank.ranking.data.items[2].eligible_item_count = 1;
+  withStaleRank.ranking.data.items[2].missing_metric_count = 2;
+  withStaleRank.ranking.data.items[2].missing_metric_runtime_ids = ["r-qh", "r-cc"];
+  assert.ok(assessWire(withStaleRank.sources, withStaleRank.overview, withStaleRank.ranking).includes("rankings_unverified_scope"));
+  // Stale witness row whose wire claims available must fail fill_rate_wire
+  const staleClaimingFresh = staleMut();
+  staleClaimingFresh.overview.data.runtime_rows[0].performance_context.source_status = "available";
+  assert.ok(assessWire(staleClaimingFresh.sources, staleClaimingFresh.overview, staleClaimingFresh.ranking).includes("row[0]:fill_rate_wire"));
+});
+
+test("real Chromium snapshotPage compares localized safeDateTime dates for extended pnl_groups and rejects stale groups/fake zero/wrong dates", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const START = "2026-11-16T00:00:00Z", AT = "2026-12-01T12:00:00Z";
+    for (const locale of ["zh-TW", "en-US"]) {
+      const ctx = await browser.newContext({ locale, viewport: { width: 1440, height: 1000 } });
+      const page = await ctx.newPage();
+      const s = realProducerWitness("fresh");
+      await page.setContent(`
+        <main><section>
+          <h1>${locale === "zh-TW" ? "交易脈動" : "Trading Pulse"}</h1>
+          <p>${locale === "zh-TW" ? "參與營運 Persona：3 人 · 模擬交易 3 人" : "Operational Personas: 3 · Paper: 3"}</p>
+          <div id="pnl-card">
+            <div><h2>${locale === "zh-TW" ? "可比較損益小計與涵蓋人數" : "Comparable P&L Subtotals & Coverage"}</h2></div>
+            <div role="group" id="group-0">
+              <span>${locale === "zh-TW" ? "模擬交易" : "Paper"}</span> <span>TWD</span>
+              <span id="def">${locale === "zh-TW" ? "已實現＋未實現合計損益" : "Combined realized & unrealized P&L"}</span>
+              <div id="val">TWD 967.17</div>
+              <div id="cov">${locale === "zh-TW" ? "涵蓋 2 / 3 位 Persona" : "Coverage: 2 / 3 Personas"}</div>
+              <div id="range"></div>
+              <div id="asof"></div>
+            </div>
+          </div>
+          <table><thead><tr><th>Persona</th><th>${locale === "zh-TW" ? "帳本成交筆數" : "Ledger Fills"}</th><th>${locale === "zh-TW" ? "區間成交率" : "Period Fill Rate"}</th><th>${locale === "zh-TW" ? "區間損益" : "Period P&L"}</th></tr></thead>
+          <tbody>
+            <tr><td><a href="/management/personas/p-hy">離線衡</a> 0050 ${locale === "zh-TW" ? "模擬交易" : "Paper"}</td><td>${locale === "zh-TW" ? "1 筆成交" : "1 fill"}</td><td id="fr-hy"></td><td id="pnl-hy"></td></tr>
+            <tr><td><a href="/management/personas/p-qh">離線青</a> 2330 ${locale === "zh-TW" ? "模擬交易" : "Paper"}</td><td>${locale === "zh-TW" ? "2 筆成交" : "2 fills"}</td><td id="fr-qh"></td><td id="pnl-qh"></td></tr>
+            <tr><td><a href="/management/personas/p-cc">離線澄</a> 2317 ${locale === "zh-TW" ? "模擬交易" : "Paper"}</td><td>${locale === "zh-TW" ? "0 筆成交" : "0 fills"}</td><td id="fr-cc"></td><td>${locale === "zh-TW" ? "尚無成交損益（帳本幣別 TWD）" : "No fill P&L yet (ledger currency TWD)"}</td></tr>
+          </tbody></table>
+          <details><summary>${locale === "zh-TW" ? "資料診斷" : "Data Diagnostics"}</summary><div>r-hy r-qh r-cc</div></details>
+        </section></main>
+        <script>
+          const s = new Date("${START}").toLocaleString();
+          const e = new Date("${AT}").toLocaleString();
+          const zh = ${JSON.stringify(locale === "zh-TW")};
+          const rangeText = zh ? "計算期間：" + s + " 至 " + e : "Period: " + s + " to " + e;
+          document.getElementById("range").textContent = rangeText;
+          document.getElementById("asof").textContent = zh ? "取樣截至：" + e : "As of: " + e;
+          document.getElementById("fr-hy").innerText = (zh ? "100%（區間意向 1 股、成交 1 股）" : "100% (Period intent 1 shares, filled 1 shares)") + "\\n" + rangeText;
+          document.getElementById("fr-qh").innerText = (zh ? "50%（區間意向 452 股、成交 226 股）" : "50% (Period intent 452 shares, filled 226 shares)") + "\\n" + rangeText;
+          document.getElementById("fr-cc").innerText = (zh ? "0%（區間意向 452 股、成交 0 股）" : "0% (Period intent 452 shares, filled 0 shares)") + "\\n" + rangeText;
+          document.getElementById("pnl-hy").innerText = "TWD 843.08\\n" + rangeText;
+          document.getElementById("pnl-qh").innerText = "TWD 124.09\\n" + rangeText;
+        </script>
+      `);
+      const snap = await snapshotPage(page, s);
+      assert.ok(snap.formattedDates[START] && snap.formattedDates[AT]);
+      const groupCard = snap.groups.find((g) => g.includes("TWD 967.17"));
+      assert.ok(groupCard, "group card captured in snapshot.groups");
+      assert.ok(hasVisibleDate(groupCard, START, { locale, timeZone: snap.timeZone, formattedDates: snap.formattedDates }));
+      assert.ok(hasVisibleDateRange(groupCard, START, AT, { locale, timeZone: snap.timeZone, formattedDates: snap.formattedDates }));
+      // Raw ISO tokens are NOT in the DOM — only browser-localized safeDateTime dates!
+      assert.ok(!snap.text.includes(START) && !snap.text.includes(AT));
+      assert.deepEqual(assessOverview(s, snap, locale), [], `fresh localized DOM must pass in ${locale}`);
+
+      // Shifted end date (+1 minute) must fail group scope
+      await page.locator("#range").evaluate((el, zh) => {
+        const s = new Date("2026-11-16T00:00:00Z").toLocaleString();
+        const bad = new Date("2026-12-01T12:01:00Z").toLocaleString();
+        el.textContent = zh ? `計算期間：${s} 至 ${bad}` : `Period: ${s} to ${bad}`;
+      }, locale === "zh-TW");
+      await page.locator("#asof").evaluate((el) => { el.textContent = ""; });
+      assert.ok(assessOverview(s, await snapshotPage(page, s), locale).includes("group[0]:scope_value_coverage"));
+
+      // Stale witness (pnl_groups: []) must reject stale group card or unwrapped fake zero TWD 0.00 (Flat)
+      const stale = realProducerWitness("stale");
+      assert.ok(assessOverview(stale, await snapshotPage(page, stale), locale).includes("unverified_comparable_subtotal"));
+      await page.locator("#group-0").evaluate((el, zh) => {
+        el.outerHTML = zh ? "<p>TWD 0.00（持平）</p>" : "<p>TWD 0.00 (Flat)</p>";
+      }, locale === "zh-TW");
+      const fakeZeroSnap = await snapshotPage(page, stale);
+      assert.equal(fakeZeroSnap.subtotals.length, 1);
+      assert.ok(assessOverview(stale, fakeZeroSnap, locale).includes("unverified_comparable_subtotal"));
+      await ctx.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test("reconcileWireReads retries ONLY on demonstrated source updates and stops immediately on unchanged broken read models", async () => {
+  const s = realProducerWitness("fresh");
+  const okOv = () => structuredClone(realProducerFixtures.fresh.overview);
+  const okRk = () => structuredClone(realProducerFixtures.fresh.ranking);
+
+  // 1. Passing on attempt 1 makes zero extra reads
+  let reads = 0;
+  const pass1 = await reconcileWireReads({
+    sources: s, initialOverview: okOv(), initialRankings: okRk(),
+    readOverview: async () => { reads++; return okOv(); },
+    readRankings: async () => { reads++; return okRk(); },
+  });
+  assert.deepEqual(pass1.failures, []);
+  assert.equal(pass1.attempts, 1);
+  assert.equal(pass1.reconciled, false);
+  assert.equal(reads, 0);
+
+  // 2. Unchanged broken read model stops immediately on attempt 2 (never calls attempt 3),
+  //    even when volatile meta.snapshot_at, performance_context.snapshot_at, and staleness.age_seconds advance!
+  let unchangedCalls = 0;
+  const brokenOv = (tick) => {
+    const ov = okOv();
+    ov.data.runtime_rows[0].telemetry_summary.metrics.pnl = -999; // real defect
+    ov.meta = { snapshot_at: `2026-12-01T12:00:0${tick}Z` };
+    ov.data.runtime_rows[0].performance_context.snapshot_at = `2026-12-01T12:00:0${tick}Z`;
+    ov.data.runtime_rows[0].performance_context.staleness.age_seconds = 5 + tick;
+    return ov;
+  };
+  assert.equal(wireSourceStamp(brokenOv(1)), wireSourceStamp(brokenOv(2)));
+  assert.equal(hasSourceProgression(brokenOv(1), brokenOv(2)), false);
+  const stopped = await reconcileWireReads({
+    sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
+    readOverview: async () => { unchangedCalls++; return brokenOv(unchangedCalls + 1); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(stopped.stopped_reason, "source_unchanged");
+  assert.equal(stopped.attempts, 2);
+  assert.equal(stopped.source_updates, 0);
+  assert.equal(unchangedCalls, 1); // stopped immediately after detecting unchanged source!
+  assert.ok(stopped.failures.includes("row[0]:ledger_values"));
+
+  // 2b. Derived ranking-only corruption restored on re-read with unchanged overview/source timestamps
+  //     MUST preserve initial ranking failures and stop as source_unchanged (never retry away invalid rankings).
+  const badRank = okRk();
+  badRank.data.items[0].items[0].ranking_metric_value = -999;
+  badRank.data.items[0].items[0].pnl = -999;
+  let rankOnlyReads = 0;
+  const rankOnly = await reconcileWireReads({
+    sources: s, initialOverview: okOv(), initialRankings: badRank,
+    readOverview: async () => { rankOnlyReads++; return okOv(); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(rankOnly.stopped_reason, "source_unchanged");
+  assert.equal(rankOnly.attempts, 2);
+  assert.equal(rankOnly.reconciled, false);
+  assert.equal(rankOnly.source_updates, 0);
+  assert.equal(rankOnlyReads, 1);
+  assert.ok(rankOnly.failures.includes("rankings_name_or_value"));
+  assert.ok(rankOnly.failures.includes("rankings_invalid_order"));
+
+  // 2c. Derived subtotal (pnl_groups)-only corruption restored on re-read with unchanged underlying source
+  //     MUST preserve initial subtotal failure and stop as source_unchanged.
+  const badSubtotalOv = okOv();
+  badSubtotalOv.data.summary.pnl_groups[0].value = 0;
+  assert.equal(wireSourceStamp(badSubtotalOv), wireSourceStamp(okOv()));
+  assert.equal(hasSourceProgression(badSubtotalOv, okOv()), false);
+  let subtotalOnlyReads = 0;
+  const subtotalOnly = await reconcileWireReads({
+    sources: s, initialOverview: badSubtotalOv, initialRankings: okRk(),
+    readOverview: async () => { subtotalOnlyReads++; return okOv(); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(subtotalOnly.stopped_reason, "source_unchanged");
+  assert.equal(subtotalOnly.attempts, 2);
+  assert.equal(subtotalOnly.reconciled, false);
+  assert.equal(subtotalOnly.source_updates, 0);
+  assert.equal(subtotalOnlyReads, 1);
+  assert.ok(subtotalOnly.failures.includes("group[0]:wire_scope_sum"));
+
+  // 2d. Uncorroborated metric-only flip without source timestamp progression or timestamp regression
+  //     MUST stop as source_unchanged and preserve initial failure.
+  assert.equal(hasSourceProgression(brokenOv(1), okOv()), false);
+  const metricFlipOnly = await reconcileWireReads({
+    sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
+    readOverview: async () => okOv(),
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(metricFlipOnly.stopped_reason, "source_unchanged");
+  assert.equal(metricFlipOnly.reconciled, false);
+  assert.equal(metricFlipOnly.source_updates, 0);
+  assert.ok(metricFlipOnly.failures.includes("row[0]:ledger_values"));
+
+  const regressedOv = okOv();
+  regressedOv.data.runtime_rows[0].performance_context.latest_report_at = "2026-12-01T11:59:45Z";
+  assert.equal(hasSourceProgression(okOv(), regressedOv), false);
+  const regressed = await reconcileWireReads({
+    sources: s, initialOverview: brokenOv(1), initialRankings: okRk(),
+    readOverview: async () => regressedOv,
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(regressed.stopped_reason, "source_unchanged");
+  assert.equal(regressed.reconciled, false);
+  assert.equal(regressed.source_updates, 0);
+  assert.ok(regressed.failures.includes("row[0]:ledger_values"));
+
+  // 3. Demonstrated source update (initial overview lagged before heartbeat, attempt 2 moved to current source) reconciles!
+  const laggingOv = okOv();
+  laggingOv.data.runtime_rows[0].telemetry_summary.metrics.pnl = 800;
+  laggingOv.data.runtime_rows[0].performance_context.latest_report_at = "2026-12-01T11:59:45Z";
+  laggingOv.data.runtime_rows[0].performance_context.pnl_at = "2026-12-01T11:59:45Z";
+  assert.equal(hasSourceProgression(laggingOv, okOv()), true);
+  // Null-to-ISO timestamp population (e.g., first fill arriving) also demonstrates source progression
+  const fillPopulatedOv = okOv();
+  fillPopulatedOv.data.runtime_rows[0].performance_context.last_fill_at = "2026-12-01T12:00:05Z";
+  assert.equal(hasSourceProgression(okOv(), fillPopulatedOv), true);
+  let moveCalls = 0;
+  const reconciled = await reconcileWireReads({
+    sources: s, initialOverview: laggingOv, initialRankings: okRk(),
+    readOverview: async () => { moveCalls++; return okOv(); },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.deepEqual(reconciled.failures, []);
+  assert.equal(reconciled.reconciled, true);
+  assert.equal(reconciled.attempts, 2);
+  assert.equal(reconciled.source_updates, 1);
+  assert.equal(moveCalls, 1);
+
+  // 4. Continuously changing but still mismatched source hits bounded cap (3 attempts) and fails
+  let capCalls = 0;
+  const capped = await reconcileWireReads({
+    sources: s,
+    readOverview: async () => {
+      capCalls++;
+      const ov = okOv();
+      ov.data.runtime_rows[0].telemetry_summary.metrics.pnl = 800 + capCalls;
+      ov.data.runtime_rows[0].performance_context.latest_report_at = `2026-12-01T12:00:0${capCalls}Z`;
+      return ov;
+    },
+    readRankings: async () => okRk(),
+    maxAttempts: 3,
+  });
+  assert.equal(capped.stopped_reason, "attempt_cap_reached");
+  assert.equal(capped.attempts, 3);
+  assert.equal(capped.source_updates, 2);
+  assert.equal(capCalls, 3);
+  assert.ok(capped.failures.includes("row[0]:ledger_values"));
+});
+
+test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diagnostics, Persona & 2317 refusal roundtrips, read-only and <=5 MiB cap with stale Dec 1 witness", { timeout: 60_000 }, async () => {
+  const FE_URL = "https://app.dev.mvl-cap.tw", BFF_URL = "https://api.dev.mvl-cap.tw";
+  const fe = "a".repeat(40), bff = "b".repeat(40);
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-dec1-e2e-"));
+  const browser = await chromium.launch({ headless: true });
+  const credentials = { client_id: "offline-viewer", client_secret: "offline-viewer-secret" };
+  const manifest = { frontendSha: fe, bffCommit: bff, pairId: "offline-pair", deploymentState: "accepted",
+    buildMode: { VITE_BFF_MODE: "live", VITE_BFF_FALLBACK: "strict", VITE_BFF_REAL_WRITES: "false" } };
+  const version = { source_commit_sha: bff, config_posture: { auth_mode: "strict", auth_stub: false } };
+  const staleSources = realProducerWitness("stale");
+  const refusal2317 = {
+    journey_id: "tj-2317-refusal", event_id: "ev-2317-refusal", persona_id: "p-cc", persona_name: "離線澄",
+    tenant_id: "tenant-dev", environment: "paper", symbol: "2317.TWSE", reason_code: "insufficient_cash",
+    reason_text: { "zh-TW": "資金不足", "en-US": "Not enough cash" },
+    required: 100034.35, available: 100000, requested_quantity: 452, submitted_to_broker: false,
+    occurred_at: "2026-11-19T23:46:17Z",
+  };
+  const html = `<html><head><style>@media (max-width: 1023px) { nav { display: none; } }</style></head>
+    <body><header>Private session</header><nav><a href="/management/trading-pulse">交易脈動 Trading Pulse</a></nav>
+    <main><h1>Persona Fleet</h1><input id="dev-account"><input id="dev-password"><button>Sign in</button></main>
+    <script>
+      const api = '${BFF_URL}';
+      const isEn = () => localStorage.getItem('pantheon.locale') === 'en-US';
+      async function renderPulse() {
+        history.pushState({}, '', '/management/trading-pulse');
+        await fetch(api + '/bff/management/trading-pulse');
+        const en = isEn();
+        const s = new Date('2026-11-16T00:00:00Z').toLocaleString();
+        const e = new Date('2026-12-01T12:00:00Z').toLocaleString();
+        const range = en ? 'Period: ' + s + ' to ' + e : '計算期間：' + s + ' 至 ' + e;
+        const staleMsg = en ? 'Last data is stale (current fill rate unavailable)' : '上次資料已過期（無法確認當期成交率）';
+        const stg = en ? 'Paper' : '模擬交易';
+        document.querySelector('main').innerHTML =
+          '<section><h1>' + (en ? 'Trading Pulse' : '交易脈動') + '</h1>' +
+          '<p>' + (en ? 'Operational Personas: 3 · Paper: 3' : '參與營運 Persona：3 人 · 模擬交易 3 人') + '</p>' +
+          '<div><div><h2>' + (en ? 'Comparable P&L Subtotals & Coverage' : '可比較損益小計與涵蓋人數') + '</h2></div><p>' +
+            (en ? 'No comparable subtotal.' : '尚無可比較損益小計。') + '</p></div>' +
+          '<table><thead><tr><th>Persona</th><th>' + (en ? 'Ledger Fills' : '帳本成交筆數') + '</th><th>' + (en ? 'Period Fill Rate' : '區間成交率') + '</th><th>' + (en ? 'Period P&L' : '區間損益') + '</th></tr></thead>' +
+          '<tbody>' +
+          '<tr><td><a id="persona-entry" href="/management/personas/p-hy">離線衡</a> 0050 ' + stg + '</td><td>' + (en ? '1 fill' : '1 筆成交') + '</td><td>' + staleMsg + '</td><td>TWD 843.08\\n' + range + '</td></tr>' +
+          '<tr><td><a href="/management/personas/p-qh">離線青</a> 2330 ' + stg + '</td><td>' + (en ? '2 fills' : '2 筆成交') + '</td><td>' + staleMsg + '</td><td>TWD 124.09\\n' + range + '</td></tr>' +
+          '<tr><td><a href="/management/personas/p-cc">離線澄</a> 2317 ' + stg + ' <a id="journey-entry" href="/management/trade-journeys/tj-2317-refusal?tenant_id=tenant-dev&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">' + (en ? 'View Trade Journey' : '查看交易旅程') + '</a></td><td>' + (en ? '0 fills' : '0 筆成交') + '</td><td>' + staleMsg + '</td><td>' + (en ? 'Last data is stale; P&L unknown' : '上次資料已過期，損益未知') + '</td></tr>' +
+          '</tbody></table>' +
+          '<details><summary>' + (en ? 'Data Diagnostics' : '資料診斷') + '</summary><div>r-hy r-qh r-cc</div></details></section>';
+        bindPulseLinks();
+        await fetch(api + '/bff/management/trading-pulse/rankings');
+      }
+      function bindPulseLinks() {
+        document.getElementById('persona-entry').onclick = async (e) => {
+          e.preventDefault();
+          history.pushState({ returnTo: '/management/trading-pulse' }, '', '/management/personas/p-hy');
+          await (await fetch(api + '/bff/personas/p-hy')).json();
+          document.querySelector('main').innerHTML = '<section><h1>離線衡 0050 Paper</h1><a id="pulse-return" href="/management/trading-pulse">Return</a></section>';
+          document.getElementById('pulse-return').onclick = (ev) => { ev.preventDefault(); renderPulse(); };
+        };
+        document.getElementById('journey-entry').onclick = async (e) => {
+          e.preventDefault();
+          history.pushState({}, '', '/management/trade-journeys/tj-2317-refusal?tenant_id=tenant-dev&environment=paper&return_to=%2Fmanagement%2Ftrading-pulse');
+          await fetch(api + '/bff/management/trade-journeys/tj-2317-refusal?tenant_id=tenant-dev&environment=paper');
+          await fetch(api + '/bff/management/trade-journeys/tj-2317-refusal/timeline?tenant_id=tenant-dev&environment=paper');
+          const reason = isEn() ? 'Not enough cash' : '現金不足';
+          document.querySelector('main').innerHTML = '<section><h1>離線澄 ' + (isEn() ? 'Buy' : '買') + ' 2317 452</h1><p>2317.TWSE Paper ' + reason + ' 100,034.35 100,000 452</p><a id="journey-return" href="/management/trading-pulse">Return</a></section>';
+          document.getElementById('journey-return').onclick = (ev) => { ev.preventDefault(); renderPulse(); };
+        };
+      }
+      document.querySelector('button').onclick = async () => {
+        await fetch(api + '/bff/auth/dev-login', { method: 'POST', body: JSON.stringify({ client_id: document.querySelector('#dev-account').value, client_secret: document.querySelector('#dev-password').value }) });
+      };
+      document.querySelector('nav a').onclick = (e) => { e.preventDefault(); renderPulse(); };
+      document.addEventListener('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+          event.preventDefault();
+          const label = isEn() ? 'Trading Pulse' : '交易脈動';
+          document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><input role="combobox"><button role="option">' + label + '</button></div>');
+          document.querySelector('[role="option"]').onclick = () => { document.querySelector('[role="dialog"]').remove(); renderPulse(); };
+        }
+      });
+    </script></body></html>`;
+  const fixtureChromium = { launch: async () => ({
+    newContext: async (options) => {
+      const ctx = await browser.newContext(options), install = ctx.route.bind(ctx);
+      ctx.route = async (pattern, guard) => install(pattern, async (route) => guard({
+        request: () => route.request(), abort: (reason) => route.abort(reason),
+        continue: async () => {
+          const request = route.request(), url = new URL(request.url());
+          if (url.origin === FE_URL) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+          let body = { data: {} };
+          if (url.pathname === "/bff/me") body = { data: { tenant_id: "tenant-dev", roles: ["viewer"] } };
+          else if (url.pathname === "/bff/management/trading-pulse") body = realProducerFixtures.stale.overview;
+          else if (url.pathname === "/bff/management/trading-pulse/rankings") body = realProducerFixtures.stale.ranking;
+          else if (url.pathname === "/bff/personas/p-hy") body = { data: { id: "p-hy", tenantId: "tenant-dev" } };
+          else if (url.pathname === "/bff/management/trade-journeys/tj-2317-refusal") {
+            body = { data: { journey_id: "tj-2317-refusal", persona_id: "p-cc", tenant_id: "tenant-dev", environment: "paper",
+              outcome: { reason_code: "insufficient_cash", source_event_id: "ev-2317-refusal", submitted_to_broker: false,
+                reason_detail: { required: 100034.35, available: 100000, requested_quantity: 452 } } } };
+          } else if (url.pathname === "/bff/management/trade-journeys/tj-2317-refusal/timeline") {
+            body = { data: { items: [{ event_id: "derived", source_event_id: "ev-2317-refusal", occurred_at: "2026-11-19T23:46:17Z" }] } };
+          }
+          return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+        },
+      }));
+      return ctx;
+    }, close: () => browser.close(),
+  }) };
+  try {
+    const result = await runQaCli(
+      { profile: credentials, expected: { fe, bff, tenant_id: "tenant-dev" }, sources: staleSources, history: refusal2317 },
+      { mode: "trading-pulse", baseline: false, outDir, chromium: fixtureChromium,
+        fetchImpl: async (url) => ({ status: 200, json: async () => url === FE_URL + "/deployment.json" ? manifest : version }) },
+    );
+    assert.deepEqual(result.out.failures, []);
+    assert.equal(result.out.pass, true);
+    assert.equal(result.out.runs.length, 3);
+    assert.equal(result.out.blocked_writes.length, 0);
+    assert.ok(result.out.evidence.bytes <= MAX_BYTES);
+    assert.deepEqual(result.out.runs.map((r) => [r.locale, r.width, r.reconciliation.wire_attempts]), [
+      ["zh-TW", 1440, 1], ["zh-TW", 390, 1], ["en-US", 1440, 1],
+    ]);
+  } finally { await browser.close(); fs.rmSync(outDir, { recursive: true, force: true }); }
 });

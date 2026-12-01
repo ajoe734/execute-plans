@@ -9,9 +9,12 @@
  *   sources:{tenant_id,captured_at,provenance:[{source,sha256}],
  *     rows:[{persona_id,persona_name,runtime_id,binding_id,underlying_symbol,
  *       stage,ledger_fill_count,pnl,pnl_currency,pnl_period,
- *       filled_quantity,requested_quantity,quantity_unit}],
+ *       pnl_period_end_at?,pnl_definition?,
+ *       filled_quantity,requested_quantity,quantity_unit?,
+ *       fill_rate_state?,fill_rate_window?}],
  *     excluded:[{persona_id,persona_name,runtime_id}],
- *     pnl_groups:[{stage,currency,period,value,covered_persona_count,eligible_persona_count}]},
+ *     pnl_groups:[{stage,currency,period,period_start_at?,period_end_at?,as_of?,
+ *       pnl_definition?,value,covered_persona_count,eligible_persona_count}]},
  *   history:{journey_id,event_id,persona_id,persona_name,tenant_id,environment,
  *     symbol,reason_code,reason_text:{"zh-TW":...,"en-US":...},
  *     required,available,requested_quantity,submitted_to_broker,occurred_at} }
@@ -20,13 +23,16 @@
  * not a copy of trading-pulse. Retain the raw witness at its existing private
  * evidence location; source and sha256 identify it. E supplies fresh facts from
  * A's owner reads. null means unknown; zero is a measurement. pnl_period is the
- * source's comparable period label (not an invented business timestamp).
+ * source's comparable period start/label (not an invented business timestamp).
  * pnl_currency/pnl_period are independently string or explicit null, even when
- * pnl is numeric. Such a row is not evidence for a comparable subtotal.
- * quantity_unit is optional (null/omitted), a literal label, or locale-keyed
- * labels such as {"zh-TW":"股","en-US":"shares"}, quoted from the witness.
- * History is separately supplied from an immutable event; never apply its old
- * quantities or amounts to current rows. Missing history is a failed proof.
+ * pnl is numeric. Optional fill_rate_state (known/stale/unavailable/no_orders/
+ * unknown), fill_rate_window, pnl_period_end_at, pnl_definition and extended
+ * pnl_groups fields narrow source-availability and comparable-scope assertions
+ * while preserving legacy witness interpretation when absent.
+ * quantity_unit is optional (null/omitted), a literal/canonical label, or
+ * locale-keyed labels such as {"zh-TW":"股","en-US":"shares"}, quoted from the
+ * witness. History is separately supplied from an immutable event; never apply
+ * its old quantities or amounts to current rows. Missing history is a failed proof.
  *
  * Only the maintained dev pair is credentialed. Uses the existing GUI dev-login
  * and cookie session, redactor and write classification. Three isolated browser
@@ -48,12 +54,106 @@ export const FE = "https://app.dev.mvl-cap.tw";
 export const BFF = "https://api.dev.mvl-cap.tw";
 export const PULSE = "/management/trading-pulse";
 export const MAX_BYTES = 5 * 1024 * 1024;
+export const FILL_RATE_STATES = Object.freeze(["known", "stale", "unavailable", "no_orders", "unknown"]);
+export const MAX_RECONCILE_ATTEMPTS = 3;
 const TIMEOUT = 20_000;
 const unwrap = (v) => v?.data ?? v;
 const string = (v) => typeof v === "string" && v.trim().length > 0;
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const digest = (v) => sha256(JSON.stringify(v));
+
+const NOT_A_CURRENCY = new Set(["NULL", "NONE", "UNKNOWN", "MIXED", "NA", "N/A", "UNAVAILABLE", "UNSET"]);
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+const WINDOW_KEYS = new Set(["start_at", "end_exclusive_at", "end_at", "as_of", "window"]);
+const CANONICAL_UNITS = {
+  shares: { "zh-TW": "股", "en-US": "shares" },
+  share: { "zh-TW": "股", "en-US": "shares" },
+  lots: { "zh-TW": "張", "en-US": "lots" },
+  lot: { "zh-TW": "張", "en-US": "lots" },
+  contracts: { "zh-TW": "口", "en-US": "contracts" },
+  contract: { "zh-TW": "口", "en-US": "contracts" },
+};
+const CJK_UNITS = ["股", "張", "口", "單位"];
+const ASCII_UNITS = ["shares", "share", "lots", "lot", "contracts", "contract", "units", "unit"];
+const COMMON_CURRENCIES = /\b(?:TWD|USD|EUR|JPY|GBP|HKD|CNY|RMB|SGD|AUD|CAD|CHF|KRW|USDT)\b/;
+
+export function isIsoCurrency(value) {
+  return typeof value === "string" && /^[A-Z]{3,5}$/.test(value) && !NOT_A_CURRENCY.has(value);
+}
+
+export function isIsoTimestamp(value) {
+  return string(value) && ISO_TS_RE.test(value.trim()) && Number.isFinite(Date.parse(value.trim()));
+}
+
+const normalizeSpace = (text) => String(text ?? "").replace(/[\u00a0\u2009\u202f\s]+/g, " ").trim();
+const groupStart = (g) => g?.period ?? g?.period_start_at ?? null;
+const groupEnd = (g) => g?.period_end_at ?? g?.as_of ?? null;
+const groupDefinition = (g) => g?.pnl_definition ?? g?.definition ?? null;
+const isExtendedGroup = (g) => Boolean(g && ["period_start_at", "period_end_at", "as_of", "pnl_definition", "definition"]
+  .some((k) => Object.hasOwn(g, k)));
+
+export function resolveExpectedUnit(quantityUnit, locale = "zh-TW") {
+  if (quantityUnit == null) return null;
+  if (typeof quantityUnit === "object") return string(quantityUnit[locale]) ? quantityUnit[locale].trim() : null;
+  if (!string(quantityUnit)) return null;
+  const trimmed = quantityUnit.trim();
+  const mapped = CANONICAL_UNITS[trimmed.toLowerCase()];
+  return mapped ? mapped[locale] ?? trimmed : trimmed;
+}
+
+function windowBounds(win) {
+  if (win == null) return null;
+  if (string(win)) return { kind: "label", label: win.trim() };
+  if (typeof win !== "object" || Array.isArray(win)) return null;
+  const start = win.start_at ?? win.startAt ?? null;
+  const end = win.end_exclusive_at ?? win.endExclusiveAt ?? win.end_at ?? win.endAt ?? win.as_of ?? win.asOf ?? null;
+  const label = win.window ?? null;
+  return { kind: "range", start: string(start) ? start.trim() : null, end: string(end) ? end.trim() : null, label: string(label) ? label.trim() : null };
+}
+
+function dateCandidates(timestamp, { locale = "zh-TW", timeZone, formattedDates } = {}) {
+  const out = [normalizeSpace(timestamp)];
+  if (!isIsoTimestamp(timestamp)) return out;
+  if (formattedDates && string(formattedDates[timestamp])) out.push(normalizeSpace(formattedDates[timestamp]));
+  const d = new Date(timestamp);
+  const opts = string(timeZone) ? { timeZone } : undefined;
+  out.push(normalizeSpace(d.toLocaleString(locale, opts)));
+  return [...new Set(out.filter(Boolean))];
+}
+
+export function findVisibleDateIndex(text, timestamp, dateCtx = {}) {
+  if (!string(timestamp)) return -1;
+  const normText = normalizeSpace(text);
+  let earliest = -1;
+  for (const candidate of dateCandidates(timestamp, dateCtx)) {
+    const idx = normText.indexOf(candidate);
+    if (idx !== -1 && (earliest === -1 || idx < earliest)) earliest = idx;
+  }
+  return earliest;
+}
+
+export function hasVisibleDate(text, timestamp, dateCtx = {}) {
+  return findVisibleDateIndex(text, timestamp, dateCtx) !== -1;
+}
+
+export function hasVisibleDateRange(text, start, end, dateCtx = {}) {
+  const sIdx = findVisibleDateIndex(text, start, dateCtx);
+  const eIdx = findVisibleDateIndex(text, end, dateCtx);
+  if (sIdx === -1 || eIdx === -1) return false;
+  if (start === end) return true;
+  if (sIdx < eIdx) return true;
+  // Same date may appear multiple times (e.g. localized range then as_of or raw ISO tokens).
+  const normText = normalizeSpace(text);
+  for (const sc of dateCandidates(start, dateCtx)) {
+    const si = normText.indexOf(sc);
+    if (si === -1) continue;
+    for (const ec of dateCandidates(end, dateCtx)) {
+      if (normText.indexOf(ec, si + sc.length) !== -1) return true;
+    }
+  }
+  return false;
+}
 
 export function validateInput(input, now = Date.now(), { baseline = false } = {}) {
   const need = (condition, field) => assert.ok(condition, `invalid input: ${field}`);
@@ -73,8 +173,36 @@ export function validateInput(input, now = Date.now(), { baseline = false } = {}
       need(string(r[key]), `source row ${key}`);
     for (const key of ["ledger_fill_count", "pnl", "filled_quantity", "requested_quantity"])
       need(r[key] === null || finite(r[key]), `source row ${key} (number or explicit null)`);
-    for (const key of ["pnl_currency", "pnl_period"])
-      need(r[key] === null || string(r[key]), `source row ${key} (string or explicit null)`);
+    need(r.pnl_currency === null || isIsoCurrency(r.pnl_currency), "source row pnl_currency (ISO code or explicit null)");
+    need(r.pnl_period === null || string(r.pnl_period), "source row pnl_period (string or explicit null)");
+    if (Object.hasOwn(r, "pnl_period_end_at") && r.pnl_period_end_at !== undefined) {
+      need(r.pnl_period_end_at === null || string(r.pnl_period_end_at), "source row pnl_period_end_at (string or explicit null)");
+      if (isIsoTimestamp(r.pnl_period) && isIsoTimestamp(r.pnl_period_end_at))
+        need(Date.parse(r.pnl_period_end_at) >= Date.parse(r.pnl_period), "source row pnl_period_end_at >= pnl_period");
+    }
+    if (Object.hasOwn(r, "pnl_definition") && r.pnl_definition !== undefined)
+      need(r.pnl_definition === null || string(r.pnl_definition), "source row pnl_definition (string or explicit null)");
+    if (Object.hasOwn(r, "fill_rate_state") && r.fill_rate_state !== undefined) {
+      need(FILL_RATE_STATES.includes(r.fill_rate_state), "source row fill_rate_state");
+      if (r.fill_rate_state === "known")
+        need(finite(r.filled_quantity) && r.filled_quantity >= 0 && finite(r.requested_quantity) && r.requested_quantity > 0,
+          "known fill_rate_state requires nonnegative filled_quantity and positive requested_quantity");
+    }
+    if (Object.hasOwn(r, "fill_rate_window") && r.fill_rate_window !== undefined && r.fill_rate_window !== null) {
+      if (typeof r.fill_rate_window === "string") {
+        need(string(r.fill_rate_window), "source row fill_rate_window");
+      } else {
+        need(typeof r.fill_rate_window === "object" && !Array.isArray(r.fill_rate_window), "source row fill_rate_window");
+        const entries = Object.entries(r.fill_rate_window);
+        need(entries.length > 0 && entries.every(([k, v]) => WINDOW_KEYS.has(k) && (v === null || string(v))), "source row fill_rate_window fields");
+        const ends = ["end_exclusive_at", "end_at", "as_of"].map((k) => r.fill_rate_window[k]).filter(string);
+        need(new Set(ends).size <= 1, "source row fill_rate_window consistent end");
+        const wb = windowBounds(r.fill_rate_window);
+        need(Boolean((wb.start && wb.end) || wb.label), "source row fill_rate_window bounds");
+        if (isIsoTimestamp(wb.start) && isIsoTimestamp(wb.end))
+          need(Date.parse(wb.end) >= Date.parse(wb.start), "source row fill_rate_window end >= start");
+      }
+    }
     need(r.quantity_unit == null || string(r.quantity_unit) ||
       (typeof r.quantity_unit === "object" && !Array.isArray(r.quantity_unit) &&
         Object.keys(r.quantity_unit).length > 0 && Object.entries(r.quantity_unit).every(([l, v]) =>
@@ -82,14 +210,42 @@ export function validateInput(input, now = Date.now(), { baseline = false } = {}
   }
   need(new Set(s.rows.map((r) => r.runtime_id)).size === s.rows.length, "unique runtimes");
   need(!s.excluded.some((x) => s.rows.some((r) => r.persona_id === x.persona_id)), "operator/excluded separation");
+  const seenGroups = new Set();
   for (const g of s.pnl_groups) {
-    need(["stage", "currency", "period"].every((k) => string(g[k])) && finite(g.value), "group scope/value");
-    const eligible = s.rows.filter((r) => r.stage === g.stage && r.pnl_currency === g.currency && r.pnl_period === g.period);
-    const covered = eligible.filter((r) => finite(r.pnl));
-    need(covered.length > 0, "group requires comparable measured PnL");
-    need(new Set(covered.map((r) => r.persona_id)).size === g.covered_persona_count &&
-      new Set(eligible.map((r) => r.persona_id)).size === g.eligible_persona_count, "group denominator");
-    need(Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - g.value) < 1e-7, "comparable group sum");
+    const start = groupStart(g);
+    need(string(g?.stage) && isIsoCurrency(g?.currency) && string(start) && finite(g?.value), "group scope/value");
+    if (isExtendedGroup(g)) {
+      if (Object.hasOwn(g, "period") && Object.hasOwn(g, "period_start_at") && g.period != null && g.period_start_at != null)
+        need(g.period === g.period_start_at, "group period and period_start_at agreement");
+      const end = groupEnd(g), def = groupDefinition(g);
+      need(string(end) && string(def), "group end/as_of and pnl_definition");
+      if (Object.hasOwn(g, "period_end_at") && Object.hasOwn(g, "as_of") && g.period_end_at != null && g.as_of != null)
+        need(g.period_end_at === g.as_of, "group period_end_at and as_of agreement");
+      if (Object.hasOwn(g, "pnl_definition") && Object.hasOwn(g, "definition") && g.pnl_definition != null && g.definition != null)
+        need(g.pnl_definition === g.definition, "group pnl_definition and definition agreement");
+      if (isIsoTimestamp(start) && isIsoTimestamp(end)) need(Date.parse(end) >= Date.parse(start), "group period_end_at >= start");
+      const gKey = JSON.stringify([g.stage, g.currency, start, end, def]);
+      need(!seenGroups.has(gKey), "unique comparable group scope");
+      seenGroups.add(gKey);
+      const matched = s.rows.filter((r) => r.stage === g.stage && r.pnl_currency === g.currency &&
+        r.pnl_period === start && r.pnl_period_end_at === end && r.pnl_definition === def);
+      const covered = matched.filter((r) => finite(r.pnl));
+      const stageEligible = s.rows.filter((r) => r.stage === g.stage);
+      need(covered.length > 0, "group requires comparable measured PnL");
+      need(new Set(covered.map((r) => r.persona_id)).size === g.covered_persona_count &&
+        new Set(stageEligible.map((r) => r.persona_id)).size === g.eligible_persona_count, "group denominator");
+      need(Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - g.value) < 1e-7, "comparable group sum");
+    } else {
+      const gKey = JSON.stringify([g.stage, g.currency, start]);
+      need(!seenGroups.has(gKey), "unique comparable group scope");
+      seenGroups.add(gKey);
+      const eligible = s.rows.filter((r) => r.stage === g.stage && r.pnl_currency === g.currency && r.pnl_period === start);
+      const covered = eligible.filter((r) => finite(r.pnl));
+      need(covered.length > 0, "group requires comparable measured PnL");
+      need(new Set(covered.map((r) => r.persona_id)).size === g.covered_persona_count &&
+        new Set(eligible.map((r) => r.persona_id)).size === g.eligible_persona_count, "group denominator");
+      need(Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - g.value) < 1e-7, "comparable group sum");
+    }
   }
   if (input.history) {
     const h = input.history;
@@ -121,6 +277,160 @@ export function hasNumber(text, value, decimals = 2) {
 }
 export function unknownText(text) { return /尚無|尚未|無法|未知|不足|不適用|unavailable|unknown|no (?:fill(?:s|\s+p&l)?|trades|orders|pnl|p&l)|not (?:available|yet)|insufficient|—/i.test(text); }
 
+export function hasPercent(text, expectedPct, decimals = 2) {
+  if (!finite(expectedPct)) return false;
+  const tokens = String(text).replaceAll("−", "-").match(/-?\d[\d,]*(?:\.\d+)?(?=\s*%)/g) || [];
+  return tokens.length > 0 && tokens.every((token) => hasNumber(token, expectedPct, decimals));
+}
+
+export function hasCurrentPercentOrRatio(text) {
+  const value = String(text ?? "");
+  return /-?\d[\d,]*(?:\.\d+)?\s*%/.test(value) ||
+    /(?:^|[\s·(（])\d[\d,]*(?:\.\d+)?\s*\/\s*\d[\d,]*(?:\.\d+)?(?!\s*\/)/.test(value) ||
+    /(?:區間|該次)?意向\s*\d+|(?:period\s+intent|requested)\s+\d+/i.test(value);
+}
+
+const CONTRADICTORY_STALE = /已過期|\bstale\b/i;
+const CONTRADICTORY_UNAVAILABLE = /無法取得|temporarily unavailable|(?:data|source)(?:\s+is)?\s+unavailable/i;
+const CONTRADICTORY_NO_ORDERS = /尚未有委託|尚無委託|no orders(?:\s+submitted)?/i;
+
+export function matchesFillRateStateMessage(text, state, locale = "zh-TW") {
+  const value = String(text ?? "");
+  if (hasCurrentPercentOrRatio(value)) return false;
+  if (locale === "zh-TW") {
+    if (state === "stale") {
+      return /上次資料已過期|資料已過期/.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/尚無可計算的成交率|成交率未知|無法計算成交率|fill rate (?:not available|unknown|cannot be calculated)/i.test(value);
+    }
+    if (state === "unavailable") {
+      return /(?:資料|來源)?暫時無法取得|(?:資料|來源)無法取得/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/尚無可計算的成交率|成交率未知|無法確認當期成交率|fill rate (?:not available|unknown)|current fill rate unavailable/i.test(value);
+    }
+    if (state === "no_orders") {
+      return /尚未有委託|尚無委託/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !/成交率未知|無法計算成交率|無法確認當期成交率|fill rate (?:unknown|cannot be calculated)|current fill rate unavailable/i.test(value);
+    }
+    if (state === "unknown") {
+      return /尚無可計算的成交率|成交率未知|無法計算成交率/.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value);
+    }
+  } else if (locale === "en-US") {
+    if (state === "stale") {
+      return /\bstale\b/i.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/fill rate (?:not available|unknown|cannot be calculated)|尚無可計算的成交率|成交率未知|無法計算成交率/i.test(value);
+    }
+    if (state === "unavailable") {
+      return /temporarily unavailable|(?:data|source)(?:\s+is)?\s+unavailable/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value) &&
+        !/fill rate (?:not available|unknown)|current fill rate unavailable|尚無可計算的成交率|成交率未知|無法確認當期成交率/i.test(value);
+    }
+    if (state === "no_orders") {
+      return /no orders(?:\s+submitted)?/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !/fill rate (?:unknown|cannot be calculated)|current fill rate unavailable|成交率未知|無法計算成交率|無法確認當期成交率/i.test(value);
+    }
+    if (state === "unknown") {
+      return /fill rate (?:not available|unknown|unavailable)/i.test(value) &&
+        !CONTRADICTORY_STALE.test(value) &&
+        !CONTRADICTORY_UNAVAILABLE.test(value) &&
+        !CONTRADICTORY_NO_ORDERS.test(value);
+    }
+  }
+  return false;
+}
+
+function hasRawOrMixedUnits(text, expectedUnit) {
+  const value = String(text ?? "");
+  if (/\b(?:SHARES|LOTS|CONTRACTS|absolute_order_quantity|order_quantity)\b/.test(value)) return true;
+  if (!string(expectedUnit)) return false;
+  for (const unit of CJK_UNITS) {
+    if (unit !== expectedUnit && value.includes(unit)) return true;
+  }
+  for (const unit of ASCII_UNITS) {
+    if (unit === expectedUnit) continue;
+    if (expectedUnit === "units" && unit === "unit") continue;
+    if (expectedUnit === "shares" && unit === "share") continue;
+    if (expectedUnit === "lots" && unit === "lot") continue;
+    if (expectedUnit === "contracts" && unit === "contract") continue;
+    if (new RegExp(`\\b${unit}\\b`, "i").test(value)) return true;
+  }
+  return false;
+}
+
+export function matchFillRateBasis(rate, filled, requested, expectedUnit, locale = "zh-TW") {
+  const value = String(rate ?? "");
+  if (hasRawOrMixedUnits(value, expectedUnit)) return false;
+  const zh = value.match(/(?:區間|該次)?意向\s*([\d,]+(?:\.\d+)?)(?:\s*([^\s、，,）)0-9/%]+))?[^0-9\n]{0,8}成交\s*([\d,]+(?:\.\d+)?)(?:\s*([^\s、，,）)0-9/%]+))?/);
+  if (zh) {
+    if (locale === "en-US") return false;
+    if (!hasNumber(zh[1], requested) || !hasNumber(zh[3], filled)) return false;
+    if (string(expectedUnit)) return zh[2] === expectedUnit && zh[4] === expectedUnit;
+    return !zh[2] || !zh[4] || zh[2] === zh[4];
+  }
+  const en = value.match(/(?:period\s+intent|requested)\s+([\d,]+(?:\.\d+)?)(?:\s+([^\s,()（）0-9/%]+))?\s*,\s*filled\s+([\d,]+(?:\.\d+)?)(?:\s+([^\s,()（）0-9/%]+))?/i);
+  if (en) {
+    if (locale === "zh-TW") return false;
+    if (!hasNumber(en[1], requested) || !hasNumber(en[3], filled)) return false;
+    if (string(expectedUnit)) return en[2] === expectedUnit && en[4] === expectedUnit;
+    return !en[2] || !en[4] || en[2] === en[4];
+  }
+  const slash = value.match(/(?:^|[\s·(（])([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)(?!\s*\/)(?:\s*([^\s·,;()（）0-9/%]+))?/);
+  if (slash) {
+    if (!hasNumber(slash[1], filled) || !hasNumber(slash[2], requested)) return false;
+    if (string(expectedUnit)) return slash[3] === expectedUnit;
+    return true;
+  }
+  return false;
+}
+
+export function pnlDefinitionMatches(text, definition, locale = "zh-TW") {
+  if (!string(definition)) return false;
+  const value = String(text ?? "");
+  if (/損益定義未由來源證實|definition not verified by source/i.test(value)) return false;
+  const raw = definition.trim();
+  const rawRe = new RegExp(`(?:^|[\\s·(（])${escapePattern(raw)}(?=$|[\\s·)）])`, "i");
+  if (rawRe.test(value)) return true;
+  const d = raw.toLowerCase();
+  if (["realized_plus_unrealized", "combined", "total", "realized_and_unrealized"].includes(d)) {
+    return locale === "zh-TW" ? /已實現[＋+]未實現|合計損益/.test(value)
+      : /combined realized\s*&\s*unrealized|realized\s*(?:&|\+|and)\s*unrealized/i.test(value);
+  }
+  if (d === "realized" || d === "realized_only") {
+    return locale === "zh-TW" ? /已實現損益/.test(value) && !/未實現/.test(value)
+      : /\brealized p&l\b/i.test(value) && !/unrealized/i.test(value);
+  }
+  if (d === "unrealized" || d === "unrealized_only") {
+    return locale === "zh-TW" ? /未實現損益/.test(value) && !/已實現/.test(value)
+      : /\bunrealized p&l\b/i.test(value) && !/\brealized/i.test(value);
+  }
+  if (d === "fill_cash_ledger_mark_to_market") {
+    return locale === "zh-TW" ? /市價估值|帳本.*市價|已實現[＋+]未實現|合計損益/.test(value)
+      : /mark[- ]to[- ]market|ledger.*valuation|combined realized\s*&\s*unrealized/i.test(value);
+  }
+  if (d === "net_ledger_pnl") {
+    return locale === "zh-TW" ? /帳本淨損益|淨損益|已實現[＋+]未實現|合計損益/.test(value)
+      : /net ledger p&l|ledger p&l|combined realized\s*&\s*unrealized/i.test(value);
+  }
+  return false;
+}
+
+export function hasCoverageCounts(text, covered, eligible) {
+  const m = String(text ?? "").match(/(?:涵蓋|coverage|covered)[^0-9\n]{0,12}(\d[\d,]*)\s*\/\s*(\d[\d,]*)/i);
+  return Boolean(m && hasNumber(m[1], covered, 0) && hasNumber(m[2], eligible, 0));
+}
+
 const LABELS = {
   fills: /成交筆數|成交數|交易筆數|成交.*筆|trades|fill count|fills/i,
   pnl: /損益|p&l|pnl/i,
@@ -129,7 +439,8 @@ const LABELS = {
 const stageText = (text, stage) => stage === "paper" ? /模擬|紙上|paper/i.test(text)
   : stage === "canary" ? /canary|金絲雀/i.test(text) : /實盤|live/i.test(text);
 
-export function assessRow(source, row, locale = "zh-TW") {
+export function assessRow(source, row, locale = "zh-TW", dateCtx = {}) {
+  const ctx = { locale, ...dateCtx };
   const failures = [];
   const check = (ok, code) => { if (!ok) failures.push(code); };
   check(row?.text?.includes(source.persona_name), "persona_name");
@@ -138,14 +449,43 @@ export function assessRow(source, row, locale = "zh-TW") {
   const field = (kind) => (row?.fields || []).filter((x) => LABELS[kind].test(x.label)).map((x) => x.value).join(" ");
   const fills = field("fills"), pnl = field("pnl"), rate = field("rate");
   check(source.ledger_fill_count === null ? unknownText(fills) : hasNumber(fills, source.ledger_fill_count, 0), "ledger_fill_count");
-  check(source.pnl === null ? unknownText(pnl) && !hasNumber(pnl, 0)
-    : hasNumber(pnl, source.pnl) && (!string(source.pnl_currency) || pnl.includes(source.pnl_currency)), "pnl_value_currency");
-  if (source.requested_quantity > 0 && source.filled_quantity !== null) {
-    check(hasNumber(rate, 100 * source.filled_quantity / source.requested_quantity) && rate.includes("%"), "fill_rate_percent");
-    const unit = typeof source.quantity_unit === "object" ? source.quantity_unit?.[locale] : source.quantity_unit;
-    check(hasNumber(rate, source.filled_quantity) && hasNumber(rate, source.requested_quantity) &&
-      (!string(unit) || rate.includes(unit)), "fill_rate_basis_unit");
-  } else check(unknownText(rate), "fill_rate_unknown");
+  if (source.pnl === null) {
+    check(unknownText(pnl) && !hasNumber(pnl, 0), "pnl_value_currency");
+  } else {
+    const currencyOk = string(source.pnl_currency) ? pnl.includes(source.pnl_currency) : !COMMON_CURRENCIES.test(pnl);
+    check(hasNumber(pnl, source.pnl) && currencyOk, "pnl_value_currency");
+    if (string(source.pnl_period_end_at)) {
+      const periodOk = string(source.pnl_period)
+        ? hasVisibleDateRange(pnl, source.pnl_period, source.pnl_period_end_at, ctx)
+        : hasVisibleDate(pnl, source.pnl_period_end_at, ctx);
+      check(periodOk, "pnl_period");
+    }
+  }
+  const hasExplicitState = Object.hasOwn(source, "fill_rate_state") && source.fill_rate_state !== undefined;
+  const effectiveState = hasExplicitState
+    ? source.fill_rate_state
+    : (source.requested_quantity > 0 && source.filled_quantity !== null ? "known" : "legacy_unknown");
+  if (effectiveState === "known") {
+    const expectedPct = 100 * source.filled_quantity / source.requested_quantity;
+    check(hasPercent(rate, expectedPct), "fill_rate_percent");
+    const unit = resolveExpectedUnit(source.quantity_unit, locale);
+    check(matchFillRateBasis(rate, source.filled_quantity, source.requested_quantity, unit, locale), "fill_rate_basis_unit");
+    const wb = windowBounds(source.fill_rate_window);
+    if (wb) {
+      const periodOk = !/計算期間未由來源標示|period not specified by source/i.test(rate) && (
+        wb.kind === "label" ? rate.includes(wb.label)
+          : wb.start && wb.end ? hasVisibleDateRange(rate, wb.start, wb.end, ctx)
+            : wb.start ? hasVisibleDate(rate, wb.start, ctx)
+              : wb.label ? rate.includes(wb.label) : false
+      );
+      check(periodOk, "fill_rate_period");
+    }
+  } else if (effectiveState === "legacy_unknown") {
+    check(unknownText(rate) && !hasCurrentPercentOrRatio(rate), "fill_rate_unknown");
+  } else {
+    if (hasCurrentPercentOrRatio(rate)) failures.push("fill_rate_unexpected_current_percent");
+    check(matchesFillRateStateMessage(rate, effectiveState, locale), `fill_rate_${effectiveState}`);
+  }
   check(row?.links?.some((l) => {
     const u = safeTarget(l.href);
     const scoped = u?.pathname === `/management/personas/${encodeURIComponent(source.persona_id)}` ||
@@ -155,12 +495,23 @@ export function assessRow(source, row, locale = "zh-TW") {
   return failures;
 }
 
+function groupCardMatchesScope(text, g, locale, dateCtx) {
+  const start = groupStart(g), end = groupEnd(g), def = groupDefinition(g);
+  if (!stageText(text, g.stage) || !text.includes(g.currency)) return false;
+  if (string(end)) {
+    if (!hasVisibleDateRange(text, start, end, dateCtx)) return false;
+  } else if (!hasVisibleDate(text, start, dateCtx)) return false;
+  if (string(def) && !pnlDefinitionMatches(text, def, locale)) return false;
+  return true;
+}
+
 export function assessOverview(sources, snapshot, locale) {
+  const dateCtx = { locale, timeZone: snapshot.timeZone, formattedDates: snapshot.formattedDates };
   const failures = [];
   for (const [i, r] of sources.rows.entries()) {
     const matches = snapshot.rows.filter((x) => x.text.includes(r.persona_name) && x.text.includes(r.underlying_symbol));
     if (matches.length !== 1) failures.push(`row[${i}]:unique_named_runtime_missing`);
-    else failures.push(...assessRow(r, matches[0], locale).map((f) => `row[${i}]:${f}`));
+    else failures.push(...assessRow(r, matches[0], locale, dateCtx).map((f) => `row[${i}]:${f}`));
   }
   const ids = sources.rows.flatMap((r) => [r.runtime_id, r.binding_id, r.persona_id]);
   if (ids.some((id) => snapshot.text.includes(id))) failures.push("source_ids_visible_by_default");
@@ -174,17 +525,46 @@ export function assessOverview(sources, snapshot, locale) {
   const summary = snapshot.summaryText || "";
   if (!/Persona|人數|營運/.test(summary) || !hasNumber(summary, distinct, 0)) failures.push("operator_persona_count");
   for (const [i, g] of sources.pnl_groups.entries()) {
-    const candidate = snapshot.groups?.find((x) => stageText(x, g.stage) && x.includes(g.currency) && x.includes(g.period));
-    if (!candidate || !hasNumber(candidate, g.value) || !hasNumber(candidate, g.covered_persona_count, 0) ||
-      !hasNumber(candidate, g.eligible_persona_count, 0) || !/涵蓋|coverage|covered/i.test(candidate)) failures.push(`group[${i}]:scope_value_coverage`);
+    const candidate = snapshot.groups?.find((x) => groupCardMatchesScope(x, g, locale, dateCtx));
+    if (!candidate || !hasNumber(candidate, g.value) ||
+      !hasCoverageCounts(candidate, g.covered_persona_count, g.eligible_persona_count)) failures.push(`group[${i}]:scope_value_coverage`);
   }
   // Subtotal regions are separate from row PnL: a finite per-row amount does
   // not authorize summing rows with unverified currency or different periods.
   for (const text of snapshot.subtotals || []) {
-    if (!sources.pnl_groups.some((g) => stageText(text, g.stage) && text.includes(g.currency) &&
-      text.includes(g.period) && hasNumber(text, g.value))) failures.push("unverified_comparable_subtotal");
+    const ok = sources.pnl_groups.some((g) => groupCardMatchesScope(text, g, locale, dateCtx) &&
+      hasNumber(text, g.value) &&
+      (!/涵蓋|coverage|covered/i.test(text) || hasCoverageCounts(text, g.covered_persona_count, g.eligible_persona_count)));
+    if (!ok) failures.push("unverified_comparable_subtotal");
   }
   return failures;
+}
+
+function wireWindowMatches(actual, expected) {
+  const eb = windowBounds(expected);
+  if (!eb) return true;
+  if (eb.kind === "label") return actual === eb.label || actual?.window === eb.label;
+  const ab = windowBounds(actual);
+  if (!ab) return false;
+  if (eb.start && ab.start !== eb.start) return false;
+  if (eb.end && ab.end !== eb.end) return false;
+  if (eb.label && !eb.start && ab.label !== eb.label) return false;
+  return true;
+}
+
+function wireGroupMatchesWitness(actual, g) {
+  const actualStart = actual?.period_start_at ?? actual?.period ?? actual?.period_label ?? null;
+  if (actual?.stage !== g.stage || !isIsoCurrency(actual?.currency) || actual.currency !== g.currency ||
+    actualStart !== groupStart(g)) return false;
+  if (isExtendedGroup(g)) {
+    const expectedEnd = groupEnd(g), expectedDef = groupDefinition(g);
+    const actualEnd = actual?.period_end_at ?? actual?.as_of ?? null;
+    const actualDef = actual?.pnl_definition ?? actual?.definition ?? null;
+    if (actualEnd !== expectedEnd || actualDef !== expectedDef) return false;
+    if (actual.period_end_at != null && actual.period_end_at !== expectedEnd) return false;
+    if (actual.as_of != null && actual.as_of !== expectedEnd) return false;
+  }
+  return true;
 }
 
 /** Raw BFF checks are separate from visible browser assertions. */
@@ -200,20 +580,80 @@ export function assessWire(sources, overview, rankings) {
     if (r?.persona_id !== s.persona_id || r?.persona_name !== s.persona_name ||
       (r?.runtime_binding_id ?? r?.binding_id) !== s.binding_id) failures.push(`row[${i}]:identity_binding`);
     if (c?.ledger_fill_count !== s.ledger_fill_count || r?.telemetry_summary?.metrics?.pnl !== s.pnl) failures.push(`row[${i}]:ledger_values`);
-    if (!c || !Object.hasOwn(c, "pnl_currency") ||
-      !["pnl_period", "pnl_period_label", "pnl_period_start_at"].some((k) => Object.hasOwn(c, k)) ||
-      (c.pnl_currency ?? null) !== s.pnl_currency ||
-      (c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at ?? null) !== s.pnl_period)
+    const wireCurrency = c?.pnl_currency ?? null;
+    const currencyValid = s.pnl_currency === null ? wireCurrency === null
+      : isIsoCurrency(wireCurrency) && wireCurrency === s.pnl_currency && c?.pnl_currency_status !== "mixed";
+    const metricUnitValid = !c?.metric_units || !Object.hasOwn(c.metric_units, "pnl") || (c.metric_units.pnl ?? null) === s.pnl_currency;
+    const periodStartValid = Boolean(c) && ["pnl_period", "pnl_period_label", "pnl_period_start_at"].some((k) => Object.hasOwn(c, k)) &&
+      (c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at ?? null) === s.pnl_period;
+    let periodEndValid = true;
+    if (Object.hasOwn(s, "pnl_period_end_at") && s.pnl_period_end_at !== undefined) {
+      const hasEndKey = Boolean(c) && ["pnl_period_end_at", "pnl_at"].some((k) => Object.hasOwn(c, k));
+      const wireEnd = c?.pnl_period_end_at ?? c?.pnl_at ?? null;
+      const endConsistent = !(c?.pnl_period_end_at != null && c?.pnl_at != null && c.pnl_period_end_at !== c.pnl_at);
+      periodEndValid = hasEndKey && wireEnd === s.pnl_period_end_at && endConsistent;
+    }
+    let defValid = true;
+    if (Object.hasOwn(s, "pnl_definition") && s.pnl_definition !== undefined) {
+      defValid = Boolean(c) && Object.hasOwn(c, "pnl_definition") && (c.pnl_definition ?? null) === s.pnl_definition;
+    }
+    if (!c || !Object.hasOwn(c, "pnl_currency") || !currencyValid || !metricUnitValid || !periodStartValid || !periodEndValid || !defValid)
       failures.push(`row[${i}]:pnl_scope`);
+    if (Object.hasOwn(s, "fill_rate_state") && s.fill_rate_state !== undefined) {
+      const srcStatus = String(c?.source_status ?? "").trim().toLowerCase();
+      const details = c?.fill_rate_details;
+      const detStatus = String(details?.status ?? "").trim().toLowerCase();
+      const reasons = [c?.metric_reasons?.fill_rate, details?.reason].map((v) => String(v ?? "").trim().toLowerCase()).filter(Boolean);
+      const metricVal = r?.telemetry_summary?.metrics?.fill_rate;
+      const isStale = srcStatus === "stale" || detStatus === "stale" || reasons.includes("stale") || reasons.includes("telemetry_stale");
+      const isUnavailable = srcStatus === "unavailable" || detStatus === "unavailable" || reasons.includes("source_unavailable") || reasons.includes("telemetry_unavailable") || reasons.includes("unavailable");
+      const isNoOrders = reasons.includes("no_submitted_orders") || (details?.denominator === 0 && (details?.numerator === 0 || details?.numerator === null));
+      let wireFillOk = false;
+      if (s.fill_rate_state === "known") {
+        const expectedRate = s.filled_quantity / s.requested_quantity;
+        const detailsOk = !details || ((!detStatus || ["known", "available", "ok", "verified"].includes(detStatus)) &&
+          details.numerator === s.filled_quantity && details.denominator === s.requested_quantity);
+        const windowOk = !s.fill_rate_window || wireWindowMatches(details?.window ?? c?.metric_periods?.fill_rate, s.fill_rate_window);
+        wireFillOk = !isStale && !isUnavailable && finite(metricVal) && Math.abs(metricVal - expectedRate) < 1e-7 && detailsOk && windowOk;
+      } else if (s.fill_rate_state === "stale") {
+        wireFillOk = isStale;
+      } else if (s.fill_rate_state === "unavailable") {
+        wireFillOk = isUnavailable;
+      } else if (s.fill_rate_state === "no_orders") {
+        wireFillOk = !isStale && !isUnavailable && (metricVal === null || metricVal === undefined) && isNoOrders;
+      } else if (s.fill_rate_state === "unknown") {
+        wireFillOk = !isStale && !isUnavailable && !isNoOrders && (metricVal === null || metricVal === undefined);
+      }
+      if (!wireFillOk) failures.push(`row[${i}]:fill_rate_wire`);
+    }
   }
   const actualGroups = data?.summary?.pnl_groups || [];
-  if (actualGroups.length !== sources.pnl_groups.length || actualGroups.some((x) => !sources.pnl_groups.some((g) =>
-    x.stage === g.stage && x.currency === g.currency && (x.period ?? x.period_label ?? x.period_start_at) === g.period)))
-    failures.push("unverified_comparable_subtotal");
+  const unmatchedActual = actualGroups.length !== sources.pnl_groups.length ||
+    actualGroups.some((x) => !sources.pnl_groups.some((g) => wireGroupMatchesWitness(x, g)));
+  if (unmatchedActual) failures.push("unverified_comparable_subtotal");
   for (const [i, g] of sources.pnl_groups.entries()) {
-    const actual = data?.summary?.pnl_groups?.find((x) => x.stage === g.stage && x.currency === g.currency &&
-      (x.period ?? x.period_label ?? x.period_start_at) === g.period);
-    if (!actual || !["value", "covered_persona_count", "eligible_persona_count"].every((k) => actual[k] === g[k])) failures.push(`group[${i}]:wire_scope_sum`);
+    const matches = actualGroups.filter((x) => wireGroupMatchesWitness(x, g));
+    const actual = matches.length === 1 ? matches[0] : null;
+    const valsOk = Boolean(actual) && finite(actual.value) && Math.abs(actual.value - g.value) < 1e-7 &&
+      actual.covered_persona_count === g.covered_persona_count && actual.eligible_persona_count === g.eligible_persona_count;
+    if (!valsOk) { failures.push(`group[${i}]:wire_scope_sum`); continue; }
+    // Exclude stale/unavailable wire rows from backing any comparable subtotal.
+    const freshCovered = rows.filter((r) => {
+      const c = r?.performance_context;
+      const sr = sources.rows.find((x) => x.runtime_id === r.runtime_id);
+      if (["stale", "unavailable"].includes(String(c?.source_status ?? "").toLowerCase())) return false;
+      if (isExtendedGroup(g)) {
+        const stage = r.deployment_stage ?? sr?.stage;
+        if (stage !== g.stage) return false;
+        if ((c?.pnl_period_end_at ?? c?.pnl_at) !== groupEnd(g) || c?.pnl_definition !== groupDefinition(g)) return false;
+      } else if (string(sr?.stage) && sr.stage !== g.stage) return false;
+      if (c?.pnl_currency !== g.currency || (c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at) !== groupStart(g)) return false;
+      return finite(r?.telemetry_summary?.metrics?.pnl);
+    });
+    if (freshCovered.length === 0 ||
+      new Set(freshCovered.map((r) => r.persona_id)).size !== actual.covered_persona_count ||
+      Math.abs(freshCovered.reduce((n, r) => n + r.telemetry_summary.metrics.pnl, 0) - actual.value) >= 1e-7)
+      failures.push(`group[${i}]:wire_stale_or_unbacked`);
   }
   // ManagementService returns blocks in data.items, and the sorted value is
   // ranking_metric_value. Never fall through a null/missing value to another
@@ -243,14 +683,23 @@ export function assessWire(sources, overview, rankings) {
       const window = c?.fill_rate_details?.window;
       const period = block.metric === "fill_rate" && window?.start_at && window?.end_exclusive_at
         ? window : c?.metric_periods?.[block.metric];
+      const pnlScopeBad = block.metric === "pnl" && (
+        !isIsoCurrency(source?.pnl_currency) || !string(source?.pnl_period) || scope.unit !== source.pnl_currency ||
+        period.start_at !== source.pnl_period || !string(c?.pnl_at) || !string(c?.pnl_definition) ||
+        scope.definition !== c.pnl_definition ||
+        (Object.hasOwn(source, "pnl_period_end_at") && source.pnl_period_end_at !== undefined &&
+          (!string(source.pnl_period_end_at) || period.as_of !== source.pnl_period_end_at || c.pnl_at !== source.pnl_period_end_at)) ||
+        (Object.hasOwn(source, "pnl_definition") && source.pnl_definition !== undefined &&
+          (!string(source.pnl_definition) || scope.definition !== source.pnl_definition)));
+      const fillRateScopeBad = block.metric === "fill_rate" && (
+        scope.basis !== c?.fill_rate_basis || scope.quantity_unit !== c?.fill_rate_details?.unit ||
+        ["stale", "unavailable"].includes(String(c?.fill_rate_details?.status ?? "").toLowerCase()) ||
+        (Object.hasOwn(source ?? {}, "fill_rate_state") && source.fill_rate_state !== undefined && source.fill_rate_state !== "known"));
       if (item?.ranking_eligible !== true || item?.ranking_metric !== block.metric || item?.ranking_block_id !== block.block_id ||
         !scope || scope.stage !== row?.deployment_stage || !string(scope.unit) || scope.unit !== c?.metric_units?.[block.metric] ||
         ["stale", "unavailable"].includes(c?.source_status) || !period ||
         !(string(period.start_at) || (string(period.as_of) && string(period.window))) ||
-        !isDeepStrictEqual(scope.period, period) || (block.metric === "pnl" &&
-          (!string(source?.pnl_currency) || !string(source?.pnl_period) || scope.unit !== source.pnl_currency ||
-            period.start_at !== source.pnl_period || !string(c?.pnl_at) || !string(c?.pnl_definition) || scope.definition !== c.pnl_definition)) ||
-        (block.metric === "fill_rate" && (scope.basis !== c?.fill_rate_basis || scope.quantity_unit !== c?.fill_rate_details?.unit))) failures.push("rankings_unverified_scope");
+        !isDeepStrictEqual(scope.period, period) || pnlScopeBad || fillRateScopeBad) failures.push("rankings_unverified_scope");
       // Ranks restart in each comparable scope; never compare different money
       // currencies, stages or observation windows as a single league table.
       const previous = scopes.find((entry) => isDeepStrictEqual(entry.scope, scope));
@@ -270,6 +719,124 @@ export function assessWire(sources, overview, rankings) {
   }
   if (!eq(ranks?.summary?.operator_scope, scope)) failures.push("ranking_denominator_mismatch");
   return failures;
+}
+
+const SOURCE_TS_FIELDS = [
+  "latest_report_at",
+  "pnl_at",
+  "last_fill_at",
+  "collected_at",
+  "last_event_at",
+  "pnl_period_end_at",
+  "fill_rate_window_end_at",
+  "pnl_metric_as_of",
+];
+
+function extractWireSourceState(overview) {
+  const data = unwrap(overview);
+  return [...(data?.runtime_rows || [])]
+    .sort((a, b) => String(a?.runtime_id || "").localeCompare(String(b?.runtime_id || "")))
+    .map((r) => {
+      const c = r?.performance_context || {}, t = r?.telemetry_summary || {};
+      const frWin = windowBounds(c.fill_rate_details?.window ?? c.metric_periods?.fill_rate);
+      return {
+        runtime_id: r?.runtime_id ?? null,
+        binding_id: r?.runtime_binding_id ?? r?.binding_id ?? null,
+        stage: r?.deployment_stage ?? null,
+        latest_report_at: c.latest_report_at ?? null,
+        pnl_at: c.pnl_at ?? null,
+        last_fill_at: c.last_fill_at ?? null,
+        collected_at: t.collected_at ?? null,
+        last_event_at: t.last_event_at ?? null,
+        pnl_period_end_at: c.pnl_period_end_at ?? null,
+        fill_rate_window_end_at: frWin?.end ?? null,
+        pnl_metric_as_of: c.metric_periods?.pnl?.as_of ?? null,
+      };
+    });
+}
+
+/**
+ * Deterministic stamp of underlying overview source identity and source timestamps only.
+ * Excludes volatile request-time fields (meta.snapshot_at, performance_context.snapshot_at,
+ * staleness.age_seconds) and derived projections (summary.pnl_groups, rankings blocks).
+ */
+export function wireSourceStamp(overview) {
+  return digest({ rows: extractWireSourceState(overview) });
+}
+
+/**
+ * True only when nextOverview independently demonstrates forward underlying source
+ * progression (at least one source timestamp advanced on the same runtime roster,
+ * with zero timestamp regressions). Derived ranking/subtotal edits and volatile
+ * read-time clocks never qualify.
+ */
+export function hasSourceProgression(prevOverview, nextOverview) {
+  const prevRows = extractWireSourceState(prevOverview);
+  const nextRows = extractWireSourceState(nextOverview);
+  if (prevRows.length === 0 || prevRows.length !== nextRows.length) return false;
+  const prevById = new Map(prevRows.map((r) => [r.runtime_id, r]));
+  const nextById = new Map(nextRows.map((r) => [r.runtime_id, r]));
+  if (prevById.size !== prevRows.length || nextById.size !== nextRows.length) return false;
+  let advanced = false;
+  for (const next of nextRows) {
+    const prev = prevById.get(next.runtime_id);
+    if (!prev || prev.binding_id !== next.binding_id || prev.stage !== next.stage) return false;
+    for (const key of SOURCE_TS_FIELDS) {
+      const a = prev[key], b = next[key];
+      if (a === b) continue;
+      if (a == null && isIsoTimestamp(b)) { advanced = true; continue; }
+      if (isIsoTimestamp(a) && isIsoTimestamp(b)) {
+        const ta = Date.parse(a), tb = Date.parse(b);
+        if (tb > ta) { advanced = true; continue; }
+        if (tb < ta) return false;
+        continue;
+      }
+      return false;
+    }
+  }
+  return advanced;
+}
+
+/**
+ * Bounded same-data reconciliation. Retries ONLY when a re-read independently
+ * demonstrates forward underlying source progression; stops immediately as
+ * source_unchanged so ranking/subtotal-only or uncorroborated flips never
+ * retry away failures.
+ */
+export async function reconcileWireReads({
+  sources,
+  initialOverview = null,
+  initialRankings = null,
+  readOverview,
+  readRankings,
+  maxAttempts = MAX_RECONCILE_ATTEMPTS,
+}) {
+  assert.ok(Number.isInteger(maxAttempts) && maxAttempts >= 1 && maxAttempts <= 5, "bounded maxAttempts");
+  let overview = initialOverview ?? await readOverview();
+  let rankings = initialRankings ?? await readRankings();
+  let failures = assessWire(sources, overview, rankings);
+  if (failures.length === 0) {
+    return { failures, overview, rankings, attempts: 1, reconciled: false, source_updates: 0, stopped_reason: "passed" };
+  }
+  let prevStamp = wireSourceStamp(overview);
+  let sourceUpdates = 0;
+  for (let attempt = 2; attempt <= maxAttempts; attempt++) {
+    const nextOverview = await readOverview();
+    const nextRankings = await readRankings();
+    const nextStamp = wireSourceStamp(nextOverview);
+    if (nextStamp === prevStamp || !hasSourceProgression(overview, nextOverview)) {
+      return { failures, overview, rankings, attempts: attempt, reconciled: false, source_updates: sourceUpdates, stopped_reason: "source_unchanged" };
+    }
+    sourceUpdates++;
+    overview = nextOverview;
+    rankings = nextRankings;
+    prevStamp = nextStamp;
+    failures = assessWire(sources, overview, rankings);
+    if (failures.length === 0) {
+      return { failures, overview, rankings, attempts: attempt, reconciled: true, source_updates: sourceUpdates, stopped_reason: "reconciled" };
+    }
+  }
+  return { failures, overview, rankings, attempts: maxAttempts, reconciled: false, source_updates: sourceUpdates, stopped_reason: "attempt_cap_reached" };
 }
 
 export function assessPersona(source, tenant, body, text) {
@@ -339,7 +906,20 @@ export function assessJourney(history, detail, text, locale, heading = text) {
 
 // Semantic DOM only: no adapter imports, no test IDs supplied by A/B/D.
 export async function snapshotPage(page, sources) {
-  return page.evaluate(({ sources }) => {
+  const timestamps = new Set();
+  for (const r of sources?.rows || []) {
+    for (const candidate of [r?.pnl_period, r?.pnl_period_end_at]) if (isIsoTimestamp(candidate)) timestamps.add(candidate);
+    const wb = windowBounds(r?.fill_rate_window);
+    if (wb?.kind === "range") {
+      if (isIsoTimestamp(wb.start)) timestamps.add(wb.start);
+      if (isIsoTimestamp(wb.end)) timestamps.add(wb.end);
+    }
+  }
+  for (const g of sources?.pnl_groups || []) {
+    for (const candidate of [g?.period, g?.period_start_at, g?.period_end_at, g?.as_of])
+      if (isIsoTimestamp(candidate)) timestamps.add(candidate);
+  }
+  return page.evaluate(({ sources, timestamps }) => {
     const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
     const text = (e) => e?.innerText || "";
     const h1 = [...document.querySelectorAll("h1")].find(visible);
@@ -384,12 +964,18 @@ export async function snapshotPage(page, sources) {
       // Also catch a plain numeric subtotal, including an invented zero. Counts
       // and dates in explanatory prose are not standalone monetary values.
       if (!blocks.length) subtotals.push(...text(region).split("\n").filter((line) =>
-        /^(?:[A-Z]{3}\s*|[$€£¥]\s*)?[−+-]?\d[\d,]*(?:\.\d+)?(?:\s*[A-Z]{3})?$/.test(line.trim())));
+        /^(?:[A-Z]{3}\s*|[$€£¥]\s*)?[−+-]?\d[\d,]*(?:\.\d+)?(?:\s*[A-Z]{3})?(?:\s*[（(](?:持平|虧損|Flat|Loss)[）)])?$/i.test(line.trim())));
     }
-    return { heading: text(h1), text: text(root), rows, groups, subtotals,
+    const formattedDates = {};
+    for (const ts of timestamps) {
+      const d = new Date(ts);
+      if (!Number.isNaN(d.getTime())) formattedDates[ts] = d.toLocaleString();
+    }
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return { heading: text(h1), text: text(root), rows, groups, subtotals, formattedDates, timeZone,
       summaryText: text(root).split(rows[0]?.text || "\0")[0],
       diagnosticsCollapsed: !!diagnostic && (diagnostic.tagName === "SUMMARY" ? !diagnostic.parentElement.open : diagnostic.getAttribute("aria-expanded") === "false") };
-  }, { sources });
+  }, { sources, timestamps: [...timestamps] });
 }
 
 export async function browserRead(page, endpoint) {

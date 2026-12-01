@@ -934,7 +934,7 @@ export async function run(input, deps = {}) {
 /** Trading Pulse viewer mode; all browser launch/session orchestration stays in this runner. */
 export async function runTradingPulse(input, outDir, { baseline = false, chromium: providedChromium, fetchImpl = globalThis.fetch } = {}) {
   const { FE, BFF, PULSE, digest, validateInput: validatePulseInput, browserRead, readObservedJson,
-    enterPulseViaScreen, snapshotPage, assessOverview, assessWire, keyboardActivate,
+    enterPulseViaScreen, snapshotPage, assessOverview, reconcileWireReads, keyboardActivate,
     assessPersona, assessJourney, assessJourneyReads, journeyHeadingPattern, returnViaScreen, safeTarget, writeEvidence } =
     pulseHelpers;
   const TIMEOUT = 20_000;
@@ -1009,14 +1009,16 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
         assert.ok(roles.includes("viewer") && !roles.some((r) => ["admin", "operator"].includes(r)), "viewer-only server identity");
         await page.getByRole("heading", { name: /Persona|人格/ }).first().waitFor();
         const overviewResponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/management/trading-pulse" && r.request().method() === "GET");
+        const rankingsResponse = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/trading-pulse/rankings") && r.request().method() === "GET", { timeout: 5000 }).catch(() => null);
         // Attach rejection handling immediately if UI navigation itself fails.
         overviewResponse.catch(() => {});
         run.entry = await enterPulseViaScreen(page, locale);
         assert.equal((await overviewResponse).status(), 200, "browser overview");
         await page.getByRole("heading", { name: locale === "zh-TW" ? "交易脈動" : "Trading Pulse", exact: true }).waitFor();
         await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
-        await page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/trading-pulse/rankings") && r.request().method() === "GET", { timeout: 5000 }).catch(() => {});
-        const snapshot = await snapshotPage(page, sources);
+        await rankingsResponse;
+        await Promise.all([...pending]);
+        let snapshot = await snapshotPage(page, sources);
         run.overview_digest = digest(snapshot); // no raw business/identity text retained
         if (baseline) {
           run.failures.push("baseline_only_current_owner_witness_not_supplied");
@@ -1032,11 +1034,42 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
           })));
           if (run.layout.some((x) => x.entries.some((a) => !a.viewport_x))) run.failures.push("primary_entry_requires_horizontal_scroll");
         } else {
-          await check("current_operator_content", async () => assert.deepEqual(assessOverview(sources, snapshot, locale), []));
+          let overviewFailures = assessOverview(sources, snapshot, locale);
+          const initialOverview = observed.findLast((o) => o.path === "/bff/management/trading-pulse" && o.status === 200)?.body ?? null;
+          const initialRankings = observed.findLast((o) => o.path === "/bff/management/trading-pulse/rankings" && o.status === 200)?.body ?? null;
+          let wire = null, wireError = null;
+          try {
+            wire = await reconcileWireReads({
+              sources,
+              initialOverview,
+              initialRankings,
+              readOverview: () => browserRead(page, "/bff/management/trading-pulse"),
+              readRankings: () => browserRead(page, "/bff/management/trading-pulse/rankings"),
+            });
+            run.reconciliation = {
+              wire_attempts: wire.attempts,
+              wire_reconciled: wire.reconciled,
+              source_updates: wire.source_updates,
+              stopped_reason: wire.stopped_reason,
+            };
+          } catch (e) { wireError = e; }
+          if (overviewFailures.length > 0 && wire?.reconciled) {
+            // Only re-capture UI when a demonstrated source update reconciled the wire.
+            const reloadOverview = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/management/trading-pulse" && r.request().method() === "GET").catch(() => null);
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await reloadOverview;
+            await page.getByRole("heading", { name: locale === "zh-TW" ? "交易脈動" : "Trading Pulse", exact: true }).waitFor();
+            await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
+            await Promise.all([...pending]);
+            snapshot = await snapshotPage(page, sources);
+            run.overview_digest = digest(snapshot);
+            overviewFailures = assessOverview(sources, snapshot, locale);
+            run.reconciliation.ui_reconciled = overviewFailures.length === 0;
+          }
+          await check("current_operator_content", async () => assert.deepEqual(overviewFailures, []));
           await check("current_wire_roster_and_rankings", async () => {
-            const overview = await browserRead(page, "/bff/management/trading-pulse");
-            const rankings = await browserRead(page, "/bff/management/trading-pulse/rankings");
-            assert.deepEqual(assessWire(sources, overview, rankings), []);
+            if (wireError) throw wireError;
+            assert.deepEqual(wire.failures, []);
           });
         }
         if (locale === "zh-TW") await check("masked_screenshot", async () => {

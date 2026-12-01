@@ -1,0 +1,171 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201",
+  "work_package": "RC6 WP6.5",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "target_repo": "ajoe734/execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201",
+  "delivery_scope": "Modify existing Trading Pulse read-only browser/wire verifier, shared viewer runner reconciliation, and regression test suite in place. No product UI under src/, BFF services, workflows, schedules, or deployment changes.",
+  "base_commit": "04396aa90cb6cf5922d87b74e21a6ce6eb41934b",
+  "source_commit": "45226081ac7eede5d8143e19d21d121a9108838f",
+  "supersedes_rejected_head": "3af12b093ae9cd123bc0a483ec3f9c180a8fcbbe",
+  "companion_task": "TRADING-PULSE-BROWSER-QA-WITNESS-20261201",
+  "artifacts": [
+    {
+      "path": "scripts/accept-trading-pulse-hosted-readonly.mjs",
+      "sha256": "9aaed736c761b27b474689604bb8743dad1ad074b2d2b8ebad05749c641c780e",
+      "changed": true
+    },
+    {
+      "path": "scripts/accept-persona-strategy-hosted-readonly.mjs",
+      "sha256": "8d7fe4da24ab26fc30277698554b14a80845aa3ce8982eb8960c286f3ade17fa",
+      "changed": true
+    },
+    {
+      "path": "scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "sha256": "e0cd77ecff9515c0fe0306dcd2c5a0cc298e244307f5c263f6238e9e71203c01",
+      "changed": true
+    }
+  ],
+  "behavior": [
+    "Accept optional witness row fields fill_rate_state (known/stale/unavailable/no_orders/unknown), fill_rate_window (object or label), pnl_period_end_at, and pnl_definition, plus extended pnl_groups (period/period_start_at, period_end_at/as_of, pnl_definition/definition with stage-eligible denominator), while preserving legacy witness interpretation when absent.",
+    "For stale/unavailable/no_orders/unknown fill_rate_state, enforce strict mutual exclusivity across all four state messages (including contradictory stale+unavailable+no_orders combinations and cross-locale mixes) in both zh-TW and en-US while preserving supported parenthetical explanatory text, and reject any current percentage or old intent/filled ratio printed as current.",
+    "For known fill_rate_state, verify actual known 0% with positive denominator, normal positive ratios, strictly bound numerator/denominator and unit (rejecting swapped numerator/denominator, mixed units, and raw technical unit codes), and observed source period when fill_rate_window is supplied.",
+    "Verify wire PnL ISO currency (rejecting placeholder strings and mixed status), period start/end/as-of, pnl_definition, fill_rate_state/fill_rate_window, staged service DTO pnl_groups (period_start_at/period_end_at/as_of/pnl_definition/value/coverage), and exclude stale/unavailable wire rows from backing pnl_groups or rankings.",
+    "Capture browser safeDateTime localized date formatting (toLocaleString + timeZone with Unicode space normalization) in snapshotPage to compare localized visible dates in both locales without importing product code.",
+    "Use bounded same-data reconciliation (reconcileWireReads, max 3 attempts) gated by overview-only wireSourceStamp and hasSourceProgression (requiring independently demonstrated forward underlying source timestamp progression with zero regressions, excluding derived rankings, summary.pnl_groups, volatile meta/context snapshot_at, staleness.age_seconds, and uncorroborated metric flips); ranking/subtotal-only corrections preserve initial failures and stop immediately as source_unchanged.",
+    "Preserve all 3 viewport/locale runs (zh-TW 1440, zh-TW 390, en-US 1440), roster/probe exclusion, collapsed/expanded diagnostics, keyboard Persona roundtrip, 2317 historical refusal link/return, read-only guard, exact-pair checks, runner entry path, and 1 summary / <=2 masked screenshots / <=5 MiB evidence cap."
+  ],
+  "fixture_provenance": {
+    "producer": "pantheon e2ea916a12c9fff34c91e1f11838ae80c0e5b6df ManagementService (services/control-plane/bff/management_read_models/service.py)",
+    "data_kind": "synthetic 3-persona fresh comparable and Dec 1 stale-telemetry service outputs; no credentials or hosted operational data",
+    "projected_fixture_sha256": "201773d8a8ac5d2cef65dee87dc41d509c29fb117dcee04b8dbbcfaf9b2a40a6",
+    "retained_projection": "Verbatim checked overview/ranking DTO fields embedded in scripts/accept-trading-pulse-hosted-readonly.test.mjs (realProducerFixtures); unrelated ranking item fields omitted."
+  },
+  "before_after": {
+    "baseline_commit": "04396aa90cb6cf5922d87b74e21a6ce6eb41934b",
+    "rejected_commit": "3af12b093ae9cd123bc0a483ec3f9c180a8fcbbe",
+    "method": "Import base (04396aa90) and rejected PR head (3af12b093) scripts/accept-trading-pulse-hosted-readonly.mjs via git show data URLs and compare against repaired 45226081a on contradictory combined stale messages in zh-TW/en-US, ranking-only and subtotal-only unchanged-source reconciliations, and Dec 1 stale-telemetry scenarios.",
+    "log_sha256": "8c8e17ba148fae15ecb61a80f1002dba60aec12f7e2fa2dd5c848d1f8146048c",
+    "results": [
+      {
+        "case": "stale_contradictory_combined_zh-TW",
+        "before_3af12b093": [],
+        "after": ["fill_rate_stale"]
+      },
+      {
+        "case": "stale_contradictory_combined_en-US",
+        "before_3af12b093": [],
+        "after": ["fill_rate_stale"]
+      },
+      {
+        "case": "ranking_only_correction_unchanged_source",
+        "before_3af12b093": {
+          "failures": [],
+          "reconciled": true,
+          "source_updates": 1,
+          "stopped_reason": "reconciled"
+        },
+        "after": {
+          "failures": ["rankings_name_or_value", "rankings_invalid_order"],
+          "reconciled": false,
+          "source_updates": 0,
+          "stopped_reason": "source_unchanged"
+        }
+      },
+      {
+        "case": "subtotal_only_correction_unchanged_source",
+        "before_3af12b093": {
+          "failures": [],
+          "reconciled": true,
+          "source_updates": 1,
+          "stopped_reason": "reconciled"
+        },
+        "after": {
+          "failures": ["group[0]:wire_scope_sum"],
+          "reconciled": false,
+          "source_updates": 0,
+          "stopped_reason": "source_unchanged"
+        }
+      },
+      {
+        "case": "dec1_stale_telemetry_zh-TW",
+        "before_base": ["fill_rate_percent", "fill_rate_basis_unit"],
+        "after": []
+      },
+      {
+        "case": "dec1_stale_telemetry_en-US",
+        "before_base": ["fill_rate_percent", "fill_rate_basis_unit"],
+        "after": []
+      }
+    ]
+  },
+  "local_verification": [
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.mjs && node --check scripts/accept-persona-strategy-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs && git diff --check",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 90s node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 84,
+      "failed": 0,
+      "log_sha256": "13c5e8b60a0f2e296dc0ac3682f6937ba365249b73f8855b572f245370658635",
+      "scope": "All 77 legacy regression tests + 7 new suites including combined contradictory fill_rate_state regressions in both locales and unchanged-source ranking-only, subtotal-only, metric-flip-only, and timestamp-regression reconciliation regressions."
+    },
+    {
+      "command": "timeout 240s npm test -- src/test/persona-strategy-hosted-readonly.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "passed": 66,
+      "failed": 0,
+      "duration_seconds": 132.02,
+      "log_sha256": "1e66e2d441e58ffdd29c4b0c4830a7683dc43854ee4ce521e8a1b9ab4a807519",
+      "scope": "Full shared CLI regression suite (47 tests) and TradingPulsePage operator suite (19 tests) against identical artifact bytes."
+    },
+    {
+      "command": "timeout 90s npm run typecheck",
+      "exit_code": 0,
+      "log_sha256": "8cbddb3f327c12addcc09b133dd65e5dc6a52269a73ead400e10aba1edb2ff24"
+    },
+    {
+      "command": "timeout 90s npx eslint scripts/accept-trading-pulse-hosted-readonly.mjs scripts/accept-persona-strategy-hosted-readonly.mjs scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "errors": 0,
+      "warnings": 0,
+      "log_sha256": "1dd584c43d7f263c02d97da5ca6ea256e075871f719408e40796e55b4eee739c"
+    },
+    {
+      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev",
+      "exit_code": 0,
+      "scope": "production +619 net, test +1698 net, docs/evidence refreshed"
+    }
+  ],
+  "residual_findings": [
+    {
+      "id": "RES-FE-PULSE-PNL-DEF-LABEL",
+      "work_package": "RC6 WP6.5",
+      "location": "execute-plans:src/management/pages/oversight/_core.tsx:2142-2150",
+      "severity": "medium",
+      "description": "formatPulsePnlDefinition maps only realized_plus_unrealized/combined/total/realized_and_unrealized, realized/realized_only, and unrealized/unrealized_only, and falls through to mgmt.pulse.pnlDefUnverified ('損益定義未由來源證實' / 'P&L definition not verified by source') for the real BFF-emitted values 'fill_cash_ledger_mark_to_market' (services/control-plane/bff/management_read_models/service.py:2216, paper_runtime.py:9291) and 'net_ledger_pnl'. Because this task forbids product changes, the verifier intentionally rejects unverified-definition wording when the independent witness proves a verified pnl_definition; a narrow FE label follow-up under RC6 WP6.5 is needed so comparable hosted PnL groups backed by fill_cash_ledger_mark_to_market display an accurate localized definition instead of 'not verified by source'."
+    }
+  ],
+  "runtime_budget": {
+    "recurring_jobs_added": 0,
+    "persistent_writers_added": 0,
+    "evidence_cap_bytes": 5242880,
+    "screenshot_cap": 2,
+    "routine_daily_growth_bytes": 0
+  },
+  "hosted_acceptance": {
+    "claimed": false,
+    "status": "pending merge of FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201 and TRADING-PULSE-BROWSER-QA-WITNESS-20261201, followed by same-pair hosted Dev release QA under the existing workflow",
+    "dev_deployment_updated": false
+  },
+  "review_and_integration": {
+    "required_reviewer": "Codex",
+    "status": "pending independent exact-head review",
+    "auto_merge_armed": false
+  }
+}
