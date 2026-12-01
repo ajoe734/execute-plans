@@ -1261,6 +1261,14 @@ export default {
       reserveRequired: "Required reserve {{value}}",
       spendableCash: "Spendable cash {{value}}",
     },
+    atTarget: {
+      detail: "{{base}}: {{figures}}",
+      targetNotional: "target notional {{value}}",
+      existingWithWeight: "existing position {{exposure}} ({{weight}})",
+      existingExposure: "existing position {{exposure}}",
+      existingWeight: "existing position weight {{weight}}",
+      alsoZeroCaps: "also reached {{caps}}",
+    },
     evidenceFields: {
       qualified: "{{check}} ({{field}})",
       reject_reason: "rejection reason",
@@ -1294,6 +1302,7 @@ export default {
       liquidity_min_adv_breach: "Average daily volume below minimum",
       liquidity_unavailable: "Liquidity data unavailable",
       leverage_limit: "Leverage limit",
+      max_leverage: "Leverage limit",
       gross_limit: "Gross exposure limit",
       net_limit: "Net exposure limit",
       cash_reserve: "Minimum cash reserve",
