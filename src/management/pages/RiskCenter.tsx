@@ -284,7 +284,12 @@ export const RiskCenter = () => {
     () => ({ ...runtimesSlice, items: runtimeScopes.current }),
     [runtimesSlice, runtimeScopes],
   );
-  const visibleRuntimes = includeHiddenRuntimes ? runtimesSlice.items : runtimeScopes.current;
+  // With hidden rows shown, current bindings stay on top, then test, then retired.
+  const visibleRuntimes = useMemo(() => {
+    if (!includeHiddenRuntimes) return runtimeScopes.current;
+    const order: Record<RuntimeScope, number> = { current: 0, test: 1, retired: 2 };
+    return [...runtimesSlice.items].sort((a, b) => order[runtimeScope(a)] - order[runtimeScope(b)]);
+  }, [includeHiddenRuntimes, runtimesSlice.items, runtimeScopes]);
   const deniedTools = useMemo(() => deniedToolsFromMeta(toolsSlice.meta), [toolsSlice.meta]);
 
   const archivedPoolsNote =
