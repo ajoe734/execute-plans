@@ -7753,6 +7753,8 @@ function adaptPortfolioHoldingMonitorRow(item: Record<string, unknown>): Portfol
     realizedPnl: optionalFiniteNumber(item.realized_pnl ?? item.realizedPnl),
     markStatus: optionalString(item.mark_status ?? item.markStatus),
     lastMarkAt: nullableString(item.last_mark_at ?? item.lastMarkAt),
+    markUnavailableReason: nullableString(item.mark_unavailable_reason ?? item.markUnavailableReason),
+    lastKnownMarkPrice: nullableFiniteNumber(item.last_known_mark_price ?? item.lastKnownMarkPrice),
     deploymentStage: asString(item.deployment_stage, "unknown"),
     sourceStatus: asString(item.source_status, "unavailable"),
     telemetryStale: item.telemetry_stale === true,

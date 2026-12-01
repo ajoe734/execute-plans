@@ -7353,6 +7353,12 @@ export default {
       noAverageCost: "Source reports no average cost",
       staleTelemetry: "Stale telemetry",
       noReportedSourceIssue: "No reported source issue",
+      lastKnownMarkPriceFmt: "Last quote {{price}}",
+      markReasonCloseNotIn: "The latest official close is not in yet; valuation resumes when it arrives.",
+      markReasonNoUsableQuote: "No usable quote is available yet; valuation resumes when a new quote arrives.",
+      markReasonQuoteRejected: "The quote data was rejected, so the position cannot be valued for now.",
+      markReasonLedgerIncomplete: "The ledger is incomplete, so this position cannot be valued.",
+      markReasonOtherFmt: "Valuation is unavailable for now (reason code: {{code}})",
       confidence: {
         formal: "Formal attribution",
         partial: "Partial data",
