@@ -71,6 +71,13 @@ export interface JourneyStage {
 /** A link for the operator, never an action: governed actions stay on the actions route. */
 export interface JourneyNextStep { action_needed: string; href: string }
 
+/** Read-only submission resize explanation; quantities may be absent in source evidence. */
+export interface JourneyQuantityAdjustment {
+  requested_quantity: number | null;
+  adjusted_quantity: number | null;
+  reason_code: string;
+}
+
 export interface JourneyRow {
   journey_id: string;
   tenant_id?: string | null;
@@ -91,6 +98,7 @@ export interface JourneyRow {
   quantity?: number | null;
   price?: number | null;
   filled_quantity?: number | null;
+  quantity_adjustment?: JourneyQuantityAdjustment | null;
   outcome?: JourneyOutcome | null;
   next_step?: JourneyNextStep | null;
   decision_id?: string | null;
