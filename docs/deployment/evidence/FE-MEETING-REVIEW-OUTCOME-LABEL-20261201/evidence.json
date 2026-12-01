@@ -1,0 +1,90 @@
+{
+  "task_id": "FE-MEETING-REVIEW-OUTCOME-LABEL-20261201",
+  "owner": "Claude",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": { "branch": "dev", "sha": "527ae9555820523679bbb4c3a35d7a350553e824" },
+  "register_class": "RC6 meeting REVIEW label row",
+  "design_authority": "docs/04/pantheon_persona_meetings_2026-11-15/SD_PERSONA_MEETINGS_2026-11-15.md section 5 M4 (empty/unreadable synthesis is REVIEW, no proposal) and section 11.3 (Human Inbox lists REVIEW synthesis items linking to the meeting detail)",
+  "cause": "MeetingsCenterPage rendered meeting.outcome through reasonCodeDisplay, so REVIEW resolved to the shared enumLabels.reasons.review label 已轉交治理審查 / Routed to governance review. A meeting REVIEW never creates a governance ticket; it waits in the Human Inbox for an operator disposition. MeetingDetailPage used the generic 待操作員審核 / 已審核 · 無提案結案 badge text in the synthesis heading with no REVIEW code and no disposition time.",
+  "fix": {
+    "helper": "src/lib/enumLabels.ts: isMeetingReviewOutcome() and meetingReviewOutcomeDisplay(outcome, operatorReview, t) return {text, code, state: awaiting_disposition|disposed, disposition, dispositionText, reviewedAt}. A reviewed operator_review yields the disposition label plus reviewed_at; anything else (null, pending) yields the waiting label.",
+    "labels": {
+      "zh-TW": {
+        "meetingsCenter.reviewOutcome.awaitingDisposition": "結論無法讀取，待操作員處置",
+        "meetingsCenter.reviewOutcome.disposedAt": "{{disposition}}（{{time}}）",
+        "meetingsCenter.reviewOutcome.dispositions.closed_no_proposal": "審畢無提案"
+      },
+      "en-US": {
+        "meetingsCenter.reviewOutcome.awaitingDisposition": "Chair conclusion unreadable; awaiting operator disposition",
+        "meetingsCenter.reviewOutcome.disposedAt": "{{disposition}} ({{time}})",
+        "meetingsCenter.reviewOutcome.dispositions.closed_no_proposal": "Reviewed and closed with no proposal"
+      }
+    },
+    "MeetingsCenterPage": "Row outcome badge (upcoming and history tabs; the only tabs that render meeting rows) uses the helper for REVIEW, keeps the REVIEW code beside the text, is destructive while awaiting and secondary once disposed, and carries data-testid meeting-outcome-<id> and data-review-state. operator_review on list rows is normalized with the existing normalizeOperatorReview. Non-REVIEW outcomes still use reasonCodeDisplay unchanged.",
+    "MeetingDetailPage": "Synthesis heading (data-testid meeting-detail-outcome) uses the helper text for REVIEW with the REVIEW code beside it (meeting-detail-outcome-code). The recorded-disposition badge in the review card uses the meeting disposition label (審畢無提案 in zh-TW; en-US text unchanged). The review card status badge (待操作員審核 / 已審核 · 無提案結案) and the disposition form are unchanged."
+  },
+  "shared_label_consumers": {
+    "unchanged_values": {
+      "enumLabels.reasons.review": { "zh-TW": "已轉交治理審查", "en-US": "Routed to governance review" },
+      "enumLabels.outcomes.review": { "zh-TW": "已送交審查", "en-US": "In Review" }
+    },
+    "note": "No source file references these keys literally; they are reached by resolveEnumLabel(category reason|outcome), called directly or through reasonCodeDisplay/reasonCodeLabel (category reason) and outcomeLabel/outcomeDisplay (category outcome), whenever the value is review/REVIEW. Every direct and wrapper caller is listed with the meaning a review token needs there.",
+    "audit_method": "grep -rlnE 'lib/enumLabels' src (non-test, 26 importers, imported symbols checked per file); grep -rnE '\\b(reasonCodeDisplay|reasonCodeLabel|outcomeLabel|outcomeDisplay|resolveEnumLabel)\\b' src; internal callers in src/lib/enumLabels.ts. Excluded after check: EvolutionDetail.tsx (outcomeLabel is a local variable, not the resolver); _core.tsx:1315 resolveEnumLabel('status') (status category only); importers using only status/action/lineage/strategy/sanitize helpers.",
+    "consumers": [
+      { "file": "src/management/pages/meetings/MeetingsCenterPage.tsx", "call": "reasonCodeDisplay(meeting.outcome)", "meaning_needed": "meeting REVIEW = unreadable chair conclusion awaiting operator disposition", "action": "switched to meetingReviewOutcomeDisplay for REVIEW (this task)" },
+      { "file": "src/management/pages/meetings/MeetingsCenterPage.tsx", "call": "reasonCodeDisplay(reason) / lastError / refusal reasons", "meaning_needed": "read-failure, execution error and refusal reason codes; never the REVIEW outcome", "action": "unchanged" },
+      { "file": "src/management/pages/meetings/MeetingDetailPage.tsx", "call": "t(meetingsCenter.detail.outcomes.<key>, default reasonCodeDisplay(rawOutcome)) for non-REVIEW outcomes; reasonCodeDisplay for cause / errors / unavailable_reason", "meaning_needed": "REVIEW never reached this path (isReview branch already precedes it); causes like model_output_missing", "action": "REVIEW heading switched to helper (this task); others unchanged" },
+      { "file": "src/management/pages/oversight/HumanGateDetail.tsx", "call": "reasonCodeDisplay(meetingReviewCause / reasons / errors)", "meaning_needed": "meeting review cause codes (model_output_missing, unknown) and gate reasons; a gate reason 'review' means routed to governance review", "action": "unchanged (out of scope; shared label still correct for gate reasons)" },
+      { "file": "src/management/pages/oversight/_core.tsx", "call": "reasonCodeDisplay(personaCycleHealth.failureReason / pulse event reason)", "meaning_needed": "persona cycle failure and pulse event reasons; 'review' there means routed for review", "action": "unchanged" },
+      { "file": "src/management/pages/oversight/PersonaIntentTraces.tsx", "call": "outcomeLabel(audit outcome) / reasonCodeLabel(reasonCode)", "meaning_needed": "persona-intent audit outcome; review = intent sent for review", "action": "unchanged" },
+      { "file": "src/management/pages/oversight/dataSources/dataSourceModels.ts", "call": "reasonCodeLabel(normalized)", "meaning_needed": "data-source health reason codes", "action": "unchanged" },
+      { "file": "src/management/components/openclaw/OpenClawLlmAuthPanel.tsx", "call": "reasonCodeDisplay(rawReason)", "meaning_needed": "LLM auth readiness reason codes", "action": "unchanged" },
+      { "file": "src/agora/pages/trading-room/TradingRoomPage.tsx", "call": "reasonCodeDisplay(surface.reason)", "meaning_needed": "trading-room surface availability reason", "action": "unchanged" },
+      { "file": "src/agora/pages/strategy-performance/StrategyPerformancePage.tsx", "call": "reasonCodeDisplay(availability.reason / source.detail)", "meaning_needed": "performance source availability reason", "action": "unchanged" },
+      { "file": "src/agora/pages/learning/CommitteePage.tsx", "call": "outcomeLabel(synthesis.outcome ?? session.outcome / formal / validation outcome)", "meaning_needed": "Agora committee session outcome; see residual finding R1", "action": "unchanged (outside the artifact contract)" },
+      { "file": "src/management/pages/phase2/PostmortemLibrary.tsx", "call": "resolvePostmortemKindLabel (:102) loops ENUM_LOOKUP_CATEGORIES (:36-44, reason first, then status, outcome, ...) and calls resolveEnumLabel(category, key, t) directly (:134-138) after postmortem.driftKinds / tradeJourneys lookups; rendered at :182, :352, :371", "meaning_needed": "a drift/postmortem reason token 'review' is a generic reason code (item sent for review) resolved via the reason category to enumLabels.reasons.review; it never denotes a meeting REVIEW outcome", "action": "unchanged; shared label value unchanged, so this page's wording does not change" },
+      { "file": "src/management/pages/oversight/PersonaIntentTraces.tsx", "call": "formatAuditOutcome (:82-88) calls resolveEnumLabel('outcome', clean, t) directly for isKnown, then outcomeLabel", "meaning_needed": "persona-intent audit outcome; review = intent sent for review", "action": "unchanged" },
+      { "file": "src/lib/enumLabels.ts", "call": "meetingReviewOutcomeDisplay uses reasonCodeLabel(disposition, t) only as defaultValue for an unknown disposition code", "meaning_needed": "operator disposition codes (closed_no_proposal); never the REVIEW outcome token", "action": "added in this task" }
+    ],
+    "review_round_1": "Codex P2 (acceptance 3): PostmortemLibrary direct resolveEnumLabel consumer was missing; added it, the direct call in PersonaIntentTraces, the internal enumLabels caller and the audit method. Evidence-only; no production or test change.",
+    "regression_guard": "src/lib/__tests__/enumLabels.test.ts asserts reasonCodeDisplay('review') stays 已轉交治理審查 / Routed to governance review and outcomeLabel('review', zh-TW) stays 已送交審查."
+  },
+  "hosted_shapes_used": [
+    { "meeting_id": "mtg-c7bc36c4e4522551", "meeting_type": "MT-2", "status": "closed", "outcome": "REVIEW", "synthesis_unreadable_reason": "model_output_missing", "operator_review": null, "proposals": [] },
+    { "meeting_id": "mtg-2c016da5651a0dc4", "meeting_type": "MT-1", "status": "closed", "outcome": "REVIEW", "operator_review": null },
+    { "meeting_id": "mtg-2c016da5651a0dc4", "variant": "recorded disposition (shape returned by POST .../review in the existing MEETING-REVIEW-DISPOSITION test)", "operator_review": { "status": "reviewed", "disposition": "closed_no_proposal", "reviewed_by": "op-reviewer-1", "reviewed_at": "2026-11-21T14:40:00Z" } }
+  ],
+  "tests": {
+    "added": [
+      "src/lib/__tests__/enumLabels.test.ts › meetingReviewOutcomeDisplay (5 tests): REVIEW token detection; waiting label + REVIEW code for both hosted rows in zh-TW/en-US with no 治理/轉交/送交/governance/routed wording; pending operator_review still waiting; recorded closed_no_proposal → 審畢無提案（2026-11-21T14:40:00Z） / Reviewed and closed with no proposal (2026-11-21T14:40:00Z); shared review labels unchanged",
+      "src/management/pages/meetings/meetings.test.tsx › Meeting REVIEW outcome wording (3 tests): hosted rows on all four tabs (upcoming, history, proposals, rules) in zh-TW and en-US with REVIEW code beside the waiting label and no routed wording; both hosted detail pages; recorded disposition with time on list and detail; zero non-GET requests"
+    ],
+    "changed_assertions": [
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "renders fresh specific cause, handles write failure truthfully, saves review ...",
+        "before": "meeting-detail-synthesis toHaveTextContent('Reviewed · Closed with No Proposal')",
+        "after": "meeting-detail-synthesis toHaveTextContent('Reviewed and closed with no proposal (2026-11-21T14:40:00Z)') and meeting-detail-outcome-code toHaveTextContent('REVIEW')",
+        "justification": "Acceptance 2 requires the synthesis heading to show the recorded disposition with its time instead of the generic badge text; the assertion is strictly stronger (disposition + time + REVIEW code). The review-card status badge assertion on the same text is kept unchanged."
+      }
+    ],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "npm ci --include=dev": "exit 0",
+    "npm run lint": "exit 0; 0 errors, 155 warnings (pre-existing)",
+    "npm run typecheck (tsc -p tsconfig.app.json --noEmit)": "exit 0",
+    "npm run typecheck:agora": "exit 0",
+    "vitest src/lib/__tests__/enumLabels.test.ts": "25 passed",
+    "vitest src/management/pages/meetings/meetings.test.tsx": "25 passed",
+    "npm test (full unit suite)": "exit 0; 299 files, 3933 tests passed"
+  },
+  "runtime_budget": "Frontend-only wording change. No new BFF request, writer, query key or polling; list rows reuse the operator_review already present on the list payload via the existing normalizeOperatorReview. Tests assert zero non-GET calls.",
+  "hosted_verification": "Not performed by the worker (no VM/SSH; read-only hosted GET verification is done by the coordinator after deploy).",
+  "residual_findings": [
+    { "id": "R1", "surface": "src/agora/pages/learning/CommitteePage.tsx", "finding": "Agora committee session detail renders synthesis/session outcome through outcomeLabel, so a committee REVIEW would read 已送交審查 / In Review. If those sessions share the meeting REVIEW semantics (SD §5 M4) they need the same meeting-specific wording; file is outside this task's artifact contract." },
+    { "id": "R2", "surface": "backend close path", "finding": "Hosted mtg-c7bc36c4e4522551 records synthesis_unreadable_reason model_output_missing while the chair's real no-action reason was dropped; owned by MEETING-CHAIR-QUALIFIED-SUMMARY-20261130, not changed here." },
+    { "id": "R3", "surface": "MeetingDetailPage review card status badge", "finding": "The reviewed badge text 已審核 · 無提案結案 is hard-coded to closed_no_proposal; if additional dispositions are introduced it should use the recorded disposition label like the heading now does." }
+  ]
+}

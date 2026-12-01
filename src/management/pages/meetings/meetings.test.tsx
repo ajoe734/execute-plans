@@ -1703,7 +1703,12 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
     );
     expect(screen.getByTestId("meeting-review-recorded-note")).toHaveTextContent(noteText);
     expect(screen.queryByTestId("meeting-review-submit")).not.toBeInTheDocument();
-    expect(screen.getByTestId("meeting-detail-synthesis")).toHaveTextContent("Reviewed · Closed with No Proposal");
+    // FE-MEETING-REVIEW-OUTCOME-LABEL-20261201: the synthesis heading now shows the recorded
+    // disposition with its time (and the REVIEW code) instead of the generic reviewed badge text.
+    expect(screen.getByTestId("meeting-detail-synthesis")).toHaveTextContent(
+      "Reviewed and closed with no proposal (2026-11-21T14:40:00Z)",
+    );
+    expect(screen.getByTestId("meeting-detail-outcome-code")).toHaveTextContent("REVIEW");
     expect(screen.getByTestId("meeting-detail-proposals")).toHaveTextContent(
       "No proposals issued in this meeting.",
     );
@@ -2642,5 +2647,160 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
 
     unmount();
     await i18n.changeLanguage("en-US");
+  });
+});
+
+describe("Meeting REVIEW outcome wording (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201)", () => {
+  // Hosted shapes from GET /bff/management/meetings/<id> read 2026-12-01.
+  const hostedMt2ReviewRow: Record<string, unknown> = {
+    id: "mtg-c7bc36c4e4522551",
+    meeting_id: "mtg-c7bc36c4e4522551",
+    meeting_type: "MT-2",
+    status: "closed",
+    outcome: "REVIEW",
+    synthesis_unreadable_reason: "model_output_missing",
+    operator_review: null,
+    proposals: [],
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    participants: [{ persona_id: "persona-2448c7053e33ea48da47", role: "chair" }],
+    closed_at: "2026-12-01T07:20:00Z",
+    href: "/management/meetings/mtg-c7bc36c4e4522551",
+  };
+  const hostedMt1ReviewRow: Record<string, unknown> = {
+    id: "mtg-2c016da5651a0dc4",
+    meeting_id: "mtg-2c016da5651a0dc4",
+    meeting_type: "MT-1",
+    topic: "Weekly pool evolution review for 澄川",
+    status: "closed",
+    outcome: "REVIEW",
+    operator_review: null,
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    chair_persona_display_name: "澄川",
+    participants: [{ persona_id: "persona-2448c7053e33ea48da47", persona_display_name: "澄川", role: "chair" }],
+    round: 2,
+    closed_at: "2026-11-20T17:40:52Z",
+    href: "/management/meetings/mtg-2c016da5651a0dc4",
+  };
+  const recordedDisposition = {
+    status: "reviewed",
+    disposition: "closed_no_proposal",
+    note: "Read the 2-round transcript; closing without a proposal.",
+    reviewed_by: "op-reviewer-1",
+    reviewed_at: "2026-11-21T14:40:00Z",
+    cause: "unknown",
+  };
+  const detailOf = (row: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    status: "ok",
+    owner: "consultation",
+    data: {
+      ...row,
+      case_file_items: [],
+      rounds: [],
+      synthesis: { proposals: [], outcome: "REVIEW", unreadable_reason: row.synthesis_unreadable_reason ?? null },
+      proposals: [],
+      writebacks: [],
+      created_at: "2026-11-20T17:38:10Z",
+      ...extra,
+    },
+  });
+  const forbiddenRoutedWording = [
+    "Routed to governance review",
+    "已轉交治理審查",
+    "已送交審查",
+    "需送交治理審查",
+    "Requires governance review",
+  ];
+  const expectNoRoutedWording = (el: HTMLElement) => {
+    for (const text of forbiddenRoutedWording) expect(el).not.toHaveTextContent(text);
+  };
+  const registerList = (items: Array<Record<string, unknown>>) => {
+    on("GET", "/bff/management/meetings", { status: "ok", owner: "consultation", data: { items } });
+    on("GET", "/bff/management/meetings/proposals", { status: "ok", owner: "consultation", data: { items: [] } });
+    on("GET", "/bff/management/meetings/catalogue", recordedCatalogueResponse);
+  };
+
+  it("labels hosted REVIEW rows as an unreadable chair conclusion awaiting operator disposition on every meetings tab in zh-TW and en-US", async () => {
+    registerList([hostedMt2ReviewRow, hostedMt1ReviewRow]);
+    for (const [lang, waiting] of [
+      ["zh-TW", "結論無法讀取，待操作員處置"],
+      ["en-US", "Chair conclusion unreadable; awaiting operator disposition"],
+    ] as const) {
+      await i18n.changeLanguage(lang);
+      for (const tab of ["upcoming", "history", "proposals", "rules"]) {
+        resetSharedQueryClientForTests();
+        const { unmount } = renderCenter(`/management/meetings?tab=${tab}`);
+        const page = await screen.findByTestId("meetings-center-page");
+        if (tab === "history") {
+          for (const id of ["mtg-c7bc36c4e4522551", "mtg-2c016da5651a0dc4"]) {
+            const badge = await screen.findByTestId(`meeting-outcome-${id}`);
+            expect(badge).toHaveTextContent(waiting);
+            expect(within(badge).getByText("REVIEW")).toBeInTheDocument();
+            expect(badge).toHaveAttribute("data-review-state", "awaiting_disposition");
+          }
+        } else {
+          await waitFor(() => expect(calls.some((c) => c.path === "/bff/management/meetings")).toBe(true));
+        }
+        expectNoRoutedWording(page);
+        unmount();
+      }
+    }
+    await i18n.changeLanguage("en-US");
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+  });
+
+  it("labels the hosted REVIEW detail pages with the waiting label and the REVIEW code", async () => {
+    on("GET", "/bff/management/meetings/mtg-c7bc36c4e4522551", detailOf(hostedMt2ReviewRow));
+    on("GET", "/bff/management/meetings/mtg-2c016da5651a0dc4", detailOf(hostedMt1ReviewRow));
+    for (const [lang, waiting] of [
+      ["zh-TW", "結論無法讀取，待操作員處置"],
+      ["en-US", "Chair conclusion unreadable; awaiting operator disposition"],
+    ] as const) {
+      await i18n.changeLanguage(lang);
+      for (const id of ["mtg-c7bc36c4e4522551", "mtg-2c016da5651a0dc4"]) {
+        resetSharedQueryClientForTests();
+        const { unmount, container } = renderDetail(`/management/meetings/${id}`);
+        const heading = await screen.findByTestId("meeting-detail-outcome");
+        expect(heading).toHaveTextContent(waiting);
+        expect(screen.getByTestId("meeting-detail-outcome-code")).toHaveTextContent("REVIEW");
+        expect(screen.queryByTestId("meeting-review-recorded")).not.toBeInTheDocument();
+        expectNoRoutedWording(container);
+        unmount();
+      }
+    }
+    await i18n.changeLanguage("en-US");
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+  });
+
+  it("shows the recorded closed_no_proposal disposition with its time instead of the waiting label on list and detail", async () => {
+    const disposedRow = { ...hostedMt1ReviewRow, operator_review: recordedDisposition };
+    registerList([disposedRow]);
+    on("GET", "/bff/management/meetings/mtg-2c016da5651a0dc4", detailOf(disposedRow));
+    for (const [lang, disposed, waiting] of [
+      ["zh-TW", "審畢無提案（2026-11-21T14:40:00Z）", "結論無法讀取，待操作員處置"],
+      ["en-US", "Reviewed and closed with no proposal (2026-11-21T14:40:00Z)", "Chair conclusion unreadable; awaiting operator disposition"],
+    ] as const) {
+      await i18n.changeLanguage(lang);
+      resetSharedQueryClientForTests();
+      const list = renderCenter("/management/meetings?tab=history");
+      const badge = await screen.findByTestId("meeting-outcome-mtg-2c016da5651a0dc4");
+      expect(badge).toHaveTextContent(disposed);
+      expect(badge).not.toHaveTextContent(waiting);
+      expect(badge).toHaveAttribute("data-review-state", "disposed");
+      expect(within(badge).getByText("REVIEW")).toBeInTheDocument();
+      expectNoRoutedWording(list.container);
+      list.unmount();
+
+      resetSharedQueryClientForTests();
+      const detail = renderDetail("/management/meetings/mtg-2c016da5651a0dc4");
+      const heading = await screen.findByTestId("meeting-detail-outcome");
+      expect(heading).toHaveTextContent(disposed);
+      expect(heading).not.toHaveTextContent(waiting);
+      expect(screen.getByTestId("meeting-review-recorded-disposition")).toHaveTextContent("closed_no_proposal");
+      expect(screen.getByTestId("meeting-review-recorded-at")).toHaveTextContent("2026-11-21T14:40:00Z");
+      expectNoRoutedWording(detail.container);
+      detail.unmount();
+    }
+    await i18n.changeLanguage("en-US");
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
   });
 });

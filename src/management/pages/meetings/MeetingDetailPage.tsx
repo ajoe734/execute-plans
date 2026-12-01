@@ -11,7 +11,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAgoraWriteAccess } from "@/agora/useAgoraWriteAccess";
 import { detectMode, getMockResolver } from "@/lib/bff-v1/client";
 import { readBffEnv } from "@/lib/bff-v1/runtimeEnv";
-import { reasonCodeDisplay, resolveBffSubjectDisplay, statusLabel } from "@/lib/enumLabels";
+import {
+  meetingReviewOutcomeDisplay,
+  reasonCodeDisplay,
+  resolveBffSubjectDisplay,
+  statusLabel,
+} from "@/lib/enumLabels";
 import {
   MEETING_OPERATOR_REVIEW_NOTE_MAX_CHARS,
   buildFollowUpConveneInput,
@@ -315,10 +320,14 @@ export const MeetingDetailPage = () => {
   const referenceOnly = m.case_file_items.length > 0 && m.case_file_items.every((item) =>
     item.kind === "evidence_ref" && !caseItemContent(item),
   );
+  // REVIEW = chair conclusion empty/unreadable, no proposal, awaiting operator
+  // disposition (SD §5 M4); a recorded disposition replaces the waiting label.
+  const reviewOutcome =
+    !isGatePanel && isReview ? meetingReviewOutcomeDisplay(rawOutcome ?? "REVIEW", operatorReview, t) : null;
   const outcomeText = isGatePanel
     ? formatGatePanelDecisionLabel(m, t)
-    : isReview
-      ? t(`meetingsCenter.detail.review.${isReviewed ? "reviewedBadge" : "pendingBadge"}`)
+    : reviewOutcome
+      ? reviewOutcome.text
       : rawOutcome && t(`meetingsCenter.detail.outcomes.${outcomeKey}`, { defaultValue: reasonCodeDisplay(rawOutcome, t).text });
   const operatorWriteRoles = new Set([
     "operator",
@@ -451,7 +460,17 @@ export const MeetingDetailPage = () => {
           </div>
         </div>
         <div className="space-y-2 rounded-md border-l-2 border-primary bg-muted/30 px-4 py-3" data-testid="meeting-detail-synthesis">
-          <h2 className="text-sm font-semibold">{outcomeText || t("meetingsCenter.detail.synthesisTitle")}</h2>
+          <h2 className="text-sm font-semibold" data-testid="meeting-detail-outcome">
+            {outcomeText || t("meetingsCenter.detail.synthesisTitle")}
+            {reviewOutcome ? (
+              <>
+                {" "}
+                <code className="ml-1 font-mono text-[10px] font-normal text-muted-foreground" data-testid="meeting-detail-outcome-code">
+                  {reviewOutcome.code}
+                </code>
+              </>
+            ) : null}
+          </h2>
           {isGatePanel ? (
             <>
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground" data-testid="meeting-detail-gate-conclusion">
@@ -689,7 +708,8 @@ export const MeetingDetailPage = () => {
                   })}
                 </h3>
                 <Badge variant="secondary" data-testid="meeting-review-recorded-disposition">
-                  {reasonCodeDisplay(operatorReview.disposition ?? "closed_no_proposal", t).text}{" "}
+                  {reviewOutcome?.dispositionText ??
+                    reasonCodeDisplay(operatorReview.disposition ?? "closed_no_proposal", t).text}{" "}
                   <code className="ml-1 font-mono text-[10px]">
                     ({operatorReview.disposition ?? "closed_no_proposal"})
                   </code>

@@ -16,7 +16,13 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAgoraWriteAccess } from "@/agora/useAgoraWriteAccess";
 import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
-import { reasonCodeDisplay, resolveBffSubjectDisplay, statusLabel } from "@/lib/enumLabels";
+import {
+  isMeetingReviewOutcome,
+  meetingReviewOutcomeDisplay,
+  reasonCodeDisplay,
+  resolveBffSubjectDisplay,
+  statusLabel,
+} from "@/lib/enumLabels";
 import { CANONICAL_CENTERS } from "@/management/navigation/managementRouteManifest";
 import {
   conveneMeeting,
@@ -24,6 +30,7 @@ import {
   getMeetingCatalogue,
   getMeetingProposals,
   getMeetings,
+  normalizeOperatorReview,
   type ConveneMeetingReceipt,
   type MeetingCatalogueData,
   type MeetingProposalItem,
@@ -275,7 +282,20 @@ function MeetingRowCard({
   const isReview =
     String(meeting.outcome ?? "").toUpperCase() === "REVIEW" ||
     String(meeting.status ?? "").toUpperCase() === "REVIEW";
-  const outcomeDisplay = meeting.outcome ? reasonCodeDisplay(meeting.outcome, t) : null;
+  // REVIEW = chair conclusion empty/unreadable, no proposal, awaiting operator
+  // disposition (SD §5 M4). Never render the shared "routed to governance" label.
+  const reviewOutcome = isMeetingReviewOutcome(meeting.outcome)
+    ? meetingReviewOutcomeDisplay(
+        meeting.outcome,
+        normalizeOperatorReview(meeting.operator_review, null),
+        t,
+      )
+    : null;
+  const outcomeDisplay = reviewOutcome
+    ? { text: reviewOutcome.text, code: reviewOutcome.code }
+    : meeting.outcome
+      ? reasonCodeDisplay(meeting.outcome, t)
+      : null;
   const failed = isFailedMeeting(meeting);
   const typeLabel = t(`meetingsCenter.typeName.${meeting.meeting_type}`, { defaultValue: meeting.meeting_type });
   const chair = resolveBffSubjectDisplay(
@@ -314,7 +334,11 @@ function MeetingRowCard({
             <Badge variant="outline">{statusLabel(meeting.status, t)}</Badge>
           )}
           {outcomeDisplay ? (
-            <Badge variant={isReview ? "destructive" : "secondary"}>
+            <Badge
+              variant={isReview && reviewOutcome?.state !== "disposed" ? "destructive" : "secondary"}
+              data-testid={`meeting-outcome-${meeting.meeting_id}`}
+              data-review-state={reviewOutcome?.state}
+            >
               <span>{outcomeDisplay.text}</span>
               {outcomeDisplay.code && outcomeDisplay.code !== outcomeDisplay.text ? (
                 <>

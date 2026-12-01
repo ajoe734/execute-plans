@@ -1522,6 +1522,77 @@ export function outcomeDisplay(value: unknown, t?: TranslateFn): ReasonCodeDispl
   };
 }
 
+/**
+ * Meeting-specific REVIEW outcome wording (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201).
+ *
+ * Per SD_PERSONA_MEETINGS_2026-11-15 §5 M4 a meeting REVIEW outcome means the
+ * chair conclusion was empty or unreadable, no proposal was produced and the
+ * meeting waits in the Human Inbox for an operator disposition (§11.3). It is
+ * never a governance ticket, so the shared `enumLabels.reasons.review` /
+ * `enumLabels.outcomes.review` labels ("routed to governance review") are not
+ * used for meetings. Those shared labels stay unchanged for their other callers.
+ */
+export interface MeetingReviewOperatorReviewInput {
+  status?: string | null;
+  disposition?: string | null;
+  reviewed_at?: string | null;
+}
+
+export interface MeetingReviewOutcomeDisplay {
+  text: string;
+  code: string;
+  state: "awaiting_disposition" | "disposed";
+  disposition: string | null;
+  dispositionText: string | null;
+  reviewedAt: string | null;
+}
+
+export function isMeetingReviewOutcome(value: unknown): boolean {
+  return (sanitizeRawText(value) ?? "").toUpperCase() === "REVIEW";
+}
+
+export function meetingReviewOutcomeDisplay(
+  outcome: unknown,
+  operatorReview: MeetingReviewOperatorReviewInput | null | undefined,
+  t?: TranslateFn,
+): MeetingReviewOutcomeDisplay {
+  const code = sanitizeRawText(outcome) || "REVIEW";
+  const status = (sanitizeRawText(operatorReview?.status) ?? "").toLowerCase();
+  if (operatorReview && status === "reviewed") {
+    const disposition = sanitizeRawText(operatorReview.disposition) || "closed_no_proposal";
+    const dispositionFallback =
+      disposition === "closed_no_proposal" ? "Reviewed and closed with no proposal" : disposition;
+    const dispositionText = t
+      ? t(`meetingsCenter.reviewOutcome.dispositions.${disposition}`, {
+          defaultValue: reasonCodeLabel(disposition, t) || dispositionFallback,
+        })
+      : dispositionFallback;
+    const reviewedAt = sanitizeRawText(operatorReview.reviewed_at) || null;
+    const text = reviewedAt
+      ? t
+        ? t("meetingsCenter.reviewOutcome.disposedAt", {
+            disposition: dispositionText,
+            time: reviewedAt,
+            defaultValue: `${dispositionText} (${reviewedAt})`,
+          })
+        : `${dispositionText} (${reviewedAt})`
+      : dispositionText;
+    return { text, code, state: "disposed", disposition, dispositionText, reviewedAt };
+  }
+  const awaitingFallback = "Chair conclusion unreadable; awaiting operator disposition";
+  const text = t
+    ? t("meetingsCenter.reviewOutcome.awaitingDisposition", { defaultValue: awaitingFallback })
+    : awaitingFallback;
+  return {
+    text,
+    code,
+    state: "awaiting_disposition",
+    disposition: null,
+    dispositionText: null,
+    reviewedAt: null,
+  };
+}
+
 export function notReportedLabel(t?: TranslateFn): string {
   if (!t) return "Not reported";
   return t("common.notReported", {
