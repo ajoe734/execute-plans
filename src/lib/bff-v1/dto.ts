@@ -457,6 +457,18 @@ export interface PersonaRiskPolicyChange {
   reason?: string | null;
 }
 
+export interface PersonaPaperRuntime {
+  runtimeId: string;
+  runtimeBindingId: string;
+  /** Runtime-manager binding status, e.g. "active" or "paused". */
+  status: string;
+  pauseReason?: string | null;
+  pausedAt?: string | null;
+  pausedBy?: string | null;
+  pauseExpiresAt?: string | null;
+  pausePolicy?: string | null;
+}
+
 export interface Persona extends BaseObject {
   archetype: string;
   routedStrategies: number;
@@ -475,6 +487,14 @@ export interface Persona extends BaseObject {
   runtimeId?: string | null;
   deploymentPlanId?: string | null;
   riskPolicyChange?: PersonaRiskPolicyChange | null;
+  /**
+   * PAPER-PAUSE-SURVIVES-REPLACE-20261201: GET /bff/personas/{id} reports the
+   * current paper binding and its pause from one runtime-manager read. `null`
+   * means no usable paper runtime; `paperRuntimeUnavailableReason` says why.
+   * Absent on older BFFs.
+   */
+  paperRuntime?: PersonaPaperRuntime | null;
+  paperRuntimeUnavailableReason?: string | null;
   mandate?: string;
   strategyFamily?: string;
   traits?: {
