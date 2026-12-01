@@ -758,18 +758,78 @@ export async function runPersonaAction(
   return envelope as unknown as Record<string, unknown>;
 }
 
-export async function testPersonaPrompt(
-  id: string,
-  prompt: string,
-  opts: PersonaWriteOptions & { params?: Record<string, unknown> } = {},
+/** Reasons the BFF gives when `paperRuntime` is null. */
+export type PersonaPaperRuntimeUnavailableReason =
+  | "no_paper_binding"
+  | "runtime_manager_read_failed"
+  | "missing"
+  | "unknown_status";
+
+export type PersonaPaperTradingControl =
+  | { kind: "active"; runtimeId: string }
+  | { kind: "operator_paused"; runtimeId: string; pausedAt: string | null; pausedBy: string | null }
+  | { kind: "market_paused"; runtimeId: string }
+  | { kind: "unavailable"; reason: PersonaPaperRuntimeUnavailableReason };
+
+/**
+ * Read the paper trading state from the persona detail's `paperRuntime` only.
+ * A command response never feeds this: callers re-read the persona first.
+ * A pause caused by the market-data admission check (`market_input_*`) is not
+ * an operator pause and cannot be resumed from here.
+ */
+export function resolvePersonaPaperTradingControl(persona: unknown): PersonaPaperTradingControl {
+  const rec = asObjectRecord(persona);
+  const runtime = asObjectRecord(rec?.paperRuntime);
+  if (!runtime) {
+    const reason = nonEmptyTrimmedString(rec?.paperRuntimeUnavailableReason);
+    return {
+      kind: "unavailable",
+      reason:
+        reason === "no_paper_binding" || reason === "runtime_manager_read_failed" ? reason : "missing",
+    };
+  }
+  const runtimeId = nonEmptyTrimmedString(runtime.runtimeId);
+  const status = nonEmptyTrimmedString(runtime.status)?.toLowerCase();
+  if (!runtimeId) return { kind: "unavailable", reason: "missing" };
+  if (status === "active" || status === "running") return { kind: "active", runtimeId };
+  if (status === "paused") {
+    const pauseReason = nonEmptyTrimmedString(runtime.pauseReason) ?? "";
+    if (pauseReason.startsWith("market_input_")) return { kind: "market_paused", runtimeId };
+    return {
+      kind: "operator_paused",
+      runtimeId,
+      pausedAt: nonEmptyTrimmedString(runtime.pausedAt) ?? null,
+      pausedBy: nonEmptyTrimmedString(runtime.pausedBy) ?? null,
+    };
+  }
+  return { kind: "unavailable", reason: "unknown_status" };
+}
+
+/**
+ * Send canonical PausePaperRuntime / ResumePaperRuntime on a paper runtime.
+ * No duration is sent, so a pause lasts until someone resumes it.
+ */
+export async function setPaperRuntimePaused(
+  runtimeId: string,
+  paused: boolean,
+  input: { memo?: string; confirmToken?: string },
+  opts: PersonaWriteOptions = {},
 ): Promise<Record<string, unknown>> {
-  return bffFetch<Record<string, unknown>>({
-    method: "POST",
-    path: `${paths.persona(id)}/test-prompt`,
-    body: { prompt, params: opts.params ?? {} },
-    idempotencyKey: opts.idempotencyKey,
-    correlationId: opts.correlationId,
-  });
+  const envelope = await runAction(
+    {
+      kind: "Runtime",
+      id: runtimeId,
+      action: paused ? "PausePaperRuntime" : "ResumePaperRuntime",
+      memo: input.memo,
+      confirmToken: input.confirmToken,
+    },
+    {
+      correlationId: opts.correlationId,
+      idempotencyKey: opts.idempotencyKey,
+      confirmToken: input.confirmToken,
+    },
+  );
+  return envelope as unknown as Record<string, unknown>;
 }
 
 export const personas = {
@@ -779,5 +839,5 @@ export const personas = {
   create: createPersona,
   patchRisk: patchPersonaRisk,
   runAction: runPersonaAction,
-  testPrompt: testPersonaPrompt,
+  setPaperRuntimePaused,
 };

@@ -436,32 +436,59 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
     await expect(page.getByText(persona.name, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
     screenshots.push(await capturePageEvidence(page, runMarker, "02-persona-fleet"));
 
+    // FE-PERSONA-DETAIL-ACTIONS-TRIM-20261201: the Persona page no longer
+    // starts Workshop sessions (Agora serves human traders only). It must show
+    // no Workshop entry, and the journey now starts from Agora: the operator
+    // resolves the Persona-focused Workshop through the BFF and opens its URL.
     await openPersonaDetail(page, persona);
-    const talkButton = page.getByRole("button", { name: /^Talk with / });
-    await expect(talkButton).toBeEnabled();
-    screenshots.push(await capturePageEvidence(page, runMarker, "03-persona-detail-talk"));
+    await expect(page.getByRole("button", { name: /^Talk with / })).toHaveCount(0);
+    screenshots.push(await capturePageEvidence(page, runMarker, "03-persona-detail-no-workshop-entry"));
 
-    const resolveResponse = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === "/bff/agora/interactions/context:resolve"
-      && response.request().method() === "POST",
-    );
-    const eligibilityResponse = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === "/bff/agora/interactions/participants:eligible"
-      && response.request().method() === "POST",
-    );
-    await talkButton.click();
-
-    const resolvedHttp = await resolveResponse;
-    const eligibleHttp = await eligibilityResponse;
-    expect(resolvedHttp.ok(), await resolvedHttp.text()).toBe(true);
-    expect(eligibleHttp.ok(), await eligibleHttp.text()).toBe(true);
-    const resolved = record(data(await resolvedHttp.json()));
-    const eligibility = record(data(await eligibleHttp.json()));
+    const personaRoute = `/management/personas/${persona.id}`;
+    const resolveHttp = await request.post(`${BFF_BASE}/bff/agora/interactions/context:resolve`, {
+      headers: headers(operatorToken, { "Idempotency-Key": `persona-agora-start-${randomUUID()}` }),
+      data: {
+        context_refs: [{ type: "persona", id: persona.id }],
+        environment: "research",
+        source_route: personaRoute,
+        focused_object: { kind: "persona", id: persona.id },
+        selected_persona_ids: [persona.id],
+        initial_mode: "ask",
+        return_route: personaRoute,
+      },
+    });
+    expect(resolveHttp.ok(), await resolveHttp.text()).toBe(true);
+    const resolved = record(data(await resolveHttp.json()));
     const workshopId = String(resolved.workshop_id ?? "");
     expect(workshopId).not.toBe("");
+    const binding = record(resolved.context_binding);
+    const eligibleHttp = await request.post(`${BFF_BASE}/bff/agora/interactions/participants:eligible`, {
+      headers: headers(operatorToken, { "Idempotency-Key": `persona-agora-eligible-${randomUUID()}` }),
+      data: {
+        workshop_id: workshopId,
+        mode: "ask",
+        environment: String(binding.advice_environment ?? "research"),
+        required_capability: "persona_opinion",
+      },
+    });
+    expect(eligibleHttp.ok(), await eligibleHttp.text()).toBe(true);
+    const eligibility = record(data(await eligibleHttp.json()));
     expect(items({ data: { items: eligibility.included } }).some((row) => row.persona_id === persona.id)).toBe(true);
+
+    const entry = new URLSearchParams({
+      mode: "ask",
+      participants: persona.id,
+      picker: "named",
+      return_to: String(binding.return_route ?? personaRoute),
+      return_label: `Persona ${persona.name}`,
+      source_kind: "persona",
+      source_id: persona.id,
+      advice_environment: String(binding.advice_environment ?? "research"),
+      evidence_cutoff: String(binding.evidence_cutoff ?? ""),
+    });
+    await page.goto(`${FE_BASE}/agora/strategy-workshop/${encodeURIComponent(workshopId)}?${entry.toString()}`);
     await expect(page).toHaveURL(new RegExp(`/agora/strategy-workshop/${encodeURIComponent(workshopId)}`));
-    screenshots.push(await capturePageEvidence(page, runMarker, "04-persona-talk-workshop"));
+    screenshots.push(await capturePageEvidence(page, runMarker, "04-persona-agora-workshop"));
 
     const topic = `Hosted Persona reflection ${randomUUID()}`;
     await page.getByTestId("servant-composer-input").fill(topic);
@@ -659,7 +686,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
     await expect(reloaded).toContainText("formal approval: none");
   });
 
-  test("viewer sees a disabled reason and cannot produce an interaction POST @desktop-full", async ({ page, request }) => {
+  test("viewer sees no Workshop entry, a disabled trading button, and produces no interaction POST @desktop-full", async ({ page, request }) => {
     const viewerToken = await getOrMintViewerToken(request);
     test.skip(!viewerToken, "requires an explicit or RBAC-matrix viewer token");
     test.setTimeout(120_000);
@@ -691,8 +718,10 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
     });
     await installVerifiedHostedProofSession(page, "viewer");
     await openPersonaDetail(page, persona);
-    await expect(page.getByRole("button", { name: /^Talk with / })).toBeDisabled();
-    await expect(page.getByTestId("persona-interaction-disabled-reason")).toContainText(/requires|disabled|eligible/i);
+    await expect(page.getByRole("button", { name: /^Talk with / })).toHaveCount(0);
+    await expect(page.getByTestId("persona-interaction-disabled-reason")).toHaveCount(0);
+    // A viewer cannot pause or resume paper trading either.
+    await expect(page.getByTestId("persona-trading-toggle")).toBeDisabled();
     expect(browserInteractionPosts).toEqual([]);
 
     const denied = await request.post(`${BFF_BASE}/bff/agora/interactions/context:resolve`, {
@@ -718,7 +747,8 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
     });
     await installVerifiedHostedProofSession(page, "operator");
     await openPersonaDetail(page, persona);
-    await expect(page.getByRole("button", { name: /^Talk with / })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Talk with / })).toHaveCount(0);
+    await expect(page.getByTestId("persona-more-menu")).toBeVisible();
     await expect(page.getByRole("tab", { name: /trade journal/i })).toBeVisible();
     expect(browserInteractionPosts).toEqual([]);
   });

@@ -1,0 +1,110 @@
+{
+ "task_id": "FE-PERSONA-DETAIL-ACTIONS-TRIM-20261201",
+ "owner": "Claude2",
+ "reviewer": "Codex",
+ "target_repo": "ajoe734/execute-plans",
+ "target_branch": "dev",
+ "base_sha": "63614914665939b6c9de244c891be1bd2d63c7f7",
+ "status": "functional verification passed; independent review, merge and hosted acceptance pending",
+ "acceptance_evidence": {
+  "header": "Header actions are: Trading Pulse return (unchanged condition), human inbox link, 調整風險等級 (the existing paper risk tier editor, renamed from 編輯), a trading toggle, and a 更多 menu holding 退役 with its unchanged RetirePaperPersonaCase confirm. Talk, Challenge, Compare, Reflect, Propose + strategy select, 以此 Persona 試跑, 排名中心 and 暫時限制工具 are removed. The overview tab keeps one plain link to this persona's quarterly ranking.",
+  "pause_resume": "暫停交易 / 恢復交易 open HighRiskConfirm with new registered entries runtime.pause_paper / runtime.resume_paper (src/lib/v3/highRiskActions.ts) plus canonicalCommand PausePaperRuntime / ResumePaperRuntime on entity Runtime = paperRuntime.runtimeId, so a confirm token is requested at /bff/confirm-tokens and sent as X-Confirm-Token on /bff/v1/commands. No duration is sent, so the pause lasts until resume. Dialog text states new paper orders stop until resumed, the daily cycle keeps running, and the pause carries to a new binding.",
+  "readback": "After the command the page calls the existing persona detail read once and takes state from paperRuntime only. The command response never flips the button (test holds the re-read pending and asserts the old label). A rejected command shows 「暫停交易沒有完成：<reason>」 and does not re-read. A re-read that still shows the old state shows a sentence.",
+  "unavailable": "paperRuntime null (no_paper_binding / runtime_manager_read_failed) or absent (older BFF) disables the button with the reason as a visible sentence and a title. A viewer without write authority is disabled with a sentence. A pause with reason market_input_* shows 暫停中（行情資料未就緒）, is disabled and offers no resume.",
+  "contract_note": "The merged BFF (PR #8161 services/control-plane/bff/personas/service.py _resolve_active_runtime_binding_overlay) only selects active bindings or operator_requested_pause bindings for paperRuntime; a market_input_* paused binding currently yields paperRuntime null with no_paper_binding. The market-pause branch is therefore handled defensively in the frontend per acceptance 4 and is covered by a test on the paperRuntime shape; it will start to render if the BFF later reports such a pause.",
+  "dead_code_removed": "testPersonaPrompt (+ personas.testPrompt), personaWorkshopEntryUrl, openPersonaInteraction, immutableStrategyTarget, selectPersonaEntryParticipants, sameOrderedIds, the persona restrict_tools and suspend page calls, locale keys persona.ops.testAs/restrictTools/testToast/restrictToast and detail.confirm.suspendPersona. runPersonaAction stays (retire uses it). The persona.suspend catalog entry and permissions.ts row are left untouched (outside the artifact contract).",
+  "e2e": "e2e/agora-persona-workshop-navigation.spec.ts: the 'Talk with Persona hands off' test is replaced by one that asserts the Persona page shows no Workshop entry and writes no context:resolve, then starts the Workshop from the Agora URL (resolve count 1 instead of 2 because the persona page no longer resolves first). Ran locally: 4 passed. e2e/persona-interaction-cross-repo-hosted.spec.ts (hosted-only, skipped without hosted env, not run here): the journey now asserts no Talk button on the persona page and starts the Workshop from Agora by resolving the persona-focused context through the BFF and opening the Agora URL; viewer/mobile tests assert the Talk button and workshop disabled-reason are gone, and the viewer's trading toggle is disabled.",
+  "tests_changed": [
+   "PersonaDetail.test.ts: removed 'builds a focus-preserving canonical Workshop interaction entry' because personaWorkshopEntryUrl was deleted per acceptance 5; no replacement is meaningful.",
+   "PersonaDetail.test.ts retire dialog tests: the 退役 control now lives in the 更多 menu, so the test opens the menu (keyDown Enter on 更多, click the menu item by test id) before the unchanged assertions on the confirm token request, X-Confirm-Token header and failure cases.",
+   "The runPersonaAction restrict_tools/suspend/retire envelope tests are kept unchanged: they test the shared helper envelope, which retire still uses."
+  ],
+  "new_tests": "describe 'header actions and real paper pause': exact header action list for the hosted 澄川 shape with paperRuntime active, operator-paused, market-paused and null; removed actions absent; one ranking link; retire inside the menu; disabled-with-sentence cases (null no binding, null read failed, absent); market pause no resume; pause with token request body, X-Confirm-Token header, dialog text, no duration, re-read held pending then button flips; resume; rejected command sentence with no re-read; re-read unchanged sentence.",
+  "runtime_budget": {
+   "new_jobs": 0,
+   "new_persistent_writers": 0,
+   "new_requests": 0,
+   "basis": "Pause state comes from the persona detail read the page already makes; one extra persona read happens only after an operator command. The removed Talk/etc. flows no longer issue context:resolve / participants:eligible from this page."
+  },
+  "hosted": "Not run. Hosted acceptance (澄川 header screenshot; pause then resume on a test or release-probe persona) belongs to the coordinator. No trading persona was paused."
+ },
+ "verification": [
+  {
+   "command": "NODE_ENV=test vitest run src/management/pages/PersonaDetail.test.ts",
+   "exit_status": 0,
+   "result": "68 passed"
+  },
+  {
+   "command": "NODE_ENV=test vitest run src/i18n src/lib/bff-v1 src/lib/v3",
+   "exit_status": 0,
+   "result": "69 files, 864 tests passed"
+  },
+  {
+   "command": "NODE_ENV=test vitest run src/test/deploy-safe-defaults.test.ts src/test/persona-hosted-proof-env.test.ts",
+   "exit_status": 0,
+   "result": "31 passed"
+  },
+  {
+   "command": "NODE_ENV=test vitest run TradingPulsePage.test.tsx PersonaMeetingsPanel.test.tsx strict-browser-auth-source-contract.test.ts e2e-scenarios.test.ts",
+   "exit_status": 0,
+   "result": "50 passed"
+  },
+  {
+   "command": "tsc -p tsconfig.app.json --noEmit",
+   "exit_status": 0,
+   "result": "no errors"
+  },
+  {
+   "command": "eslint on touched src and e2e files",
+   "exit_status": 0,
+   "result": "0 errors, 5 pre-existing warnings"
+  },
+  {
+   "command": "playwright test e2e/agora-persona-workshop-navigation.spec.ts --project=chromium",
+   "exit_status": 0,
+   "result": "4 passed"
+  },
+  {
+   "command": "NODE_ENV=test npm run test -- src/management/pages/PersonaDetail.test.ts src/i18n src/lib/bff-v1 src/lib/v3",
+   "exit_status": 0,
+   "result": "70 files, 938 tests passed"
+  },
+  {
+   "command": "npm run typecheck",
+   "exit_status": 0,
+   "result": "no errors"
+  },
+  {
+   "command": "npm run lint",
+   "exit_status": 0,
+   "result": "0 errors, 154 pre-existing warnings"
+  },
+  {
+   "command": "NODE_ENV=test npm run test -- PersonaDetail.test.ts src/i18n src/lib/bff-v1 src/lib/v3 (rework 2)",
+   "exit_status": 0,
+   "result": "70 files, 946 tests passed"
+  },
+  {
+   "command": "npm run typecheck (rework 2)",
+   "exit_status": 0,
+   "result": "no errors"
+  },
+  {
+   "command": "npm run lint (rework 2)",
+   "exit_status": 0,
+   "result": "0 errors, 154 pre-existing warnings"
+  }
+ ],
+ "review_rework": {
+  "review": "Codex REJECT on PR #1158 head 3dc6ce339: handleTradingCommand had no route/unmount guard; a held persona-A re-read replaced persona B after navigation.",
+  "fix": "PersonaDetail.tsx adds tradingOperationRef (same pattern as riskOperationRef): bumped on route id change and unmount; handleTradingCommand captures persona id + generation and checks after every await before any setP/error/toast; route change also closes the trading dialog and clears the trading error.",
+  "regression_tests": "PersonaDetail.test.ts 'stale pause after navigation or unmount': pending command success/failure and pending re-read success/failure after navigating A->B (B stays shown, no A re-read, no error/toast, next toggle requests a token for B's runtime), plus pending command/re-read after unmount. All 6 fail on 3dc6ce339 and pass with the fix.",
+  "no_assertion_weakened": true
+ },
+ "review_rework_2": {
+  "review": "Codex P2 REJECT on PR #1158 head b39945b56: the trading HighRiskConfirm got an unguarded onOpenChange; HighRiskConfirm resumes after await onConfirm and calls the captured onOpenChange(false), so a stale persona-A completion cleared a newer B (or returned-A) confirmation and lost its memo/token.",
+  "fix": "PersonaDetail.tsx: tradingConfirm state is now {mode, session}; each open takes a new session from tradingConfirmSessionRef. The dialog is keyed by mode+session and its onOpenChange only clears state whose session equals the session it was rendered for, so an older dialog's callback cannot close a newer one. Shared HighRiskConfirm unchanged.",
+  "regression_tests": "PersonaDetail.test.ts 'keeps a newer B / A again confirmation open with its memo when a pending A command|readback success|failure settles': A pause held pending, navigate A->B (or A->B->A), open the newer confirmation, check its token request targets the current runtime, fill memo, settle A; asserts same dialog node still open, memo preserved, no extra token request, no re-read/error/toast. All 8 fail on b39945b56 and pass with the fix.",
+  "no_assertion_weakened": true
+ }
+}
