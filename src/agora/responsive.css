@@ -351,9 +351,22 @@
     display: none !important;
   }
 
+  /* When the tools are open and the pane is short, the tools region gives
+     up height first; the servant bar, input row and blocked reason do not. */
+  [data-testid="servant-composer"] {
+    flex-shrink: 1;
+    min-height: 0;
+  }
+
   [data-testid="workshop-composer-tools"] {
-    max-height: min(24rem, 28vh);
+    flex-shrink: 1;
+    max-height: min(24rem, 30vh);
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  [data-testid="servant-composer-input"] {
+    height: 3.5rem;
   }
 }
