@@ -2262,7 +2262,7 @@ export default {
     pool: {
       history: "已套用的池版本（含已移除成員）",
       measureUnknown: "尚無資料",
-      refusedSummary: "權重調整未套用 {{count}} 次（{{first}} 至 {{last}}）。最近原因：{{reason}}",
+      refusedSummary: "權重調整遭拒 {{count}} 次（{{first}} 至 {{last}}）。最近原因：{{reason}}",
       reasonMissing: "尚未提供原因說明。",
       reasonOther: "目前無法完成此項評估，原因待確認（{{code}}）。",
       dateMissing: "日期未提供",

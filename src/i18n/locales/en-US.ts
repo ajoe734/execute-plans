@@ -2283,7 +2283,7 @@ export default {
     pool: {
       history: "Applied pool versions (including removed members)",
       measureUnknown: "No data yet",
-      refusedSummary: "{{count}} reweight attempts were not applied ({{first}} to {{last}}). Latest reason: {{reason}}",
+      refusedSummary: "{{count}} reweight attempts were refused ({{first}} to {{last}}). Latest reason: {{reason}}",
       reasonMissing: "No reason has been provided yet.",
       reasonOther: "This assessment could not be completed; the reason needs confirmation ({{code}}).",
       dateMissing: "Date not provided",

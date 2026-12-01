@@ -1,7 +1,7 @@
 // Persona strategy pool view (FE-PERSONA-POOL-VIEWS-20261112).
 // Renders only what the BFF persona detail read returned. A null section or a
-// non-"ok" surface is shown as unavailable with the owner's reason; nothing is
-// derived, defaulted or synthesised here.
+// non-"ok" surface is shown as unavailable with the owner's reason. No runtime
+// values are derived, defaulted or synthesised here.
 
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -293,23 +293,23 @@ export function PersonaStrategyPoolPanel({ management, managementUnavailable }: 
           <Unavailable testId="pool-versions-unavailable" reason={reasonOf(management, "strategy_pool_versions")} />
         ) : (
           <div className="space-y-2">
-          <ul className="space-y-2" data-testid="pool-versions">
-            {appliedVersions.map((v) => (
-              <li key={v.pool_version} data-testid="pool-version" className="rounded border border-border p-2 text-sm">
-                <div className="font-mono text-xs">v{v.pool_version} · {v.digest}{v.change_reason ? ` · ${v.change_reason}` : ""}</div>
-                <ul className="mt-1 text-xs">
-                  {v.members.map((m) => (
-                    <li key={`${m.artifact_ref}:${m.checksum}`}
-                        data-testid={m.stage === "removed" ? `pool-removed-${v.pool_version}-${m.artifact_ref}` : undefined}>
-                      <span className="font-mono">{m.artifact_ref}</span> · {m.stage} · {fmt(m.risk_weight, 2)}
-                      {m.stage === "removed" && m.removal_reason ? ` · ${m.removal_reason}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-          {refusedVersions.length > 0 ? <RefusedAttempts versions={refusedVersions} /> : null}
+            <ul className="space-y-2" data-testid="pool-versions">
+              {appliedVersions.map((v) => (
+                <li key={v.pool_version} data-testid="pool-version" className="rounded border border-border p-2 text-sm">
+                  <div className="font-mono text-xs">v{v.pool_version} · {v.digest}{v.change_reason ? ` · ${v.change_reason}` : ""}</div>
+                  <ul className="mt-1 text-xs">
+                    {v.members.map((m) => (
+                      <li key={`${m.artifact_ref}:${m.checksum}`}
+                          data-testid={m.stage === "removed" ? `pool-removed-${v.pool_version}-${m.artifact_ref}` : undefined}>
+                        <span className="font-mono">{m.artifact_ref}</span> · {m.stage} · {fmt(m.risk_weight, 2)}
+                        {m.stage === "removed" && m.removal_reason ? ` · ${m.removal_reason}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+            {refusedVersions.length > 0 ? <RefusedAttempts versions={refusedVersions} /> : null}
           </div>
         )}
       </section>
