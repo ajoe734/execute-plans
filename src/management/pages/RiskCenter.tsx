@@ -10,14 +10,21 @@ import { StatusBadge } from "@/platform/components/StatusBadge";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { bffV1, NON_TERMINAL_INCIDENT_STATUS_FILTER } from "@/lib/bff-v1";
+import {
+  bffV1,
+  extractDegradation,
+  extractSurfaceMessage,
+  lists,
+  NON_TERMINAL_INCIDENT_STATUS_FILTER,
+} from "@/lib/bff-v1";
 import type {
   Strategy, Persona, CapitalPool, Runtime, Tool, McpServer, Skill,
-  Alert, Incident, RiskLevel,
+  Alert, Incident, RiskLevel, ListEnvelope,
 } from "@/lib/bff-v1";
 import { useT } from "@/platform/hooks";
 import { useNavigate } from "react-router-dom";
 import { safeDateTime } from "@/lib/utils";
+import { classifyCurrentFirstScope } from "@/management/pages/Lists";
 
 const RISK_WEIGHT: Record<RiskLevel, number> = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
 
@@ -49,9 +56,79 @@ const isNonTerminalIncident = (i: Incident): boolean =>
 
 type SliceStatus = "loading" | "ready" | "error";
 
+/** A 200 read whose `meta.surfaces` reports the owner as unavailable/degraded. */
+interface SurfaceState {
+  level: "unavailable" | "degraded";
+  reason?: string;
+}
+
 interface DomainSlice<T> {
   status: SliceStatus;
   items: T[];
+  surface?: SurfaceState;
+  meta?: unknown;
+}
+
+const asRecord = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+
+/** FE-RISK-RUNTIME-CAPABILITY-TABS-20261201 — a 200 list read can still say the
+ *  owner source is missing; that is "unavailable", never "no results". */
+export function surfaceFromMeta(meta: unknown): SurfaceState | undefined {
+  const degradation = extractDegradation(meta);
+  if (!degradation.level) return undefined;
+  let reason = extractSurfaceMessage(meta) ?? degradation.reason;
+  if (!reason) {
+    for (const surface of Object.values(asRecord(asRecord(meta)?.surfaces) ?? {})) {
+      const rec = asRecord(surface);
+      if ((rec?.status === "unavailable" || rec?.status === "degraded") && typeof rec.source === "string" && rec.source) {
+        reason = `${rec.status} · source ${rec.source}`;
+        break;
+      }
+    }
+  }
+  return { level: degradation.level, ...(reason ? { reason } : {}) };
+}
+
+const sliceUnavailable = (slice: DomainSlice<unknown>): boolean =>
+  slice.status === "error" || slice.surface?.level === "unavailable";
+
+/** Card / matrix status: a 200-but-unavailable read is shown like a failed read. */
+const effectiveStatus = (slice: DomainSlice<unknown>): SliceStatus =>
+  slice.status === "ready" && slice.surface?.level === "unavailable" ? "error" : slice.status;
+
+const RUNTIME_SCOPE_TABS = ["current", "test", "retired"] as const;
+type RuntimeScope = (typeof RUNTIME_SCOPE_TABS)[number];
+const runtimeScope = (row: Runtime): RuntimeScope =>
+  classifyCurrentFirstScope(row, RUNTIME_SCOPE_TABS) as RuntimeScope;
+
+const KNOWN_PAUSE_REASONS = new Set([
+  "market_input_stale",
+  "market_input_missing",
+  "operator_requested_pause",
+  "risk_policy_missing",
+]);
+
+const nonEmpty = (v: unknown): string | undefined =>
+  typeof v === "string" && v.trim() ? v.trim() : undefined;
+
+const runtimeDisplayName = (r: Runtime) =>
+  nonEmpty(r.persona_display_name ?? r.personaDisplayName) ?? nonEmpty(r.strategy_display_name ?? r.strategyDisplayName);
+
+interface DeniedTools {
+  deny: string[];
+  exec?: { security?: string; ask?: string };
+}
+
+function deniedToolsFromMeta(meta: unknown): DeniedTools | undefined {
+  const raw = asRecord(asRecord(meta)?.denied_tools);
+  if (!raw) return undefined;
+  const deny = Array.isArray(raw.deny) ? raw.deny.filter((d): d is string => typeof d === "string" && Boolean(d)) : [];
+  const exec = asRecord(raw.exec);
+  return {
+    deny,
+    ...(exec ? { exec: { security: nonEmpty(exec.security), ask: nonEmpty(exec.ask) } } : {}),
+  };
 }
 
 const initialSlice = <T,>(): DomainSlice<T> => ({
@@ -74,6 +151,7 @@ export const RiskCenter = () => {
   const [personasSlice, setPersonasSlice] = useState<DomainSlice<Persona>>(initialSlice);
   const [poolsSlice, setPoolsSlice] = useState<DomainSlice<CapitalPool>>(initialSlice);
   const [runtimesSlice, setRuntimesSlice] = useState<DomainSlice<Runtime>>(initialSlice);
+  const [includeHiddenRuntimes, setIncludeHiddenRuntimes] = useState(false);
   const [toolsSlice, setToolsSlice] = useState<DomainSlice<Tool>>(initialSlice);
   const [mcpSlice, setMcpSlice] = useState<DomainSlice<McpServer>>(initialSlice);
   const [skillsSlice, setSkillsSlice] = useState<DomainSlice<Skill>>(initialSlice);
@@ -97,12 +175,29 @@ export const RiskCenter = () => {
         });
     };
 
+    // Envelope reads keep `meta` so a 200 with an unavailable surface is not "no results".
+    const loadEnvelope = <T,>(
+      loader: () => Promise<ListEnvelope<T>>,
+      setter: (slice: DomainSlice<T>) => void,
+    ) => {
+      setter(initialSlice());
+      loader()
+        .then((env) => {
+          if (cancelled) return;
+          const surface = surfaceFromMeta(env.meta);
+          setter({ status: "ready", items: env.items, meta: env.meta, ...(surface ? { surface } : {}) });
+        })
+        .catch(() => {
+          if (!cancelled) setter({ status: "error", items: [] });
+        });
+    };
+
     loadSlice(() => bffV1.personas.list(), setPersonasSlice);
     loadSlice(() => bffV1.capitalPools.list(), setPoolsSlice);
-    loadSlice(() => bffV1.runtimes.list(), setRuntimesSlice);
-    loadSlice(() => bffV1.tools.list(), setToolsSlice);
-    loadSlice(() => bffV1.mcpServers.list(), setMcpSlice);
-    loadSlice(() => bffV1.skills.list(), setSkillsSlice);
+    loadEnvelope<Runtime>(() => lists.runtimeSummary(), setRuntimesSlice);
+    loadEnvelope<Tool>(() => lists.tools() as Promise<ListEnvelope<Tool>>, setToolsSlice);
+    loadEnvelope<McpServer>(() => lists.mcpServers() as Promise<ListEnvelope<McpServer>>, setMcpSlice);
+    loadEnvelope<Skill>(() => lists.skills() as Promise<ListEnvelope<Skill>>, setSkillsSlice);
     loadSlice(() => bffV1.alerts.list(), setAlertsSlice);
     loadSlice(
       () => bffV1.incidents.list({ status: NON_TERMINAL_INCIDENT_STATUS_FILTER }),
@@ -170,6 +265,28 @@ export const RiskCenter = () => {
     };
   }, [poolsSlice]);
 
+  // Runtimes: open on the current bindings; retired and test bindings sit behind
+  // the same hidden-rows control the strategy tab uses. Warning counts always
+  // use the current scope so release-probe failures never raise the card.
+  const runtimeScopes = useMemo(() => {
+    const current: Runtime[] = [];
+    let retired = 0;
+    let test = 0;
+    for (const row of runtimesSlice.items) {
+      const scope = runtimeScope(row);
+      if (scope === "retired") retired += 1;
+      else if (scope === "test") test += 1;
+      else current.push(row);
+    }
+    return { current, retired, test, hidden: retired + test };
+  }, [runtimesSlice.items]);
+  const currentRuntimesSlice: DomainSlice<Runtime> = useMemo(
+    () => ({ ...runtimesSlice, items: runtimeScopes.current }),
+    [runtimesSlice, runtimeScopes.current],
+  );
+  const visibleRuntimes = includeHiddenRuntimes ? runtimesSlice.items : runtimeScopes.current;
+  const deniedTools = useMemo(() => deniedToolsFromMeta(toolsSlice.meta), [toolsSlice.meta]);
+
   const archivedPoolsNote =
     poolsSlice.status === "ready"
       ? t("riskCenter.archivedPoolsExcludedWithCount", { count: archivedPoolsExcludedCount })
@@ -180,7 +297,7 @@ export const RiskCenter = () => {
       strategies: visibleStrategies,
       personas: personasSlice.items,
       pools: activePoolsSlice.items,
-      runtimes: runtimesSlice.items,
+      runtimes: runtimeScopes.current,
       tools: toolsSlice.items,
       mcp: mcpSlice.items,
       skills: skillsSlice.items,
@@ -191,7 +308,7 @@ export const RiskCenter = () => {
       visibleStrategies,
       personasSlice.items,
       activePoolsSlice.items,
-      runtimesSlice.items,
+      runtimeScopes.current,
       toolsSlice.items,
       mcpSlice.items,
       skillsSlice.items,
@@ -204,9 +321,9 @@ export const RiskCenter = () => {
     strategiesSlice.status,
     personasSlice.status,
     poolsSlice.status,
-    toolsSlice.status,
-    mcpSlice.status,
-    skillsSlice.status,
+    effectiveStatus(toolsSlice),
+    effectiveStatus(mcpSlice),
+    effectiveStatus(skillsSlice),
   ]);
 
   const summary = useMemo(() => {
@@ -242,7 +359,7 @@ export const RiskCenter = () => {
     summary.openIncidents > 0 ? "danger" : "success",
   );
   const runtimeWarnCard = cardDisplay(
-    runtimesSlice.status,
+    effectiveStatus(runtimesSlice),
     summary.runtimeWarnings,
     summary.runtimeWarnings > 0 ? "warning" : "default",
   );
@@ -267,8 +384,53 @@ export const RiskCenter = () => {
     summary.counts.high > 0 ? "warning" : "default",
   );
 
-  const tableEmptyForSlice = (status: SliceStatus) =>
-    status === "error" ? t("status.unavailable") : t("empty.noResults");
+  // "No results" only for an ok read with zero rows; a failed read or a 200 whose
+  // surface is unavailable/degraded shows the unavailable state with the BFF reason.
+  const tableEmptyForSlice = (slice: SliceStatus | DomainSlice<unknown>) => {
+    const s: DomainSlice<unknown> = typeof slice === "string" ? { status: slice, items: [] } : slice;
+    if (s.status === "error") return t("status.unavailable");
+    if (s.surface) {
+      return s.surface.reason
+        ? t("riskCenter.surface.unavailableWithReason", { reason: s.surface.reason })
+        : t("status.unavailable");
+    }
+    return t("empty.noResults");
+  };
+
+  const surfaceNotice = (slice: DomainSlice<unknown>, testId: string) =>
+    slice.status === "ready" && slice.surface && slice.items.length > 0 ? (
+      <div className="mb-2 text-xs text-status-failed" data-testid={testId}>
+        {slice.surface.reason
+          ? t("riskCenter.surface.noticeWithReason", { reason: slice.surface.reason })
+          : t("status.unavailable")}
+      </div>
+    ) : null;
+
+  const pauseReasonCell = (r: Runtime) => {
+    if (String(r.status) !== "paused") return <span className="text-xs text-muted-foreground">—</span>;
+    const code = nonEmpty(r.pause_reason_code);
+    const known = code && KNOWN_PAUSE_REASONS.has(code);
+    const label = known
+      ? t(`riskCenter.runtime.pauseReason.${code}`)
+      : t("riskCenter.runtime.pauseReason.generic");
+    const pausedAt = nonEmpty(r.paused_at);
+    const marketAsOf = nonEmpty(r.market_input_as_of);
+    return (
+      <div className="space-y-0.5" data-testid="risk-runtime-pause-reason">
+        <div className="text-sm" title={code && !known ? code : undefined} data-pause-reason-code={code ?? ""}>
+          {label}
+        </div>
+        {(pausedAt || marketAsOf) && (
+          <div className="text-xs text-muted-foreground">
+            {[
+              pausedAt ? t("riskCenter.runtime.pausedAt", { time: safeDateTime(pausedAt) }) : null,
+              marketAsOf ? t("riskCenter.runtime.marketInputAsOf", { time: safeDateTime(marketAsOf) }) : null,
+            ].filter(Boolean).join(" · ")}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -338,8 +500,8 @@ export const RiskCenter = () => {
           <BreachMatrix
             strategiesSlice={{ status: strategiesSlice.status, items: visibleStrategies }}
             poolsSlice={activePoolsSlice}
-            runtimesSlice={runtimesSlice}
-            toolsSlice={toolsSlice}
+            runtimesSlice={{ ...currentRuntimesSlice, status: effectiveStatus(runtimesSlice) }}
+            toolsSlice={{ ...toolsSlice, status: effectiveStatus(toolsSlice) }}
           />
         </Card>
 
@@ -434,19 +596,78 @@ export const RiskCenter = () => {
             />
           </TabsContent>
 
-          <TabsContent value="runtime" className="mt-4">
+          <TabsContent value="runtime" className="mt-4 space-y-2">
+            {runtimesSlice.status === "ready" && (includeHiddenRuntimes || runtimeScopes.hidden > 0) && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 p-3 text-sm"
+                data-testid="risk-runtimes-hidden-banner"
+              >
+                <span data-testid="risk-runtimes-hidden-text">
+                  {includeHiddenRuntimes
+                    ? t("riskCenter.runtime.showingHidden")
+                    : t("riskCenter.runtime.hiddenWithCount", { retired: runtimeScopes.retired, test: runtimeScopes.test })}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={includeHiddenRuntimes ? "default" : "outline"}
+                  aria-pressed={includeHiddenRuntimes}
+                  data-testid="risk-runtimes-toggle-hidden"
+                  onClick={() => setIncludeHiddenRuntimes((v) => !v)}
+                >
+                  {includeHiddenRuntimes
+                    ? t("riskCenter.runtime.hideHidden")
+                    : t("riskCenter.runtime.showHiddenWithCount", { count: runtimeScopes.hidden })}
+                </Button>
+              </div>
+            )}
+            {surfaceNotice(runtimesSlice, "risk-runtimes-surface-notice")}
             <DataTable
-              rows={data.runtimes}
+              rows={visibleRuntimes}
               loading={runtimesSlice.status === "loading"}
-              empty={tableEmptyForSlice(runtimesSlice.status)}
-              onRowClick={() => navigate("/management/runtimes")}
+              empty={tableEmptyForSlice(runtimesSlice)}
+              onRowClick={(r) => {
+                const personaId = nonEmpty(r.persona_id ?? r.personaId);
+                navigate(personaId ? `/management/personas/${encodeURIComponent(personaId)}` : "/management/runtimes");
+              }}
               columns={[
-                { key: "name", header: t("nav.runtimes"), cell: (r) => <span className="font-medium">{r.name}</span> },
+                { key: "name", header: t("riskCenter.runtime.col.name"), cell: (r) => {
+                  const name = runtimeDisplayName(r);
+                  const strategyName = nonEmpty(r.strategy_display_name ?? r.strategyDisplayName);
+                  const scope = runtimeScope(r);
+                  return (
+                    <div className="space-y-0.5" data-testid="risk-runtime-name">
+                      <div className="font-medium">
+                        {name ?? t("riskCenter.runtime.unnamed")}
+                        {scope !== "current" && (
+                          <span className="ml-2 rounded border border-border px-1 text-[10px] uppercase text-muted-foreground">
+                            {t(`riskCenter.runtime.scope.${scope}`)}
+                          </span>
+                        )}
+                      </div>
+                      {name && strategyName && strategyName !== name ? (
+                        <div className="text-xs text-muted-foreground">{strategyName}</div>
+                      ) : !name ? (
+                        <div className="text-mono text-xs text-muted-foreground">{nonEmpty(r.runtime_id ?? r.runtimeId) ?? r.id}</div>
+                      ) : null}
+                    </div>
+                  );
+                }},
                 { key: "env", header: t("table.env"), cell: (r) => <span className="text-mono text-xs uppercase">{r.env}</span> },
-                { key: "status", header: t("table.state"), cell: (r) => <StatusBadge state={r.status} /> },
-                { key: "cpu", header: "CPU", cell: (r) => <span className="text-mono text-xs">{safeRound(r.cpu * 100)}%</span> },
-                { key: "lat", header: "p95", cell: (r) => <span className={`text-mono text-xs ${r.latencyP95Ms > 1000 ? "text-risk-high" : ""}`}>{Number.isFinite(r.latencyP95Ms) ? `${r.latencyP95Ms}ms` : "—"}</span> },
-                { key: "up", header: t("table.utilization"), cell: (r) => <span className="text-mono text-xs">{safeFixed(r.uptimePct, 2)}%</span> },
+                { key: "status", header: t("table.state"), cell: (r) => {
+                  const since = nonEmpty(r.paused_at) ?? nonEmpty(r.updatedAt);
+                  return (
+                    <div className="space-y-0.5">
+                      <StatusBadge state={r.status} />
+                      {since && (
+                        <div className="text-xs text-muted-foreground" data-testid="risk-runtime-since">
+                          {t("riskCenter.runtime.since", { time: safeDateTime(since) })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }},
+                { key: "pause", header: t("riskCenter.runtime.col.pauseReason"), cell: pauseReasonCell },
               ]}
             />
           </TabsContent>
@@ -454,25 +675,56 @@ export const RiskCenter = () => {
           <TabsContent value="capability" className="mt-4 space-y-4">
             <Card className="p-3">
               <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{t("nav.tools")}</div>
+              {surfaceNotice(toolsSlice, "risk-tools-surface-notice")}
               <DataTable
-                rows={[...data.tools].sort((a, b) => RISK_WEIGHT[b.risk] - RISK_WEIGHT[a.risk])}
+                rows={[...data.tools].sort((a, b) => (RISK_WEIGHT[b.risk] ?? 0) - (RISK_WEIGHT[a.risk] ?? 0))}
                 loading={toolsSlice.status === "loading"}
-                empty={tableEmptyForSlice(toolsSlice.status)}
+                empty={tableEmptyForSlice(toolsSlice)}
                 onRowClick={(r) => navigate(`/management/tools/${r.id}`)}
                 columns={[
-                  { key: "name", header: t("table.name"), cell: (r) => <span className="font-medium">{r.name}</span> },
-                  { key: "cat", header: t("table.type"), cell: (r) => <span className="text-mono text-xs">{r.category}</span> },
-                  { key: "used", header: t("section.relatedObjects"), cell: (r) => r.usedBy },
+                  { key: "name", header: t("table.name"), cell: (r) => (
+                    <div className="space-y-0.5">
+                      <div className="font-medium">{r.name}</div>
+                      {nonEmpty(r.description) && <div className="text-xs text-muted-foreground">{r.description}</div>}
+                    </div>
+                  ) },
+                  { key: "cat", header: t("table.type"), cell: (r) => (
+                    <span className="text-xs">{t(`riskCenter.tool.category.${String(r.category)}`, { defaultValue: String(r.category ?? "—") })}</span>
+                  ) },
+                  { key: "side", header: t("riskCenter.tool.col.sideEffect"), cell: (r) => {
+                    const side = nonEmpty(r.side_effect);
+                    return <span className="text-xs">{side ? t(`riskCenter.tool.sideEffect.${side}`, { defaultValue: side }) : "—"}</span>;
+                  } },
                   { key: "risk", header: t("table.risk"), cell: (r) => <RiskBadge level={r.risk} /> },
+                  { key: "used", header: t("riskCenter.tool.col.usedBy"), cell: (r) =>
+                    typeof r.usedBy === "number" && Number.isFinite(r.usedBy)
+                      ? <span className="text-mono text-xs" data-testid="risk-tool-used-by">{r.usedBy}</span>
+                      : <span className="text-xs text-muted-foreground" title={t("riskCenter.tool.usedByUnknown")}>—</span> },
                 ]}
               />
+              {toolsSlice.status === "ready" && deniedTools && (deniedTools.deny.length > 0 || deniedTools.exec) && (
+                <div className="mt-3 rounded-md border border-border/70 bg-muted/20 p-3 text-sm" data-testid="risk-tools-denied">
+                  <div className="mb-1 font-medium">{t("riskCenter.tool.deniedTitle")}</div>
+                  <ul className="list-disc space-y-0.5 pl-5 text-xs">
+                    {deniedTools.deny.map((tool) => (
+                      <li key={tool} data-denied-tool={tool}>
+                        {t(`riskCenter.tool.denied.${tool}`, { defaultValue: tool })}
+                      </li>
+                    ))}
+                    {deniedTools.exec?.security === "deny" && (
+                      <li data-denied-tool="exec-lock">{t("riskCenter.tool.execLocked")}</li>
+                    )}
+                  </ul>
+                </div>
+              )}
             </Card>
             <Card className="p-3">
               <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{t("nav.mcp")}</div>
+              {surfaceNotice(mcpSlice, "risk-mcp-surface-notice")}
               <DataTable
                 rows={data.mcp}
                 loading={mcpSlice.status === "loading"}
-                empty={tableEmptyForSlice(mcpSlice.status)}
+                empty={tableEmptyForSlice(mcpSlice)}
                 onRowClick={(r) => navigate(`/management/mcp/${r.id}`)}
                 columns={[
                   { key: "name", header: t("table.name"), cell: (r) => <span className="font-medium">{r.name}</span> },
@@ -484,16 +736,32 @@ export const RiskCenter = () => {
             </Card>
             <Card className="p-3">
               <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">{t("nav.skills")}</div>
+              {surfaceNotice(skillsSlice, "risk-skills-surface-notice")}
               <DataTable
                 rows={data.skills}
                 loading={skillsSlice.status === "loading"}
-                empty={tableEmptyForSlice(skillsSlice.status)}
+                empty={tableEmptyForSlice(skillsSlice)}
                 onRowClick={(r) => navigate(`/management/skills/${r.id}`)}
                 columns={[
-                  { key: "name", header: t("table.name"), cell: (r) => <span className="font-medium">{r.name}</span> },
-                  { key: "arch", header: t("table.type"), cell: (r) => <span className="text-mono text-xs">{r.archetype}</span> },
-                  { key: "score", header: t("section.performance"), cell: (r) => <span className="text-mono text-xs">{r.evalScore?.toFixed(2) ?? "—"}</span> },
-                  { key: "risk", header: t("table.risk"), cell: (r) => <RiskBadge level={r.risk} /> },
+                  { key: "name", header: t("table.name"), cell: (r) => (
+                    <div className="space-y-0.5">
+                      <div className="font-medium">{r.name}</div>
+                      {nonEmpty(r.description) && <div className="text-xs text-muted-foreground">{r.description}</div>}
+                    </div>
+                  ) },
+                  { key: "status", header: t("table.status"), cell: (r) => {
+                    const status = String(r.status ?? r.state ?? "").toLowerCase();
+                    if (status === "dormant") {
+                      return <span className="text-xs text-muted-foreground" data-testid="risk-skill-dormant">{t("riskCenter.skill.dormant")}</span>;
+                    }
+                    const caller = nonEmpty(r.caller);
+                    return (
+                      <div className="space-y-0.5">
+                        <span className="text-xs">{status === "active" ? t("riskCenter.skill.active") : status || "—"}</span>
+                        {caller && <div className="text-mono text-[10px] text-muted-foreground break-all">{caller}</div>}
+                      </div>
+                    );
+                  } },
                 ]}
               />
             </Card>
