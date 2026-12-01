@@ -111,8 +111,8 @@ describe("Pack PM-i18n parity", () => {
     expect(zh.mgmt.portfolio.multiplier).toBe("乘數");
     expect(en.mgmt.portfolio.marginReserved).toBe("Margin reserved");
     expect(zh.mgmt.portfolio.marginReserved).toBe("保留保證金");
-    expect(en.mgmt.portfolio.reasonCode).toBe("Reason code");
-    expect(zh.mgmt.portfolio.reasonCode).toBe("決策原因");
+    expect(en.mgmt.portfolio.reasonCode).toBe("Order expression");
+    expect(zh.mgmt.portfolio.reasonCode).toBe("下單方式");
   });
 
   it("includes BFF-supported attribution dimension labels and excludes unsupported 422 dimensions in both locales", () => {
