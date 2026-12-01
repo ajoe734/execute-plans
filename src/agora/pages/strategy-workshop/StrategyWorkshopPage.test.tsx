@@ -1491,6 +1491,59 @@ describe("StrategyWorkshopPage", () => {
     expect(screen.getByLabelText("Persona interaction request")).toBe(screen.getByTestId("servant-composer-input"));
   });
 
+  it("keeps the desktop composer compact with the optional tools behind one disclosure (FE-AGORA-SCROLL-OWNERS-20261201)", () => {
+    vi.mocked(workshopsModule.getWorkshop).mockResolvedValue({
+      spec_version: "1.0",
+      workshop_id: "ws-abc",
+      operator_id: "operator-001",
+      status: "open",
+      subject: { kind: "strategy_spec", ref: "stg_001", title: "Quant Alpha" },
+      created_at: "2026-06-01T00:00:00Z",
+    } as unknown as StrategyWorkshop);
+    vi.mocked(workshopsModule.listWorkshopCards).mockResolvedValue([]);
+    vi.mocked(workshopsModule.getWorkshopCompleteness).mockResolvedValue(null);
+    vi.mocked(workshopsModule.getWorkshopReadiness).mockResolvedValue(null);
+
+    render(<StrategyWorkshopPage workshopId="ws-abc" />);
+    const composer = screen.getByTestId("servant-composer");
+    const tools = screen.getByTestId("workshop-composer-tools");
+    const toggle = screen.getByTestId("workshop-composer-tools-toggle");
+    expect(composer.contains(tools)).toBe(true);
+    for (const testId of [
+      "workshop-composer-options",
+      "context-bar",
+      "mode-selector",
+      "participant-picker",
+      "research-plan-panel",
+      "workshop-deliberative-meetings",
+      "workshop-command-buttons",
+    ]) {
+      expect(tools.contains(screen.getByTestId(testId)), testId).toBe(true);
+    }
+    // The narrow options toggle still lives in the same group (unchanged below 900 px).
+    expect(tools.contains(screen.getByTestId("workshop-composer-options-toggle"))).toBe(true);
+    // Pinned parts stay outside the disclosure.
+    expect(tools.contains(screen.getByTestId("servant-default-composer-badge"))).toBe(false);
+    expect(tools.contains(screen.getByTestId("servant-composer-input"))).toBe(false);
+    expect(tools.contains(screen.getByTestId("servant-composer-submit"))).toBe(false);
+    expect(tools.contains(screen.getByTestId("servant-composer-submit-disabled-reason"))).toBe(false);
+
+    expect(toggle.getAttribute("aria-controls")).toBe(tools.id);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(tools.getAttribute("data-desktop-collapsed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(tools.getAttribute("data-desktop-collapsed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(tools.getAttribute("data-desktop-collapsed")).toBe("true");
+
+    // The sr-only label sits in a positioned input row and still names the textarea.
+    const inputRow = screen.getByTestId("servant-composer-input-row");
+    expect(inputRow.className).toContain("relative");
+    expect(inputRow.querySelector("label.sr-only")).not.toBeNull();
+    expect(screen.getByLabelText("Persona interaction request")).toBe(screen.getByTestId("servant-composer-input"));
+  });
+
   it("keeps the live session renderable when a legacy workshop omits its subject", async () => {
     vi.mocked(workshopsModule.getWorkshop).mockResolvedValue({
       spec_version: "1.0",

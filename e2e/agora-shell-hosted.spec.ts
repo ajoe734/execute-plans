@@ -57,26 +57,42 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
   const dimensions = await page.evaluate(() => {
     const shell = document.querySelector<HTMLElement>('[data-testid="agora-standalone-shell"]');
     const main = document.querySelector<HTMLElement>('[data-testid="trading-desk-main"]');
-    if (!shell || !main) throw new Error("Agora shell scroll surfaces were not rendered");
+    const tabBar = document.querySelector<HTMLElement>('[data-testid="trading-desk-tab-bar"]');
+    if (!shell || !main || !tabBar) throw new Error("Agora shell scroll surfaces were not rendered");
+    // FE-AGORA-SCROLL-OWNERS-20261201: the page scroll owner is
+    // document.scrollingElement (<html> in standards mode). body.scrollHeight
+    // stayed at the viewport while an absolutely positioned sr-only label made
+    // the document 1302 px tall, so the old body check passed a broken page.
+    const scroller = document.scrollingElement ?? document.documentElement;
 
     return {
+      documentHeight: scroller.scrollHeight,
+      documentWidth: scroller.scrollWidth,
       bodyHeight: document.body.scrollHeight,
       bodyWidth: document.body.scrollWidth,
       mainOverflowX: getComputedStyle(main).overflowX,
       mainOverflowY: getComputedStyle(main).overflowY,
       shellHeight: shell.getBoundingClientRect().height,
       shellOverflow: getComputedStyle(shell).overflow,
+      tabBarClientHeight: tabBar.clientHeight,
+      tabBarOverflowY: getComputedStyle(tabBar).overflowY,
+      tabBarScrollHeight: tabBar.scrollHeight,
       viewportHeight: window.innerHeight,
       viewportWidth: window.innerWidth,
     };
   });
 
+  expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+  expect(dimensions.documentWidth, "document.scrollingElement must not scroll horizontally").toBeLessThanOrEqual(dimensions.viewportWidth + 1);
   expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
   expect(dimensions.bodyWidth).toBeLessThanOrEqual(dimensions.viewportWidth + 1);
   expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
   expect(dimensions.shellOverflow).toBe("hidden");
   expect(dimensions.mainOverflowX).toBe("hidden");
   expect(dimensions.mainOverflowY).toBe("auto");
+  // The tab bar never scrolls vertically (it used to overflow by 1 px).
+  expect(dimensions.tabBarOverflowY, "tab bar overflow-y").toBe("hidden");
+  expect(dimensions.tabBarScrollHeight, "tab bar vertical overflow").toBeLessThanOrEqual(dimensions.tabBarClientHeight);
 }
 
 test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
@@ -106,6 +122,20 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
           const runtimeHeader = page.getByTestId("strategy-workshop-runtime-header");
           await expect(runtimeHeader).toBeVisible({ timeout: 30_000 });
           await expect(runtimeHeader.locator("h1, h2, h3, h4, h5, h6")).toHaveCount(0);
+
+          // FE-AGORA-SCROLL-OWNERS-20261201: the list path alone never showed
+          // the workshop session page, where the composer label grew the
+          // document. Open the first listed session when the list is not empty.
+          const firstWorkshop = page.locator('[data-testid="workshop-list"] [data-testid^="workshop-item-"]').first();
+          if (await firstWorkshop.count() > 0) {
+            const workshopId = await firstWorkshop.getAttribute("data-workshop-id");
+            expect(workshopId, "listed workshop id").toBeTruthy();
+            await firstWorkshop.click();
+            await expect(page).toHaveURL(new RegExp(`/agora/strategy-workshop/${encodeURIComponent(workshopId!)}$`));
+            await expect(page.getByTestId("strategy-workshop-page-session")).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByTestId("servant-composer-input")).toBeVisible();
+            await expectSinglePageScrollOwner(page);
+          }
         }
 
         mkdirSync(EVIDENCE_DIR, { recursive: true });
