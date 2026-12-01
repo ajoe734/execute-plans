@@ -348,7 +348,7 @@ describe("PortfolioBookPage monitor", () => {
       "Contract month",
       "Multiplier",
       "Margin reserved",
-      "Reason code",
+      "Order expression",
       "Stage / capital scope",
       "Runtime / broker",
       "Source confidence",
@@ -449,7 +449,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(screen.getByRole("columnheader", { name: "契約月" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "乘數" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "保留保證金" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "決策原因" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "下單方式" })).toBeInTheDocument();
     const zhRows = screen.getAllByTestId("portfolio-holding");
     const zhStaleCells = within(zhRows[0]).getAllByRole("cell");
     expect(zhStaleCells[1]).toHaveTextContent("-1");
@@ -1091,7 +1091,8 @@ describe("PortfolioBookPage monitor", () => {
     expect(futCells[7]).toHaveTextContent("202611");
     expect(futCells[8]).toHaveTextContent("100");
     expect(futCells[9]).toHaveTextContent("NT$92,000");
-    expect(futCells[10]).toHaveTextContent("short_via_future");
+    expect(futCells[10]).toHaveTextContent("Stock future sold short");
+    expect(screen.getByRole("columnheader", { name: "Order expression" })).toBeInTheDocument();
 
     // Row 1: cash share row with instrument metadata
     const cashCells = within(rows[1]).getAllByRole("cell");
@@ -1102,7 +1103,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(cashCells[7]).toHaveTextContent("—");
     expect(cashCells[8]).toHaveTextContent("1");
     expect(cashCells[9]).toHaveTextContent("—");
-    expect(cashCells[10]).toHaveTextContent("long_cash");
+    expect(cashCells[10]).toHaveTextContent("Cash shares bought long");
 
     // Row 2: pre-BFF cash share row with absent instrument fields
     const legacyCells = within(rows[2]).getAllByRole("cell");
@@ -1138,11 +1139,13 @@ describe("PortfolioBookPage monitor", () => {
     expect(zhFutCells[7]).toHaveTextContent("202611");
     expect(zhFutCells[8]).toHaveTextContent("100");
     expect(zhFutCells[9]).toHaveTextContent("NT$92,000");
-    expect(zhFutCells[10]).toHaveTextContent("short_via_future");
+    expect(zhFutCells[10]).toHaveTextContent("個股期貨放空");
+    expect(screen.getByRole("columnheader", { name: "下單方式" })).toBeInTheDocument();
 
     const zhCashCells = within(zhRows[1]).getAllByRole("cell");
     expect(zhCashCells[6]).toHaveTextContent("現股");
     expect(zhCashCells[6]).toHaveTextContent("cash_share · eq:2330");
+    expect(zhCashCells[10]).toHaveTextContent("現股做多");
 
     await act(async () => {
       await i18n.changeLanguage("en-US");
@@ -1726,5 +1729,25 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
     expect(cells[3]).not.toHaveTextContent("Last quote");
     expect(cells[3]).not.toHaveTextContent("official close");
     expect(cells[4]).toHaveTextContent("NT$10,350");
+  });
+});
+
+describe("PortfolioBookPage order expressions", () => {
+  it.each([
+    ["zh-TW", "下單方式", "現股做多"],
+    ["en-US", "Order expression", "Cash shares bought long"],
+  ])("translates all three recorded hosted Paper holdings in %s", async (locale, heading, expression) => {
+    await act(async () => { await i18n.changeLanguage(locale); });
+    renderHostedMonitor(HOSTED_HOLDINGS_20261201_ITEMS);
+    expect(screen.getByRole("columnheader", { name: heading })).toBeInTheDocument();
+    const rows = screen.getAllByTestId("portfolio-holding");
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[0]).toHaveTextContent(["2317.TWSE", "2330.TWSE", "0050.TWSE"][index]);
+      expect(cells[10]).toHaveTextContent(expression);
+      expect(row).not.toHaveTextContent("long_cash");
+    });
+    await act(async () => { await i18n.changeLanguage("en-US"); });
   });
 });
