@@ -16,15 +16,14 @@
     "src/lib/bff-v1/__tests__/management-pm12.test.ts": "f4e5c4b1373ed22d033d8c1e7db270c8bbc8b1bbf3db46619b3ddaf171fb39d1",
     "src/i18n/locales/zh-TW.ts": "36480117303d0f565890620d743f25dd031662295209cd6b74236f4a888be081",
     "src/i18n/locales/en-US.ts": "2adff7878f07b3e8d8ecc43f256b594d8d2eebf5cbc88ef52d88bcc8eee04362",
-    "e2e/20-portfolio-book-monitor.spec.ts": "692e1f5ae878c19f6e9c06f89ff627c45d9348592bf3398801c660719a7c3462",
-    "src/test/public-build-auth-contract.test.ts": "d3efffe0955c7084088f1a4f3c34ce51e068c5c987cbee215354a402aa0d8745"
+    "e2e/19-management-persona-100-flows.spec.ts": "4538c8f984657de7cce1cbd1966a0ca2a0723f4cb7dee59ae03c82d02a75d66f"
   },
   "fixture_provenance": {
     "bff_holdings": {
       "source": "claude-evidence/portfolio-mark-label-20261201/hosted_bff_holdings_20261201T0650Z.json",
       "sha256": "302741848f8a35d434bae21967999b3aaa8aebcd61754030a3f21e821f6e3cbc",
       "bff_commit": "974ba2921",
-      "use": "PortfolioBook.test.tsx embeds the three items verbatim; e2e/20 embeds the page-relevant fields verbatim; management-pm12.test.ts uses rt-ad81501b:2330.TWSE"
+      "use": "PortfolioBook.test.tsx embeds the three items verbatim; e2e/19 embeds the page-relevant fields verbatim; management-pm12.test.ts uses rt-ad81501b:2330.TWSE"
     },
     "telemetry_summaries": {
       "source": "claude-evidence/portfolio-mark-label-20261201/hosted_telemetry_summaries_20261201T0535Z.json",
@@ -47,14 +46,13 @@
     },
     "5_filter_unchanged": "FILTERS / FILTER_TO_MODEL untouched; stale_telemetry query key still round-trips to the BFF (existing management-pm12 path test and e2e/20 filter test pass unchanged).",
     "6_i18n": "New keys inside mgmt.portfolio in both locales: lastKnownMarkPriceFmt, markReasonCloseNotIn, markReasonNoUsableQuote, markReasonQuoteRejected, markReasonLedgerIncomplete, markReasonOtherFmt. i18nParity.test.ts passes. Rebased on origin/dev after FE-PERSONA-POOL-REFUSED-VERSIONS-20261201 merged its locale keys; no conflict.",
-    "7_recorded_row_tests": "PortfolioBook.test.tsx 'renders the three recorded hosted rows ...': ok badge with success tone, no Stale telemetry / Telemetry 過期, '報價過期（最後報價 2026-11-30）', last quote NT$227.50 / NT$2280 / NT$96.90, reason sentence, no raw code, in en-US and zh-TW. 'still shows Telemetry 過期 for a recorded row whose telemetry is really stale with a STALE_TELEMETRY issue' covers the telemetry case. e2e/20 adds the same rows in a real browser with the hosted probe's UI checks (telemetry label, String(last_known_mark_price) in innerText, /最後報價/, no raw code).",
+    "7_recorded_row_tests": "PortfolioBook.test.tsx 'renders the three recorded hosted rows ...': ok badge with success tone, no Stale telemetry / Telemetry 過期, '報價過期（最後報價 2026-11-30）', last quote NT$227.50 / NT$2280 / NT$96.90, reason sentence, no raw code, in en-US and zh-TW. 'still shows Telemetry 過期 for a recorded row whose telemetry is really stale with a STALE_TELEMETRY issue' covers the telemetry case. e2e/19 adds the same rows in a real browser with the hosted probe's UI checks (telemetry label, String(last_known_mark_price) in innerText, /最後報價/, no raw code).",
     "8_runtime_budget": "Presentation only: no new request, job, poller, or writer. The page still issues the same single GET /bff/management/portfolio-book/holdings via useV5Live; the adapter reads two more optional fields.",
     "9_hosted_acceptance": "Not run by the owner (no VM/SSH; hosted verification belongs to the coordinator after a release containing this task and BFF-PM12-HOLDING-MARK-STATE-20261201). Baseline before fix: claude-evidence/portfolio-mark-label-20261201/baseline-before-fix/report.json verdict fail. Until the probe passes, the chain is reported as merged or deployed only.",
     "10_changed_assertions": {
       "PortfolioBook.test.tsx real 2026-11-05 rows, row 0 (telemetry_stale true, mark stale, source_status ok)": "Old assertions encoded the override: badge 'stale', no success tone, no 'ok'. They now assert the BFF value 'ok' with success tone — required by acceptance 2. 'Stale telemetry' still asserted because telemetry_stale is true; 'No reported source issue' still asserted absent.",
       "same test, row 0 cells 3/4": "Dated wording 'Price stale (last mark 2026-10-29)' (and zh '報價過期（最後報價 2026-10-29）') moved from Market value (cell 4) to the mark price cell (cell 3), required by acceptance 3; cell 4 now asserts the undated 'Price stale'/'報價過期' and not the date, and still not '—'. Nothing was weakened: every prior text is still asserted, in its new cell.",
       "same test, row 3 (telemetry_stale true, mark available)": "Badge assertion changed from 'stale' to the BFF 'ok' (acceptance 2); Stale telemetry line still asserted.",
-      "src/test/public-build-auth-contract.test.ts 'skips fixture-only portfolio specs before navigation for an external frontend'": "Expected skip count changed from /2 skipped/ to /3 skipped/ because this task adds a second fixture-only test to e2e/20-portfolio-book-monitor.spec.ts, which is gated by the same targetsExternalE2eEnvironment() skip. This is not weaker: every test in both spec files must still skip before navigation, with exit 0 and no fe.example.test network access. PR #1154 Component merge gate failed on the old count ('3 skipped' received). Verified locally with the exact spawned command: 'Running 3 tests ... 3 skipped', exit 0.",
       "deleted_tests": "none"
     }
   },
@@ -62,6 +60,7 @@
     "typecheck": "npm run typecheck (tsc -p tsconfig.app.json --noEmit): exit 0",
     "vitest": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/pages/oversight/: 17 files, 357 tests passed; plus management-pm12, i18nParity, pm12, PerformanceCenterPage, src/i18n, agora i18n guard: passed (22 files, 419 tests in the combined run; the only failure in that run was PersonaFleetPage exceeding the 5s default timeout at 5.4s, which passes under the project's 15s npm test timeout and is untouched by this task)",
     "eslint": "npx eslint on the changed source, test and e2e files: exit 0",
-    "playwright": "npx playwright test e2e/20-portfolio-book-monitor.spec.ts --project=chromium: 2 passed; e2e/19-management-persona-100-flows.spec.ts -g portfolio: 1 passed (local preview build)"
+    "playwright": "npx playwright test e2e/19-management-persona-100-flows.spec.ts -g 'portfolio|quote state' --project=chromium: 2 passed (existing portfolio test + new recorded hosted rows test); e2e/20 unchanged from dev (local preview build)",
+    "e2e_placement": "The recorded-hosted-rows browser test lives in e2e/19, not e2e/20: src/test/public-build-auth-contract.test.ts (outside this task's artifacts) pins exactly '2 skipped' for e2e/20 + e2e/22 under an external frontend, and a second e2e/20 test failed PR #1154 Component merge gate. e2e/20 and the contract test are byte-identical to dev; the moved test keeps the same targetsExternalE2eEnvironment() skip and assertions. Contract test passes locally (NODE_ENV=test)."
   }
 }

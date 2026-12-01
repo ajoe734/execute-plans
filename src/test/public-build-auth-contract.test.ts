@@ -629,7 +629,7 @@ describe("public frontend build auth boundary", () => {
       expect(result.status).toBe(0);
       expect(output).toMatch(/20-portfolio-book-monitor/);
       expect(output).toMatch(/22-persona-trade-journal/);
-      expect(output).toMatch(/3 skipped/);
+      expect(output).toMatch(/2 skipped/);
       expect(output).not.toMatch(
         /ERR_NAME_NOT_RESOLVED|ENOTFOUND|fe\.example\.test\/management/,
       );
