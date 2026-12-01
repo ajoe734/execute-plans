@@ -193,7 +193,9 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       const bff = await installRecordedBff(page);
       for (const target of PAGES) {
         await openPage(page, target.path, target.ready);
-        expectShellContained(await shellMetrics(page), `${target.name}@${size.width}x${size.height}`);
+        const metrics = await shellMetrics(page);
+        test.info().annotations.push({ type: `shell-${target.name}`, description: JSON.stringify(metrics) });
+        expectShellContained(metrics, `${target.name}@${size.width}x${size.height}`);
       }
       // Paths the recorded capture never saw are answered 404 (logged for evidence).
       test.info().annotations.push({ type: "unmatched-bff", description: [...new Set(bff.unmatched)].join(", ") || "none" });
@@ -211,7 +213,9 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
         const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
         const main = q("trading-desk-main");
         const conversation = q("workshop-conversation");
-        const railScroll = q("completeness-rail-scroll");
+        // Older builds have no test id on the rail scroller; use its first child.
+        const railScroll = document.querySelector<HTMLElement>('[data-testid="completeness-rail-scroll"]')
+          ?? document.querySelector<HTMLElement>('[data-testid="completeness-rail"] > div')!;
         const scrollers = [document.scrollingElement!, main, conversation, railScroll];
         return {
           main: { scrollHeight: main.scrollHeight, clientHeight: main.clientHeight, bottom: main.getBoundingClientRect().bottom },
@@ -227,6 +231,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
           viewport: { width: window.innerWidth, height: window.innerHeight },
         };
       });
+      test.info().annotations.push({ type: "session-layout", description: JSON.stringify(layout) });
       expect(layout.main.scrollHeight, "trading-desk-main must not scroll the session").toBeLessThanOrEqual(layout.main.clientHeight + 1);
       expect(layout.conversation.overflowY).toBe("auto");
       expect(layout.conversation.height, "conversation height").toBeGreaterThanOrEqual(size.minConversation);
@@ -258,7 +263,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       const composerBefore = await boxOf(page, "servant-composer");
       const scrolled = await page.evaluate(() => {
         const conversation = document.querySelector<HTMLElement>('[data-testid="workshop-conversation"]')!;
-        const rail = document.querySelector<HTMLElement>('[data-testid="completeness-rail-scroll"]')!;
+        const rail = (document.querySelector<HTMLElement>('[data-testid="completeness-rail-scroll"]')
+          ?? document.querySelector<HTMLElement>('[data-testid="completeness-rail"] > div'))!;
         const main = document.querySelector<HTMLElement>('[data-testid="trading-desk-main"]')!;
         conversation.scrollTop = conversation.scrollHeight;
         rail.scrollTop = rail.scrollHeight;

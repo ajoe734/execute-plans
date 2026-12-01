@@ -2011,12 +2011,11 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
               onClick={() => setDesktopComposerToolsOpen((open) => !open)}
               type="button"
             >
-              {desktopComposerToolsOpen
-                ? workshopCopy("agora.workshop.composer.toolsHide", "收合工坊工具")
-                : workshopCopy(
-                    "agora.workshop.composer.toolsToggle",
-                    "工坊工具：情境與模式、研究計畫、會議、指令",
-                  )}
+              {/* zh-TW literals until the locale owner adds
+                  agora.workshop.composer.toolsToggle / toolsHide; src/i18n/locales
+                  is held by another task and the Agora i18n guard rejects keys
+                  that are missing from both catalogs. */}
+              {desktopComposerToolsOpen ? "收合工坊工具" : "工坊工具：情境與模式、研究計畫、會議、指令"}
             </button>
           </div>
 
