@@ -1,11 +1,13 @@
 /**
- * Persona -> Workshop handoff and resumable composer UX.
+ * Persona Workshop entry and resumable composer UX.
  *
- * Regression coverage for the gap PR #665 fixed: the Persona entry route
- * must reuse its initial resolver receipt instead of a redundant rebind when
- * eligibility leaves the participant set unchanged, and the Workshop
- * composer must not be blocked indefinitely by a failing/loading daily
- * interaction history readback.
+ * FE-PERSONA-DETAIL-ACTIONS-TRIM-20261201: the Persona detail page no longer
+ * opens Agora Workshop sessions (Agora serves human traders only; operator
+ * decision 2026-11-26). The Workshop is started from Agora, so this spec
+ * opens the Workshop entry URL directly and also proves the Persona page
+ * offers no Workshop entry and writes no context binding. The composer must
+ * still not be blocked indefinitely by a failing/loading daily interaction
+ * history readback.
  */
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 import { execSync } from "node:child_process";
@@ -306,13 +308,21 @@ test("isolated server identity matches execute-plans HEAD in live/mock-write mod
   await assertServerIdentity(page);
 });
 
-test("Talk with Persona hands off to the canonical Workshop with a resumed mode and participant", async ({ page }) => {
+test("Persona detail offers no Workshop entry and the Workshop starts from Agora with a resumed mode and participant", async ({ page }) => {
   await assertServerIdentity(page);
   const state = await installFixture(page);
 
+  // The Persona page must not start a Workshop: no Talk/Challenge/Compare/
+  // Propose/Reflect entry and no durable context binding written by it.
   await page.goto(`/management/personas/${PERSONA_ID}`);
-  await page.getByRole("button", { name: `Talk with ${PERSONA_NAME}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: PERSONA_NAME })).toBeAttached({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^(Talk with|Challenge|Compare|Ask .* for a candidate measure|Reflect with) / })).toHaveCount(0);
+  expect(mutationRequests(state, "/bff/agora/interactions/context:resolve")).toHaveLength(0);
 
+  // Start from Agora: the Workshop entry URL carries mode and participant.
+  await page.goto(
+    `/agora/strategy-workshop/${WORKSHOP_ID}?mode=ask&participants=${PERSONA_ID}&picker=named`,
+  );
   await expect(page).toHaveURL(new RegExp(`/agora/strategy-workshop/${WORKSHOP_ID}\\?`));
   const url = new URL(page.url());
   expect(url.searchParams.get("mode")).toBe("ask");
@@ -321,13 +331,10 @@ test("Talk with Persona hands off to the canonical Workshop with a resumed mode 
   await expect(page.getByTestId("strategy-workshop-page-session")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("mode-selector")).toContainText("Ask");
 
-  // The Persona entry point reuses its initial resolver receipt because
-  // eligibility left the single-Persona selection unchanged -- exactly one
-  // context:resolve call happens before navigation, and the Workshop page
-  // performs its own independent resolution after landing.
+  // The Workshop page performs its own single context resolution after landing.
   await expect
     .poll(() => mutationRequests(state, "/bff/agora/interactions/context:resolve").length)
-    .toBe(2);
+    .toBe(1);
 
   // A failing daily-interaction history readback must not leave the
   // composer stuck disabled -- it becomes submittable once context and
