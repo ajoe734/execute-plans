@@ -1,0 +1,176 @@
+{
+  "task_id": "FE-PORTFOLIO-EXPRESSION-LABEL-20261201",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "63614914665939b6c9de244c891be1bd2d63c7f7",
+  "recorded_at": "2026-12-01T10:17:53Z",
+  "status": "implementation verified; ready for independent review; no merge, deploy or hosted acceptance claim",
+  "artifact_contract_resolution": {
+    "resolved_by": "Human/Ops",
+    "contract_updated_at": "2026-12-01T10:13:13Z",
+    "artifact_added": "execute-plans:src/lib/v5/management/__tests__/i18nParity.test.ts",
+    "previous_hold": "The parity test pinned Reason code / 決策原因 but was absent from the artifact contract. Implementation and evidence were anchored at efa4c624a and 9a8dfd168 in draft PR #1157.",
+    "resumed_scope": "Only the two existing parity label expectations at lines 114-115 were updated to Order expression / 下單方式; all key parity checks and other assertions remain intact. Original focused validation was rerun and this existing evidence manifest updated for the same PR and reviewer."
+  },
+  "presentation": {
+    "header": {
+      "zh-TW": "下單方式",
+      "en-US": "Order expression"
+    },
+    "mapping": {
+      "long_cash": [
+        "現股做多",
+        "Cash shares bought long"
+      ],
+      "long_lever": [
+        "個股期貨做多（槓桿）",
+        "Stock future bought long (leveraged)"
+      ],
+      "short_via_future": [
+        "個股期貨放空",
+        "Stock future sold short"
+      ],
+      "close_leg": [
+        "平倉",
+        "Close position"
+      ]
+    },
+    "unknown": "Other order expression / 其他下單方式 followed by the trimmed code",
+    "empty": "—",
+    "helper": "src/management/lib/expressionReason.ts:formatExpressionReason"
+  },
+  "runtime_budget": {
+    "layer": "presentation only",
+    "new_requests": 0,
+    "new_jobs": 0,
+    "new_writers": 0,
+    "bff_field": "reason_code unchanged",
+    "holdings_request": "unchanged",
+    "valuation": "unchanged; no prior-close provisional market value or unrealized PnL"
+  },
+  "fixture_provenance": {
+    "fixture": "HOSTED_HOLDINGS_20261201_ITEMS in PortfolioBook.test.tsx, already embedded verbatim by prerequisite task",
+    "source": "claude-evidence/portfolio-mark-label-20261201/hosted_bff_holdings_20261201T0650Z.json",
+    "bff_commit": "974ba2921",
+    "rows": [
+      "rt-3252fa75:2317.TWSE",
+      "rt-ad81501b:2330.TWSE",
+      "rt-3b65a843:0050.TWSE"
+    ],
+    "new_test": "translates all three recorded hosted Paper holdings in %s",
+    "assertions": "In both locales all three real rows show the localized long_cash expression in cell 10 and no long_cash text anywhere in the row. Fixture payload is unchanged."
+  },
+  "changed_existing_assertions": [
+    {
+      "file": "src/management/pages/oversight/PortfolioBook.test.tsx",
+      "baseline_line": 351,
+      "before": "Reason code in exact English header array",
+      "after": "Order expression",
+      "reason": "Column describes expression policy, not persona rationale."
+    },
+    {
+      "file": "src/management/pages/oversight/PortfolioBook.test.tsx",
+      "baseline_line": 452,
+      "before": "決策原因 columnheader",
+      "after": "下單方式 columnheader",
+      "reason": "Chinese column follows the same corrected semantics."
+    },
+    {
+      "file": "src/management/pages/oversight/PortfolioBook.test.tsx",
+      "baseline_line": 1094,
+      "before": "short_via_future in futures cell 10",
+      "after": "Stock future sold short",
+      "reason": "Known English expression must render in words."
+    },
+    {
+      "file": "src/management/pages/oversight/PortfolioBook.test.tsx",
+      "baseline_line": 1105,
+      "before": "long_cash in cash cell 10",
+      "after": "Cash shares bought long",
+      "reason": "Known English expression must render in words."
+    },
+    {
+      "file": "src/management/pages/oversight/PortfolioBook.test.tsx",
+      "baseline_line": 1141,
+      "before": "short_via_future in Chinese futures cell 10",
+      "after": "個股期貨放空",
+      "reason": "Known Chinese expression must render in words."
+    },
+    {
+      "file": "e2e/20-portfolio-book-monitor.spec.ts",
+      "baseline_line": 607,
+      "before": "short_via_future in both locales",
+      "after": "個股期貨放空 / Stock future sold short, plus negative raw-code assertion",
+      "reason": "Browser expectation follows corrected presentation in both locales."
+    },
+    {
+      "file": "src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "baseline_line": 114,
+      "before": "en.mgmt.portfolio.reasonCode equals Reason code",
+      "after": "en.mgmt.portfolio.reasonCode equals Order expression",
+      "reason": "Pins the approved English order-expression label already present in the locale; assertion stays an exact equality check."
+    },
+    {
+      "file": "src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "baseline_line": 115,
+      "before": "zh.mgmt.portfolio.reasonCode equals 決策原因",
+      "after": "zh.mgmt.portfolio.reasonCode equals 下單方式",
+      "reason": "Pins the approved Chinese order-expression label already present in the locale; assertion stays an exact equality check."
+    }
+  ],
+  "additional_assertions": "Added bilingual columnheader checks and Chinese cash expression check to the existing instrument test. Helper tests cover all four codes, whitespace, null/undefined/empty and unknown codes including constructor/__proto__. No test deleted or weakened.",
+  "validation": [
+    {
+      "command": "timeout 120 env NODE_ENV=test npm run test -- src/management/lib/expressionReason.test.ts src/management/pages/oversight/PortfolioBook.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 0,
+      "result": "50 passed (50), 3 files passed; PortfolioBook 31/31, helper 2/2, parity 17/17. Includes both locales, all three recorded hosted rows, mgmt key symmetry and global dictionary symmetry. Duration 12.16s."
+    },
+    {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0,
+      "result": "passed"
+    },
+    {
+      "command": "timeout 240 npx playwright test e2e/20-portfolio-book-monitor.spec.ts --project=chromium --reporter=list",
+      "exit_code": 0,
+      "result": "1 passed (49.0s), including both expression locales; local loopback route-mocked browser, not hosted acceptance; build-e2e-server completed"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0,
+      "result": "passed"
+    }
+  ],
+  "validation_history": [
+    {
+      "source_head": "9a8dfd1682525fd70b301d4a21de4f315d623115",
+      "command": "timeout 120 env NODE_ENV=test npm run test -- src/management/lib/expressionReason.test.ts src/management/pages/oversight/PortfolioBook.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 1,
+      "result": "Before the artifact-contract repair: 49 passed, 1 failed (only the obsolete parity label assertion). Superseded by the successful focused rerun above."
+    }
+  ],
+  "environment_notes": [
+    "Initial npm ci omitted dev dependencies because NODE_ENV=production / npm omit=dev. npm ci --include=dev --no-audit --no-fund completed with exit 0. Missing-tool attempts were not passes.",
+    "Initial default-environment Vitest run used production React and failed. Corrected NODE_ENV=test final run above is authoritative; no environment or configuration files changed.",
+    "Resumed worker initially lacked dev dependencies: Vitest and typecheck exited 127 (tools missing), Playwright exited 1 (missing @playwright/test). These were not passes. timeout 180 npm ci --include=dev --no-audit --no-fund completed with exit 0 (947 packages); all three original validation commands were then rerun successfully. Lockfile unchanged."
+  ],
+  "delivery": {
+    "pr": "https://github.com/ajoe734/execute-plans/pull/1157",
+    "independent_review": "ready for exact-head handoff to Claude after this manifest is committed and pushed; not yet approved",
+    "hosted_acceptance": "pending coordinator read-only probe after release containing this task",
+    "vm_or_ssh_access": "none",
+    "operator_keys_read": false
+  },
+  "verified_source_sha256": {
+    "src/management/pages/oversight/PortfolioBook.tsx": "7cc92d76487c1307784885d75f3077e86ef707bd5754c05060bfe59880e59a88",
+    "src/management/pages/oversight/PortfolioBook.test.tsx": "1d79498ee7f913718244208793f539ea5470c9e02cd7290b47e7b70cc521085a",
+    "src/management/lib/expressionReason.ts": "511fbe339e69f1252f359426078a437c56124b723418c93baa9e0493c4f813ec",
+    "src/management/lib/expressionReason.test.ts": "1274a14759cfecb347135cac368fcf787398a06af3c1951ce4b371c38453f494",
+    "src/i18n/locales/zh-TW.ts": "09f1954c26030e5236f9faa108e62024513d95d6b007ae2c41cfb8131d0a1079",
+    "src/i18n/locales/en-US.ts": "68f2214f367bbdeefe30d57e54722206c86f043173c8434dc86e37bd1648a733",
+    "e2e/20-portfolio-book-monitor.spec.ts": "be9aac33fa171b810a2fd6af399761b35800598f7a21b79ab5daacfaed6eb837",
+    "src/lib/v5/management/__tests__/i18nParity.test.ts": "aad89691de505acaa780198762c5f1d62cbf144cf46a36639a0fcc59375ff47b"
+  }
+}
