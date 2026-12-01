@@ -501,11 +501,9 @@ async function runIsolatedBrowserDiagnostic(
       route: `/management/rankings?tab=quarterly&persona=${encodeURIComponent(input.personaId)}&quarter=${encodeURIComponent(QUARTER)}`,
       routeName: "quarterly-ranking",
     },
-    {
-      expectedBffPaths: ["/bff/management/human-inbox"],
-      route: `/management/governance-decisions?tab=recommendations&persona=${encodeURIComponent(input.personaId)}`,
-      routeName: "recommendations",
-    },
+    // FE-GOV-DECISIONS-DROP-RECS-20261201: the governance recommendations tab
+    // was removed; the quarterly-ranking route above is where each persona's
+    // recommendation and proposal status are read.
     {
       expectedBffPaths: [
         "/bff/management/persona-fleet",

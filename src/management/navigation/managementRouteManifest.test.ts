@@ -3,6 +3,7 @@ import {
   CANONICAL_CENTERS,
   LEGACY_REDIRECTS,
   MANAGEMENT_SIDEBAR_GROUPS,
+  RETIRED_CENTER_TABS,
   canonicalCenterUrl,
   isCanonicalCenterPath,
   resolveLegacyRedirect,
@@ -184,6 +185,52 @@ describe("MGMT-PERF-IA-001 canonical route manifest", () => {
       pathname: "/management/rankings",
       search: "?tab=quarterly",
     });
+  });
+
+  it("gives governance-decisions exactly the capital and policy tabs with capital as default (FE-GOV-DECISIONS-DROP-RECS-20261201)", () => {
+    const center = CANONICAL_CENTERS["governance-decisions"];
+    expect(center.tabs.map((t) => t.id)).toEqual(["capital", "policy"]);
+    expect(center.defaultTab).toBe("capital");
+    expect(canonicalCenterUrl("governance-decisions")).toBe("/management/governance-decisions?tab=capital");
+  });
+
+  it("routes the retired governance recommendations tab to the rankings quarterly tab and keeps the persona filter", () => {
+    expect(resolveLegacyRedirect(
+      "/management/governance-decisions",
+      "?tab=recommendations&persona=persona-6507750312870d03a241&unknown_debug=1",
+    )).toEqual({
+      pathname: "/management/rankings",
+      search: "?tab=quarterly&persona=persona-6507750312870d03a241",
+    });
+    expect(resolveLegacyRedirect("/management/governance-decisions", "?tab=recommendations")).toEqual({
+      pathname: "/management/rankings",
+      search: "?tab=quarterly",
+    });
+  });
+
+  it("routes a retired governance recommendations item link to that approval's Human Inbox detail", () => {
+    expect(resolveLegacyRedirect(
+      "/management/governance-decisions",
+      "?tab=recommendations&item=dec-q4-persona-6507750312870d03a241&persona=persona-6507750312870d03a241",
+    )).toEqual({
+      pathname: "/management/human-inbox/approval%3Adec-q4-persona-6507750312870d03a241",
+      search: "",
+    });
+  });
+
+  it("leaves live governance tabs alone and never loops from a retired-tab destination", () => {
+    expect(resolveLegacyRedirect("/management/governance-decisions", "")).toBeNull();
+    expect(resolveLegacyRedirect("/management/governance-decisions", "?tab=capital")).toBeNull();
+    expect(resolveLegacyRedirect("/management/governance-decisions", "?tab=policy")).toBeNull();
+    for (const rule of RETIRED_CENTER_TABS) {
+      expect(CANONICAL_CENTERS[rule.center].tabs.some((t) => t.id === rule.tab), rule.id).toBe(false);
+      expect(rule.owner).toBe("management-frontend");
+      expect(rule.reviewAfter).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      for (const search of [`?tab=${rule.tab}`, `?tab=${rule.tab}&item=x`, `?tab=${rule.tab}&persona=p`]) {
+        const first = resolveLegacyRedirect(CANONICAL_CENTERS[rule.center].path, search)!;
+        expect(resolveLegacyRedirect(first.pathname, first.search)).toBeNull();
+      }
+    }
   });
 
   it("returns null for unrelated paths", () => {
