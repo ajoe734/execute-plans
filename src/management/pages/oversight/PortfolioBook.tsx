@@ -111,6 +111,61 @@ const fmtMarkDate = (value?: string | null): string | null => {
   return trimmed;
 };
 
+// Last known quote shown next to an out-of-date mark. Rendered without digit
+// grouping so it reads as the quoted close (e.g. NT$2280) and is never
+// mistaken for a valuation; no market value or PnL is derived from it.
+const fmtLastKnownQuote = (n?: number | null, currency?: string | null): string | null => {
+  if (n === undefined || n === null || !Number.isFinite(n)) return null;
+  const amount = Object.is(n, -0) ? 0 : n;
+  const digits = fractionDigits(amount);
+  const plain = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false,
+  }).format(amount);
+  const code = currency?.trim().toUpperCase();
+  if (!code) return plain;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      useGrouping: false,
+    }).format(amount);
+  } catch {
+    return `${code} ${plain}`;
+  }
+};
+
+// Valuation failure codes the runtime producer can write
+// (performance_telemetry.value_portfolio; runtime_summary falls back to the
+// status when no code is present). Each known code maps to a plain sentence;
+// only unknown codes are shown raw, after a generic sentence.
+type MarkReasonKey =
+  | "markReasonCloseNotIn"
+  | "markReasonNoUsableQuote"
+  | "markReasonQuoteRejected"
+  | "markReasonLedgerIncomplete";
+const MARK_REASON_KEY: Record<string, MarkReasonKey> = {
+  missing_market_marks: "markReasonCloseNotIn",
+  stale_or_future_market_marks: "markReasonCloseNotIn",
+  marks_unavailable: "markReasonNoUsableQuote",
+  invalid_market_mark: "markReasonQuoteRejected",
+  open_book_missing_fill_as_of: "markReasonLedgerIncomplete",
+  invalid_cash_ledger: "markReasonLedgerIncomplete",
+  futures_position_missing_entry_price: "markReasonLedgerIncomplete",
+  flat_book_missing_fill_as_of: "markReasonLedgerIncomplete",
+  invalid_drawdown_series: "markReasonLedgerIncomplete",
+  invalid_ledger: "markReasonLedgerIncomplete",
+};
+const MARK_REASON_DEFAULT: Record<MarkReasonKey, string> = {
+  markReasonCloseNotIn: "The latest official close is not in yet; valuation resumes when it arrives.",
+  markReasonNoUsableQuote: "No usable quote is available yet; valuation resumes when a new quote arrives.",
+  markReasonQuoteRejected: "The quote data was rejected, so the position cannot be valued for now.",
+  markReasonLedgerIncomplete: "The ledger is incomplete, so this position cannot be valued.",
+};
+
 const CONFIDENCE_TONE: Record<string, string> = {
   ok: "bg-status-success/15 text-status-success border-status-success/30",
   healthy: "bg-status-success/15 text-status-success border-status-success/30",
@@ -392,8 +447,24 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                       row.multiplier,
                     );
                     const lastMarkDate = fmtMarkDate(row.lastMarkAt);
-                    const isStaleRow = row.markStatus === "stale" || row.telemetryStale;
-                    const effectiveSourceStatus = isStaleRow && row.sourceStatus === "ok" ? "stale" : row.sourceStatus;
+                    // Telemetry freshness and quote freshness are separate facts:
+                    // the badge shows the BFF source_status as sent, and the
+                    // "Stale telemetry" line follows telemetry_stale only.
+                    const telemetryStale = row.telemetryStale === true;
+                    const isMarkOutOfDate = row.markStatus === "stale" || row.markStatus === "unavailable";
+                    const lastKnownQuote = isMarkOutOfDate
+                      ? fmtLastKnownQuote(row.lastKnownMarkPrice, row.currency)
+                      : null;
+                    const markReasonCode = isMarkOutOfDate ? row.markUnavailableReason?.trim() || null : null;
+                    const markReasonKey = markReasonCode ? MARK_REASON_KEY[markReasonCode] : undefined;
+                    const markReasonText = markReasonKey
+                      ? t(`mgmt.portfolio.${markReasonKey}`, { defaultValue: MARK_REASON_DEFAULT[markReasonKey] })
+                      : markReasonCode
+                        ? t("mgmt.portfolio.markReasonOtherFmt", {
+                            code: markReasonCode,
+                            defaultValue: `Valuation is unavailable for now (reason code: ${markReasonCode})`,
+                          })
+                        : null;
                     const noAverageCostLabel = t("mgmt.portfolio.noAverageCost", { defaultValue: "Source reports no average cost" });
                     const markUnavailableLabel = t("mgmt.portfolio.markUnavailable", { defaultValue: "No price available" });
                     const missingUnrealizedLabel = !hasAveragePrice
@@ -450,19 +521,40 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                                 </div>
                               ) : null}
                             </>
+                          ) : isMarkOutOfDate && (lastMarkDate || markReasonText) ? (
+                            <div className="font-sans text-xs" data-testid="portfolio-mark-out-of-date">
+                              {lastMarkDate ? (
+                                <div className="text-status-warning">
+                                  {t("mgmt.portfolio.markStaleWithDateFmt", {
+                                    date: lastMarkDate,
+                                    defaultValue: `Price stale (last mark ${lastMarkDate})`,
+                                  })}
+                                </div>
+                              ) : null}
+                              {lastMarkDate && lastKnownQuote ? (
+                                <div className="mt-0.5 font-mono text-foreground">
+                                  {t("mgmt.portfolio.lastKnownMarkPriceFmt", {
+                                    price: lastKnownQuote,
+                                    defaultValue: `Last quote ${lastKnownQuote}`,
+                                  })}
+                                </div>
+                              ) : null}
+                              {markReasonText ? (
+                                <div className="mt-0.5 max-w-[16rem] whitespace-normal text-muted-foreground">
+                                  {markReasonText}
+                                </div>
+                              ) : null}
+                            </div>
                           ) : (
                             "—"
                           )}
                         </td>
                         <td className="px-3 py-3 font-mono whitespace-nowrap">
+                          {/* No value is derived from the last known quote; the dated
+                              out-of-date wording lives in the mark price cell. */}
                           {row.markStatus === "stale" ? (
                             <span className="font-sans text-xs text-status-warning">
-                              {lastMarkDate
-                                ? t("mgmt.portfolio.markStaleWithDateFmt", {
-                                    date: lastMarkDate,
-                                    defaultValue: `Price stale (last mark ${lastMarkDate})`,
-                                  })
-                                : t("mgmt.portfolio.markStale", { defaultValue: "Price stale" })}
+                              {t("mgmt.portfolio.markStale", { defaultValue: "Price stale" })}
                             </span>
                           ) : row.markStatus === "unavailable" ? (
                             <span className="font-sans text-xs text-muted-foreground">
@@ -540,8 +632,8 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                           <div>{row.brokerId || "Unknown broker"}</div>
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
-                          <Badge variant="outline" className={tone(effectiveSourceStatus)}>{effectiveSourceStatus}</Badge>
-                          {isStaleRow ? (
+                          <Badge variant="outline" className={tone(row.sourceStatus)}>{row.sourceStatus}</Badge>
+                          {telemetryStale ? (
                             <div className="mt-1 text-xs text-status-warning">
                               {t("mgmt.portfolio.staleTelemetry", { defaultValue: "Stale telemetry" })}
                             </div>
@@ -550,7 +642,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                             <div className="mt-1 text-xs text-muted-foreground">
                               {row.sourceIssues.map((issue) => issue.code).join(", ")}
                             </div>
-                          ) : !isStaleRow ? (
+                          ) : !telemetryStale ? (
                             <div className="mt-1 text-xs text-muted-foreground">
                               {t("mgmt.portfolio.noReportedSourceIssue", { defaultValue: "No reported source issue" })}
                             </div>
