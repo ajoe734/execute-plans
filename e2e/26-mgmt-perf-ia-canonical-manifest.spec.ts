@@ -119,6 +119,18 @@ test.describe("MGMT-PERF-IA-001 canonical route, menu, and redirect manifest", (
         pathname: "/management/governance-decisions",
         search: "?tab=policy&formula_id=rf-1",
       },
+      // FE-GOV-DECISIONS-DROP-RECS-20261201: the retired recommendations tab
+      // forwards to Rankings Center (persona kept) or the approval's inbox item.
+      {
+        from: "/management/governance-decisions?tab=recommendations&persona=persona-a",
+        pathname: "/management/rankings",
+        search: "?tab=quarterly&persona=persona-a",
+      },
+      {
+        from: "/management/governance-decisions?tab=recommendations&item=dec-1",
+        pathname: "/management/human-inbox/approval%3Adec-1",
+        search: "",
+      },
     ];
 
     for (const item of cases) {
@@ -212,6 +224,10 @@ test.describe("MGMT-PERF-IA-001 canonical route, menu, and redirect manifest", (
         await page.goto(frontendUrl(path), { waitUntil: "domcontentloaded", timeout: 30_000 });
         await expect(page.locator("h1").first()).toBeVisible();
         await expect(page.getByRole("tablist").first()).toBeVisible();
+        if (path.startsWith("/management/governance-decisions")) {
+          // FE-GOV-DECISIONS-DROP-RECS-20261201: capital + policy only.
+          await expect(page.getByRole("tablist").first().getByRole("tab")).toHaveCount(2);
+        }
         await expect(page.getByTestId("management-operations-nav")).toHaveCount(0);
       }
     }

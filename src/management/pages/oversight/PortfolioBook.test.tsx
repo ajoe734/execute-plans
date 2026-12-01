@@ -348,7 +348,7 @@ describe("PortfolioBookPage monitor", () => {
       "Contract month",
       "Multiplier",
       "Margin reserved",
-      "Reason code",
+      "Order expression",
       "Stage / capital scope",
       "Runtime / broker",
       "Source confidence",
@@ -367,8 +367,11 @@ describe("PortfolioBookPage monitor", () => {
     expect(staleCells[1]).toHaveTextContent("Short position");
     expect(staleCells[2]).toHaveTextContent("—");
     expect(within(staleCells[2]).getByLabelText("Source reports no average cost")).toBeInTheDocument();
-    expect(staleCells[3]).toHaveTextContent("—");
-    expect(staleCells[4]).toHaveTextContent("Price stale (last mark 2026-10-29)");
+    // FE-PORTFOLIO-MARK-STATE-LABEL-20261201: the dated out-of-date wording
+    // moved into the mark price cell; market value keeps a non-numeric reason.
+    expect(staleCells[3]).toHaveTextContent("Price stale (last mark 2026-10-29)");
+    expect(staleCells[4]).toHaveTextContent("Price stale");
+    expect(staleCells[4]).not.toHaveTextContent("last mark");
     expect(staleCells[4]).not.toHaveTextContent("—");
     expect(staleCells[5]).toHaveTextContent("—");
     expect(within(staleCells[5]).getByLabelText("Source reports no average cost")).toBeInTheDocument();
@@ -377,11 +380,12 @@ describe("PortfolioBookPage monitor", () => {
     expect(staleCells[8]).toHaveTextContent("—");
     expect(staleCells[9]).toHaveTextContent("—");
     expect(staleCells[10]).toHaveTextContent("—");
-    expect(staleCells[13]).toHaveTextContent("stale");
+    // FE-PORTFOLIO-MARK-STATE-LABEL-20261201: the badge shows the BFF
+    // source_status as sent (ok); the stale quote no longer rewrites it to
+    // "stale". telemetry_stale is true here, so the telemetry line stays.
+    expect(within(staleCells[13]).getByText("ok")).toHaveClass("text-status-success");
     expect(staleCells[13]).toHaveTextContent("Stale telemetry");
     expect(staleCells[13]).not.toHaveTextContent("No reported source issue");
-    expect(staleCells[13].querySelector(".bg-status-success\\/15")).toBeNull();
-    expect(within(staleCells[13]).queryByText("ok")).not.toBeInTheDocument();
 
     // Row 1: real healthy row rt-c98e4223:2317.TWSE
     const healthyCells = within(rows[1]).getAllByRole("cell");
@@ -418,10 +422,11 @@ describe("PortfolioBookPage monitor", () => {
     expect(telStaleCells[3]).toHaveTextContent("NT$190");
     expect(telStaleCells[3]).toHaveTextContent("As of 2026-11-04");
     expect(telStaleCells[4]).toHaveTextContent("NT$190");
-    expect(telStaleCells[13]).toHaveTextContent("stale");
+    // FE-PORTFOLIO-MARK-STATE-LABEL-20261201: badge keeps BFF source_status ok;
+    // telemetry_stale true still prints the Stale telemetry line.
+    expect(within(telStaleCells[13]).getByText("ok")).toHaveClass("text-status-success");
     expect(telStaleCells[13]).toHaveTextContent("Stale telemetry");
     expect(telStaleCells[13]).not.toHaveTextContent("No reported source issue");
-    expect(within(telStaleCells[13]).queryByText("ok")).not.toBeInTheDocument();
 
     // Verify zh-TW localization of all new user-visible text
     await act(async () => {
@@ -444,14 +449,15 @@ describe("PortfolioBookPage monitor", () => {
     expect(screen.getByRole("columnheader", { name: "契約月" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "乘數" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "保留保證金" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "決策原因" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "下單方式" })).toBeInTheDocument();
     const zhRows = screen.getAllByTestId("portfolio-holding");
     const zhStaleCells = within(zhRows[0]).getAllByRole("cell");
     expect(zhStaleCells[1]).toHaveTextContent("-1");
     expect(zhStaleCells[1]).toHaveTextContent("空頭部位");
     expect(within(zhStaleCells[2]).getByLabelText("來源未提供平均成本")).toBeInTheDocument();
-    expect(zhStaleCells[3]).toHaveTextContent("—");
-    expect(zhStaleCells[4]).toHaveTextContent("報價過期（最後報價 2026-10-29）");
+    expect(zhStaleCells[3]).toHaveTextContent("報價過期（最後報價 2026-10-29）");
+    expect(zhStaleCells[4]).toHaveTextContent("報價過期");
+    expect(zhStaleCells[4]).not.toHaveTextContent("最後報價");
     expect(within(zhStaleCells[5]).getByLabelText("來源未提供平均成本")).toBeInTheDocument();
     expect(zhStaleCells[6]).toHaveTextContent("—");
     expect(zhStaleCells[7]).toHaveTextContent("—");
@@ -1085,7 +1091,8 @@ describe("PortfolioBookPage monitor", () => {
     expect(futCells[7]).toHaveTextContent("202611");
     expect(futCells[8]).toHaveTextContent("100");
     expect(futCells[9]).toHaveTextContent("NT$92,000");
-    expect(futCells[10]).toHaveTextContent("short_via_future");
+    expect(futCells[10]).toHaveTextContent("Stock future sold short");
+    expect(screen.getByRole("columnheader", { name: "Order expression" })).toBeInTheDocument();
 
     // Row 1: cash share row with instrument metadata
     const cashCells = within(rows[1]).getAllByRole("cell");
@@ -1096,7 +1103,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(cashCells[7]).toHaveTextContent("—");
     expect(cashCells[8]).toHaveTextContent("1");
     expect(cashCells[9]).toHaveTextContent("—");
-    expect(cashCells[10]).toHaveTextContent("long_cash");
+    expect(cashCells[10]).toHaveTextContent("Cash shares bought long");
 
     // Row 2: pre-BFF cash share row with absent instrument fields
     const legacyCells = within(rows[2]).getAllByRole("cell");
@@ -1132,11 +1139,13 @@ describe("PortfolioBookPage monitor", () => {
     expect(zhFutCells[7]).toHaveTextContent("202611");
     expect(zhFutCells[8]).toHaveTextContent("100");
     expect(zhFutCells[9]).toHaveTextContent("NT$92,000");
-    expect(zhFutCells[10]).toHaveTextContent("short_via_future");
+    expect(zhFutCells[10]).toHaveTextContent("個股期貨放空");
+    expect(screen.getByRole("columnheader", { name: "下單方式" })).toBeInTheDocument();
 
     const zhCashCells = within(zhRows[1]).getAllByRole("cell");
     expect(zhCashCells[6]).toHaveTextContent("現股");
     expect(zhCashCells[6]).toHaveTextContent("cash_share · eq:2330");
+    expect(zhCashCells[10]).toHaveTextContent("現股做多");
 
     await act(async () => {
       await i18n.changeLanguage("en-US");
@@ -1316,5 +1325,429 @@ describe("PortfolioBookPage monitor", () => {
     await act(async () => {
       await i18n.changeLanguage("en-US");
     });
+  });
+});
+
+// FE-PORTFOLIO-MARK-STATE-LABEL-20261201 — the three Paper rows recorded from
+// hosted dev GET /bff/management/portfolio-book/holdings on 2026-12-01 06:50Z
+// (BFF 974ba2921), verbatim. The 13:30 Asia/Taipei valuation failed with
+// missing_market_marks; the runtime telemetry summaries recorded at 05:35Z
+// carry last_known_mark_price 227.5 / 2280.0 / 96.9 as of 2026-11-30.
+const HOSTED_HOLDINGS_20261201_ITEMS: Array<Record<string, unknown>> = [
+    {
+      "id": "rt-3252fa75:2317.TWSE",
+      "holding_id": "rt-3252fa75:2317.TWSE",
+      "capital_pool_id": "pool-persona-paper-039ad01f8bcd2b4aa466",
+      "broker_id": "shioaji_paper",
+      "broker_account_ref": "shioaji_paper",
+      "runtime_id": "rt-3252fa75",
+      "strategy_id": "strategy-persona-039ad01f8bcd2b4aa466",
+      "persona_id": "persona-6507750312870d03a241",
+      "symbol": "2317.TWSE",
+      "instrument_id": "eq:2317",
+      "instrument_kind": "cash_share",
+      "contract_month": null,
+      "multiplier": 1.0,
+      "margin_reserved": null,
+      "asset_class": "equity",
+      "side": "long",
+      "quantity": 45.0,
+      "average_price": 217.5,
+      "mark_price": null,
+      "market_value": null,
+      "notional": null,
+      "weight_pct": null,
+      "unrealized_pnl": null,
+      "realized_pnl": -13.947188,
+      "total_pnl": 436.05281249999825,
+      "pnl_pct": null,
+      "exposure_pct": null,
+      "currency": "TWD",
+      "deployment_stage": "paper",
+      "source_status": "ok",
+      "source_row_count": 1,
+      "source_issues": [],
+      "telemetry_available": true,
+      "telemetry_stale": true,
+      "risk_state": "paper_exposure",
+      "capital_scope": {
+        "stage": "paper",
+        "scope_kind": "paper_ledger",
+        "scope_id": null
+      },
+      "last_mark_at": "2026-11-30T00:00:00Z",
+      "mark_source_ref": "source-ingest://snapshots/mss-1c7a7e3c08623fbb5d43ff46",
+      "mark_status": "unavailable",
+      "reason_code": "long_cash",
+      "decision_id": "dec-rb-a2cb762c5aeb42ebbcf8f2e6894a1bc4-0279d62d7b1d7abc9ec9dc15",
+      "links": {
+        "runtime": "/bff/runtimes/rt-3252fa75",
+        "capital_pool": "/bff/capital-pools/pool-persona-paper-039ad01f8bcd2b4aa466",
+        "persona_fleet": "/management/persona-fleet?persona_id=persona-6507750312870d03a241",
+        "performance_attribution": "/management/performance-attribution?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75",
+        "human_review": "/management/human-inbox?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75&target_type=portfolio_holding&target_id=rt-3252fa75%3A2317.TWSE"
+      }
+    },
+    {
+      "id": "rt-ad81501b:2330.TWSE",
+      "holding_id": "rt-ad81501b:2330.TWSE",
+      "capital_pool_id": "pool-persona-paper-06d4775a9b6a8f63b311",
+      "broker_id": "shioaji_paper",
+      "broker_account_ref": "shioaji_paper",
+      "runtime_id": "rt-ad81501b",
+      "strategy_id": "strategy-persona-06d4775a9b6a8f63b311",
+      "persona_id": "persona-2448c7053e33ea48da47",
+      "symbol": "2330.TWSE",
+      "instrument_id": "eq:2330",
+      "instrument_kind": "cash_share",
+      "contract_month": null,
+      "multiplier": 1.0,
+      "margin_reserved": null,
+      "asset_class": "equity",
+      "side": "long",
+      "quantity": 6.0,
+      "average_price": 2225.0,
+      "mark_price": null,
+      "market_value": null,
+      "notional": null,
+      "weight_pct": null,
+      "unrealized_pnl": null,
+      "realized_pnl": -205.914625,
+      "total_pnl": 124.08537500000966,
+      "pnl_pct": null,
+      "exposure_pct": null,
+      "currency": "TWD",
+      "deployment_stage": "paper",
+      "source_status": "ok",
+      "source_row_count": 1,
+      "source_issues": [],
+      "telemetry_available": true,
+      "telemetry_stale": true,
+      "risk_state": "paper_exposure",
+      "capital_scope": {
+        "stage": "paper",
+        "scope_kind": "paper_ledger",
+        "scope_id": null
+      },
+      "last_mark_at": "2026-11-30T00:00:00Z",
+      "mark_source_ref": "source-ingest://snapshots/mss-8aed75bb71a6163272c773e5",
+      "mark_status": "unavailable",
+      "reason_code": "long_cash",
+      "decision_id": "dec-rb-eb74118dd3ca4b169496b1c239087512-81dde1272972327a5f9ad0ba",
+      "links": {
+        "runtime": "/bff/runtimes/rt-ad81501b",
+        "capital_pool": "/bff/capital-pools/pool-persona-paper-06d4775a9b6a8f63b311",
+        "persona_fleet": "/management/persona-fleet?persona_id=persona-2448c7053e33ea48da47",
+        "performance_attribution": "/management/performance-attribution?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b",
+        "human_review": "/management/human-inbox?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b&target_type=portfolio_holding&target_id=rt-ad81501b%3A2330.TWSE"
+      }
+    },
+    {
+      "id": "rt-3b65a843:0050.TWSE",
+      "holding_id": "rt-3b65a843:0050.TWSE",
+      "capital_pool_id": "pool-persona-paper-a81b4fd15944698341aa",
+      "broker_id": "shioaji_paper",
+      "broker_account_ref": "shioaji_paper",
+      "runtime_id": "rt-3b65a843",
+      "strategy_id": "strategy-persona-a81b4fd15944698341aa",
+      "persona_id": "persona-ee7112a829d38b9135ac",
+      "symbol": "0050.TWSE",
+      "instrument_id": "eq:0050",
+      "instrument_kind": "cash_share",
+      "contract_month": null,
+      "multiplier": 1.0,
+      "margin_reserved": null,
+      "asset_class": "equity",
+      "side": "long",
+      "quantity": 215.0,
+      "average_price": 92.8,
+      "mark_price": null,
+      "market_value": null,
+      "notional": null,
+      "weight_pct": null,
+      "unrealized_pnl": null,
+      "realized_pnl": -38.420291,
+      "total_pnl": 843.0797087499814,
+      "pnl_pct": null,
+      "exposure_pct": null,
+      "currency": "TWD",
+      "deployment_stage": "paper",
+      "source_status": "ok",
+      "source_row_count": 1,
+      "source_issues": [],
+      "telemetry_available": true,
+      "telemetry_stale": true,
+      "risk_state": "paper_exposure",
+      "capital_scope": {
+        "stage": "paper",
+        "scope_kind": "paper_ledger",
+        "scope_id": null
+      },
+      "last_mark_at": "2026-11-30T00:00:00Z",
+      "mark_source_ref": "source-ingest://snapshots/mss-6c4d752c0f64bbe4560bcae0",
+      "mark_status": "unavailable",
+      "reason_code": "long_cash",
+      "decision_id": "dec-rb-2b0df30559154a93902c209b0318d95c-9d17dba79fd300fa0a35ac89",
+      "links": {
+        "runtime": "/bff/runtimes/rt-3b65a843",
+        "capital_pool": "/bff/capital-pools/pool-persona-paper-a81b4fd15944698341aa",
+        "persona_fleet": "/management/persona-fleet?persona_id=persona-ee7112a829d38b9135ac",
+        "performance_attribution": "/management/performance-attribution?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843",
+        "human_review": "/management/human-inbox?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843&target_type=portfolio_holding&target_id=rt-3b65a843%3A0050.TWSE"
+      }
+    }
+  ];
+const HOSTED_HOLDINGS_20261201_SUMMARY = {
+  holding_count: 3,
+  incident_count: 0,
+  source_coverage: {
+    source_row_count: 3,
+    runtime_count: 4,
+    telemetry_runtime_count: 4,
+    stale_row_count: 3,
+    missing_binding_count: 0,
+    degraded_source_count: 0,
+  },
+};
+// Values the runtime telemetry summaries recorded for each position row.
+const HOSTED_LAST_KNOWN_20261201: Record<string, { price: number; reason: string }> = {
+  "rt-3252fa75:2317.TWSE": { price: 227.5, reason: "missing_market_marks" },
+  "rt-ad81501b:2330.TWSE": { price: 2280.0, reason: "missing_market_marks" },
+  "rt-3b65a843:0050.TWSE": { price: 96.9, reason: "missing_market_marks" },
+};
+// Post BFF-PM12-HOLDING-MARK-STATE-20261201 shape: telemetry_stale reflects
+// telemetry only, and the two new fields carry the quote state.
+const hostedRowsWithMarkState = () =>
+  HOSTED_HOLDINGS_20261201_ITEMS.map((item) => ({
+    ...item,
+    telemetry_stale: false,
+    mark_unavailable_reason: HOSTED_LAST_KNOWN_20261201[item.holding_id as string].reason,
+    last_known_mark_price: HOSTED_LAST_KNOWN_20261201[item.holding_id as string].price,
+  }));
+
+function renderHostedMonitor(rawItems: Array<Record<string, unknown>>) {
+  const monitor = adaptPortfolioHoldingsMonitor({
+    data: { summary: HOSTED_HOLDINGS_20261201_SUMMARY, items: rawItems },
+    meta: { incidents: [], surfaces: { portfolio_book_holdings: { status: "ok" } } },
+  });
+  mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: monitor });
+  return { monitor, view: renderPage() };
+}
+
+const RAW_REASON_CODE =
+  /missing_market_marks|stale_or_future_market_marks|invalid_market_mark|marks_unavailable|invalid_ledger|open_book_missing_fill_as_of|invalid_cash_ledger|futures_position_missing_entry_price|flat_book_missing_fill_as_of|invalid_drawdown_series/;
+
+describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-STATE-LABEL-20261201)", () => {
+  beforeEach(() => {
+    mocks.useV5Live.mockReset();
+  });
+
+  it("renders the three recorded hosted rows with an ok badge, no Telemetry stale line, the last quote, and the reason sentence in en-US and zh-TW", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+    const { monitor, view } = renderHostedMonitor(hostedRowsWithMarkState());
+    expect(monitor.items.map((row) => [row.markUnavailableReason, row.lastKnownMarkPrice])).toEqual([
+      ["missing_market_marks", 227.5],
+      ["missing_market_marks", 2280],
+      ["missing_market_marks", 96.9],
+    ]);
+
+    const expectedQuotes = [
+      ["2317.TWSE", "NT$227.50"],
+      ["2330.TWSE", "NT$2280"],
+      ["0050.TWSE", "NT$96.90"],
+    ] as const;
+    let rows = screen.getAllByTestId("portfolio-holding");
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[0]).toHaveTextContent(expectedQuotes[index][0]);
+      // Mark price cell: out-of-date wording with the last quote date, the last
+      // known quote, and the plain reason sentence.
+      expect(cells[3]).toHaveTextContent("Price stale (last mark 2026-11-30)");
+      expect(cells[3]).toHaveTextContent(`Last quote ${expectedQuotes[index][1]}`);
+      expect(cells[3]).toHaveTextContent(
+        "The latest official close is not in yet; valuation resumes when it arrives.",
+      );
+      // Market value and unrealized PnL stay empty; nothing derived from the last quote.
+      expect(cells[4]).toHaveTextContent("No price available");
+      expect(cells[4]).not.toHaveTextContent("NT$");
+      // Unrealized PnL is empty (labelled), only the BFF realized PnL line remains.
+      expect(within(cells[5]).getByLabelText("No price available")).toHaveTextContent("—");
+      expect(cells[5]).toHaveTextContent("Realized");
+      // Source confidence: BFF source_status ok as sent, no telemetry line.
+      expect(within(cells[13]).getByText("ok")).toHaveClass("text-status-success");
+      expect(within(cells[13]).queryByText("stale")).not.toBeInTheDocument();
+      expect(cells[13]).not.toHaveTextContent("Stale telemetry");
+      expect(cells[13]).toHaveTextContent("No reported source issue");
+      expect(row.textContent).not.toMatch(RAW_REASON_CODE);
+    });
+
+    await act(async () => {
+      await i18n.changeLanguage("zh-TW");
+    });
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/management/portfolio-book"]}>
+          <Routes>
+            <Route path="/management/portfolio-book" element={<PortfolioBookPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    rows = screen.getAllByTestId("portfolio-holding");
+    rows.forEach((row, index) => {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[3]).toHaveTextContent("報價過期（最後報價 2026-11-30）");
+      expect(cells[3]).toHaveTextContent(`最後報價 ${expectedQuotes[index][1]}`);
+      expect(cells[3]).toHaveTextContent("最新一筆官方收盤價還沒進來，收到後會自動恢復估值。");
+      expect(cells[4]).toHaveTextContent("無可用報價");
+      expect(within(cells[13]).getByText("ok")).toBeInTheDocument();
+      expect(cells[13]).not.toHaveTextContent("Telemetry 過期");
+      expect(cells[13]).toHaveTextContent("無回報來源問題");
+      expect(row.textContent).not.toMatch(RAW_REASON_CODE);
+    });
+
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+  });
+
+  it("renders the recorded hosted rows as the current BFF sends them (new fields absent): ok badge kept, telemetry line follows telemetry_stale, no last quote line", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("zh-TW");
+    });
+    const { monitor } = renderHostedMonitor(HOSTED_HOLDINGS_20261201_ITEMS);
+    expect(monitor.items.map((row) => [row.markUnavailableReason, row.lastKnownMarkPrice])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    const rows = screen.getAllByTestId("portfolio-holding");
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[3]).toHaveTextContent("報價過期（最後報價 2026-11-30）");
+      expect(cells[3]).not.toHaveTextContent("NT$");
+      expect(cells[4]).toHaveTextContent("無可用報價");
+      // The recorded BFF still sends telemetry_stale true, so the line follows it,
+      // but the badge is no longer rewritten from ok to stale.
+      expect(within(cells[13]).getByText("ok")).toBeInTheDocument();
+      expect(within(cells[13]).queryByText("stale")).not.toBeInTheDocument();
+      expect(cells[13]).toHaveTextContent("Telemetry 過期");
+    }
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+  });
+
+  it("still shows Telemetry 過期 for a recorded row whose telemetry is really stale with a STALE_TELEMETRY issue", async () => {
+    await act(async () => {
+      await i18n.changeLanguage("zh-TW");
+    });
+    const [first] = hostedRowsWithMarkState();
+    renderHostedMonitor([
+      {
+        ...first,
+        telemetry_stale: true,
+        source_status: "stale",
+        source_issues: [{ code: "STALE_TELEMETRY", message: "Telemetry heartbeat is older than the freshness window" }],
+      },
+    ]);
+    const cells = within(screen.getByTestId("portfolio-holding")).getAllByRole("cell");
+    expect(within(cells[13]).getByText("stale")).toBeInTheDocument();
+    expect(cells[13]).toHaveTextContent("Telemetry 過期");
+    expect(cells[13]).toHaveTextContent("STALE_TELEMETRY");
+    expect(cells[3]).toHaveTextContent("最後報價 NT$227.50");
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+  });
+
+  it.each([
+    ["missing_market_marks", "The latest official close is not in yet; valuation resumes when it arrives.", "最新一筆官方收盤價還沒進來，收到後會自動恢復估值。"],
+    ["stale_or_future_market_marks", "The latest official close is not in yet; valuation resumes when it arrives.", "最新一筆官方收盤價還沒進來，收到後會自動恢復估值。"],
+    ["marks_unavailable", "No usable quote is available yet; valuation resumes when a new quote arrives.", "目前沒有可用來估值的報價，收到新報價後會恢復估值。"],
+    ["invalid_market_mark", "The quote data was rejected, so the position cannot be valued for now.", "報價資料未通過檢查而被拒用，所以暫時無法估值。"],
+    ["open_book_missing_fill_as_of", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["invalid_cash_ledger", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["futures_position_missing_entry_price", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["flat_book_missing_fill_as_of", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["invalid_drawdown_series", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["invalid_ledger", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+  ])("explains valuation code %s in plain en-US and zh-TW without the raw code", async (code, en, zh) => {
+    const [first] = hostedRowsWithMarkState();
+    for (const [locale, sentence] of [["en-US", en], ["zh-TW", zh]] as const) {
+      await act(async () => {
+        await i18n.changeLanguage(locale);
+      });
+      const { view } = renderHostedMonitor([{ ...first, mark_unavailable_reason: code }]);
+      const row = screen.getByTestId("portfolio-holding");
+      expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(sentence);
+      expect(row.textContent).not.toContain(code);
+      view.unmount();
+    }
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+  });
+
+  it("shows a generic sentence followed by the code for an unknown valuation code", async () => {
+    const [first] = hostedRowsWithMarkState();
+    for (const [locale, sentence] of [
+      ["en-US", "Valuation is unavailable for now (reason code: brand_new_failure)"],
+      ["zh-TW", "暫時無法估值（原因代碼：brand_new_failure）"],
+    ] as const) {
+      await act(async () => {
+        await i18n.changeLanguage(locale);
+      });
+      const { view } = renderHostedMonitor([{ ...first, mark_unavailable_reason: "brand_new_failure" }]);
+      expect(within(screen.getByTestId("portfolio-holding")).getAllByRole("cell")[3]).toHaveTextContent(sentence);
+      view.unmount();
+    }
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+  });
+
+  it("ignores the last quote and reason when the mark is available", async () => {
+    const [first] = hostedRowsWithMarkState();
+    renderHostedMonitor([
+      {
+        ...first,
+        mark_status: "available",
+        mark_price: 230,
+        market_value: 10350,
+        unrealized_pnl: 562.5,
+        last_mark_at: "2026-12-01T00:00:00Z",
+      },
+    ]);
+    const cells = within(screen.getByTestId("portfolio-holding")).getAllByRole("cell");
+    expect(cells[3]).toHaveTextContent("NT$230");
+    expect(cells[3]).toHaveTextContent("As of 2026-12-01");
+    expect(cells[3]).not.toHaveTextContent("Last quote");
+    expect(cells[3]).not.toHaveTextContent("official close");
+    expect(cells[4]).toHaveTextContent("NT$10,350");
+  });
+});
+
+describe("PortfolioBookPage order expressions", () => {
+  it.each([
+    ["zh-TW", "下單方式", "現股做多"],
+    ["en-US", "Order expression", "Cash shares bought long"],
+  ])("translates all three recorded hosted Paper holdings in %s", async (locale, heading, expression) => {
+    await act(async () => { await i18n.changeLanguage(locale); });
+    renderHostedMonitor(HOSTED_HOLDINGS_20261201_ITEMS);
+    expect(screen.getByRole("columnheader", { name: heading })).toBeInTheDocument();
+    const rows = screen.getAllByTestId("portfolio-holding");
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const cells = within(row).getAllByRole("cell");
+      expect(cells[0]).toHaveTextContent(["2317.TWSE", "2330.TWSE", "0050.TWSE"][index]);
+      expect(cells[10]).toHaveTextContent(expression);
+      expect(row).not.toHaveTextContent("long_cash");
+    });
+    await act(async () => { await i18n.changeLanguage("en-US"); });
   });
 });

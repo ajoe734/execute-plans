@@ -632,17 +632,10 @@ export default {
   },
   governanceDecisions: {
     title: "治理決策",
-    subtitle: "以不可變的排名證據為基礎的建議、資金配置提案與排名政策。",
+    subtitle: "資金配置提案與排名政策。",
     tabs: {
-      recommendations: "建議",
       capital: "資金配置",
       policy: "政策",
-    },
-    recommendationsPending: {
-      title: "建議整合尚未完成",
-      body: "此分頁的建議 → 審核 → 執行憑證流程將於 MGMT-PERF-IA-005 完成前實作。在此之前請使用下方連結。",
-      openGovernanceQueue: "開啟治理佇列",
-      openLegacyPromotionAllocation: "開啟舊版升級與資金配置頁",
     },
     states: {
       recommendation: "建議",
@@ -655,8 +648,6 @@ export default {
       superseded: "已被取代",
     },
     queue: {
-      recommendationsTitle: "建議佇列",
-      recommendationsSubtitle: "可能改變排名驅動資金或升級狀態的即時 Human Inbox 項目。每筆執行憑證都記錄在對應決策上——此佇列本身不會執行任何動作。",
       capitalTitle: "資金與存取決策",
       capitalSubtitle: "與下方資金池及再平衡提案相關的受治理資金突破、政策違規與回滾決策。",
       viewReceipt: "檢視決策憑證 →",
@@ -665,9 +656,7 @@ export default {
       noDirectMutation: "此佇列本身無法核准、駁回或執行任何動作。所有決策與其憑證都記錄在對應的 Human Inbox 項目上。",
     },
     recommendationsImpact: {
-      title: "建議背後的排名證據",
       subtitle: "每筆建議的決策憑證都連結到其產生時所依據的排名快照。此頁面不會放置完整排名表——滾動與季度排名請至排名中心查看。",
-      openRankingsCenter: "開啟排名中心（滾動排名）",
     },
     capitalScopes: {
       groupLabel: "資金池範圍",
@@ -7297,7 +7286,12 @@ export default {
       contractMonth: "契約月",
       multiplier: "乘數",
       marginReserved: "保留保證金",
-      reasonCode: "決策原因",
+      reasonCode: "下單方式",
+      expressionLongCash: "現股做多",
+      expressionLongLever: "個股期貨做多（槓桿）",
+      expressionShortViaFuture: "個股期貨放空",
+      expressionCloseLeg: "平倉",
+      expressionUnknown: "其他下單方式：{{code}}",
       pnlToday: "今日損益",
       pnl30d: "30 天損益",
       riskBudgetTotal: "總風險預算",
@@ -7337,6 +7331,12 @@ export default {
       noAverageCost: "來源未提供平均成本",
       staleTelemetry: "Telemetry 過期",
       noReportedSourceIssue: "無回報來源問題",
+      lastKnownMarkPriceFmt: "最後報價 {{price}}",
+      markReasonCloseNotIn: "最新一筆官方收盤價還沒進來，收到後會自動恢復估值。",
+      markReasonNoUsableQuote: "目前沒有可用來估值的報價，收到新報價後會恢復估值。",
+      markReasonQuoteRejected: "報價資料未通過檢查而被拒用，所以暫時無法估值。",
+      markReasonLedgerIncomplete: "帳本資料不完整，所以無法為這個部位估值。",
+      markReasonOtherFmt: "暫時無法估值（原因代碼：{{code}}）",
       confidence: {
         formal: "正式歸因",
         partial: "部分資料",

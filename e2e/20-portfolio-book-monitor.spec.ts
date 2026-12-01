@@ -604,7 +604,10 @@ test("renders every degraded incident and persists all six filters through reloa
         await expect(futRow.locator("td").nth(7)).toHaveText("202611");
         await expect(futRow.locator("td").nth(8)).toHaveText("100");
         await expect(futRow.locator("td").nth(9)).toHaveText("NT$92,000");
-        await expect(futRow.locator("td").nth(10)).toHaveText("short_via_future");
+        await expect(futRow.locator("td").nth(10)).toHaveText(
+          locale === "zh-TW" ? "個股期貨放空" : "Stock future sold short",
+        );
+        await expect(futRow).not.toContainText("short_via_future");
       }
 
       console.log("HOLDINGS_1440_EVIDENCE:", JSON.stringify(evidenceByLocale));
