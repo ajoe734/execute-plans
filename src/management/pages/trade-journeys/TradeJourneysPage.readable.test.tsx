@@ -129,7 +129,7 @@ describe("readable trade journey list (zh-TW)", () => {
     expect(noTrade.getByText("策略訊號為持有，本日不下單")).toBeInTheDocument();
     expect(
       within(rowOf(rejectedRow.journey_id)).getByText(
-        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
       ),
     ).toBeInTheDocument();
     expect(within(rowOf(deferredRow.journey_id)).getByText("對帳待確認")).toBeInTheDocument();
@@ -201,7 +201,7 @@ describe("readable trade journey list (zh-TW)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461 · 證據不足（缺少：可用金額）",
+        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034 · 證據不足（缺少：可用金額）",
       ),
     ).toBeInTheDocument();
     expect(
@@ -281,7 +281,7 @@ describe("readable trade journey detail (zh-TW)", () => {
     const panel = await screen.findByRole("region", { name: "這筆旅程的情況" });
     expect(
       within(panel).getByText(
-        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
       ),
     ).toBeInTheDocument();
     expect(within(panel).getByText("目前沒有事件單，也沒有人被指派。")).toBeInTheDocument();
@@ -294,12 +294,12 @@ describe("readable trade journey detail (zh-TW)", () => {
 
     const stages = screen.getByLabelText("旅程階段");
     expect(within(stages).getByLabelText("風險評估: 風控駁回")).toHaveTextContent(
-      "現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+      "現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
     );
     expect(within(stages).getByLabelText("下單送出: 未送單")).toBeInTheDocument();
     expect(screen.getByText("風險評估 · 風控駁回 · 未送單")).toBeInTheDocument();
     expect(
-      screen.getAllByText("現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股").length,
+      screen.getAllByText("現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股").length,
     ).toBeGreaterThanOrEqual(2);
   });
 
@@ -420,7 +420,7 @@ describe("readable trade journey detail (zh-TW)", () => {
     fireEvent.click(screen.getByRole("button", { name: "重新整理" }));
     expect(
       await screen.findByText(
-        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+        "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
       ),
     ).toBeInTheDocument();
     expect(
@@ -480,12 +480,12 @@ describe("readable trade journey detail (zh-TW)", () => {
     await waitFor(() =>
       expect(
         within(screen.getByRole("region", { name: "這筆旅程的情況" })).getByText(
-          "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+          "風控駁回（風險評估 · 未送單）：現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
         ),
       ).toBeInTheDocument(),
     );
     expect(within(screen.getByLabelText("旅程階段")).getByLabelText("風險評估: 風控駁回")).toHaveTextContent(
-      "現金不足：需要 100,034.3461、可用 100,000、限額 100,000、委託 452 股",
+      "現金不足：需要 100,034、可用 100,000、限額 100,000、委託 452 股",
     );
     expect(within(screen.getByLabelText("旅程階段")).getByLabelText("下單送出: 未送單")).toBeInTheDocument();
     expect(screen.getByText("風險評估 · 風控駁回 · 未送單")).toBeInTheDocument();

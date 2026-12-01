@@ -103,9 +103,11 @@ export const CANONICAL_CENTERS: Record<ManagementCenterId, ManagementCenter> = {
     path: "/management/governance-decisions",
     labelKey: "nav.governanceDecisions",
     icon: ClipboardCheck,
-    defaultTab: "recommendations",
+    // FE-GOV-DECISIONS-DROP-RECS-20261201: the `recommendations` tab is
+    // retired (see GovernanceDecisionsPage.tsx header); old links resolve
+    // through RETIRED_CENTER_TABS below.
+    defaultTab: "capital",
     tabs: [
-      { id: "recommendations", labelKey: "governanceDecisions.tabs.recommendations" },
       { id: "capital", labelKey: "governanceDecisions.tabs.capital" },
       { id: "policy", labelKey: "governanceDecisions.tabs.policy" },
     ],
@@ -421,6 +423,49 @@ const PROMOTION_ALLOCATION_TAB_TO_RULE: Record<string, string> = {
   containment: "promotion-allocation-quarterly-capital-to-governance-capital",
 };
 
+/** A tab that used to exist on a canonical center and was removed. Unlike
+ *  LEGACY_REDIRECTS (whose sources are never canonical paths), the source
+ *  here IS a canonical center path, so it only matches when the retired
+ *  `?tab=` value is present — any live tab on the same path resolves to
+ *  `null` and the redirect cannot loop. */
+export interface RetiredCenterTabRule {
+  id: string;
+  center: ManagementCenterId;
+  tab: string;
+  resolve: (incoming: URLSearchParams) => { pathname: string; search: string };
+  owner: "management-frontend";
+  reviewAfter: string;
+}
+
+export const RETIRED_CENTER_TABS: readonly RetiredCenterTabRule[] = [
+  {
+    // FE-GOV-DECISIONS-DROP-RECS-20261201: a pending recommendation's
+    // decision is the Governance ApprovalDecision whose Human Inbox id is
+    // `approval:<decision_id>` (same encoding as ProposalCell in
+    // QuarterlyRanking.tsx); without an item the operator question "what
+    // does the evaluator recommend per persona" is answered by the Rankings
+    // Center quarterly tab, which keeps the persona filter.
+    id: "governance-recommendations-to-rankings-quarterly-or-approval",
+    center: "governance-decisions",
+    tab: "recommendations",
+    resolve: (incoming) => {
+      const item = incoming.get("item");
+      if (item) {
+        return { pathname: `/management/human-inbox/${encodeURIComponent(`approval:${item}`)}`, search: "" };
+      }
+      const out = new URLSearchParams();
+      out.set("tab", "quarterly");
+      for (const key of ["persona", "quarter"]) {
+        const value = incoming.get(key);
+        if (value) out.set(key, value);
+      }
+      return { pathname: CANONICAL_CENTERS.rankings.path, search: `?${out.toString()}` };
+    },
+    owner: "management-frontend",
+    reviewAfter: "2027-03-01",
+  },
+];
+
 /** Resolve a legacy pathname+search to its canonical destination, or `null`
  *  if the path is not a known legacy alias. Only forwards allow-listed
  *  context keys — anything else present on the legacy URL is dropped. */
@@ -429,6 +474,11 @@ export function resolveLegacyRedirect(
   search: string,
 ): { pathname: string; search: string } | null {
   const incoming = new URLSearchParams(search);
+
+  const retired = RETIRED_CENTER_TABS.find(
+    (r) => CANONICAL_CENTERS[r.center].path === pathname && incoming.get("tab") === r.tab,
+  );
+  if (retired) return retired.resolve(incoming);
 
   let rule: LegacyRedirectRule | undefined;
   if (pathname === "/management/promotion-allocation") {

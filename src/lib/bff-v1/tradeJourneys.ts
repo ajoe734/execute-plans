@@ -31,10 +31,19 @@ export interface JourneyDiscrepancy {
 }
 
 export type JourneyOutcomeKind = "normal" | "no_trade" | "rejected" | "reconciliation_deferred" | "variance" | "open";
+/** Optional structured detail for `outcome.kind === "no_trade"` with `reason_code === "already_at_target"`. */
+export interface JourneyAtTargetReasonDetail {
+  target_notional?: number | null;
+  existing_same_direction_exposure?: number | null;
+  existing_same_direction_weight?: number | null;
+  also_zero_caps?: string[] | null;
+  requested_quantity?: number | null;
+  [key: string]: unknown;
+}
 export interface JourneyOutcome {
   kind: JourneyOutcomeKind;
   reason_code?: string | null;
-  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}` with units defined by reason_code (weights, multiples, shares or amounts). Reconciliation: per-check records. No-trade reasons may omit detail. */
+  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}` with units defined by reason_code (weights, multiples, shares or amounts). No-trade `already_at_target`: optional `JourneyAtTargetReasonDetail`. Reconciliation: per-check records. */
   reason_detail?: Record<string, unknown> | Array<Record<string, unknown>> | null;
   rejected_stage?: string | null;
   expression_reason_code?: string | null;
