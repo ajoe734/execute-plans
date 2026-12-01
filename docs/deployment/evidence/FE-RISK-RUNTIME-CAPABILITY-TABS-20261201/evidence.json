@@ -1,0 +1,136 @@
+{
+  "schema_version": "pantheon.fe-task-evidence.v1",
+  "task_id": "FE-RISK-RUNTIME-CAPABILITY-TABS-20261201",
+  "owner": "Claude",
+  "reviewer": "Codex",
+  "target_repo": "execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-RISK-RUNTIME-CAPABILITY-TABS-20261201",
+  "rebased_on_dev": "9f095fd4f",
+  "dependency": {
+    "task": "BFF-RISK-RUNTIME-CAPABILITY-20261201",
+    "pantheon_merge": "efd3bd5ee (PR #8169)",
+    "shapes_used": [
+      "GET /bff/runtimes list_scope (current|test|retired|unknown) per binding; view=summary adds pause_reason_code, paused_at, market_input_as_of from metadata.session_admission of paused bindings",
+      "GET /bff/tools rows {id,name,description,category,side_effect,risk,status,usedBy} with meta.denied_tools {deny[],exec{security,ask}} and meta.surfaces.tool_list",
+      "GET /bff/skills rows {id,name,description,caller,status active|dormant} with meta.surfaces.skill_list"
+    ],
+    "source_files": [
+      "services/control-plane/bff/runtime/router.py",
+      "services/control-plane/bff/tools_integrations/capability_catalog.py",
+      "services/control-plane/bff/tests/test_risk_runtime_capability.py"
+    ]
+  },
+  "changes": {
+    "src/lib/bff-v1/lists.ts": "lists.runtimeSummary (GET /bff/runtimes?view=summary, all pages, meta kept) and adaptRuntimeSummaryRow keyed by binding id so a retired binding sharing runtime_id cannot de-duplicate away its current successor",
+    "src/lib/bff-v1/dto.ts": "additive optional fields: Runtime list_scope/pause_reason_code/paused_at/market_input_as_of, Tool side_effect, Skill status/caller",
+    "src/management/pages/RiskCenter.tsx": "runtime tab opens on current scope (classifyCurrentFirstScope) with the strategy-tab hidden-rows banner pattern; rows named by persona_display_name then strategy_display_name, runtime_id only as secondary text under a generic label; state + since + plain-word pause reason with paused_at and market_input_as_of, unknown code -> generic Paused with raw code tooltip; row opens /management/personas/:id; CPU/p95/utilisation columns removed; warning card and matrix runtime row count current scope only; tools/MCP/skills read as envelopes so a 200 with meta.surfaces unavailable/degraded shows the unavailable state with the BFF reason; tools show category, side effect, risk, current trading personas and denied_tools in plain words; skills show active caller or 'not used by any live service'",
+    "src/i18n/locales/en-US.ts, zh-TW.ts": "additive riskCenter.surface/runtime/tool/skill keys"
+  },
+  "acceptance": {
+    "1": "RiskCenter.test 'requests view=summary and opens on the three current personas…' (171-row hosted-shaped fixture -> 3 rows; banner '164 retired and 4 test'; toggle -> 171) and lists.runtimeSummary fetch test asserting /bff/runtimes?view=summary",
+    "2": "RiskCenter.test name fallback / unknown reason tooltip / persona navigation test; hosted fixture shows 'Market data is stale' x3 with market data as of",
+    "3": "columnheader CPU|p95|Utili absent; no '—%' text in tests and screenshots",
+    "4": "hosted fixture warning card 0; 'counts only current failed or warning runtimes' -> 2 of 4",
+    "5": "'shows tool and skill catalog rows, what persona agents cannot do, and labels a dormant skill'",
+    "6": "'shows unavailable with the BFF reason for a 200 unavailable tools read, and No results only for the ok empty MCP read' (also runtime degraded surface and rejected skills read) and zh-TW variant",
+    "7": "npm run typecheck exit 0; npm run lint exit 0 (0 errors, 154 pre-existing warnings); npm run test exit 0 (301 files, 4003 tests) on rebased head",
+    "8": "screenshots below, Chromium headless via @playwright/test 1.65.1, zh-TW, route fixtures embedded in this file"
+  },
+  "verification": {
+    "typecheck": "exit 0",
+    "lint": "exit 0, 0 errors",
+    "test": "exit 0, Test Files 301 passed, Tests 4003 passed",
+    "focused": "RiskCenter.test.tsx + lists.test.ts 43 passed"
+  },
+  "browser_evidence": {
+    "harness": "Vite dev server (configFile false; react-swc + @tailwindcss/vite + @ alias; VITE_BFF_MODE=live, VITE_BFF_FALLBACK=strict) rendering <RiskCenter/> at /management/risk; Playwright page.route answers every /bff/* request from the fixtures below; other lists answer 200 empty",
+    "fixtures_source": "// Route fixtures: runtime rows shaped like the hosted read of 2026-12-01T06:52Z\n// (FE 84ab15494 / BFF 974ba2921) in the BFF view=summary shape merged by\n// BFF-RISK-RUNTIME-CAPABILITY-20261201 (pantheon efd3bd5ee); tools/skills rows\n// copy capability_catalog.py tool_records()/skill_records()/catalog_meta().\nconst PAUSED_AT = \"2026-12-01T05:30:19Z\", MARKET_AS_OF = \"2026-11-30T00:00:00Z\", SNAP = \"2026-12-01T06:52:00Z\";\nconst row = (r) => ({ binding_id: r.id, deployment_stage: \"paper\", execution_mode: \"paper\", effective_at: \"2026-11-28T01:00:00Z\",\n  pause_reason_code: null, paused_at: null, market_input_as_of: null, ...r });\nexport function runtimeRows() {\n  const rows = [];\n  for (let i = 0; i < 164; i += 1) {\n    const hex = (0xe4c604cb + i * 7919).toString(16).slice(-8);\n    rows.push(row({ id: `rb-probe-${i}`, runtime_id: `rt-${hex}`, persona_id: `persona-probe-${i}`, status: \"retired\", list_scope: \"retired\" }));\n  }\n  for (const [id, rt, pid, name] of [\n    [\"rb-3252fa75\", \"rt-3252fa75\", \"persona-chengchuan\", \"澄川｜2317 台股 Paper 學習 R2\"],\n    [\"rb-ad81501b\", \"rt-ad81501b\", \"persona-qinghe\", \"青禾｜2330 台股 Paper 學習 R3\"],\n    [\"rb-3b65a843\", \"rt-3b65a843\", \"persona-hengyue\", \"衡岳｜0050 台股 Paper 學習 R2\"],\n  ]) rows.push(row({ id, runtime_id: rt, persona_id: pid, persona_display_name: name, strategy_display_name: `${name} Paper Strategy`,\n    status: \"paused\", list_scope: \"current\", pause_reason_code: \"market_input_stale\", paused_at: PAUSED_AT, market_input_as_of: MARKET_AS_OF }));\n  rows.push(row({ id: \"rb-release-paused\", runtime_id: \"rt-release-paused\", persona_id: \"persona-release-1\",\n    persona_display_name: \"Pantheon Dev Paper Release 42345302114 Attempt 1\", status: \"paused\", list_scope: \"test\",\n    pause_reason_code: \"market_input_stale\", paused_at: PAUSED_AT, market_input_as_of: MARKET_AS_OF }));\n  for (let i = 0; i < 3; i += 1) rows.push(row({ id: `rb-release-failed-${i}`, runtime_id: `rt-release-failed-${i}`, persona_id: `persona-release-f${i}`,\n    persona_display_name: `Pantheon Dev Paper Release 4100000${i} Attempt 1`, status: \"failed\", list_scope: \"test\", effective_at: `2026-09-1${i}T08:00:00Z` }));\n  return rows;\n}\nconst tool = (id, category, side, risk, description) => ({ id, tool_id: id, name: id, description, category, side_effect: side, risk, status: \"active\", usedBy: 3 });\nexport const tools = [\n  tool(\"read\", \"gateway_builtin\", \"read_only\", \"low\", \"Read files available within the persona gateway workspace.\"),\n  tool(\"persona_proposal_submit\", \"brokered_persona_tool\", \"records_proposal_never_applied\", \"medium\", \"Record a proposal for owner review; never apply it or place an order.\"),\n  tool(\"persona_memory_recall\", \"brokered_persona_tool\", \"read_only\", \"low\", \"Recall the persona's permitted memory through the adapter.\"),\n  tool(\"persona_mental_model_read\", \"brokered_persona_tool\", \"read_only\", \"low\", \"Read the persona's standing questions and mental model.\"),\n];\nexport const toolsMeta = { snapshot_at: SNAP, source: \"code_catalog\", total: 4,\n  surfaces: { tool_list: { status: \"ok\", source: \"code_catalog\", dataset: \"tools\", snapshot_at: SNAP } },\n  denied_tools: { deny: [\"exec\", \"process\", \"write\", \"edit\", \"apply_patch\", \"browser\", \"web_fetch\", \"web_search\"], exec: { security: \"deny\", ask: \"always\" } } };\nconst skill = (id, description, caller) => ({ id, skill_id: id, name: id, description, caller, status: caller ? \"active\" : \"dormant\" });\nexport const skills = [\n  skill(\"trading_room_workspace\", \"Prepare the shared trading-room workspace and its discussion context.\", \"services/control-plane/bff/agora/trading_room/routes/common.py\"),\n  skill(\"expert_consult\", \"Prepare a scoped expert consultation with privacy controls.\", null),\n  skill(\"result_synthesis\", \"Combine consultation results while preserving disagreements.\", null),\n  skill(\"strategy_completeness\", \"Check whether a strategy specification is complete.\", null),\n];\nexport const skillsMeta = { snapshot_at: SNAP, source: \"code_catalog\", total: 4,\n  surfaces: { skill_list: { status: \"ok\", source: \"code_catalog\", dataset: \"skills\", snapshot_at: SNAP } } };\n// Pre-deploy hosted answer for tools/skills: 200 with the surface unavailable, source missing.\nexport const unavailableMeta = (surface) => ({ snapshot_at: SNAP, surfaces: { [surface]: { status: \"unavailable\", source: \"missing\" } } });\n",
+    "screenshots": [
+      {
+        "screenshot": "screenshots/runtime-tab-current.png",
+        "requested": [
+          "/bff/runtimes?view=summary&page_size=200",
+          "/bff/tools",
+          "/bff/mcp-servers",
+          "/bff/skills"
+        ],
+        "runtime_row_names": [
+          "澄川｜2317 台股 Paper 學習 R2\n澄川｜2317 台股 Paper 學習 R2 Paper Strategy",
+          "青禾｜2330 台股 Paper 學習 R3\n青禾｜2330 台股 Paper 學習 R3 Paper Strategy",
+          "衡岳｜0050 台股 Paper 學習 R2\n衡岳｜0050 台股 Paper 學習 R2 Paper Strategy"
+        ],
+        "runtime_row_count": 3,
+        "first_lines_of_names_starting_rt": 0,
+        "dash_percent_cells": 0,
+        "no_results_text": false,
+        "unavailable_text": [],
+        "warning_card": "執行環境警示\n0",
+        "sha256": "0ee0588c36902ed39eb00ac3bdd16326f8c965305bfe2b2995b0bb23d9b0d536"
+      },
+      {
+        "screenshot": "screenshots/runtime-tab-hidden-shown.png",
+        "requested": [
+          "/bff/runtimes?view=summary&page_size=200",
+          "/bff/tools",
+          "/bff/mcp-servers",
+          "/bff/skills"
+        ],
+        "runtime_row_names": [
+          "澄川｜2317 台股 Paper 學習 R2\n澄川｜2317 台股 Paper 學習 R2 Paper Strategy",
+          "青禾｜2330 台股 Paper 學習 R3\n青禾｜2330 台股 Paper 學習 R3 Paper Strategy",
+          "衡岳｜0050 台股 Paper 學習 R2\n衡岳｜0050 台股 Paper 學習 R2 Paper Strategy",
+          "Pantheon Dev Paper Release 42345302114 Attempt 1測試",
+          "Pantheon Dev Paper Release 41000000 Attempt 1測試",
+          "Pantheon Dev Paper Release 41000001 Attempt 1測試"
+        ],
+        "runtime_row_count": 171,
+        "first_lines_of_names_starting_rt": 0,
+        "dash_percent_cells": 0,
+        "no_results_text": false,
+        "unavailable_text": [],
+        "warning_card": "執行環境警示\n0",
+        "sha256": "a05f71a2383fc927bb0cfb0fbfca5353c55bec462c38ffde32b1e7b14aa42606"
+      },
+      {
+        "screenshot": "screenshots/capability-tab-catalog.png",
+        "requested": [
+          "/bff/runtimes?view=summary&page_size=200",
+          "/bff/tools",
+          "/bff/mcp-servers",
+          "/bff/skills"
+        ],
+        "runtime_row_names": [],
+        "runtime_row_count": 0,
+        "first_lines_of_names_starting_rt": 0,
+        "dash_percent_cells": 0,
+        "no_results_text": true,
+        "unavailable_text": [],
+        "warning_card": "執行環境警示\n0",
+        "sha256": "77eb4c297bbff8e4e658e1893f647d9fa72f1c3a8e014de6bfe91e2fb76b449e"
+      },
+      {
+        "screenshot": "screenshots/capability-tab-unavailable.png",
+        "requested": [
+          "/bff/runtimes?view=summary&page_size=200",
+          "/bff/tools",
+          "/bff/mcp-servers",
+          "/bff/skills"
+        ],
+        "runtime_row_names": [],
+        "runtime_row_count": 0,
+        "first_lines_of_names_starting_rt": 0,
+        "dash_percent_cells": 0,
+        "no_results_text": true,
+        "unavailable_text": [
+          "無法取得 — unavailable · source missing",
+          "無法取得 — unavailable · source missing"
+        ],
+        "warning_card": "執行環境警示\n0",
+        "sha256": "df223d6d85a8e725424b0da1a3d89db4f584367e6fffc9b6970ae4d9d5d105e0"
+      }
+    ],
+    "checks": "runtime_row_count, first_lines_of_names_starting_rt (rows whose primary name starts with rt-), dash_percent_cells and no_results_text are read from the rendered DOM at capture time. In runtime-tab-hidden-shown the retired release-probe rows (below the fold) show the generic 未命名執行環境 label with the runtime_id as secondary text, as acceptance 2 specifies; no row uses an rt- id as its name. 查無結果 appears in the capability screenshots only for the MCP table, which answered ok with zero rows."
+  },
+  "hosted_acceptance": "pending deploy; read by coordinator 325b0fc1 in a signed-in read-only browser"
+}
