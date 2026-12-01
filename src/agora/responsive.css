@@ -337,3 +337,23 @@
     padding: 0.5rem 0.75rem !important;
   }
 }
+
+/*
+ * FE-AGORA-SCROLL-OWNERS-20261201: desktop workshop composer keeps the V10
+ * size (servant bar + input row). The optional tools (context, mode and
+ * participants, research plan, meetings, workshop commands) sit behind one
+ * disclosure and, when open, scroll inside a bounded region so the input row
+ * always stays inside the conversation pane. Below 900 px nothing changes:
+ * the attribute is ignored and the narrow options toggle keeps working.
+ */
+@media (min-width: 900px) {
+  [data-desktop-collapsed="true"] {
+    display: none !important;
+  }
+
+  [data-testid="workshop-composer-tools"] {
+    max-height: min(24rem, 28vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}

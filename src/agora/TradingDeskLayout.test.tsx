@@ -470,6 +470,20 @@ describe("TradingDeskLayout", () => {
     expect(screen.getByTestId("trading-desk-tab-bar").className).toContain("overflow-x-auto");
   });
 
+  it("never lets the tab bar or a positioned descendant grow a vertical page scrollbar (FE-AGORA-SCROLL-OWNERS-20261201)", () => {
+    renderTradingDesk();
+    const tabBar = screen.getByTestId("trading-desk-tab-bar");
+    expect(tabBar.className).toContain("overflow-y-hidden");
+    for (const tab of Array.from(tabBar.querySelectorAll("button"))) {
+      // A negative bottom margin pushed the tab 1 px past the bar's content box.
+      expect(tab.className).not.toContain("-mb-px");
+    }
+    expect(screen.getByRole("button", { name: "交易操盤室" }).className).toContain("border-b-2");
+    // trading-desk-main is the containing block for absolutely positioned
+    // descendants (e.g. sr-only labels), so they cannot extend the document.
+    expect(screen.getByTestId("trading-desk-main").className).toContain("relative");
+  });
+
   it("shows a neutral placeholder in the servant drawer without a workshop id", () => {
     renderTradingDesk("/agora/strategy-workshop");
     fireEvent.click(screen.getByRole("button", { name: /交易僕人抽屜/ }));

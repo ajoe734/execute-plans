@@ -638,7 +638,7 @@ function TabBar({
   return (
     <nav
       aria-label={t("agora.shell.sections")}
-      className="flex h-10 shrink-0 items-end gap-0 overflow-x-auto border-b border-[#2a2e38] bg-[#171b22] px-4"
+      className="flex h-10 shrink-0 items-end gap-0 overflow-x-auto overflow-y-hidden border-b border-[#2a2e38] bg-[#171b22] px-4"
       data-testid="trading-desk-tab-bar"
     >
       {TABS.map((tab) => {
@@ -648,7 +648,7 @@ function TabBar({
           <button
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "relative -mb-px flex h-9 shrink-0 items-center px-4 text-sm font-medium transition-colors",
+              "relative flex h-9 shrink-0 items-center px-4 text-sm font-medium transition-colors",
               isActive
                 ? "border-b-2 border-[#e8b750] text-[#e8b750]"
                 : "text-[#8c96a6] hover:text-[#f0ece4]",
@@ -1674,7 +1674,7 @@ export function TradingDeskLayout({
         ref={mainRegionRef}
       >
         <main
-          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
           data-testid="trading-desk-main"
           id="trading-desk-content"
         >

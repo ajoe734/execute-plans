@@ -1044,6 +1044,9 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
   const [sessionLoading, setSessionLoading] = useState(false);
   const [mobilePane, setMobilePane] = useState<"conversation" | "readiness">("conversation");
   const [mobileComposerOptionsOpen, setMobileComposerOptionsOpen] = useState(false);
+  // FE-AGORA-SCROLL-OWNERS-20261201: on desktop the composer stays the V10
+  // size (servant bar + input row); the optional tools sit behind one toggle.
+  const [desktopComposerToolsOpen, setDesktopComposerToolsOpen] = useState(false);
 
   const refreshDailyInteractions = useCallback(async () => {
     try {
@@ -1692,7 +1695,7 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
     <div
       data-testid="strategy-workshop-page-session"
       data-mobile-workshop-pane={mobilePane}
-      className="flex h-full w-full overflow-hidden bg-background text-foreground"
+      className="flex h-full min-h-0 w-full flex-1 overflow-hidden bg-background text-foreground"
     >
       <div
         className="agora-mobile-only shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2"
@@ -1718,7 +1721,7 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
 
       {/* Left: conversation + composer */}
       <div
-        className="flex flex-1 flex-col overflow-hidden bg-background border-r border-border"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background border-r border-border"
         data-mobile-pane-hidden={mobilePane !== "conversation"}
         data-testid="workshop-conversation-pane"
       >
@@ -1852,7 +1855,7 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
         {/* Conversation flow */}
         <div
           data-testid="workshop-conversation"
-          className="flex-1 overflow-y-auto px-6 py-6 space-y-4 bg-background"
+          className="min-h-0 flex-1 overflow-y-auto px-6 py-6 space-y-4 bg-background"
         >
           {sessionLoading && dailyRuntimeState === "loading" && (
             <div data-testid="workshop-session-loading" className="flex items-center justify-center py-20 text-muted-foreground gap-2">
@@ -1965,7 +1968,7 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
         </div>
 
         {/* Composer section */}
-        <div data-testid="servant-composer" className="border-t border-border bg-card p-4 shrink-0 flex flex-col gap-3">
+        <div data-testid="servant-composer" className="border-t border-border bg-card p-3 shrink-0 flex flex-col gap-2">
           {/* Servant-first default bar & optional Persona consultation add-on toggle (AC2) */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs">
             <span className="font-semibold text-foreground" data-testid="servant-default-composer-badge">
@@ -2000,7 +2003,29 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
                     "選填附加：同步諮詢 Persona（Ask / Challenge / Compare / Propose / Reflect）",
                   )}
             </button>
+            <button
+              aria-controls="workshop-composer-tools"
+              aria-expanded={desktopComposerToolsOpen}
+              className="agora-desktop-only rounded border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+              data-testid="workshop-composer-tools-toggle"
+              onClick={() => setDesktopComposerToolsOpen((open) => !open)}
+              type="button"
+            >
+              {desktopComposerToolsOpen
+                ? workshopCopy("agora.workshop.composer.toolsHide", "收合工坊工具")
+                : workshopCopy(
+                    "agora.workshop.composer.toolsToggle",
+                    "工坊工具：情境與模式、研究計畫、會議、指令",
+                  )}
+            </button>
           </div>
+
+          <div
+            className="flex flex-col gap-3"
+            data-desktop-collapsed={!desktopComposerToolsOpen}
+            data-testid="workshop-composer-tools"
+            id="workshop-composer-tools"
+          >
 
           <button
             aria-expanded={mobileComposerOptionsOpen}
@@ -2176,96 +2201,6 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
           )}
           </div>
 
-          {/* Distinct truthful receipts */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Durable Workshop message receipt state indicator */}
-            {messageReceiptState !== "none" && (
-              <div
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold shrink-0",
-                  messageReceiptState === "accepted" && "bg-sky-500/15 text-sky-300 border border-sky-500/30",
-                  messageReceiptState === "processing" && "bg-amber-500/15 text-amber-300 border border-amber-500/30 animate-pulse",
-                  messageReceiptState === "succeeded" && "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
-                  messageReceiptState === "failed" && "bg-rose-500/15 text-rose-300 border border-rose-500/30",
-                )}
-                data-message-receipt={messageReceiptState}
-                data-testid="message-receipt-state"
-              >
-                <span>Receipt: {messageReceiptState}</span>
-              </div>
-            )}
-
-            {/* Persona interaction receipt indicator */}
-            {personaReceiptState !== "none" && (
-              <div
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold shrink-0",
-                  personaReceiptState === "submitting" && "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 animate-pulse",
-                  personaReceiptState === "succeeded" && "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
-                  personaReceiptState === "degraded" && "bg-amber-500/15 text-amber-300 border border-amber-500/30",
-                  personaReceiptState === "failed" && "bg-rose-500/15 text-rose-300 border border-rose-500/30",
-                )}
-                data-persona-receipt={personaReceiptState}
-                data-testid="persona-receipt-state"
-              >
-                <span>Persona: {personaReceiptState}</span>
-              </div>
-            )}
-
-            {/* Strategy reconstruction receipt indicator */}
-            {reconstructionState !== "none" && (
-              <div
-                className={cn(
-                  "inline-flex flex-wrap items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-semibold shrink-0",
-                  reconstructionState === "admitted" && "border-amber-500/30 bg-amber-500/15 text-amber-300 animate-pulse",
-                  reconstructionState === "completed" && "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
-                  reconstructionState === "failed" && "border-rose-500/30 bg-rose-500/15 text-rose-300",
-                )}
-                data-reconstruction-state={reconstructionState}
-                data-reconstruction-id={reconstructionId ?? undefined}
-                data-testid="workshop-reconstruction-state"
-              >
-                <span>
-                  {reconstructionState === "admitted"
-                    ? "Strategy reconstruction admitted"
-                    : reconstructionState === "completed"
-                      ? "Strategy reconstruction result recorded"
-                      : "Strategy reconstruction unavailable"}
-                </span>
-                {reconstructionState === "failed" && (
-                  <>
-                    {reconstructionFailureReason ? (
-                      <code
-                        className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-200"
-                        data-testid="workshop-reconstruction-failure-reason"
-                      >
-                        {reconstructionFailureReason}
-                      </code>
-                    ) : null}
-                    <button
-                      className="rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
-                      data-testid="workshop-reconstruction-retry-btn"
-                      onClick={() => void handleRetryReconstruction()}
-                      type="button"
-                    >
-                      {workshopCopy("agora.workshop.session.reconstructRetryButton", "重試策略重建")}
-                    </button>
-                  </>
-                )}
-                {strategySpecIdentity ? (
-                  <span data-testid="workshop-strategy-spec-identity">
-                    StrategySpec {strategySpecIdentity.strategyId} · {strategySpecIdentity.registryId}
-                    {strategySpecIdentity.version ? ` · ${strategySpecIdentity.version}` : ""}
-                  </span>
-                ) : reconstructionState === "completed" ? (
-                  <span data-testid="workshop-strategy-spec-unavailable">
-                    Canonical StrategySpec identity is not yet available.
-                  </span>
-                ) : null}
-              </div>
-            )}
-          </div>
-
           <ResearchPlanPanel
             workshopId={workshopId}
             strategySpec={strategySpecIdentity ? { strategyId: strategySpecIdentity.strategyId, registryId: strategySpecIdentity.registryId } : null}
@@ -2385,8 +2320,101 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
             </Button>
           </div>
 
-          {/* Composer Input Area */}
-          <div className="flex gap-2">
+          </div>
+
+          {/* Distinct truthful receipts */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0 empty:hidden" data-testid="workshop-composer-receipts">
+            {/* Durable Workshop message receipt state indicator */}
+            {messageReceiptState !== "none" && (
+              <div
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold shrink-0",
+                  messageReceiptState === "accepted" && "bg-sky-500/15 text-sky-300 border border-sky-500/30",
+                  messageReceiptState === "processing" && "bg-amber-500/15 text-amber-300 border border-amber-500/30 animate-pulse",
+                  messageReceiptState === "succeeded" && "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
+                  messageReceiptState === "failed" && "bg-rose-500/15 text-rose-300 border border-rose-500/30",
+                )}
+                data-message-receipt={messageReceiptState}
+                data-testid="message-receipt-state"
+              >
+                <span>Receipt: {messageReceiptState}</span>
+              </div>
+            )}
+
+            {/* Persona interaction receipt indicator */}
+            {personaReceiptState !== "none" && (
+              <div
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-semibold shrink-0",
+                  personaReceiptState === "submitting" && "bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 animate-pulse",
+                  personaReceiptState === "succeeded" && "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30",
+                  personaReceiptState === "degraded" && "bg-amber-500/15 text-amber-300 border border-amber-500/30",
+                  personaReceiptState === "failed" && "bg-rose-500/15 text-rose-300 border border-rose-500/30",
+                )}
+                data-persona-receipt={personaReceiptState}
+                data-testid="persona-receipt-state"
+              >
+                <span>Persona: {personaReceiptState}</span>
+              </div>
+            )}
+
+            {/* Strategy reconstruction receipt indicator */}
+            {reconstructionState !== "none" && (
+              <div
+                className={cn(
+                  "inline-flex flex-wrap items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-semibold shrink-0",
+                  reconstructionState === "admitted" && "border-amber-500/30 bg-amber-500/15 text-amber-300 animate-pulse",
+                  reconstructionState === "completed" && "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
+                  reconstructionState === "failed" && "border-rose-500/30 bg-rose-500/15 text-rose-300",
+                )}
+                data-reconstruction-state={reconstructionState}
+                data-reconstruction-id={reconstructionId ?? undefined}
+                data-testid="workshop-reconstruction-state"
+              >
+                <span>
+                  {reconstructionState === "admitted"
+                    ? "Strategy reconstruction admitted"
+                    : reconstructionState === "completed"
+                      ? "Strategy reconstruction result recorded"
+                      : "Strategy reconstruction unavailable"}
+                </span>
+                {reconstructionState === "failed" && (
+                  <>
+                    {reconstructionFailureReason ? (
+                      <code
+                        className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-200"
+                        data-testid="workshop-reconstruction-failure-reason"
+                      >
+                        {reconstructionFailureReason}
+                      </code>
+                    ) : null}
+                    <button
+                      className="rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/30"
+                      data-testid="workshop-reconstruction-retry-btn"
+                      onClick={() => void handleRetryReconstruction()}
+                      type="button"
+                    >
+                      {workshopCopy("agora.workshop.session.reconstructRetryButton", "重試策略重建")}
+                    </button>
+                  </>
+                )}
+                {strategySpecIdentity ? (
+                  <span data-testid="workshop-strategy-spec-identity">
+                    StrategySpec {strategySpecIdentity.strategyId} · {strategySpecIdentity.registryId}
+                    {strategySpecIdentity.version ? ` · ${strategySpecIdentity.version}` : ""}
+                  </span>
+                ) : reconstructionState === "completed" ? (
+                  <span data-testid="workshop-strategy-spec-unavailable">
+                    Canonical StrategySpec identity is not yet available.
+                  </span>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          {/* Composer Input Area. relative contains the sr-only label so it can
+              never extend the document (FE-AGORA-SCROLL-OWNERS-20261201). */}
+          <div className="relative flex gap-2" data-testid="servant-composer-input-row">
             <label className="sr-only" htmlFor="daily-interaction-request">Persona interaction request</label>
             <textarea
               className="flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none disabled:opacity-50"
@@ -2474,7 +2502,7 @@ export function WorkshopSessionView({ governedProposalId, workshopId, onAddToTra
         }}
         className="shrink-0 bg-card"
       >
-        <div style={{ flex: 1, overflow: "auto" }}>
+        <div data-testid="completeness-rail-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
           <StrategyCompletenessRail
             completeness={completeness}
             completenessCard={completenessCard}

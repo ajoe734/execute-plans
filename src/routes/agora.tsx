@@ -54,7 +54,7 @@ export function AgoraLayoutRoute() {
   const { workshopId, strategyId } = useParams<{ workshopId?: string; strategyId?: string }>();
   return (
     <div
-      className="flex h-screen h-dvh min-h-0 flex-col overflow-hidden bg-background"
+      className="relative flex h-screen h-dvh min-h-0 flex-col overflow-hidden bg-background"
       data-testid="agora-standalone-shell"
     >
       <LiveStatusBanner />
@@ -141,7 +141,10 @@ export function AgoraStrategyWorkshopRoute() {
   const governedProposalId = searchParams.get("governedProposalId")?.trim() || undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // FE-AGORA-SCROLL-OWNERS-20261201: trading-desk-main is a block scroll
+    // container, so flex-1 alone gives this wrapper no height. h-full lets the
+    // session view split into panes that scroll on their own.
+    <div className="flex h-full min-h-0 flex-1 flex-col" data-testid="agora-strategy-workshop-route">
       <div
         className="flex shrink-0 items-center justify-end border-b border-[#2a2e38] bg-[#14171d] px-4 py-1 text-xs"
         data-testid="workshop-committee-bar"
