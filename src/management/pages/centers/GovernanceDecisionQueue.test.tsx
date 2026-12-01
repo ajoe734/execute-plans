@@ -20,11 +20,11 @@ void i18n.changeLanguage("en-US");
 function renderQueue() {
   return render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter initialEntries={["/management/governance-decisions?tab=recommendations"]}>
+      <MemoryRouter initialEntries={["/management/governance-decisions?tab=capital"]}>
         <GovernanceDecisionQueue
-          kinds={["ranking_recommendation", "promotion_review"]}
-          titleKey="governanceDecisions.queue.recommendationsTitle"
-          subtitleKey="governanceDecisions.queue.recommendationsSubtitle"
+          kinds={["capital_breach", "policy_violation", "rollback_request", "broker_disconnect", "sentinel"]}
+          titleKey="governanceDecisions.queue.capitalTitle"
+          subtitleKey="governanceDecisions.queue.capitalSubtitle"
         />
       </MemoryRouter>
     </I18nextProvider>,

@@ -632,17 +632,10 @@ export default {
   },
   governanceDecisions: {
     title: "Governance Decisions",
-    subtitle: "Recommendations, capital proposals, and ranking policy consuming immutable ranking evidence.",
+    subtitle: "Capital proposals and ranking policy.",
     tabs: {
-      recommendations: "Recommendations",
       capital: "Capital",
       policy: "Policy",
-    },
-    recommendationsPending: {
-      title: "Recommendations consolidation pending",
-      body: "A dedicated recommendation → review → apply-receipt lifecycle for this tab lands with MGMT-PERF-IA-005. Until then, use the links below.",
-      openGovernanceQueue: "Open Governance Queue",
-      openLegacyPromotionAllocation: "Open legacy Promotion & Allocation",
     },
     states: {
       recommendation: "Recommendation",
@@ -655,8 +648,6 @@ export default {
       superseded: "Superseded",
     },
     queue: {
-      recommendationsTitle: "Recommendations queue",
-      recommendationsSubtitle: "Live Human Inbox items that can change ranking-driven capital or promotion state. Every apply receipt lives on the linked decision — this queue never applies anything itself.",
       capitalTitle: "Capital & access decisions",
       capitalSubtitle: "Governed capital-breach, policy-violation, and rollback decisions relevant to the pools and rebalances below.",
       viewReceipt: "View decision receipt →",
@@ -665,9 +656,7 @@ export default {
       noDirectMutation: "This queue cannot approve, reject, or apply anything itself. Every decision and its receipt are recorded on the linked Human Inbox item.",
     },
     recommendationsImpact: {
-      title: "Ranking evidence behind these recommendations",
       subtitle: "Each recommendation's decision receipt links to the ranking snapshot it was raised from. This page never hosts the full ranking table — rolling and quarterly rankings live in the Rankings Center.",
-      openRankingsCenter: "Open Rankings Center (Rolling)",
     },
     capitalScopes: {
       groupLabel: "Capital pool scopes",

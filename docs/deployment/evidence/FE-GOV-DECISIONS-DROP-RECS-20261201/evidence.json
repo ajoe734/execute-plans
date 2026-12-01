@@ -1,0 +1,70 @@
+{
+  "task_id": "FE-GOV-DECISIONS-DROP-RECS-20261201",
+  "owner": "Claude",
+  "reviewer": "Codex",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "2c8f95280",
+  "register_class": "RC4 (Governance Decisions row; register not changed by this task)",
+  "status": "functional verification passed locally; independent review, merge and hosted read-only acceptance by the coordinator pending",
+  "operator_decision": "2026-12-01 Management chat (coordinator conversation c27af997): remove the always-empty recommendations tab; Governance Decisions keeps capital and policy.",
+  "acceptance_evidence": {
+    "1_two_tabs": "CANONICAL_CENTERS['governance-decisions'] now has tabs [capital, policy] with defaultTab capital. GovernanceDecisionsPage no longer renders RecommendationsQueueTab (its GovernanceDecisionQueue use with kinds ranking_recommendation/promotion_review) nor the ranking-evidence card with the Open Rankings Center button. Subtitle is now 'Capital proposals and ranking policy.' / '資金配置提案與排名政策。'; the title (治理決策 / Governance Decisions) never mentioned recommendations.",
+    "2_old_links": "New RETIRED_CENTER_TABS table in managementRouteManifest.ts is consulted first by the existing resolveLegacyRedirect. /management/governance-decisions?tab=recommendations[&persona=X][&quarter=Q] -> /management/rankings?tab=quarterly[&persona=X][&quarter=Q] (other keys dropped like every legacy rule). ?tab=recommendations&item=<id> -> /management/human-inbox/approval%3A<id>. The page renders the existing ManagementCanonicalRedirect when the resolver matches, so no App.tsx route was added. It is a separate table, not a LEGACY_REDIRECTS row, because its source is a canonical center path: it only matches the retired tab value, so ?tab=capital / ?tab=policy / no tab resolve to null and nothing loops (tested). Covered by managementRouteManifest.test.ts, GovernanceDecisionsPage.test.tsx (rendered MemoryRouter redirect) and e2e/26 (real Chromium).",
+    "3_approval_link": "resolveManagementHref('approval', id) returns /management/human-inbox/${encodeURIComponent(`approval:${id}`)}, the same expression ProposalCell uses in QuarterlyRanking.tsx line 742; without an id it returns /management/approvals (existing route, App.tsx line 326). A search of src for resolveManagementHref/buildLinkSet callers found no production caller that passes kind 'approval' (callers use persona, strategy, capital_pool, capital_pool_live, evolution, deployment, runtime, evidence); the only consumer is links.test.ts, updated. The 'approval' strings in v5.ts/loopRun.ts are evidence refs, not this resolver.",
+    "4_surfaces_agree": "Sidebar, command palette and breadcrumbs derive from the manifest: sidebar uses canonicalCenterUrl('governance-decisions') which is now ?tab=capital; CommandPalette.tsx already links tab=capital/policy only; routeLabels.ts and useManagementNlContext.ts are path-keyed (/management/governance-decisions) and needed no change. scripts/lib/management-routes.mjs resolves through the same resolveLegacyRedirect via tsImport, so the crawler agrees with no second table; its baseline lists only the bare /management/governance-decisions path (now default capital). e2e/ppl-alloc-009 no longer opens ?tab=recommendations (the quarterly-ranking route in the same diagnostic covers recommendation reading). e2e/26 adds the two redirect cases and asserts the governance tablist has exactly 2 tabs. e2e/20 and accept-management-hosted-production.mjs reference no recommendations tab and were left unchanged. grep 'tab=recommendations' in src/e2e/scripts now only matches redirect tests and the page comment.",
+    "5_header_comment": "GovernanceDecisionsPage.tsx header records the 2026-07-11 IA spec lifecycle, the 2026-10-03 evaluator + Governance ApprovalDecision change, the Rankings Center quarterly tab and Human Inbox owners, the never-emitted inbox kinds, and the 2026-12-01 operator removal.",
+    "6_capital_unchanged": "CapitalTab is byte-identical in behaviour (same kinds list, same lists). Residual finding recorded in handoff.",
+    "7_i18n_and_tests": "Deleted in both locales: governanceDecisions.tabs.recommendations, governanceDecisions.recommendationsPending.* (already unused), governanceDecisions.queue.recommendationsTitle/recommendationsSubtitle, governanceDecisions.recommendationsImpact.title/openRankingsCenter. Kept recommendationsImpact.subtitle because RankingFormulaDetail.tsx line 262 still uses it, and states.recommendation because governanceDecisionState uses it.",
+    "8_runtime_budget": "Frontend only. No new request, writer or cache: the redirect is a pure URL computation and removing the tab removes one human-inbox list mount on that tab."
+  },
+  "changed_assertions": [
+    {
+      "file": "src/management/pages/centers/GovernanceDecisionsPage.test.tsx",
+      "before": "describe 'recommendations queue': 3 tests rendering ?tab=recommendations (queue row + Open Rankings Center link + no ranking table; no mutating control; honest empty queue).",
+      "after": "describe 'tabs and retired recommendations links': exactly [Capital, Policy] tabs with Capital selected by default and no Recommendations text/Open Rankings Center link; ?tab=recommendations&persona=<澄川 persona-6507750312870d03a241> lands on /management/rankings?tab=quarterly&persona=...; ?tab=recommendations&item=<id> lands on /management/human-inbox/approval%3A<id>. The no-mutating-control and honest-empty guarantees were moved to the capital tab (new test in 'capital queue'), so they are not lost.",
+      "justification": "The tab under test no longer exists (acceptance 1); acceptance 7 asks for its tests to be replaced by redirect and link tests. The 'no embedded ranking table' assertion had no remaining subject: the page no longer has any ranking content. The base inbox fixture used by the capital tests was renamed recommendationItem -> inboxItemBase; its values are unchanged."
+    },
+    {
+      "file": "src/management/pages/centers/GovernanceDecisionQueue.test.tsx",
+      "before": "Rendered the queue with recommendations kinds/keys at ?tab=recommendations.",
+      "after": "Renders the queue with the capital tab's kinds/keys at ?tab=capital; the three degraded/empty assertions are unchanged.",
+      "justification": "The recommendations i18n keys were deleted; the component is still used by the capital tab, so the same degraded-state assertions now cover its only remaining caller. The 'no item matches' fixture is an incident, which matches neither kind set, so the assertion keeps its meaning."
+    },
+    {
+      "file": "src/lib/v5/management/__tests__/links.test.ts",
+      "before": "approval g-77 -> /management/governance-decisions?tab=recommendations&item=g-77; no id -> ?tab=recommendations",
+      "after": "approval g-77 -> /management/human-inbox/approval%3Ag-77; no id -> /management/approvals",
+      "justification": "Acceptance 3."
+    },
+    {
+      "file": "e2e/ppl-alloc-009-cross-repo-hosted.spec.ts",
+      "before": "Isolated browser diagnostic opened /management/governance-decisions?tab=recommendations&persona=... expecting a /bff/management/human-inbox read.",
+      "after": "Route entry removed with a comment; quarterly-ranking and capital routes remain.",
+      "justification": "Acceptance 4: no crawl step may open the removed tab. The URL would now redirect to the rankings quarterly route that the same diagnostic already inspects."
+    }
+  ],
+  "added_tests": [
+    "managementRouteManifest.test.ts: governance tabs are exactly [capital, policy] with capital default; retired tab -> rankings quarterly keeping persona and dropping unknown keys; item -> human-inbox approval%3A<id>; live tabs resolve to null, every retired rule has owner/reviewAfter, its tab is not a live tab, and every destination resolves to null (no loop).",
+    "GovernanceDecisionsPage.test.tsx: two-tab render, two rendered redirects, capital no-mutation + honest empty.",
+    "e2e/26: two redirect cases in Chromium; governance tablist has exactly 2 tabs on desktop and mobile."
+  ],
+  "fixtures": {
+    "provenance": "Hosted facts given in the task brief (read-only by the coordinator as admintest on BFF 974ba2921 / FE 84ab15494, 2026-12-01 07:08Z-07:40Z). No hosted access was performed by this worker.",
+    "persona_id": "persona-6507750312870d03a241 (澄川) used as the persona filter value.",
+    "limits": "GET /bff/approvals had 0 pending, so there is no real decision_id; the item ids in tests (dec-q4-persona-..., dec-1) are placeholders. The redirect does not read any row; it is a URL transform, and the produced inbox id format approval:<decision_id> matches the BFF projection described in the brief and ProposalCell."
+  },
+  "verification": {
+    "typecheck": "npm run typecheck (tsc -p tsconfig.app.json --noEmit): exit 0",
+    "lint": "npm run lint: exit 0, 0 errors, 155 warnings; eslint on the changed .ts/.tsx files reports nothing",
+    "unit_targeted": "vitest on centers/, navigation/, links.test.ts, accept-management-route-attribution, ppl-alloc-009 source tests, RankingFormulaDetail: 10 files, 145 tests passed",
+    "unit_full": "vitest run (full suite): 299 files, 3928 tests passed, exit 0",
+    "e2e_local": "npx playwright test e2e/26-mgmt-perf-ia-canonical-manifest.spec.ts: 5 passed (local vite preview, fixture BFF routes)",
+    "not_run": "e2e/ppl-alloc-009-cross-repo-hosted.spec.ts requires a hosted session and was not run (hosted verification is the coordinator's read-only GET session after deploy); e2e/20 was not changed and not run."
+  },
+  "residual_findings": [
+    "Capital tab queue (unchanged by this task) filters Human Inbox kinds capital_breach, policy_violation, rollback_request, broker_disconnect and sentinel. Per the brief, BFF governance/human_inbox.py projects only governance_review, approval, incident and readiness_blocker (plus four meeting kinds), so this queue is also always empty on hosted today. Needs its own operator decision (map to real kinds or remove).",
+    "governanceDecisions.recommendationsImpact.subtitle is still shown on RankingFormulaDetail.tsx and describes 'each recommendation's decision receipt'; its copy may deserve a separate wording review now that recommendations are evaluator-written.",
+    "LEGACY_REDIRECTS reviewAfter 2026-10-01 has passed for every legacy alias; alias cleanup was not in scope."
+  ]
+}
