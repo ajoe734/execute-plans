@@ -243,6 +243,13 @@ export default {
     },
   },
   meetingsCenter: {
+    reviewOutcome: {
+      awaitingDisposition: "Chair conclusion unreadable; awaiting operator disposition",
+      disposedAt: "{{disposition}} ({{time}})",
+      dispositions: {
+        closed_no_proposal: "Reviewed and closed with no proposal",
+      },
+    },
     authorityBadge: "Paper · discussion only, no order authority",
     executionFailed: "Execution failed (meeting did not convene)",
     failureReason: "Reason: {{reason}}",

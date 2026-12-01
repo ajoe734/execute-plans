@@ -236,6 +236,13 @@ export default {
     },
   },
   meetingsCenter: {
+    reviewOutcome: {
+      awaitingDisposition: "結論無法讀取，待操作員處置",
+      disposedAt: "{{disposition}}（{{time}}）",
+      dispositions: {
+        closed_no_proposal: "審畢無提案",
+      },
+    },
     authorityBadge: "模擬盤 · 僅供討論，不下單",
     executionFailed: "執行失敗（未開成）",
     failureReason: "原因：{{reason}}",
