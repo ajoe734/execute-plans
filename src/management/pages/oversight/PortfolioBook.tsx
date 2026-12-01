@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
 import { mgmt } from "@/lib/bff-v1";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
+import { formatExpressionReason } from "@/management/lib/expressionReason";
 import type { PortfolioHoldingFilters, PortfolioHoldingsMonitor } from "@/lib/v5/management/portfolio";
 
 // Six required operator filters (MGMT-OPS-003 GAP-001): stage, broker,
@@ -414,7 +415,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                       t("mgmt.portfolio.contractMonth", { defaultValue: "Contract month" }),
                       t("mgmt.portfolio.multiplier", { defaultValue: "Multiplier" }),
                       t("mgmt.portfolio.marginReserved", { defaultValue: "Margin reserved" }),
-                      t("mgmt.portfolio.reasonCode", { defaultValue: "Reason code" }),
+                      t("mgmt.portfolio.reasonCode", { defaultValue: "Order expression" }),
                       "Stage / capital scope",
                       "Runtime / broker",
                       "Source confidence",
@@ -619,7 +620,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                           {hasMarginReserved ? fmtHoldingMoney(row.marginReserved, row.currency) : "—"}
                         </td>
                         <td className="px-3 py-3 font-mono whitespace-nowrap">
-                          {row.reasonCode?.trim() ? row.reasonCode.trim() : "—"}
+                          {formatExpressionReason(row.reasonCode, t)}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
                           <Badge variant="outline">{row.deploymentStage || "unknown"}</Badge>
