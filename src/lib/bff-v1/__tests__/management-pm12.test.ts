@@ -846,4 +846,52 @@ describe("performance attribution live adapter and dimension guard", () => {
     expect(out?.items[1].marketValue).toBe(11200);
     expect(out?.items[1].unrealizedPnl).toBe(-295);
   });
+
+  // FE-PORTFOLIO-MARK-STATE-LABEL-20261201 — recorded hosted row
+  // rt-ad81501b:2330.TWSE (2026-12-01 06:50Z) plus the two fields from
+  // BFF-PM12-HOLDING-MARK-STATE-20261201; absent fields read as null.
+  it("adaptPortfolioHoldingsMonitor maps mark_unavailable_reason and last_known_mark_price and reads them as null when the BFF omits them", () => {
+    const hostedRow = {
+      id: "rt-ad81501b:2330.TWSE",
+      holding_id: "rt-ad81501b:2330.TWSE",
+      runtime_id: "rt-ad81501b",
+      symbol: "2330.TWSE",
+      quantity: 6.0,
+      average_price: 2225.0,
+      mark_price: null,
+      market_value: null,
+      unrealized_pnl: null,
+      currency: "TWD",
+      deployment_stage: "paper",
+      source_status: "ok",
+      source_issues: [],
+      telemetry_available: true,
+      telemetry_stale: true,
+      risk_state: "paper_exposure",
+      capital_scope: { stage: "paper", scope_kind: "paper_ledger", scope_id: null },
+      last_mark_at: "2026-11-30T00:00:00Z",
+      mark_status: "unavailable",
+      links: {},
+    };
+    const summary = { holding_count: 2, incident_count: 0, source_coverage: {} };
+    const out = adaptPortfolioHoldingsMonitor({
+      data: {
+        summary,
+        items: [
+          { ...hostedRow, telemetry_stale: false, mark_unavailable_reason: "missing_market_marks", last_known_mark_price: 2280.0 },
+          hostedRow,
+        ],
+      },
+      meta: { incidents: [], surfaces: { portfolio_book_holdings: { status: "ok" } } },
+    });
+    expect(out.items[0].markUnavailableReason).toBe("missing_market_marks");
+    expect(out.items[0].lastKnownMarkPrice).toBe(2280);
+    expect(out.items[0].telemetryStale).toBe(false);
+    expect(out.items[0].markPrice).toBeUndefined();
+    expect(out.items[0].marketValue).toBeUndefined();
+    expect(out.items[0].sourceStatus).toBe("ok");
+    expect(out.items[1].markUnavailableReason).toBeNull();
+    expect(out.items[1].lastKnownMarkPrice).toBeNull();
+    expect(out.items[1].telemetryStale).toBe(true);
+  });
 });

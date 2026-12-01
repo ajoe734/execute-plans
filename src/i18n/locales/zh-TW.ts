@@ -7330,6 +7330,12 @@ export default {
       noAverageCost: "來源未提供平均成本",
       staleTelemetry: "Telemetry 過期",
       noReportedSourceIssue: "無回報來源問題",
+      lastKnownMarkPriceFmt: "最後報價 {{price}}",
+      markReasonCloseNotIn: "最新一筆官方收盤價還沒進來，收到後會自動恢復估值。",
+      markReasonNoUsableQuote: "目前沒有可用來估值的報價，收到新報價後會恢復估值。",
+      markReasonQuoteRejected: "報價資料未通過檢查而被拒用，所以暫時無法估值。",
+      markReasonLedgerIncomplete: "帳本資料不完整，所以無法為這個部位估值。",
+      markReasonOtherFmt: "暫時無法估值（原因代碼：{{code}}）",
       confidence: {
         formal: "正式歸因",
         partial: "部分資料",
