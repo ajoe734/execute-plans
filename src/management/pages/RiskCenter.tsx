@@ -74,7 +74,7 @@ const asRecord = (v: unknown): Record<string, unknown> | undefined =>
 
 /** FE-RISK-RUNTIME-CAPABILITY-TABS-20261201 — a 200 list read can still say the
  *  owner source is missing; that is "unavailable", never "no results". */
-export function surfaceFromMeta(meta: unknown): SurfaceState | undefined {
+function surfaceFromMeta(meta: unknown): SurfaceState | undefined {
   const degradation = extractDegradation(meta);
   if (!degradation.level) return undefined;
   let reason = extractSurfaceMessage(meta) ?? degradation.reason;
@@ -282,7 +282,7 @@ export const RiskCenter = () => {
   }, [runtimesSlice.items]);
   const currentRuntimesSlice: DomainSlice<Runtime> = useMemo(
     () => ({ ...runtimesSlice, items: runtimeScopes.current }),
-    [runtimesSlice, runtimeScopes.current],
+    [runtimesSlice, runtimeScopes],
   );
   const visibleRuntimes = includeHiddenRuntimes ? runtimesSlice.items : runtimeScopes.current;
   const deniedTools = useMemo(() => deniedToolsFromMeta(toolsSlice.meta), [toolsSlice.meta]);
@@ -308,7 +308,7 @@ export const RiskCenter = () => {
       visibleStrategies,
       personasSlice.items,
       activePoolsSlice.items,
-      runtimeScopes.current,
+      runtimeScopes,
       toolsSlice.items,
       mcpSlice.items,
       skillsSlice.items,
