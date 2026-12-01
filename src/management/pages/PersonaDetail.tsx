@@ -104,6 +104,7 @@ export const PersonaDetail = () => {
   const riskIdemKeyRef = useRef<string>(idempotencyKey());
   const riskIdemTierRef = useRef<PaperRiskTier | null>(null);
   const riskOperationRef = useRef({ personaId: id, generation: 0 });
+  const tradingOperationRef = useRef({ personaId: id, generation: 0 });
   const { can } = usePermissions();
   const { me, loading: meLoading, error: meError } = useMe();
   const writeAccess = useAgoraWriteAccess();
@@ -119,8 +120,12 @@ export const PersonaDetail = () => {
     riskSavingRef.current = false;
     riskIdemKeyRef.current = idempotencyKey();
     riskIdemTierRef.current = null;
+    tradingOperationRef.current = { personaId: id, generation: tradingOperationRef.current.generation + 1 };
+    setTradingConfirm(null);
+    setTradingError(null);
     return () => {
       riskOperationRef.current = { personaId: undefined, generation: riskOperationRef.current.generation + 1 };
+      tradingOperationRef.current = { personaId: undefined, generation: tradingOperationRef.current.generation + 1 };
     };
   }, [id]);
 
@@ -404,25 +409,34 @@ export const PersonaDetail = () => {
   // Send the command, then re-read the persona. Only the re-read decides the
   // button state; the command response alone never flips it.
   const handleTradingCommand = async (pause: boolean, memo: string, token?: string) => {
-    if (tradingControl.kind === "unavailable" || tradingControl.kind === "market_paused") return;
+    if (tradingControl.kind === "unavailable" || tradingControl.kind === "market_paused" || p.id !== id) return;
     const personaId = p.id;
+    // A route change or unmount bumps the generation; a stale command or
+    // re-read must not touch the page that replaced it.
+    const generation = ++tradingOperationRef.current.generation;
+    const isCurrentOperation = () =>
+      tradingOperationRef.current.personaId === personaId && tradingOperationRef.current.generation === generation;
     const actionLabel = pause ? t("persona.ops.pauseTrading") : t("persona.ops.resumeTrading");
     setTradingError(null);
     try {
       await setPaperRuntimePaused(tradingControl.runtimeId, pause, { memo, confirmToken: token });
     } catch (err) {
+      if (!isCurrentOperation()) return;
       const message = err instanceof Error ? err.message : String(err);
       setTradingError(t("persona.ops.commandFailed", { action: actionLabel, message }));
       return;
     }
+    if (!isCurrentOperation()) return;
     let fresh: Persona | undefined;
     try {
       fresh = await resolvePersonaForDetail(personaId);
     } catch (err) {
+      if (!isCurrentOperation()) return;
       const message = err instanceof Error ? err.message : String(err);
       setTradingError(t("persona.ops.refetchFailed", { message }));
       return;
     }
+    if (!isCurrentOperation()) return;
     if (!fresh) {
       setTradingError(t("persona.ops.refetchFailed", { message: t("errors.RESOURCE_NOT_FOUND", { defaultValue: "Persona not found on readback" }) }));
       return;

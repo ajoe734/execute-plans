@@ -63,6 +63,27 @@
    "command": "playwright test e2e/agora-persona-workshop-navigation.spec.ts --project=chromium",
    "exit_status": 0,
    "result": "4 passed"
+  },
+  {
+   "command": "NODE_ENV=test npm run test -- src/management/pages/PersonaDetail.test.ts src/i18n src/lib/bff-v1 src/lib/v3",
+   "exit_status": 0,
+   "result": "70 files, 938 tests passed"
+  },
+  {
+   "command": "npm run typecheck",
+   "exit_status": 0,
+   "result": "no errors"
+  },
+  {
+   "command": "npm run lint",
+   "exit_status": 0,
+   "result": "0 errors, 154 pre-existing warnings"
   }
- ]
+ ],
+ "review_rework": {
+  "review": "Codex REJECT on PR #1158 head 3dc6ce339: handleTradingCommand had no route/unmount guard; a held persona-A re-read replaced persona B after navigation.",
+  "fix": "PersonaDetail.tsx adds tradingOperationRef (same pattern as riskOperationRef): bumped on route id change and unmount; handleTradingCommand captures persona id + generation and checks after every await before any setP/error/toast; route change also closes the trading dialog and clears the trading error.",
+  "regression_tests": "PersonaDetail.test.ts 'stale pause after navigation or unmount': pending command success/failure and pending re-read success/failure after navigating A->B (B stays shown, no A re-read, no error/toast, next toggle requests a token for B's runtime), plus pending command/re-read after unmount. All 6 fail on 3dc6ce339 and pass with the fix.",
+  "no_assertion_weakened": true
+ }
 }

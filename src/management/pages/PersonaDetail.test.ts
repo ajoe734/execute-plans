@@ -381,7 +381,7 @@ describe("PersonaDetail", () => {
     const marketPaused = () => hostedPersona(runtime("paused", "market_input_stale"));
 
     let requests: Array<{ path: string; body: Record<string, unknown>; headers: Headers }>;
-    let commandResponse: () => Response;
+    let commandResponse: () => Response | Promise<Response>;
 
     beforeEach(() => {
       liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://persona-bff.test" });
@@ -600,6 +600,111 @@ describe("PersonaDetail", () => {
       fireEvent.click(confirm);
       expect(await screen.findByTestId("persona-trading-error")).toHaveTextContent("仍然是「active」");
       expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+    });
+
+    describe("stale pause after navigation or unmount", () => {
+      const runtimeB = "rt-persona-b";
+      const personaB = (): Persona => ({
+        ...active(), id: "persona-b", name: "Persona B", runtimeId: runtimeB,
+        paperRuntime: { ...runtime("active"), runtimeId: runtimeB },
+      } as unknown as Persona);
+      function deferred<T>() {
+        let resolve!: (value: T) => void;
+        let reject!: (reason: Error) => void;
+        const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+        return { promise, resolve, reject };
+      }
+      function TradingNavigation() {
+        const navigate = useNavigate();
+        return createElement("button", { onClick: () => navigate("/management/personas/persona-b") }, "Go to B");
+      }
+      const renderNavigable = () => render(createElement(MemoryRouter, {
+        initialEntries: [`/management/personas/${personaId}`],
+      }, createElement(TradingNavigation), createElement(Routes, null,
+        createElement(Route, { path: "/management/personas/:id", element: createElement(PersonaDetail) }),
+      )));
+      const confirmPause = async () => {
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("persona.ops.pauseTrading") }));
+        const dialog = await screen.findByRole("dialog");
+        await waitFor(() => expect(requests.some((r) => r.path === "/bff/confirm-tokens")).toBe(true));
+        fireEvent.change(dialog.querySelector("textarea")!, { target: { value: memo } });
+        fireEvent.change(dialog.querySelector("input")!, { target: { value: `PausePaperRuntime ${runtimeId}` } });
+        const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
+        await waitFor(() => expect(confirm).toBeEnabled());
+        fireEvent.click(confirm);
+        await waitFor(() => expect(requests.filter((r) => r.path === "/bff/v1/commands")).toHaveLength(1));
+      };
+      const rejected = () => new Response(JSON.stringify({
+        status: "rejected",
+        data: { status: "rejected", error: { code: "STATE_CONFLICT", message: "stale pause error" } },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+      it.each([
+        ["command", "success"], ["command", "failure"], ["readback", "success"], ["readback", "failure"],
+      ])("ignores a pending %s %s for persona A after navigating to persona B", async (stage, outcome) => {
+        const heldCommand = deferred<Response>();
+        const heldRead = deferred<Persona>();
+        const success = vi.spyOn(toast, "success");
+        let readsOfA = 0;
+        vi.mocked(getPersona).mockImplementation(async (id) => {
+          if (id !== personaId) return personaB();
+          readsOfA += 1;
+          return readsOfA === 1 ? active() : heldRead.promise;
+        });
+        if (stage === "command") commandResponse = () => heldCommand.promise;
+        renderNavigable();
+        await confirmPause();
+        if (stage === "readback") await waitFor(() => expect(readsOfA).toBe(2));
+        await act(async () => { fireEvent.click(screen.getByText("Go to B")); });
+        await screen.findByRole("heading", { level: 1, name: "Persona B" });
+        // The A dialog and any A error must not follow the user onto B.
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        const readsBefore = vi.mocked(getPersona).mock.calls.length;
+        await act(async () => {
+          if (stage === "command") {
+            if (outcome === "success") heldCommand.resolve(new Response(JSON.stringify({
+              status: "accepted", data: { status: "accepted", command: "PausePaperRuntime", command_id: "cmd-stale" }, meta: { durable: true },
+            }), { status: 202, headers: { "Content-Type": "application/json" } }));
+            else heldCommand.resolve(rejected());
+          } else if (outcome === "success") heldRead.resolve(operatorPaused());
+          else heldRead.reject(new Error("stale GET error"));
+        });
+        // A stale command never starts an A re-read; a stale re-read never replaces B.
+        expect(vi.mocked(getPersona).mock.calls.length).toBe(readsBefore);
+        expect(screen.getByRole("heading", { level: 1, name: "Persona B" })).toBeInTheDocument();
+        expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+        expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+        expect(success).not.toHaveBeenCalled();
+        // The next toggle still targets B's runtime, not A's.
+        const tokenRequestsBefore = requests.filter((r) => r.path === "/bff/confirm-tokens").length;
+        fireEvent.click(screen.getByTestId("persona-trading-toggle"));
+        await screen.findByRole("dialog");
+        await waitFor(() => expect(requests.filter((r) => r.path === "/bff/confirm-tokens").length).toBe(tokenRequestsBefore + 1));
+        expect(requests.filter((r) => r.path === "/bff/confirm-tokens").at(-1)?.body).toMatchObject({
+          actionId: "PausePaperRuntime", entityType: "Runtime", entityId: runtimeB,
+        });
+      });
+
+      it.each(["command", "readback"])("does nothing when the page unmounts during the pending %s", async (stage) => {
+        const heldCommand = deferred<Response>();
+        const heldRead = deferred<Persona>();
+        const success = vi.spyOn(toast, "success");
+        vi.mocked(getPersona).mockResolvedValueOnce(active()).mockImplementation(() => heldRead.promise);
+        if (stage === "command") commandResponse = () => heldCommand.promise;
+        const view = renderNavigable();
+        await confirmPause();
+        if (stage === "readback") await waitFor(() => expect(getPersona).toHaveBeenCalledTimes(2));
+        view.unmount();
+        const reads = vi.mocked(getPersona).mock.calls.length;
+        await act(async () => {
+          if (stage === "command") heldCommand.resolve(new Response(JSON.stringify({
+            status: "accepted", data: { status: "accepted", command: "PausePaperRuntime", command_id: "cmd-unmounted" }, meta: { durable: true },
+          }), { status: 202, headers: { "Content-Type": "application/json" } }));
+          else heldRead.resolve(operatorPaused());
+        });
+        expect(getPersona).toHaveBeenCalledTimes(reads);
+        expect(success).not.toHaveBeenCalled();
+      });
     });
   });
 
