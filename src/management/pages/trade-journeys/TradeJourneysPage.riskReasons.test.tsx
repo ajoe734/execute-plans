@@ -26,7 +26,7 @@ const detail = detailBody as api.JourneyDetailEnvelope;
 const row = listRow as api.JourneyRow;
 const recordedTimeline = evidence.recorded_timeline as api.JourneyTimelineEnvelope;
 const t = (key: string, params?: Record<string, unknown>) => String(i18n.t(key, params));
-const singleName = "單一標的持股上限 10%：買進後會到 20.2%、權益 100,309.1247、委託 45 股";
+const singleName = "單一標的持股上限 10%：買進後會到 20.2%、權益 100,309、委託 45 股";
 const labels = [
   ["single_name_limit", "單一標的持股上限"],
   ["max_sector_exposure", "產業曝險上限"],
@@ -37,6 +37,7 @@ const labels = [
   ["liquidity_min_adv_breach", "日均成交量低於下限"],
   ["liquidity_unavailable", "缺少流動性資料"],
   ["leverage_limit", "槓桿上限"],
+  ["max_leverage", "槓桿上限"],
   ["gross_limit", "總曝險上限"],
   ["net_limit", "淨曝險上限"],
   ["cash_reserve", "現金保留下限"],
@@ -110,7 +111,7 @@ describe("recorded tj_2079f9fc risk rejection", () => {
     await i18n.changeLanguage("en-US");
     renderDetail();
     expect(await screen.findByRole("region", { name: "What happened to this journey" })).toHaveTextContent(
-      "Single-name holding weight limit 10%: after buying, would reach 20.2%, Equity 100,309.1247, requested 45 shares",
+      "Single-name holding weight limit 10%: after buying, would reach 20.2%, Equity 100,309, requested 45 shares",
     );
   });
 });
