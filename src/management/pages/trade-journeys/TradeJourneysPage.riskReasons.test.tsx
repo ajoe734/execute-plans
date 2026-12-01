@@ -116,6 +116,12 @@ describe("recorded tj_2079f9fc risk rejection", () => {
 });
 
 describe("risk and no-trade reason contracts", () => {
+  it("has matching English strings for every new risk figure key", () => {
+    const zh = i18n.getResource("zh-TW", "translation", "tradeJourneys.riskFigures");
+    const en = i18n.getResource("en-US", "translation", "tradeJourneys.riskFigures");
+    expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort());
+    for (const value of Object.values(en)) expect(value).toEqual(expect.any(String));
+  });
   it.each(labels)("names %s in both locales", async (code, label) => {
     expect(reasonText(code, undefined, t)).toBe(label);
     await i18n.changeLanguage("en-US");

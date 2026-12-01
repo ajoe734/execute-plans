@@ -1276,6 +1276,7 @@ export default {
     reasons: {
       unknown: "原因代碼 {{code}}",
       single_name_limit: "單一標的持股上限",
+      max_single_name_weight: "$t(tradeJourneys.quantityAdjustment.reasons.max_single_name_weight)",
       max_sector_exposure: "產業曝險上限",
       sector_exposures_unavailable: "缺少產業曝險資料",
       turnover_limit: "週轉率上限",

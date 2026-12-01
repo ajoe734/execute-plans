@@ -324,9 +324,7 @@ export function reasonText(
     return passedReconChecksText(detail, t) ?? "";
   }
   const base = (KNOWN_REASON_CODES as readonly string[]).includes(effectiveCode)
-    ? t(effectiveCode === "max_single_name_weight"
-      ? "tradeJourneys.quantityAdjustment.reasons.max_single_name_weight"
-      : `tradeJourneys.reasons.${effectiveCode}`)
+    ? t(`tradeJourneys.reasons.${effectiveCode}`)
     : t("tradeJourneys.reasons.unknown", { code: effectiveCode });
 
   const record = asRecord(detail);

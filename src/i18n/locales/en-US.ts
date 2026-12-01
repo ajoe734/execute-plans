@@ -1285,6 +1285,7 @@ export default {
     reasons: {
       unknown: "Reason code {{code}}",
       single_name_limit: "Single-name holding weight limit",
+      max_single_name_weight: "$t(tradeJourneys.quantityAdjustment.reasons.max_single_name_weight)",
       max_sector_exposure: "Sector exposure limit",
       sector_exposures_unavailable: "Sector exposure data unavailable",
       turnover_limit: "Turnover limit",
