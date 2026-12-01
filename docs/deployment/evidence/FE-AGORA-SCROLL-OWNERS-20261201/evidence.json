@@ -1,0 +1,323 @@
+{
+ "task_id": "FE-AGORA-SCROLL-OWNERS-20261201",
+ "owner": "Claude",
+ "reviewer": "Codex2",
+ "repository": "ajoe734/execute-plans",
+ "base": {
+  "branch": "dev",
+  "sha": "84ab1549435b122f5e553108b57211c26e55ae5c"
+ },
+ "register_class": "problem-register WP4.4 Agora departs from its original design",
+ "design_authority": "pantheon docs/design/agora-trading-desk-design/ Agora.dc.html (shell 100vh, overflow hidden; each pane overflow auto) and screenshots/01-v10-mid.png (V10 compact composer pinned under the conversation)",
+ "causes_and_fixes": [
+  {
+   "cause": "Composer sr-only label (position:absolute) had no positioned ancestor, so it sat at its static position and made documentElement.scrollHeight 1302 at a 636 px viewport while body.scrollHeight stayed 636.",
+   "fix": "agora-standalone-shell (src/routes/agora.tsx) and trading-desk-main (TradingDeskLayout.tsx) are now `relative`; the composer input row is `relative` too, so the label is contained right beside its textarea and keeps naming it."
+  },
+  {
+   "cause": "TabBar is h-10 with overflow-x-auto (overflow-y computed auto) and tab buttons used -mb-px, overflowing by 1 px (scrollHeight 40 / clientHeight 39) on every page.",
+   "fix": "TabBar adds overflow-y-hidden and the buttons drop -mb-px; the 2 px active underline now sits fully inside the bar (asserted in the spec); overflow-x stays auto so the bar still scrolls sideways below 900 px."
+  },
+  {
+   "cause": "trading-desk-main is a block scroll container, so the workshop route wrapper's flex-1 gave it no height; the session's h-full grew to content and main scrolled the whole session (1267/465 at 1272x636).",
+   "fix": "The workshop route wrapper is h-full and the session root/conversation pane/conversation get min-h-0 (session also flex-1), so the existing per-pane overflow applies. trading-desk-main keeps overflow-y auto and stays the scroll owner for pages that do not split into panes (AG-UIPOL-002 still asserts that)."
+  },
+  {
+   "cause": "The composer was 745 px tall (791 at 1600x960) - taller than main.",
+   "fix": "Desktop (>=900 px) composer is the servant-default bar + the input row (textarea 3.5rem + submit) + the blocked-submit reason; the context/mode/participant options, research-plan-panel, workshop-deliberative-meetings and workshop-command-buttons sit in one group `workshop-composer-tools` behind one toggle `workshop-composer-tools-toggle` (aria-expanded/aria-controls) placed in the servant-default bar. When open the group scrolls inside min(24rem, 30vh) and is the first thing to give up height, so the input row and reason never leave the pane. Receipts (message/persona/reconstruction) moved out of the group so they stay pinned next to the input; they collapse to nothing (empty:hidden) when there is no receipt. Below 900 px the data-desktop-collapsed attribute is ignored and the existing narrow options toggle/one-pane selector are unchanged."
+  }
+ ],
+ "acceptance": {
+  "1_document_never_scrolls": "PASS (recorded fixture): documentElement.scrollHeight == innerHeight on workshop session, workshop list, trading room, strategy performance at 1272x636, 1600x960, 2560x1440. Base: 1302 at 1272x636 and 1600x960 (matches hosted measurement exactly).",
+  "2_tab_bar": "PASS: tab bar 39/39 with overflow-y hidden on all four pages at all three sizes; active underline border-bottom 2px and its bottom edge within the bar; overflow-x auto at 390 px. Base: 40/39 overflow-y auto.",
+  "3_absolute_containment": "PASS: no absolutely positioned descendant of agora-standalone-shell has an offsetParent outside the shell (base: 1, the composer label). Unit: getByLabelText('Persona interaction request') still returns servant-composer-input (existing assertion unchanged plus a new one).",
+  "4_session_scroll_owners": "PASS: trading-desk-main 465/465 at 1272x636 and 789/789 at 1600x960 (base 1267/465, 1267/789). workshop-conversation overflow-y auto and is the scroll owner (scrolled to 223 px at 1272x636; mouse wheel over it leaves main.scrollTop 0); header and composer bounding boxes unchanged after scrolling; completeness-rail-scroll overflow-y auto and bounded inside main. Note: with the recorded rows the rail content (completeness null) and the 1600x960 conversation do not overflow, so their scroll is asserted only when content overflows.",
+  "5_composer_in_viewport": "PASS: servant-composer-input and servant-composer-submit fully inside the viewport with every scrollTop 0; workshop-conversation 226 px at 1272x636 (>=200) and 550 px at 1600x960 (>=400).",
+  "6_tools_one_click": "PASS: one click on workshop-composer-tools-toggle shows context-bar, mode-selector, participant-picker, research-plan-panel, workshop-deliberative-meetings, workshop-command-buttons; with it open main still does not scroll and input/submit/reason stay inside the viewport. servant-composer-submit-disabled-reason is visible directly under the input row (<=12 px) whenever submit is blocked. All 588 tests in src/agora and src/routes pass, including the 67 pre-existing StrategyWorkshopPage tests.",
+  "7_narrow_unchanged": "PASS at 390x844: mobile pane selector, one active pane, desktop toggle hidden, tools group visible, workshop-composer-options collapsed until workshop-composer-options-toggle is clicked, readiness pane switch. e2e/agora-narrow-responsive-hosted.spec.ts is hosted-only (skips locally) and its assertions do not reference anything changed here; receipts row now renders after the command buttons instead of before the research plan on narrow (ordering only).",
+  "8_shell_hosted_spec": "DONE: expectSinglePageScrollOwner reads document.scrollingElement scrollHeight/scrollWidth (body checks kept) and asserts tab bar overflow-y hidden and scrollHeight <= clientHeight; the strategy-workshop case clicks the first listed workshop-item when the list is not empty and repeats the check on the session page. Hosted-only; compile-checked with --list.",
+  "9_recorded_fixture_spec": "DONE: e2e/agora-scroll-owners.spec.ts, 6 tests, fails 6/6 on origin/dev product files and passes 6/6 on the change (see runs). Screenshots in screenshots/.",
+  "10_runtime_budget": "No recurring job, persistent writer, timer or BFF call added (CSS/layout and one local useState only). Fixture is a static test asset of 127294 bytes (<300 KB).",
+  "11_hosted_acceptance": "PENDING: coordinator reruns the read-only measurement after a release containing this change; until then this chain is reported as merged or deployed, not hosted-accepted.",
+  "12_no_weakened_tests": "No test deleted or weakened. Changed assertions: agora-shell-hosted expectSinglePageScrollOwner now additionally checks document.scrollingElement and the tab bar (stricter; body checks kept)."
+ },
+ "runs": {
+  "base_spec_on_origin_dev_product_files": {
+   "how": "git checkout 84ab15494 -- src/agora/TradingDeskLayout.tsx src/routes/agora.tsx src/agora/pages/strategy-workshop/WorkshopSessionView.tsx src/agora/responsive.css; npx playwright test e2e/agora-scroll-owners.spec.ts --project=chromium --retries=0; then git checkout HEAD -- (same files)",
+   "result": {
+    "stats": {
+     "expected": 0,
+     "unexpected": 6,
+     "skipped": 0,
+     "flaky": 0
+    },
+    "tests": [
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 1272x636",
+      "status": "failed",
+      "error": "Error: workshop-session@1272x636: document must not scroll",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 1302,
+        "viewportHeight": 636,
+        "tabBar": "40/39 overflow-y auto",
+        "uncontainedAbsolute": 1
+       }
+      }
+     },
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 1600x960",
+      "status": "failed",
+      "error": "Error: workshop-session@1600x960: document must not scroll",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 1302,
+        "viewportHeight": 960,
+        "tabBar": "40/39 overflow-y auto",
+        "uncontainedAbsolute": 1
+       }
+      }
+     },
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 2560x1440",
+      "status": "failed",
+      "error": "Error: workshop-session@2560x1440: tab bar overflow-y",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 1440,
+        "viewportHeight": 1440,
+        "tabBar": "40/39 overflow-y auto",
+        "uncontainedAbsolute": 1
+       }
+      }
+     },
+     {
+      "test": "workshop session panes own their scrolling at 1272x636",
+      "status": "failed",
+      "error": "Error: trading-desk-main must not scroll the session",
+      "measurements": {
+       "session-layout": {
+        "main": "1267/465",
+        "conversationHeight": 449,
+        "conversationOverflowY": "auto",
+        "railOverflowY": "auto"
+       }
+      }
+     },
+     {
+      "test": "workshop session panes own their scrolling at 1600x960",
+      "status": "failed",
+      "error": "Error: trading-desk-main must not scroll the session",
+      "measurements": {
+       "session-layout": {
+        "main": "1267/789",
+        "conversationHeight": 449,
+        "conversationOverflowY": "auto",
+        "railOverflowY": "auto"
+       }
+      }
+     },
+     {
+      "test": "below 900 px the narrow workshop behaviour is unchanged and the tab bar scrolls sideways",
+      "status": "failed",
+      "error": "Error: workshop-session@390x844: document must not scroll"
+     }
+    ]
+   }
+  },
+  "change_spec": {
+   "command": "npx playwright test e2e/agora-scroll-owners.spec.ts --project=chromium --retries=0",
+   "result": {
+    "stats": {
+     "expected": 6,
+     "unexpected": 0,
+     "skipped": 0,
+     "flaky": 0
+    },
+    "tests": [
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 1272x636",
+      "status": "passed",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 636,
+        "viewportHeight": 636,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-workshop-list": {
+        "documentScrollHeight": 636,
+        "viewportHeight": 636,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-trading-room": {
+        "documentScrollHeight": 636,
+        "viewportHeight": 636,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-strategy-performance": {
+        "documentScrollHeight": 636,
+        "viewportHeight": 636,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "unmatched-bff": "none"
+      }
+     },
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 1600x960",
+      "status": "passed",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 960,
+        "viewportHeight": 960,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-workshop-list": {
+        "documentScrollHeight": 960,
+        "viewportHeight": 960,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-trading-room": {
+        "documentScrollHeight": 960,
+        "viewportHeight": 960,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-strategy-performance": {
+        "documentScrollHeight": 960,
+        "viewportHeight": 960,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "unmatched-bff": "none"
+      }
+     },
+     {
+      "test": "four Agora pages never scroll the document and the tab bar never scrolls at 2560x1440",
+      "status": "passed",
+      "measurements": {
+       "shell-workshop-session": {
+        "documentScrollHeight": 1440,
+        "viewportHeight": 1440,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-workshop-list": {
+        "documentScrollHeight": 1440,
+        "viewportHeight": 1440,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-trading-room": {
+        "documentScrollHeight": 1440,
+        "viewportHeight": 1440,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "shell-strategy-performance": {
+        "documentScrollHeight": 1440,
+        "viewportHeight": 1440,
+        "tabBar": "39/39 overflow-y hidden",
+        "uncontainedAbsolute": 0
+       },
+       "unmatched-bff": "none"
+      }
+     },
+     {
+      "test": "workshop session panes own their scrolling at 1272x636",
+      "status": "passed",
+      "measurements": {
+       "session-layout": {
+        "main": "465/465",
+        "conversationHeight": 226,
+        "conversationOverflowY": "auto",
+        "railOverflowY": "auto"
+       },
+       "pane-overflow": {
+        "conversationOverflows": true,
+        "conversationScrollTop": 223,
+        "railOverflows": false,
+        "railScrollTop": 0,
+        "mainScrollTop": 0,
+        "documentScrollTop": 0
+       }
+      }
+     },
+     {
+      "test": "workshop session panes own their scrolling at 1600x960",
+      "status": "passed",
+      "measurements": {
+       "session-layout": {
+        "main": "789/789",
+        "conversationHeight": 550,
+        "conversationOverflowY": "auto",
+        "railOverflowY": "auto"
+       },
+       "pane-overflow": {
+        "conversationOverflows": false,
+        "conversationScrollTop": 0,
+        "railOverflows": false,
+        "railScrollTop": 0,
+        "mainScrollTop": 0,
+        "documentScrollTop": 0
+       }
+      }
+     },
+     {
+      "test": "below 900 px the narrow workshop behaviour is unchanged and the tab bar scrolls sideways",
+      "status": "passed"
+     }
+    ]
+   }
+  },
+  "unit": {
+   "command": "npx vitest run src/agora src/routes",
+   "result": "34 files, 588 tests passed"
+  },
+  "typecheck": {
+   "command": "npx tsc -p tsconfig.app.json --noEmit",
+   "result": "exit 0"
+  },
+  "lint": {
+   "command": "npx eslint <changed files>",
+   "result": "0 errors (6 pre-existing react-refresh warnings)"
+  },
+  "other_local_agora_e2e": {
+   "passed": [
+    "e2e/agora-shell-hosted.spec.ts (local recorded-fixture global drawers proof; hosted cases skip locally)",
+    "e2e/agora-persona-workshop-navigation.spec.ts 4/4",
+    "e2e/13-agora.spec.ts 5/5",
+    "e2e/agora-trading-room-performance-align.spec.ts 3/3",
+    "e2e/meeting-action-followthrough.spec.ts 12/12"
+   ],
+   "pre_existing_failures_identical_on_base": [
+    "e2e/29-persona-interaction.spec.ts 5/5 fail with the same errors on origin/dev product files",
+    "e2e/agora-candidate-truth.spec.ts 1/1 fails with the same error on origin/dev product files"
+   ]
+  }
+ },
+ "fixture": {
+  "path": "e2e/fixtures/agora-workshop-scroll-20261201.json",
+  "bytes": 127294,
+  "responses": 24,
+  "source": "~/claude-evidence/agora-scroll-20261201/hosted_bff_responses_workshop_20261201.json (coordinator read-only capture as admintest); last response per method+path+query; streams and /bff/me omitted (streams answered empty, session from the loopback auth helper); no tokens or emails"
+ },
+ "deviations": [
+  "New toggle copy is a zh-TW literal, not workshopCopy with a new key: src/agora/i18n.guard.test.ts fails on any agora.* key missing from src/i18n/locales, and the brief forbids editing src/i18n/locales. Follow-up for the locale owner: add agora.workshop.composer.toolsToggle ('工坊工具：情境與模式、研究計畫、會議、指令' / 'Workshop tools: context & mode, research plan, meetings, commands') and agora.workshop.composer.toolsHide ('收合工坊工具' / 'Hide workshop tools') and switch the two literals in WorkshopSessionView.tsx.",
+  "The spec sets the loopback-only sessionStorage flag pantheon.e2e.realWrites=true so the composer renders the write-enabled shape the hosted admintest session has; no write is submitted.",
+  "Added test ids: workshop-composer-tools, workshop-composer-tools-toggle, workshop-composer-receipts, servant-composer-input-row, completeness-rail-scroll, agora-strategy-workshop-route."
+ ],
+ "screenshots": [
+  "docs/deployment/evidence/FE-AGORA-SCROLL-OWNERS-20261201/screenshots/workshop-session-1272x636.png",
+  "docs/deployment/evidence/FE-AGORA-SCROLL-OWNERS-20261201/screenshots/workshop-session-1600x960.png",
+  "docs/deployment/evidence/FE-AGORA-SCROLL-OWNERS-20261201/screenshots/workshop-session-390x844.png",
+  "docs/deployment/evidence/FE-AGORA-SCROLL-OWNERS-20261201/screenshots/workshop-session-tools-open-1272x636.png",
+  "docs/deployment/evidence/FE-AGORA-SCROLL-OWNERS-20261201/screenshots/workshop-session-tools-open-1600x960.png"
+ ],
+ "hard_rules": "No VM/SSH access, no operator keys read (the coordinator's capture.mjs was not run), no BFF change, no problem-register or workflow edits."
+}
