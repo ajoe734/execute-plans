@@ -78,12 +78,33 @@
    "command": "npm run lint",
    "exit_status": 0,
    "result": "0 errors, 154 pre-existing warnings"
+  },
+  {
+   "command": "NODE_ENV=test npm run test -- PersonaDetail.test.ts src/i18n src/lib/bff-v1 src/lib/v3 (rework 2)",
+   "exit_status": 0,
+   "result": "70 files, 946 tests passed"
+  },
+  {
+   "command": "npm run typecheck (rework 2)",
+   "exit_status": 0,
+   "result": "no errors"
+  },
+  {
+   "command": "npm run lint (rework 2)",
+   "exit_status": 0,
+   "result": "0 errors, 154 pre-existing warnings"
   }
  ],
  "review_rework": {
   "review": "Codex REJECT on PR #1158 head 3dc6ce339: handleTradingCommand had no route/unmount guard; a held persona-A re-read replaced persona B after navigation.",
   "fix": "PersonaDetail.tsx adds tradingOperationRef (same pattern as riskOperationRef): bumped on route id change and unmount; handleTradingCommand captures persona id + generation and checks after every await before any setP/error/toast; route change also closes the trading dialog and clears the trading error.",
   "regression_tests": "PersonaDetail.test.ts 'stale pause after navigation or unmount': pending command success/failure and pending re-read success/failure after navigating A->B (B stays shown, no A re-read, no error/toast, next toggle requests a token for B's runtime), plus pending command/re-read after unmount. All 6 fail on 3dc6ce339 and pass with the fix.",
+  "no_assertion_weakened": true
+ },
+ "review_rework_2": {
+  "review": "Codex P2 REJECT on PR #1158 head b39945b56: the trading HighRiskConfirm got an unguarded onOpenChange; HighRiskConfirm resumes after await onConfirm and calls the captured onOpenChange(false), so a stale persona-A completion cleared a newer B (or returned-A) confirmation and lost its memo/token.",
+  "fix": "PersonaDetail.tsx: tradingConfirm state is now {mode, session}; each open takes a new session from tradingConfirmSessionRef. The dialog is keyed by mode+session and its onOpenChange only clears state whose session equals the session it was rendered for, so an older dialog's callback cannot close a newer one. Shared HighRiskConfirm unchanged.",
+  "regression_tests": "PersonaDetail.test.ts 'keeps a newer B / A again confirmation open with its memo when a pending A command|readback success|failure settles': A pause held pending, navigate A->B (or A->B->A), open the newer confirmation, check its token request targets the current runtime, fill memo, settle A; asserts same dialog node still open, memo preserved, no extra token request, no re-read/error/toast. All 8 fail on b39945b56 and pass with the fix.",
   "no_assertion_weakened": true
  }
 }

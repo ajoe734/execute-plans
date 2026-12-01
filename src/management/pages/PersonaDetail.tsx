@@ -94,7 +94,11 @@ export const PersonaDetail = () => {
   const [managementState, setManagementState] = useState<"loading" | "ready" | "error">("loading");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [retireOpen, setRetireOpen] = useState(false);
-  const [tradingConfirm, setTradingConfirm] = useState<"pause" | "resume" | null>(null);
+  // Each opened confirmation gets its own session; a dialog callback can only
+  // close the session it was rendered for, so a stale completion from a
+  // previous persona cannot close a newer confirmation.
+  const [tradingConfirm, setTradingConfirm] = useState<{ mode: "pause" | "resume"; session: number } | null>(null);
+  const tradingConfirmSessionRef = useRef(0);
   const [tradingError, setTradingError] = useState<string | null>(null);
   const [riskEditorOpen, setRiskEditorOpen] = useState(false);
   const [selectedRiskTier, setSelectedRiskTier] = useState<PaperRiskTier>("low");
@@ -501,7 +505,12 @@ export const PersonaDetail = () => {
               data-testid="persona-trading-toggle"
               disabled={tradingDisabledReason !== null || tradingControl.kind === "unavailable"}
               title={tradingDisabledReason ?? undefined}
-              onClick={() => setTradingConfirm(tradingControl.kind === "active" ? "pause" : "resume")}
+              onClick={() =>
+                setTradingConfirm({
+                  mode: tradingControl.kind === "active" ? "pause" : "resume",
+                  session: ++tradingConfirmSessionRef.current,
+                })
+              }
             >
               {tradingControl.kind === "operator_paused" ? (
                 <><Play className="h-4 w-4 mr-1" />{t("persona.ops.resumeTrading")}</>
@@ -765,21 +774,25 @@ export const PersonaDetail = () => {
 
       {tradingControl.kind === "active" || tradingControl.kind === "operator_paused" ? (
         <HighRiskConfirm
-          key={tradingConfirm ?? "closed"}
+          key={tradingConfirm ? `${tradingConfirm.mode}-${tradingConfirm.session}` : "closed"}
           open={tradingConfirm !== null}
-          onOpenChange={(open) => { if (!open) setTradingConfirm(null); }}
-          title={t(tradingConfirm === "resume" ? "persona.ops.resumeTitle" : "persona.ops.pauseTitle", { name: p.name })}
-          description={t(tradingConfirm === "resume" ? "persona.ops.resumeDesc" : "persona.ops.pauseDesc")}
-          actionId={tradingConfirm === "resume" ? "runtime.resume_paper" : "runtime.pause_paper"}
+          onOpenChange={(open) => {
+            if (open) return;
+            const session = tradingConfirm?.session;
+            setTradingConfirm((current) => (current !== null && current.session === session ? null : current));
+          }}
+          title={t(tradingConfirm?.mode === "resume" ? "persona.ops.resumeTitle" : "persona.ops.pauseTitle", { name: p.name })}
+          description={t(tradingConfirm?.mode === "resume" ? "persona.ops.resumeDesc" : "persona.ops.pauseDesc")}
+          actionId={tradingConfirm?.mode === "resume" ? "runtime.resume_paper" : "runtime.pause_paper"}
           canonicalCommand={{
-            actionId: tradingConfirm === "resume" ? "ResumePaperRuntime" : "PausePaperRuntime",
+            actionId: tradingConfirm?.mode === "resume" ? "ResumePaperRuntime" : "PausePaperRuntime",
             entityType: "Runtime",
             entityId: tradingControl.runtimeId,
           }}
           confirmEntity={{ type: "Runtime", id: tradingControl.runtimeId }}
           target={{ type: "Runtime", id: tradingControl.runtimeId, name: p.name }}
           risk="high"
-          onConfirm={(memo, token) => handleTradingCommand(tradingConfirm !== "resume", memo, token)}
+          onConfirm={(memo, token) => handleTradingCommand(tradingConfirm?.mode !== "resume", memo, token)}
         />
       ) : null}
 

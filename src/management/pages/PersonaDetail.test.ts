@@ -616,7 +616,10 @@ describe("PersonaDetail", () => {
       }
       function TradingNavigation() {
         const navigate = useNavigate();
-        return createElement("button", { onClick: () => navigate("/management/personas/persona-b") }, "Go to B");
+        return createElement("div", null,
+          createElement("button", { onClick: () => navigate("/management/personas/persona-b") }, "Go to B"),
+          createElement("button", { onClick: () => navigate(`/management/personas/${personaId}`) }, "Back to A"),
+        );
       }
       const renderNavigable = () => render(createElement(MemoryRouter, {
         initialEntries: [`/management/personas/${personaId}`],
@@ -683,6 +686,64 @@ describe("PersonaDetail", () => {
         expect(requests.filter((r) => r.path === "/bff/confirm-tokens").at(-1)?.body).toMatchObject({
           actionId: "PausePaperRuntime", entityType: "Runtime", entityId: runtimeB,
         });
+      });
+
+      it.each([
+        ["B", "command", "success"], ["B", "command", "failure"], ["B", "readback", "success"], ["B", "readback", "failure"],
+        ["A again", "command", "success"], ["A again", "command", "failure"], ["A again", "readback", "success"], ["A again", "readback", "failure"],
+      ])("keeps a newer %s confirmation open with its memo when a pending A %s %s settles", async (target, stage, outcome) => {
+        const heldCommand = deferred<Response>();
+        const heldRead = deferred<Persona>();
+        const success = vi.spyOn(toast, "success");
+        let readsOfA = 0;
+        vi.mocked(getPersona).mockImplementation(async (id) => {
+          if (id !== personaId) return personaB();
+          readsOfA += 1;
+          return stage === "readback" && readsOfA === 2 ? heldRead.promise : active();
+        });
+        if (stage === "command") commandResponse = () => heldCommand.promise;
+        renderNavigable();
+        await confirmPause();
+        if (stage === "readback") await waitFor(() => expect(readsOfA).toBe(2));
+        await act(async () => { fireEvent.click(screen.getByText("Go to B")); });
+        await screen.findByRole("heading", { level: 1, name: "Persona B" });
+        let expectedRuntime = runtimeB;
+        if (target === "A again") {
+          await act(async () => { fireEvent.click(screen.getByText("Back to A")); });
+          await screen.findByRole("heading", { level: 1, name: "澄川" });
+          await waitFor(() => expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled());
+          expectedRuntime = runtimeId;
+        }
+        // Open and fill the newer confirmation before the stale A operation settles.
+        const tokenRequestsBefore = requests.filter((r) => r.path === "/bff/confirm-tokens").length;
+        fireEvent.click(screen.getByTestId("persona-trading-toggle"));
+        const dialog = await screen.findByRole("dialog");
+        await waitFor(() => expect(requests.filter((r) => r.path === "/bff/confirm-tokens").length).toBe(tokenRequestsBefore + 1));
+        expect(requests.filter((r) => r.path === "/bff/confirm-tokens").at(-1)?.body).toMatchObject({
+          actionId: "PausePaperRuntime", entityType: "Runtime", entityId: expectedRuntime,
+        });
+        const newerMemo = "Newer confirmation memo that must survive.";
+        fireEvent.change(dialog.querySelector("textarea")!, { target: { value: newerMemo } });
+        const readsBefore = vi.mocked(getPersona).mock.calls.length;
+        await act(async () => {
+          if (stage === "command") {
+            if (outcome === "success") heldCommand.resolve(new Response(JSON.stringify({
+              status: "accepted", data: { status: "accepted", command: "PausePaperRuntime", command_id: "cmd-stale" }, meta: { durable: true },
+            }), { status: 202, headers: { "Content-Type": "application/json" } }));
+            else heldCommand.resolve(rejected());
+          } else if (outcome === "success") heldRead.resolve(operatorPaused());
+          else heldRead.reject(new Error("stale GET error"));
+        });
+        // The stale A completion must not close or reset the newer confirmation.
+        const still = screen.getByRole("dialog");
+        expect(still).toBe(dialog);
+        expect(still.querySelector("textarea")!).toHaveValue(newerMemo);
+        expect(vi.mocked(getPersona).mock.calls.length).toBe(readsBefore);
+        expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+        expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+        expect(success).not.toHaveBeenCalled();
+        // No new token request: the newer dialog keeps its issued token and runtime target.
+        expect(requests.filter((r) => r.path === "/bff/confirm-tokens").length).toBe(tokenRequestsBefore + 1);
       });
 
       it.each(["command", "readback"])("does nothing when the page unmounts during the pending %s", async (stage) => {
