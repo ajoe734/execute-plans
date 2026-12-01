@@ -1,0 +1,149 @@
+{
+  "task_id": "FE-TRADE-JOURNEY-RISK-REASON-LABELS-20261201",
+  "source": "/home/chloe_ong_dev_cctech_support_com/claude-evidence/trade-journey-readable-20261120/at-target-rejection-20261201/hosted_bff_bodies_tj_2079f9fc_20261201.json",
+  "source_sha256": "c716e662bf55ecb251c0b469c196dac8ddbc45bd81d9d9a2ce043d3069f42a8a",
+  "recorded_at": "2026-12-01",
+  "bff_commit": "18ebbbf6d7689be8fb1c8c17ff9021ac8d11a1c5",
+  "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+  "fixtures_sha256": {
+    "src/management/pages/trade-journeys/__fixtures__/recorded/detail_tj_2079f9fc_single_name_limit.json": "4b30498f1b41670773ac211b4dd7a7902cac8ee0cf89e02953b48851b542da27",
+    "src/management/pages/trade-journeys/__fixtures__/recorded/list_row_tj_2079f9fc_single_name_limit.json": "a0fd79e940095eed624728ac8d8507f4d7080639b3bbeaca33ec253e51208970"
+  },
+  "recorded_timeline": {
+    "data": {
+      "id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1-timeline",
+      "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+      "items": [
+        {
+          "event_id": "dd9049db-0f78-502c-adf3-f2e7ddaaff4e",
+          "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+          "stage": "trade_decision",
+          "event_type": "trade_decision",
+          "stage_status": "pending_settlement",
+          "status": "pending_settlement",
+          "occurred_at": "2026-11-27T07:06:52.000000Z",
+          "recorded_at": "2026-11-27T23:30:41.755266Z",
+          "reason_detail": {
+            "expires_at": "2026-12-01T08:55:00+08:00",
+            "target_day": "2026-11-30",
+            "decision_day": "2026-11-27"
+          },
+          "decision_status": "pending_settlement",
+          "decision_day": "2026-11-27",
+          "target_day": "2026-11-30",
+          "expires_at": "2026-12-01T08:55:00+08:00",
+          "execution_target_bar_start": "2026-11-30T09:00:00+08:00",
+          "canonical_event_id": "dd9049db-0f78-502c-adf3-f2e7ddaaff4e",
+          "evidence_refs": [],
+          "payload_redaction": "none",
+          "schema_version": "1",
+          "source_event_id": "dd9049db-0f78-502c-adf3-f2e7ddaaff4e",
+          "source": "execution.paper_runtime"
+        },
+        {
+          "event_id": "fd779e50-9b64-4496-8c10-fa6451272530",
+          "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+          "stage": "signal_generation",
+          "event_type": "signal_generation",
+          "stage_status": "succeeded",
+          "status": "succeeded",
+          "occurred_at": "2026-11-30T23:38:17.000000Z",
+          "recorded_at": "2026-11-30T23:38:19.877881Z",
+          "canonical_event_id": "fd779e50-9b64-4496-8c10-fa6451272530",
+          "evidence_refs": [],
+          "payload_redaction": "none",
+          "schema_version": "1",
+          "source_event_id": "fd779e50-9b64-4496-8c10-fa6451272530",
+          "source": "execution.paper_runtime"
+        },
+        {
+          "event_id": "60875466-1b08-53fe-a144-91c91b41df6c",
+          "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+          "stage": "trade_decision",
+          "event_type": "trade_decision",
+          "stage_status": "succeeded",
+          "status": "succeeded",
+          "occurred_at": "2026-11-30T23:38:17.000000Z",
+          "recorded_at": "2026-11-30T23:38:19.877881Z",
+          "execution_target_bar_start": "2026-11-30T09:00:00+08:00",
+          "canonical_event_id": "60875466-1b08-53fe-a144-91c91b41df6c",
+          "evidence_refs": [],
+          "payload_redaction": "none",
+          "schema_version": "1",
+          "source_event_id": "60875466-1b08-53fe-a144-91c91b41df6c",
+          "source": "execution.paper_runtime"
+        },
+        {
+          "event_id": "82844204-39eb-4555-b865-3cce620aed03",
+          "journey_id": "tj_2079f9fc-12a7-503a-839b-97218cf379c1",
+          "stage": "risk_evaluation",
+          "event_type": "order_rejection",
+          "stage_status": "rejected",
+          "status": "rejected",
+          "occurred_at": "2026-11-30T23:38:21.000000Z",
+          "recorded_at": "2026-11-30T23:38:29.549473Z",
+          "reason_code": "single_name_limit",
+          "reason_detail": {
+            "limit": 0.1,
+            "required": 0.2018759515954928,
+            "available": 100309.12468749999,
+            "requested_quantity": 45.0
+          },
+          "expression_reason_code": "long_cash",
+          "submitted_to_broker": false,
+          "order_status": "not_submitted",
+          "risk_status": "rejected",
+          "risk_gate_evaluated": true,
+          "canonical_event_id": "82844204-39eb-4555-b865-3cce620aed03",
+          "source_event_id": "82844204-39eb-4555-b865-3cce620aed03",
+          "evidence_refs": [],
+          "payload_redaction": "none",
+          "schema_version": "1",
+          "rejected_stage": "risk_evaluation",
+          "source": "execution.paper_runtime"
+        }
+      ]
+    },
+    "page_info": {
+      "next_page_token": null,
+      "total": 4,
+      "page_size": 50,
+      "returned": 4,
+      "has_more": false
+    },
+    "meta": {
+      "snapshot_at": "2026-12-01T00:40:38Z",
+      "read_state": "formal",
+      "freshness": {
+        "materializer_revision": 2811985,
+        "rebuild_status": "postgres_projection_reader",
+        "source_watermarks": {
+          "postgres": "14196081"
+        },
+        "projection_schema_version": "pantheon.trade-journey-projection.v1",
+        "generation": 2811985,
+        "projector_owned": true,
+        "projection_mode": "live",
+        "truth_level": "canonical_live",
+        "accepted_live": true,
+        "controller": {
+          "controller_id": "canonical-lifecycle-projector",
+          "checkpoint": 14196081,
+          "source_high_watermark": 14196081,
+          "backlog": 0,
+          "generation": 2811985,
+          "deployment_sha": "18ebbbf6d7689be8fb1c8c17ff9021ac8d11a1c5",
+          "mode": "live",
+          "status": "ready",
+          "accepted_live": true,
+          "last_poll_at": "2026-12-01T00:40:37.865048Z",
+          "last_successful_publish_at": "2026-12-01T00:40:37.865048Z",
+          "last_live_success_at": "2026-12-01T00:40:37.865048Z",
+          "last_error": null,
+          "quarantine_count": 0
+        }
+      }
+    }
+  },
+  "scope": "Read-only recorded hosted BFF bodies; fixture extraction only, values unchanged."
+}
