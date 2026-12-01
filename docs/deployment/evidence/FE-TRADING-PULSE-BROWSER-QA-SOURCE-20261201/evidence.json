@@ -9,12 +9,13 @@
   "branch": "task/FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201",
   "delivery_scope": "Modify existing Trading Pulse read-only browser/wire verifier, shared viewer runner reconciliation, and regression test suite in place. No product UI under src/, BFF services, workflows, schedules, or deployment changes.",
   "base_commit": "04396aa90cb6cf5922d87b74e21a6ce6eb41934b",
-  "source_commit": "b34b1988ad74f9467c86325adc67cd9ea582f5d6",
+  "source_commit": "45226081ac7eede5d8143e19d21d121a9108838f",
+  "supersedes_rejected_head": "3af12b093ae9cd123bc0a483ec3f9c180a8fcbbe",
   "companion_task": "TRADING-PULSE-BROWSER-QA-WITNESS-20261201",
   "artifacts": [
     {
       "path": "scripts/accept-trading-pulse-hosted-readonly.mjs",
-      "sha256": "20889c6812a06d9f8121832d995c6abd43302a2915ffb376a4b077f7ac4c8fea",
+      "sha256": "9aaed736c761b27b474689604bb8743dad1ad074b2d2b8ebad05749c641c780e",
       "changed": true
     },
     {
@@ -24,17 +25,17 @@
     },
     {
       "path": "scripts/accept-trading-pulse-hosted-readonly.test.mjs",
-      "sha256": "965a63087531a97ccead74432831e8c69048fbc65f86b6cad725fb02882faafd",
+      "sha256": "e0cd77ecff9515c0fe0306dcd2c5a0cc298e244307f5c263f6238e9e71203c01",
       "changed": true
     }
   ],
   "behavior": [
     "Accept optional witness row fields fill_rate_state (known/stale/unavailable/no_orders/unknown), fill_rate_window (object or label), pnl_period_end_at, and pnl_definition, plus extended pnl_groups (period/period_start_at, period_end_at/as_of, pnl_definition/definition with stage-eligible denominator), while preserving legacy witness interpretation when absent.",
-    "For stale/unavailable/no_orders/unknown fill_rate_state, require the mutually exclusive locale-specific message in both zh-TW and en-US and reject any current percentage or old intent/filled ratio printed as current.",
+    "For stale/unavailable/no_orders/unknown fill_rate_state, enforce strict mutual exclusivity across all four state messages (including contradictory stale+unavailable+no_orders combinations and cross-locale mixes) in both zh-TW and en-US while preserving supported parenthetical explanatory text, and reject any current percentage or old intent/filled ratio printed as current.",
     "For known fill_rate_state, verify actual known 0% with positive denominator, normal positive ratios, strictly bound numerator/denominator and unit (rejecting swapped numerator/denominator, mixed units, and raw technical unit codes), and observed source period when fill_rate_window is supplied.",
     "Verify wire PnL ISO currency (rejecting placeholder strings and mixed status), period start/end/as-of, pnl_definition, fill_rate_state/fill_rate_window, staged service DTO pnl_groups (period_start_at/period_end_at/as_of/pnl_definition/value/coverage), and exclude stale/unavailable wire rows from backing pnl_groups or rankings.",
     "Capture browser safeDateTime localized date formatting (toLocaleString + timeZone with Unicode space normalization) in snapshotPage to compare localized visible dates in both locales without importing product code.",
-    "Use bounded same-data reconciliation (reconcileWireReads, max 3 attempts) keyed to wireSourceStamp (excluding volatile meta.snapshot_at); retry only on a demonstrated source update and stop immediately on unchanged broken read models.",
+    "Use bounded same-data reconciliation (reconcileWireReads, max 3 attempts) gated by overview-only wireSourceStamp and hasSourceProgression (requiring independently demonstrated forward underlying source timestamp progression with zero regressions, excluding derived rankings, summary.pnl_groups, volatile meta/context snapshot_at, staleness.age_seconds, and uncorroborated metric flips); ranking/subtotal-only corrections preserve initial failures and stop immediately as source_unchanged.",
     "Preserve all 3 viewport/locale runs (zh-TW 1440, zh-TW 390, en-US 1440), roster/probe exclusion, collapsed/expanded diagnostics, keyboard Persona roundtrip, 2317 historical refusal link/return, read-only guard, exact-pair checks, runner entry path, and 1 summary / <=2 masked screenshots / <=5 MiB evidence cap."
   ],
   "fixture_provenance": {
@@ -45,37 +46,58 @@
   },
   "before_after": {
     "baseline_commit": "04396aa90cb6cf5922d87b74e21a6ce6eb41934b",
-    "method": "Import base scripts/accept-trading-pulse-hosted-readonly.mjs from git show origin/dev via data URL and compare against repaired exports on synthetic Dec 1 stale-telemetry, stale-printed-as-current, swapped numerator/denominator, mixed-unit, and localized-date extended-group scenarios.",
-    "log_sha256": "10cb5192f21b0995532d571d594baa3b794af59014f12b864342f2046d016895",
+    "rejected_commit": "3af12b093ae9cd123bc0a483ec3f9c180a8fcbbe",
+    "method": "Import base (04396aa90) and rejected PR head (3af12b093) scripts/accept-trading-pulse-hosted-readonly.mjs via git show data URLs and compare against repaired 45226081a on contradictory combined stale messages in zh-TW/en-US, ranking-only and subtotal-only unchanged-source reconciliations, and Dec 1 stale-telemetry scenarios.",
+    "log_sha256": "8c8e17ba148fae15ecb61a80f1002dba60aec12f7e2fa2dd5c848d1f8146048c",
     "results": [
       {
+        "case": "stale_contradictory_combined_zh-TW",
+        "before_3af12b093": [],
+        "after": ["fill_rate_stale"]
+      },
+      {
+        "case": "stale_contradictory_combined_en-US",
+        "before_3af12b093": [],
+        "after": ["fill_rate_stale"]
+      },
+      {
+        "case": "ranking_only_correction_unchanged_source",
+        "before_3af12b093": {
+          "failures": [],
+          "reconciled": true,
+          "source_updates": 1,
+          "stopped_reason": "reconciled"
+        },
+        "after": {
+          "failures": ["rankings_name_or_value", "rankings_invalid_order"],
+          "reconciled": false,
+          "source_updates": 0,
+          "stopped_reason": "source_unchanged"
+        }
+      },
+      {
+        "case": "subtotal_only_correction_unchanged_source",
+        "before_3af12b093": {
+          "failures": [],
+          "reconciled": true,
+          "source_updates": 1,
+          "stopped_reason": "reconciled"
+        },
+        "after": {
+          "failures": ["group[0]:wire_scope_sum"],
+          "reconciled": false,
+          "source_updates": 0,
+          "stopped_reason": "source_unchanged"
+        }
+      },
+      {
         "case": "dec1_stale_telemetry_zh-TW",
-        "before": ["fill_rate_percent", "fill_rate_basis_unit"],
+        "before_base": ["fill_rate_percent", "fill_rate_basis_unit"],
         "after": []
       },
       {
         "case": "dec1_stale_telemetry_en-US",
-        "before": ["fill_rate_percent", "fill_rate_basis_unit"],
-        "after": []
-      },
-      {
-        "case": "stale_printed_as_current_zh",
-        "before": [],
-        "after": ["fill_rate_unexpected_current_percent", "fill_rate_stale"]
-      },
-      {
-        "case": "swapped_numerator_denominator",
-        "before": [],
-        "after": ["fill_rate_basis_unit"]
-      },
-      {
-        "case": "mixed_units_zh_en",
-        "before": [],
-        "after": ["fill_rate_basis_unit"]
-      },
-      {
-        "case": "localized_date_extended_group",
-        "before": ["group[0]:scope_value_coverage"],
+        "before_base": ["fill_rate_percent", "fill_rate_basis_unit"],
         "after": []
       }
     ]
@@ -90,29 +112,34 @@
       "exit_code": 0,
       "passed": 84,
       "failed": 0,
-      "log_sha256": "5403ed5074606bab2309452316695ae2ac6393d2b39b693438371843dee74bcc",
-      "scope": "Post-merge against origin/dev (04396aa90): all 77 legacy regression tests + 7 new suites covering optional witness validation, all 5 fill_rate_state modes in zh-TW/en-US, known 0%/positive ratios/bound numerator-denominator/mixed units/periods, real ManagementService fresh+stale producer DTOs, real Chromium localized safeDateTime snapshotPage checks, bounded reconcileWireReads, and end-to-end 3-scenario Chromium Trading Pulse runner."
+      "log_sha256": "13c5e8b60a0f2e296dc0ac3682f6937ba365249b73f8855b572f245370658635",
+      "scope": "All 77 legacy regression tests + 7 new suites including combined contradictory fill_rate_state regressions in both locales and unchanged-source ranking-only, subtotal-only, metric-flip-only, and timestamp-regression reconciliation regressions."
     },
     {
       "command": "timeout 240s npm test -- src/test/persona-strategy-hosted-readonly.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
       "exit_code": 0,
       "passed": 66,
       "failed": 0,
-      "duration_seconds": 147.43,
-      "log_sha256": "6b8b118ffecb04ab306533630110aa960b932845d45abec0c1cf8f47a496f6b5",
+      "duration_seconds": 132.02,
+      "log_sha256": "1e66e2d441e58ffdd29c4b0c4830a7683dc43854ee4ce521e8a1b9ab4a807519",
       "scope": "Full shared CLI regression suite (47 tests) and TradingPulsePage operator suite (19 tests) against identical artifact bytes."
     },
     {
       "command": "timeout 90s npm run typecheck",
       "exit_code": 0,
-      "log_sha256": "e38c26b5e7b0982ac7fdacb4832749746b5c3c678e6de661d1a003afe6ce9d6d"
+      "log_sha256": "8cbddb3f327c12addcc09b133dd65e5dc6a52269a73ead400e10aba1edb2ff24"
     },
     {
       "command": "timeout 90s npx eslint scripts/accept-trading-pulse-hosted-readonly.mjs scripts/accept-persona-strategy-hosted-readonly.mjs scripts/accept-trading-pulse-hosted-readonly.test.mjs",
       "exit_code": 0,
       "errors": 0,
       "warnings": 0,
-      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      "log_sha256": "1dd584c43d7f263c02d97da5ca6ea256e075871f719408e40796e55b4eee739c"
+    },
+    {
+      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev",
+      "exit_code": 0,
+      "scope": "production +619 net, test +1698 net, docs/evidence refreshed"
     }
   ],
   "residual_findings": [
