@@ -6469,6 +6469,10 @@ export default {
         observedAt: "Registry observed",
         registryOld: "The data-source registry was last updated {{age}} ago; states may be out of date.",
         registryNoTime: "The registry reports no observed time; states may be out of date.",
+        unavailableReason: "Reason: {{reason}}",
+        freshness: "Freshness",
+        reason: "Reason",
+        more: "{{count}} more data sources; open the detail page.",
       },
     },
     dataSources: {

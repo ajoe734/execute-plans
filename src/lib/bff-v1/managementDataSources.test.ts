@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { liveStatus } from "./liveStatus";
 import {
   assertNoRawSecrets,
   extractDataSourceEnvelopeItems,
+  readCockpitDataSources,
   isValidSecretRefId,
   managementDataSourceReads,
   managementDataSourceWrites,
@@ -929,5 +931,66 @@ describe("managementDataSources client", () => {
       expect(resolved.isUnavailable).toBe(false);
       expect(resolved.isDegraded).toBe(false);
     });
+  });
+});
+
+describe("readCockpitDataSources (FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201)", () => {
+  const summaryBody = {
+    data: {
+      id: "management-data-sources-summary",
+      items: [
+        { id: "src-a", name: "TWSE quotes", status: "healthy", observed_at: "2026-12-01T07:50:00Z", freshness: "fresh", reason: null },
+        { id: "src-b", name: "News feed", status: "degraded", observed_at: "2026-11-30T01:00:00Z", freshness: "stale", reason: "upstream_timeout" },
+      ],
+      summary: { total_items: 39, returned_items: 2, degraded_items: 22, observed_at: "2026-12-01T07:50:00Z", status: "ok", source: "v2" },
+      status: "ok",
+      source: "v2",
+    },
+    page_info: { next_page_token: null, total: 39, page_size: 200, returned: 2, has_more: false },
+    meta: { view: "summary" },
+  };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  beforeEach(() => liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reads GET /bff/management/data-sources/summary and maps the per-source facts", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(summaryBody));
+    const card = await readCockpitDataSources();
+    const urls = spy.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toMatch(/\/management\/data-sources\/summary\?page_size=200$/);
+    expect(card).toMatchObject({ total: 39, degraded: 22, observedAt: "2026-12-01T07:50:00Z", via: "summary" });
+    expect(card.items[1]).toEqual({
+      id: "src-b", name: "News feed", status: "degraded", observedAt: "2026-11-30T01:00:00Z", freshness: "stale", reason: "upstream_timeout",
+    });
+  });
+
+  it("falls back to the full list exactly once when the summary route answers 404", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (/data-sources\/summary/.test(url)) return json({ error: { code: "NOT_FOUND", message: "no route" } }, 404);
+      return json({ items: [{ instance: { data_source_id: "s1", display_name: "Old BFF source" }, observed: { health_state: "degraded", observed_at: "2026-12-01T01:00:00Z", freshness: { label: "stale" }, reason: "x" } }] });
+    });
+    const card = await readCockpitDataSources();
+    const urls = spy.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toMatch(/\/management\/data-sources$/);
+    expect(card).toMatchObject({ total: 1, degraded: 1, via: "full" });
+    expect(card.items[0]).toMatchObject({ name: "Old BFF source", status: "degraded", freshness: "stale", reason: "x" });
+  });
+
+  it("does not fall back for a non-404 failure", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ error: { code: "UNAVAILABLE", message: "down" } }, 503));
+    await expect(readCockpitDataSources()).rejects.toBeTruthy();
+    expect(spy.mock.calls.every((c) => /data-sources\/summary/.test(String(c[0])))).toBe(true);
+  });
+
+  it("surfaces a 200 whose registry surface is unavailable as a named reason", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { items: [], summary: { total_items: 0, status: "unavailable", reason: "owner_unreachable" }, status: "unavailable" } }));
+    const card = await readCockpitDataSources();
+    expect(card.unavailableReason).toBe("owner_unreachable");
   });
 });

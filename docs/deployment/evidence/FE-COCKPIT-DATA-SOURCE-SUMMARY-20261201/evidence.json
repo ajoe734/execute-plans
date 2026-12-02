@@ -1,0 +1,23 @@
+{
+  "task_id": "FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201",
+  "summary_route_source": "ajoe734/pantheon docs/deployment/evidence/BFF-COCKPIT-HOSTED-SCALE-ROUTES-20261201/evidence.json ac3_data_sources_summary_read_and_cache (GET /bff/management/data-sources/summary; item fields id,name,status,observed_at,freshness,reason; data.summary total_items,degraded_items,observed_at,status)",
+  "changes": {
+    "paths.ts": "mgmtDataSourcesSummary(pageSize=200)",
+    "managementDataSources.ts": "readCockpitDataSources: summary read, single 404 fallback to full list, other failures rethrown; adaptCockpitSummaryRead names unavailable surface via unavailableReason",
+    "oversight/_core.tsx": "control room data-source read now readCockpitDataSources; passes named reason to the card",
+    "DataSourceHealthSnapshot.tsx": "per-source rows (name,status,observed time,freshness,reason; unhealthy first, cap 8) and named unavailable reason",
+    "i18n": "zh-TW and en-US: unavailableReason, freshness, reason, more"
+  },
+  "unchanged": "DataSourcesPage and all other callers keep GET /bff/management/data-sources",
+  "tests": {
+    "adapter": "managementDataSources.test.ts: summary path, 404 single fallback, 503 no fallback, 200-unavailable reason",
+    "component": "DataSourceHealthSnapshot.test.tsx: rendered facts, unavailable reason, zh-TW labels",
+    "page": "CockpitOverview.test.tsx: real loaders request data-sources/summary and never the full path",
+    "full_run": "vitest src/management src/lib/bff-v1: 171 files, 2163 passed; tsc -p tsconfig.app.json clean; npm run lint 0 errors (155 pre-existing warnings)"
+  },
+  "changed_assertions": [
+    "CockpitOverview.test.tsx: url assertion /data-sources/ -> summary present and full path absent (task AC1 requires it)",
+    "CockpitOverview.test.tsx and LiveOnlyFallbacks.test.tsx: mocked dataSources hook data changed from full-list envelope to the card shape the new loader returns; the asserted card text (39/22, 3, old-registry warning, observed time, stale note) is unchanged"
+  ],
+  "residual_findings": ["Hosted verification and BFF CPU/latency acceptance remain with the operator acceptance task (no VM/SSH used)."]
+}

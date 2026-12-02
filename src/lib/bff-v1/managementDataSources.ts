@@ -8,7 +8,7 @@ import { liveWriteGated } from "./writeGate";
 import { paths } from "./paths";
 import { idempotencyKey as mintIdemKey } from "./headers";
 import { newCorrelationId } from "@/lib/v4/correlation";
-import { makeBffError } from "./errors";
+import { BffError, makeBffError } from "./errors";
 import type { ManagementListMeta } from "./dto";
 
 export interface ConnectorDefinition {
@@ -816,6 +816,131 @@ export function normalizeManagementDataSourceDetail(
     allowedActions,
     lineage_summary: (rawData.lineage_summary as ManagementDataSourceV2DTO["lineage_summary"]) ?? undefined,
   };
+}
+
+
+// FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201 — control room card read.
+// Summary route: GET /bff/management/data-sources/summary (items: id,name,status,observed_at,freshness,reason;
+// data.summary: total_items,degraded_items,observed_at). A 404 means an older BFF: fall back to the full read once.
+export interface CockpitDataSourceItem {
+  id: string;
+  name: string;
+  status: string;
+  observedAt: string | null;
+  freshness: string | null;
+  reason: string | null;
+}
+
+export interface CockpitDataSourceCard {
+  total: number;
+  degraded: number;
+  observedAt: string | null;
+  items: CockpitDataSourceItem[];
+  via: "summary" | "full";
+  /** Set when the BFF answered 200 but named the registry unavailable. */
+  unavailableReason?: string;
+}
+
+const DEGRADED_STATUS = /degrad|error|fail|stale|down|blocked|unavailable/i;
+
+const textOrNull = (v: unknown): string | null => {
+  if (typeof v === "string") return v.trim() ? v : null;
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return null;
+};
+
+const labelOrNull = (v: unknown): string | null => {
+  const direct = textOrNull(v);
+  if (direct) return direct;
+  if (isObjectRecord(v)) {
+    return textOrNull(v.label ?? v.state ?? v.status ?? v.message ?? v.reason ?? v.code);
+  }
+  return null;
+};
+
+function newestObserved(items: CockpitDataSourceItem[]): string | null {
+  let best = 0;
+  for (const it of items) {
+    const ms = it.observedAt ? Date.parse(it.observedAt) : NaN;
+    if (Number.isFinite(ms) && ms > best) best = ms;
+  }
+  return best > 0 ? new Date(best).toISOString() : null;
+}
+
+export function adaptCockpitSummaryItem(raw: unknown): CockpitDataSourceItem | null {
+  if (!isObjectRecord(raw)) return null;
+  const id = textOrNull(raw.id) ?? "";
+  const name = textOrNull(raw.name) ?? id;
+  if (!id && !name) return null;
+  return {
+    id,
+    name,
+    status: textOrNull(raw.status) ?? "unknown",
+    observedAt: textOrNull(raw.observed_at),
+    freshness: labelOrNull(raw.freshness),
+    reason: labelOrNull(raw.reason),
+  };
+}
+
+/** Full-list row (v2 `instance`/`observed` shape or flat legacy row) to the same per-source facts. */
+export function adaptFullListItemForCockpit(raw: unknown): CockpitDataSourceItem | null {
+  if (!isObjectRecord(raw)) return null;
+  const inst = isObjectRecord(raw.instance) ? raw.instance : raw;
+  const observed = isObjectRecord(raw.observed) ? raw.observed : {};
+  const id = textOrNull(inst.data_source_id ?? inst.source_instance_id ?? raw.source_instance_id ?? inst.connector_id ?? raw.id) ?? "";
+  const name = textOrNull(inst.display_name ?? inst.name ?? raw.name ?? inst.connector_id ?? inst.provider) ?? id;
+  if (!id && !name) return null;
+  return {
+    id,
+    name,
+    status:
+      textOrNull(observed.health_state ?? raw.health ?? raw.status ?? inst.health_state ?? inst.status ?? observed.effective_lifecycle ?? inst.lifecycle_state) ??
+      "unknown",
+    observedAt: textOrNull(observed.observed_at ?? observed.last_run_at ?? raw.observed_at ?? inst.last_heartbeat_at ?? inst.updated_at),
+    freshness: labelOrNull(observed.freshness ?? raw.freshness ?? inst.freshness),
+    reason: labelOrNull(observed.reason ?? observed.degraded_reason ?? raw.reason ?? inst.reason),
+  };
+}
+
+function cardFromItems(items: CockpitDataSourceItem[], via: "summary" | "full"): CockpitDataSourceCard {
+  return {
+    total: items.length,
+    degraded: items.filter((i) => DEGRADED_STATUS.test(i.status)).length,
+    observedAt: newestObserved(items),
+    items,
+    via,
+  };
+}
+
+export function adaptCockpitSummaryRead(body: unknown): CockpitDataSourceCard {
+  const root = isObjectRecord(body) ? body : {};
+  const data = isObjectRecord(root.data) ? root.data : root;
+  const rawItems = Array.isArray(data.items) ? data.items : Array.isArray(root.items) ? root.items : [];
+  const items = rawItems.map(adaptCockpitSummaryItem).filter((i): i is CockpitDataSourceItem => i !== null);
+  const summary = isObjectRecord(data.summary) ? data.summary : {};
+  const surfaceStatus = textOrNull(summary.status ?? data.status);
+  const unavailableReason =
+    surfaceStatus === "unavailable" ? (textOrNull(summary.reason ?? data.reason) ?? "data-sources summary unavailable") : undefined;
+  const total = typeof summary.total_items === "number" ? summary.total_items : items.length;
+  const degraded = typeof summary.degraded_items === "number" ? summary.degraded_items : items.filter((i) => DEGRADED_STATUS.test(i.status)).length;
+  return { total, degraded, observedAt: textOrNull(summary.observed_at) ?? newestObserved(items), items, via: "summary", ...(unavailableReason ? { unavailableReason } : {}) };
+}
+
+export async function readCockpitDataSources(opts?: { signal?: AbortSignal }): Promise<CockpitDataSourceCard> {
+  try {
+    return await strictLiveRead<CockpitDataSourceCard>(
+      "managementDataSources.cockpitSummary",
+      { method: "GET", path: paths.mgmtDataSourcesSummary(), signal: opts?.signal },
+      adaptCockpitSummaryRead,
+    );
+  } catch (err) {
+    if (!(err instanceof BffError) || err.status !== 404) throw err;
+  }
+  return strictLiveRead<CockpitDataSourceCard>(
+    "managementDataSources.cockpitFullFallback",
+    { method: "GET", path: paths.mgmtDataSources(), signal: opts?.signal },
+    (raw) => cardFromItems(extractDataSourceEnvelopeItems(raw).map(adaptFullListItemForCockpit).filter((i): i is CockpitDataSourceItem => i !== null), "full"),
+  );
 }
 
 export const managementDataSourceReads = {

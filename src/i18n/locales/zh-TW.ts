@@ -6446,6 +6446,10 @@ export default {
         observedAt: "登錄觀測時間",
         registryOld: "資料來源登錄已 {{age}}沒有更新，狀態可能已過時。",
         registryNoTime: "資料來源登錄沒有提供觀測時間，狀態可能已過時。",
+        unavailableReason: "原因：{{reason}}",
+        freshness: "新鮮度",
+        reason: "原因",
+        more: "另有 {{count}} 個資料來源，請開啟詳情。",
       },
     },
     dataSources: {

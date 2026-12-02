@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { adaptCockpitSummaryRead } from "@/lib/bff-v1/managementDataSources";
 import type { ReactElement } from "react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
@@ -397,8 +398,8 @@ describe("live-only management page fallbacks", () => {
     it("data sources: registry totals, and a registry older than one day says so", () => {
       const view = renderPage(<OneRingCockpitPage />);
       expect(screen.getByText("Loading the data-source registry.")).toBeInTheDocument();
-      const item = (health: string) => ({ source_instance_id: "s", observed: { health_state: health, observed_at: "2026-11-20T08:14:00Z" } });
-      rerenderWith(view, { dataSources: { data: { items: [item("healthy"), item("degraded"), item("degraded")] } } });
+      const item = (health: string) => ({ id: "s", name: "s", status: health, observed_at: "2026-11-20T08:14:00Z", freshness: null, reason: null });
+      rerenderWith(view, { dataSources: { data: adaptCockpitSummaryRead({ data: { items: [item("healthy"), item("degraded"), item("degraded")], summary: { total_items: 3, degraded_items: 2, observed_at: "2026-11-20T08:14:00Z", status: "ok" } } }) } });
       const card = screen.getByTestId("cockpit-data-sources");
       expect(card).toHaveTextContent("3");
       expect(screen.getByTestId("data-sources-registry-old")).toHaveTextContent(/last updated/);
@@ -409,7 +410,7 @@ describe("live-only management page fallbacks", () => {
       apply({
         "quarterlyRanking.list": { data: [qrow(0, "eligible")], error: new Error("refetch") },
         "quarterlyRanking.formula": { data: { version: "1" } },
-        dataSources: { data: { items: [{ source_instance_id: "s", observed: { health_state: "healthy", observed_at: new Date().toISOString() } }] }, error: new Error("refetch") },
+        dataSources: { data: adaptCockpitSummaryRead({ data: { items: [{ id: "s", name: "s", status: "healthy", observed_at: new Date().toISOString(), freshness: null, reason: null }], summary: { total_items: 1, degraded_items: 0, observed_at: new Date().toISOString(), status: "ok" } } }), error: new Error("refetch") },
         "portfolioBook.summary": { data: {
           nav: { value: 1, reason: null }, cash: { value: 1, reason: null }, holdings: { value: 0, reason: null },
           pnlToday: { value: 0, reason: null }, totalPnl: { value: 0, reason: null }, currency: "TWD", asOf: null, personas: [],
