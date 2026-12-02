@@ -1375,6 +1375,12 @@ export const MeetingDetailPage = () => {
                   <ul className="space-y-2">
                     {m.case_file_items.map((item, index) => {
                       const itemContent = caseItemContent(item);
+                      const displayedItemContent = itemContent
+                        ? renderPersonaText(itemContent)
+                        : undefined;
+                      const rawSourceText =
+                        item.raw_text ||
+                        (displayedItemContent !== itemContent ? itemContent : undefined);
                       return (
                         <li
                           key={item.item_id}
@@ -1384,19 +1390,25 @@ export const MeetingDetailPage = () => {
                           className="space-y-1 rounded-md border border-border p-3 text-sm target:border-primary"
                         >
                           <h3 className="font-medium">{t("meetingsCenter.detail.citationLink", { number: index + 1 })}</h3>
-                          {itemContent ? (
-                            <p className="whitespace-pre-wrap break-words">{itemContent}</p>
+                          {displayedItemContent ? (
+                            <p className="whitespace-pre-wrap break-words">{displayedItemContent}</p>
                           ) : (
                             <p>{item.status === "unavailable" ? t("meetingsCenter.detail.caseUnavailable") : t("meetingsCenter.detail.referenceOnlyNote")}</p>
                           )}
-                          {item.unavailable_reason ? <p className="break-words">{reasonCodeDisplay(item.unavailable_reason, t).text}</p> : null}
+                          {item.unavailable_reason ? (
+                            <p className="break-words">
+                              {renderPersonaText(reasonCodeDisplay(item.unavailable_reason, t).text)}
+                            </p>
+                          ) : null}
                           <details
                             className="text-xs text-muted-foreground"
                             data-testid={`case-file-source-details-${item.item_id}`}
                           >
                             <summary className="cursor-pointer">{t("meetingsCenter.detail.referenceDetails")}</summary>
                             <p className="break-all font-mono">{[item.item_id, item.source_id, item.kind, item.source_owner, item.relevance_scope].filter(Boolean).join(" · ")}</p>
-                            {item.raw_text && item.raw_text !== itemContent ? <p className="whitespace-pre-wrap break-words">{item.raw_text}</p> : null}
+                            {rawSourceText && rawSourceText !== displayedItemContent ? (
+                              <p className="whitespace-pre-wrap break-words">{rawSourceText}</p>
+                            ) : null}
                             {item.agora_user_id || item.trader_id || item.account_id || item.broker_ids?.length ? (
                               <p className="break-all font-mono">{[item.agora_user_id ?? item.trader_id, item.account_id, ...(Array.isArray(item.broker_ids) ? item.broker_ids : [])].filter(Boolean).join(" · ")}</p>
                             ) : null}

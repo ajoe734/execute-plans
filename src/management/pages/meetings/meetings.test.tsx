@@ -4363,7 +4363,7 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
 
   /**
    * Collect visible text outside the three raw disclosures (技術明細／原始值,
-   * 來源細節, 原始議題) and out-of-scope raw JSON case-file excerpts.
+   * 來源細節, 原始議題).
    */
   function visibleTextOutsideRawDisclosures(root: HTMLElement): string {
     const clone = root.cloneNode(true) as HTMLElement;
@@ -4376,13 +4376,6 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
     for (const sel of rawSelectors) {
       clone.querySelectorAll(sel).forEach((el) => el.remove());
     }
-    // Raw JSON shown as case-file item content is explicitly out of scope
-    clone.querySelectorAll('[data-testid^="case-file-item-"] > p').forEach((p) => {
-      const t = (p.textContent ?? "").trim();
-      if (t.startsWith("{") || t.startsWith("[")) {
-        p.remove();
-      }
-    });
     return clone.textContent ?? "";
   }
 
@@ -4485,6 +4478,33 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
         ),
       ).toHaveTextContent(riskLabel);
 
+      // Case-file excerpts substitute named roster personas outside source details
+      // while preserving raw stored values inside source details and leaving artifact IDs unchanged
+      const virtualBookItem = screen.getByTestId(
+        "case-file-item-facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+      );
+      expect(virtualBookItem.querySelector(":scope > p")).toHaveTextContent(
+        "tenant-dev/澄川｜2317 台股 Paper 學習 R2/artifact-persona-paper-039ad01f8bcd2b4aa466/sha256:f2fd6496",
+      );
+      expect(
+        screen.getByTestId(
+          "case-file-source-details-facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+        ),
+      ).toHaveTextContent(
+        "tenant-dev/persona-6507750312870d03a241/artifact-persona-paper-039ad01f8bcd2b4aa466/sha256:f2fd6496",
+      );
+      const actionCaseItem = screen.getByTestId(
+        "case-file-item-meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+      );
+      expect(actionCaseItem.querySelector(":scope > p")).toHaveTextContent(
+        '"owner": "澄川｜2317 台股 Paper 學習 R2"',
+      );
+      expect(
+        screen.getByTestId(
+          "case-file-source-details-meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+        ),
+      ).toHaveTextContent('"owner": "persona-6507750312870d03a241"');
+
       // The three raw disclosures keep their exact stored values
       expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent(
         "owner_id: persona-6507750312870d03a241",
@@ -4505,7 +4525,7 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
         "Optimisation review for persona-6507750312870d03a241: lessons:5",
       );
 
-      // Outside the three raw disclosures (and out-of-scope raw JSON case-file excerpts): zero bare persona- IDs
+      // Outside the three raw disclosures ONLY: zero bare persona- IDs of named personas
       const c7bcVisible = visibleTextOutsideRawDisclosures(c7bc.container);
       expect(c7bcVisible.match(BARE_PERSONA_ID_PATTERN) ?? []).toEqual([]);
       c7bc.unmount();
@@ -4663,7 +4683,16 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
             downstream: { target: "research_demand", id: "rd-99", status: "pending" },
           },
         ],
-        case_file_items: [],
+        case_file_items: [
+          {
+            item_id: "facts:edge-case-excerpt",
+            source_id: "edge-case-excerpt",
+            kind: "member_virtual_book",
+            source_owner: "telemetry",
+            excerpt:
+              '{"owner":"persona-6507750312870d03a241","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
+          },
+        ],
         writebacks: [],
       },
     });
@@ -4685,6 +4714,17 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
       );
       expect(screen.getByTestId("meeting-round-1")).toHaveTextContent(
         "Roster member 澄川｜2317 台股 Paper 學習 R2 checked; external persona-outside-roster-777 and unnamed persona-unnamed-99 stay as written.",
+      );
+
+      // Case-file excerpt substitutes named roster persona while keeping outside-roster id and artifact id unchanged, and preserves raw excerpt inside source details
+      const edgeCaseItem = screen.getByTestId("case-file-item-facts:edge-case-excerpt");
+      expect(edgeCaseItem.querySelector(":scope > p")).toHaveTextContent(
+        '{"owner":"澄川｜2317 台股 Paper 學習 R2","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
+      );
+      expect(
+        screen.getByTestId("case-file-source-details-facts:edge-case-excerpt"),
+      ).toHaveTextContent(
+        '{"owner":"persona-6507750312870d03a241","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
       );
 
       // Pre-read & proposal sponsor hide named persona secondary id; strategy keeps secondary id
