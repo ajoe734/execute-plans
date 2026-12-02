@@ -669,3 +669,184 @@ describe("Paper presentation locale contract", () => {
     expect(node.textContent).not.toMatch(/secret|private-id|unknown_side|Infinity|[{}]/);
   });
 });
+
+describe("Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202)", () => {
+  const read = vi.mocked(tradingRoomModule.getTradingRoomPaperBook);
+  const ensure = vi.mocked(ensurePaperBook);
+  const originalFetch = globalThis.fetch;
+
+  function makeReadback(
+    runtimeBindingStatus?: string,
+    runtimeBindingReasonCode?: string | null,
+  ): tradingRoomModule.TradingRoomPaperBookReadback {
+    return {
+      status: "ok",
+      environment: "paper",
+      execution_observation_kind: "pantheon_paper_proxy",
+      no_order_route_proof: "agora_paper_book_readback_only",
+      paper_book: {
+        capital_pool_id: "pool-persona-paper-001",
+        runtime_binding_id: "rb-001",
+        runtime_id: "rt-001",
+        starting_capital: 10000000,
+        currency: "TWD",
+        ...(runtimeBindingStatus !== undefined ? { runtime_binding_status: runtimeBindingStatus } : {}),
+        ...(runtimeBindingReasonCode !== undefined ? { runtime_binding_reason_code: runtimeBindingReasonCode } : {}),
+      },
+      fills: [],
+      positions: [],
+    };
+  }
+
+  beforeEach(async () => {
+    vi.resetAllMocks();
+    await i18n.changeLanguage("zh-TW");
+  });
+
+  afterEach(async () => {
+    cleanup();
+    globalThis.fetch = originalFetch;
+    await i18n.changeLanguage("zh-TW");
+  });
+
+  it("parses runtime_binding_status and runtime_binding_reason_code from GET /bff/agora/trading-room/paper-book with one request", async () => {
+    const actual = await vi.importActual<typeof tradingRoomModule>("@/lib/bff-v1/agora/tradingRoom");
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          data: {
+            paper_book: {
+              capital_pool_id: "pool-persona-paper-9a93b9d77c9fb6cbafb8",
+              runtime_binding_id: "rb-95ca4efdefdb48a9a30d34d125ae7718",
+              runtime_id: "rt-persona-paper-9a93b9d77c9fb6cbafb8",
+              starting_capital: 10000000,
+              currency: "TWD",
+              runtime_binding_status: "paused",
+              runtime_binding_reason_code: "market_input_stale",
+            },
+            fills: [],
+            positions: [],
+            no_order_route_proof: "agora_paper_book_readback_only",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    ).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          data: {
+            paper_book: {
+              capital_pool_id: "pool-persona-paper-9a93b9d77c9fb6cbafb8",
+              runtime_binding_id: "rb-95ca4efdefdb48a9a30d34d125ae7718",
+              runtime_id: "rt-persona-paper-9a93b9d77c9fb6cbafb8",
+              starting_capital: 10000000,
+              currency: "TWD",
+              runtime_binding_status: "draining",
+              runtime_binding_reason_code: null,
+            },
+            fills: [],
+            positions: [],
+            no_order_route_proof: "agora_paper_book_readback_only",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    globalThis.fetch = fetchMock;
+
+    const pausedBook = await actual.getTradingRoomPaperBook(undefined, "https://api.dev.mvl-cap.tw");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.dev.mvl-cap.tw/bff/agora/trading-room/paper-book");
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("GET");
+    expect(pausedBook?.paper_book?.runtime_binding_status).toBe("paused");
+    expect(pausedBook?.paper_book?.runtime_binding_reason_code).toBe("market_input_stale");
+
+    const drainingBook = await actual.getTradingRoomPaperBook(undefined, "https://api.dev.mvl-cap.tw");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(drainingBook?.paper_book?.runtime_binding_status).toBe("draining");
+    expect(drainingBook?.paper_book?.runtime_binding_reason_code).toBeNull();
+  });
+
+  it.each([
+    ["paused", zh.agora.tradingRoom.page.paperBook.bindingStatus.paused, en.agora.tradingRoom.page.paperBook.bindingStatus.paused],
+    ["pending_pause", zh.agora.tradingRoom.page.paperBook.bindingStatus.pendingPause, en.agora.tradingRoom.page.paperBook.bindingStatus.pendingPause],
+    ["draining", zh.agora.tradingRoom.page.paperBook.bindingStatus.draining, en.agora.tradingRoom.page.paperBook.bindingStatus.draining],
+  ])("shows header status line and plain reason for %s in zh-TW and en-US", async (bindingStatus, expectedZh, expectedEn) => {
+    const book = makeReadback(bindingStatus, "market_input_stale");
+    const { rerender } = render(<PositionActionQueue paperBook={book} positionSummaries={[]} />);
+
+    const notice = screen.getByTestId("paper-book-binding-notice");
+    expect(notice).toHaveAttribute("data-binding-status", bindingStatus);
+    expect(screen.getByTestId("paper-book-binding-status")).toHaveTextContent(expectedZh);
+    expect(screen.getByTestId("paper-book-binding-reason")).toHaveTextContent(
+      zh.agora.tradingRoom.page.paperBook.bindingReason.marketDataStale,
+    );
+    expect(notice.textContent).not.toMatch(/market_input_stale|pending_pause|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/i);
+
+    await act(async () => {
+      await i18n.changeLanguage("en-US");
+    });
+    rerender(<PositionActionQueue paperBook={book} positionSummaries={[]} />);
+    expect(screen.getByTestId("paper-book-binding-status")).toHaveTextContent(expectedEn);
+    expect(screen.getByTestId("paper-book-binding-reason")).toHaveTextContent(
+      en.agora.tradingRoom.page.paperBook.bindingReason.marketDataStale,
+    );
+  });
+
+  it("renders nothing new when runtime_binding_status is active or missing", () => {
+    const { rerender } = render(
+      <PositionActionQueue paperBook={makeReadback("active", null)} positionSummaries={[]} />,
+    );
+    expect(screen.queryByTestId("paper-book-binding-notice")).not.toBeInTheDocument();
+
+    rerender(<PositionActionQueue paperBook={makeReadback(undefined, undefined)} positionSummaries={[]} />);
+    expect(screen.queryByTestId("paper-book-binding-notice")).not.toBeInTheDocument();
+  });
+
+  it.each<[string | null | undefined, keyof typeof zh.agora.tradingRoom.page.paperBook.bindingReason]>([
+    ["market_input_stale", "marketDataStale"],
+    ["market_input_stale_refresh", "marketDataStale"],
+    ["market_input_missing", "marketDataMissing"],
+    ["market_input_insufficient", "marketDataMissing"],
+    ["market_input_invalid", "marketDataInvalid"],
+    ["market_input_bar_mismatch", "marketDataInvalid"],
+    ["market_input_non_official_lineage", "marketDataInvalid"],
+    ["market_input_calendar_unverifiable", "marketDataInvalid"],
+    ["unknown_future_reason_code", "generic"],
+    [null, "generic"],
+    [undefined, "generic"],
+  ])("maps reason code %s to category %s without raw codes or timing promises", (reasonCode, reasonKey) => {
+    render(
+      <PositionActionQueue
+        paperBook={makeReadback("paused", reasonCode)}
+        positionSummaries={[]}
+      />,
+    );
+    const notice = screen.getByTestId("paper-book-binding-notice");
+    const expectedText = zh.agora.tradingRoom.page.paperBook.bindingReason[reasonKey];
+    expect(screen.getByTestId("paper-book-binding-reason")).toHaveTextContent(expectedText);
+    if (reasonCode) {
+      expect(notice.textContent).not.toContain(reasonCode);
+    }
+    expect(notice.textContent).not.toMatch(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/i);
+    expect(notice.textContent).not.toMatch(/下一個交易日|下個交易日|明天|next trading day|tomorrow/i);
+  });
+
+  it("shows paused status in PaperBookPanel without adding buttons, extra requests, or paper-book-ensure", async () => {
+    read.mockResolvedValue(makeReadback("paused", "market_input_stale"));
+    render(<PaperBookPanel strategyId="strat-001" />);
+
+    expect(await screen.findByTestId("paper-book-binding-notice")).toBeInTheDocument();
+    expect(screen.getByTestId("paper-book-binding-status")).toHaveTextContent("已暫停");
+    expect(screen.getByTestId("paper-book-binding-reason")).toHaveTextContent(
+      zh.agora.tradingRoom.page.paperBook.bindingReason.marketDataStale,
+    );
+    expect(screen.queryByTestId("paper-book-ensure")).not.toBeInTheDocument();
+    expect(screen.getByTestId("paper-book-panel").querySelectorAll("button").length).toBe(0);
+    expect(screen.getByTestId("paper-book-panel").textContent).not.toContain("market_input_stale");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(ensure).not.toHaveBeenCalled();
+  });
+});

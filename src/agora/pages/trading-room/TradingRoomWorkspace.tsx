@@ -245,6 +245,71 @@ export function TradingEventQueue({ events, loading, eventsEtag, onSelectEvent, 
 
 // ── Position Action Queue ─────────────────────────────────────────────────────
 
+type NonActivePaperBookBindingStatus = "paused" | "pending_pause" | "draining";
+
+const MARKET_INPUT_STALE_CODES = new Set([
+  "market_input_stale",
+  "market_input_stale_refresh",
+]);
+
+const MARKET_INPUT_MISSING_CODES = new Set([
+  "market_input_missing",
+  "market_input_insufficient",
+]);
+
+const MARKET_INPUT_INVALID_CODES = new Set([
+  "market_input_invalid",
+  "market_input_bar_mismatch",
+  "market_input_non_official_lineage",
+  "market_input_calendar_unverifiable",
+]);
+
+function normalizeNonActiveBindingStatus(
+  status?: string | null,
+): NonActivePaperBookBindingStatus | null {
+  if (typeof status !== "string") return null;
+  const normalized = status.trim().toLowerCase();
+  if (
+    normalized === "paused" ||
+    normalized === "pending_pause" ||
+    normalized === "draining"
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+function paperBookBindingStatusLabel(
+  status: NonActivePaperBookBindingStatus,
+  t: TFunction,
+): string {
+  switch (status) {
+    case "paused":
+      return t("agora.tradingRoom.page.paperBook.bindingStatus.paused");
+    case "pending_pause":
+      return t("agora.tradingRoom.page.paperBook.bindingStatus.pendingPause");
+    case "draining":
+      return t("agora.tradingRoom.page.paperBook.bindingStatus.draining");
+  }
+}
+
+function paperBookBindingReasonText(
+  reasonCode: string | null | undefined,
+  t: TFunction,
+): string {
+  const normalized = typeof reasonCode === "string" ? reasonCode.trim().toLowerCase() : "";
+  if (MARKET_INPUT_STALE_CODES.has(normalized)) {
+    return t("agora.tradingRoom.page.paperBook.bindingReason.marketDataStale");
+  }
+  if (MARKET_INPUT_MISSING_CODES.has(normalized)) {
+    return t("agora.tradingRoom.page.paperBook.bindingReason.marketDataMissing");
+  }
+  if (MARKET_INPUT_INVALID_CODES.has(normalized)) {
+    return t("agora.tradingRoom.page.paperBook.bindingReason.marketDataInvalid");
+  }
+  return t("agora.tradingRoom.page.paperBook.bindingReason.generic");
+}
+
 export interface PositionActionQueueProps {
   positionSummaries: unknown[];
   paperBook?: TradingRoomPaperBookReadback | null;
@@ -336,6 +401,9 @@ export function PositionActionQueue({ positionSummaries, paperBook }: PositionAc
   const { t } = useTranslation();
   const hasPaperPositions = Boolean(paperBook && paperBook.positions.length > 0);
   const hasPaperFills = Boolean(paperBook && paperBook.fills.length > 0);
+  const nonActiveBindingStatus = normalizeNonActiveBindingStatus(
+    paperBook?.paper_book?.runtime_binding_status,
+  );
   return (
     <div
       data-testid="position-action-queue"
@@ -358,6 +426,30 @@ export function PositionActionQueue({ positionSummaries, paperBook }: PositionAc
         >
           {t("agora.tradingRoom.page.paperBook.noOrderNotice")}
         </div>
+        {nonActiveBindingStatus && (
+          <div
+            data-binding-status={nonActiveBindingStatus}
+            data-testid="paper-book-binding-notice"
+            style={{
+              background: "rgba(232, 183, 80, 0.12)",
+              border: "1px solid rgba(232, 183, 80, 0.35)",
+              borderRadius: 6,
+              color: "#f5d07a",
+              fontSize: 11,
+              fontWeight: 500,
+              lineHeight: 1.45,
+              marginTop: 6,
+              padding: "6px 8px",
+            }}
+          >
+            <div data-testid="paper-book-binding-status" style={{ fontWeight: 700 }}>
+              {paperBookBindingStatusLabel(nonActiveBindingStatus, t)}
+            </div>
+            <div data-testid="paper-book-binding-reason" style={{ color: "#e6dcc5", marginTop: 2 }}>
+              {paperBookBindingReasonText(paperBook?.paper_book?.runtime_binding_reason_code, t)}
+            </div>
+          </div>
+        )}
       </div>
 
       <div style={{ padding: "8px 12px", borderBottom: "1px solid #2a2e38" }}>

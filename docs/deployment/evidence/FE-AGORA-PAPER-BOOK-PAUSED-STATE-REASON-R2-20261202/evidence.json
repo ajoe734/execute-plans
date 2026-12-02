@@ -1,0 +1,78 @@
+{
+  "task_id": "FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202",
+  "title": "Trading Room paper book panel hides that the book is paused and why",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "target_repo": "ajoe734/execute-plans",
+  "branch": "task/FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202",
+  "base_ref": "origin/dev",
+  "base_sha": "054b38313926eb6bf0a6cb4f8b127a79e897629e",
+  "summary": "Preserve optional runtime_binding_status and runtime_binding_reason_code on TradingRoomPaperBookReadback.paper_book from GET /bff/agora/trading-room/paper-book, and display a plain-language paused/pausing/draining status line and categorized reason in the Trading Room paper book panel header when the binding is not active.",
+  "files_changed": [
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.tsx",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202/evidence.json"
+  ],
+  "not_changed": [
+    "src/agora/pages/strategy-performance/StrategyPerformancePage.tsx"
+  ],
+  "runtime_budget": {
+    "new_writers": 0,
+    "new_jobs": 0,
+    "new_polls": 0,
+    "new_requests": 0,
+    "note": "Display-only projection from the existing GET /bff/agora/trading-room/paper-book response."
+  },
+  "acceptance_mapping": {
+    "AC1": "TradingRoomPaperBookReadback.paper_book declares optional runtime_binding_status?: string and runtime_binding_reason_code?: string | null; getTradingRoomPaperBook parses both fields from the existing single GET /bff/agora/trading-room/paper-book response without adding any request (covered by unit test using vi.importActual).",
+    "AC2": "PositionActionQueue renders data-testid=paper-book-binding-notice in the paper book header for paused, pending_pause, and draining with zh-TW status copy (帳本狀態：已暫停 / 暫停中 / 退場中) plus one plain-language reason; when active or missing, nothing new is rendered (covered by unit tests).",
+    "AC3": "Reason codes map by category without displaying raw codes or timing promises: market_input_stale and market_input_stale_refresh -> stale/auto-resume copy; market_input_missing and market_input_insufficient -> missing copy; market_input_invalid, market_input_bar_mismatch, market_input_non_official_lineage, and market_input_calendar_unverifiable -> validation-failed copy; unknown or null -> generic paused copy (covered by parameterized unit tests).",
+    "AC4": "No button or action is added for a paused book, and paper-book-ensure stays hidden for a provisioned paused book (covered by PaperBookPanel unit test and existing tests).",
+    "AC5": "zh-TW and en-US locale parity maintained (i18nParity.test.ts, i18n.guard.test.ts, Paper presentation locale contract); npm run lint reports 0 errors; tsc -p tsconfig.app.json and tsconfig.agora.json pass with 0 errors; zero existing tests weakened.",
+    "AC6": "No new writer, job, poll, or request added; display only.",
+    "AC7": "Pending hosted proof after merge and dev VM deployment (read-only browser check as admintest after the Taiwan close when the paper book is naturally paused, plus screenshot).",
+    "AC8": "Independent reviewer Codex (different model family from owner Antigravity)."
+  },
+  "tests": {
+    "added": [
+      "src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) (17 test cases: real getTradingRoomPaperBook parsing with single GET for paused/stale and draining/null; paused/pending_pause/draining status & reason in zh-TW and en-US; active and missing render nothing new; all 8 known reason codes plus unknown/null/undefined mapped without raw codes or timing promises; PaperBookPanel paused book renders notice with 0 buttons, 1 GET, 0 ensure calls, no paper-book-ensure)."
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": [
+    {
+      "command": "NODE_ENV=test ./node_modules/.bin/vitest run src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx src/agora/pages/trading-room/TradingRoomPage.test.tsx src/lib/bff-v1/agora/tradingRoom.test.ts src/lib/bff-v1/agora/paperBook.test.ts src/agora/pages/strategy-performance/StrategyPerformancePage.test.tsx src/agora/i18n.guard.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "7 test files passed, 241 passed (47 TradingRoomWorkspace, 70 TradingRoomPage, 68 tradingRoom, 8 paperBook, 23 StrategyPerformancePage, 8 i18n.guard, 17 i18nParity)"
+    },
+    {
+      "command": "./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit",
+      "exit_status": 0,
+      "result": "0 errors"
+    },
+    {
+      "command": "./node_modules/.bin/eslint src/agora/pages/trading-room/TradingRoomWorkspace.tsx src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx src/lib/bff-v1/agora/tradingRoom.ts src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_status": 0,
+      "result": "0 errors, 4 pre-existing warnings on TradingRoomWorkspace.tsx"
+    },
+    {
+      "command": "npm run lint",
+      "exit_status": 0,
+      "result": "0 errors, 154 pre-existing warnings"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "clean"
+    }
+  ],
+  "hosted_acceptance": {
+    "status": "pending",
+    "note": "AC7 requires browser read-only proof as admintest after this PR merges to dev and deploys to https://app.dev.mvl-cap.tw while the paper book is naturally paused after the Taiwan close (showing paused status line, stale-data reason, no internal code, and screenshot)."
+  },
+  "residual_findings": []
+}

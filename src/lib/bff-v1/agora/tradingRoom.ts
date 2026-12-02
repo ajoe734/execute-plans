@@ -2284,6 +2284,8 @@ export interface TradingRoomPaperBookReadback {
     runtime_id: string | null;
     starting_capital: number | null;
     currency: string;
+    runtime_binding_status?: string;
+    runtime_binding_reason_code?: string | null;
   };
   binding_telemetry?: {
     available: boolean;
@@ -2427,6 +2429,13 @@ export async function getTradingRoomPaperBook(
     ? d.positions.map(normalizePaperBookPosition)
     : [];
 
+  const rawBindingStatus = stringFrom(pb.runtime_binding_status).trim();
+  const hasBindingReasonCode = Object.prototype.hasOwnProperty.call(
+    pb,
+    "runtime_binding_reason_code",
+  );
+  const rawBindingReasonCode = stringFrom(pb.runtime_binding_reason_code).trim();
+
   return {
     status: stringFrom(root.status) || stringFrom(d.status) || "ok",
     environment: "paper",
@@ -2442,6 +2451,10 @@ export async function getTradingRoomPaperBook(
       runtime_id: stringFrom(pb.runtime_id) || null,
       starting_capital: finiteNumberOrNull(pb.starting_capital),
       currency: stringFrom(pb.currency) || "TWD",
+      ...(rawBindingStatus ? { runtime_binding_status: rawBindingStatus } : {}),
+      ...(hasBindingReasonCode
+        ? { runtime_binding_reason_code: rawBindingReasonCode || null }
+        : {}),
     },
     binding_telemetry: {
       available: bt.available === true,

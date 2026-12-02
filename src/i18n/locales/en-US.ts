@@ -4289,6 +4289,17 @@ export default {
           marketValue: "Market value {{value}}",
           currencyUnknown: "(currency not provided)",
           sides: { buy: "Buy", sell: "Sell", long: "Long", short: "Short", flat: "Flat", unknown: "Side not provided" },
+          bindingStatus: {
+            paused: "Book status: Paused",
+            pendingPause: "Book status: Pausing",
+            draining: "Book status: Draining",
+          },
+          bindingReason: {
+            marketDataStale: "Market data has not been updated yet; the book resumes automatically when new data arrives.",
+            marketDataMissing: "Market data has not arrived yet, so the book is paused.",
+            marketDataInvalid: "Market data failed validation, so the book is paused.",
+            generic: "This paper book is currently paused and not recording new simulated fills.",
+          },
         },
       },
       drawer: {

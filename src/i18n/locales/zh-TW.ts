@@ -4268,6 +4268,17 @@ export default {
           marketValue: "市值 {{value}}",
           currencyUnknown: "（幣別未提供）",
           sides: { buy: "買入", sell: "賣出", long: "多單", short: "空單", flat: "無部位", unknown: "方向未提供" },
+          bindingStatus: {
+            paused: "帳本狀態：已暫停",
+            pendingPause: "帳本狀態：暫停中",
+            draining: "帳本狀態：退場中",
+          },
+          bindingReason: {
+            marketDataStale: "行情資料尚未更新，待新資料送達後帳本會自動恢復。",
+            marketDataMissing: "行情資料尚未送達，帳本目前暫停更新。",
+            marketDataInvalid: "行情資料未通過驗證，帳本目前暫停更新。",
+            generic: "模擬帳本目前暫停運作，暫不接收新模擬成交。",
+          },
         },
       },
       drawer: {
