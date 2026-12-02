@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import type { CompetitionRow } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "./format";
+import { fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TradingCompetitionProps {
   rows: CompetitionRow[] | undefined;

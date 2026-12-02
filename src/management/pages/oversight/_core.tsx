@@ -24,7 +24,7 @@ import { TotalCapitalSnapshot } from "@/management/components/cockpit/TotalCapit
 import { TradingCompetition } from "@/management/components/cockpit/TradingCompetition";
 import { CockpitToday } from "@/management/components/cockpit/CockpitToday";
 import { CockpitAttention } from "@/management/components/cockpit/CockpitAttention";
-import { CockpitHealthLine } from "@/management/components/cockpit/CockpitHealthLine";
+import { SystemStateStrip } from "@/management/components/cockpit/SystemStateStrip";
 import { QuarterlyRankingCountdown } from "@/management/components/cockpit/QuarterlyRankingCountdown";
 import { DataSourceHealthSnapshot } from "@/management/components/cockpit/DataSourceHealthSnapshot";
 import { managementConsoleReads } from "@/lib/bff-v1/managementConsoleReads";
@@ -249,7 +249,7 @@ export const OneRingCockpitPage = () => {
       )}
       {model && (
         <div data-testid="cockpit-live-aggregate">
-          <CockpitHealthLine health={trading?.systemHealth} />
+          <SystemStateStrip health={trading?.systemHealth} />
         </div>
       )}
       <div className="grid gap-4 xl:grid-cols-2">

@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
-import { fmtTaipei } from "./format";
+import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
 /** Chinese sentence for the latest decision; unknown tokens fall back to a generic phrase, never a raw code. */
 export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): string {

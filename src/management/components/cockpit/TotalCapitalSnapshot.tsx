@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import type { TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { fmtMoney, fmtSignedMoney, fmtTaipei, toneClass } from "./format";
+import { fmtMoney, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TotalCapitalSnapshotProps {
   capital: TradingCapital | undefined;

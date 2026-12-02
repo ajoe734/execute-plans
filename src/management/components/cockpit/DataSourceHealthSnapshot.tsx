@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Database } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import type { CockpitDataSourceSummary } from "@/lib/v5/management/cockpit";
-import { ageText, fmtTaipei } from "./format";
+import { ageText, fmtTaipei } from "@/lib/v5/management/cockpit";
 
 const ONE_DAY_MS = 86_400_000;
 
