@@ -2,9 +2,10 @@
 import { render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
-import { adaptCockpitSummaryRead } from "@/lib/bff-v1/managementDataSources";
+import { liveStatus } from "@/lib/bff-v1/liveStatus";
+import { adaptCockpitSummaryRead, readCockpitDataSources } from "@/lib/bff-v1/managementDataSources";
 import { DataSourceHealthSnapshot } from "./DataSourceHealthSnapshot";
 
 const body = {
@@ -29,6 +30,7 @@ function renderCard(props: Partial<React.ComponentProps<typeof DataSourceHealthS
 }
 
 describe("DataSourceHealthSnapshot", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("renders name, status, observed time, freshness and reason per source, unhealthy first", () => {
     renderCard({ summary: adaptCockpitSummaryRead(body) });
     const rows = screen.getAllByTestId("data-sources-row");
@@ -55,6 +57,25 @@ describe("DataSourceHealthSnapshot", () => {
     expect(row).toHaveTextContent("Old BFF source");
     expect(row).toHaveTextContent("stale");
     expect(row).toHaveTextContent("upstream_timeout");
+  });
+
+  it("renders a legacy-state source from the 404 fallback as down and degraded", async () => {
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const notFound = /data-sources\/summary/.test(String(input));
+      return new Response(
+        JSON.stringify(notFound ? { detail: "Not Found" } : { items: [{ connector_id: "legacy-a", name: "Legacy source", state: "down", observed_at: "2026-12-01T07:50:00Z", freshness: "stale", reason: "upstream_timeout" }] }),
+        { status: notFound ? 404 : 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    const card = await readCockpitDataSources();
+    expect(card.degraded).toBe(1);
+    renderCard({ summary: card });
+    const row = screen.getByTestId("data-sources-row");
+    expect(row).toHaveTextContent("Legacy source");
+    expect(row).toHaveTextContent("down");
+    expect(row).toHaveTextContent("upstream_timeout");
+    expect(row).toHaveTextContent(/07:50|7:50|Dec|12/);
   });
 
   it("zh-TW labels exist", () => {

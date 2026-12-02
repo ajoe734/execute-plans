@@ -45,5 +45,14 @@
     "file": "e2e/18-perf.spec.ts",
     "change": "installPerfRoutes adds GET /bff/management/data-sources/summary fixture (merged #8264 shape: data.items[], data.summary{total_items,degraded_items,observed_at,status}); existing full-list route and all assertions unchanged",
     "verification": "fixture-only change; browser run left to PR #1171 CI (local worktree has no node_modules)"
+  },
+  "review_rework_2": {
+    "fix": "adaptFullListItemForCockpit now preserves legacy raw.state/inst.state as status and instance.observed_at as observedAt (parity with adaptDataSourceV2OrLegacy and BFF summary projector)",
+    "tests_added": [
+      "managementDataSources.test.ts: legacy state 404 fallback -> status down, degraded=1",
+      "managementDataSources.test.ts: instance.observed_at preserved",
+      "DataSourceHealthSnapshot.test.tsx: 404 fallback legacy source renders down + reason + degraded count"
+    ],
+    "validation": "focused vitest pass; lint 0 errors; typecheck pass; git diff --check clean"
   }
 }

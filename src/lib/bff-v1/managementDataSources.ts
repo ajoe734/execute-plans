@@ -894,9 +894,9 @@ export function adaptFullListItemForCockpit(raw: unknown): CockpitDataSourceItem
     id,
     name,
     status:
-      textOrNull(observed.health_state ?? raw.health ?? raw.status ?? inst.health_state ?? inst.status ?? observed.effective_lifecycle ?? inst.lifecycle_state) ??
+      textOrNull(observed.health_state ?? raw.health ?? raw.status ?? raw.state ?? inst.state ?? inst.health_state ?? inst.status ?? observed.effective_lifecycle ?? inst.lifecycle_state) ??
       "unknown",
-    observedAt: textOrNull(observed.observed_at ?? observed.last_run_at ?? raw.observed_at ?? inst.last_heartbeat_at ?? inst.updated_at),
+    observedAt: textOrNull(observed.observed_at ?? observed.last_run_at ?? raw.observed_at ?? inst.observed_at ?? inst.last_heartbeat_at ?? inst.updated_at),
     freshness: labelOrNull(observed.freshness ?? raw.freshness ?? inst.freshness),
     reason:
       labelOrNull(observed.reason ?? observed.degraded_reason ?? raw.reason ?? inst.reason) ??

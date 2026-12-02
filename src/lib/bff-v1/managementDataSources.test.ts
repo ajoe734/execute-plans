@@ -1030,6 +1030,26 @@ describe("readCockpitDataSources (FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201)", () 
     const card = await readCockpitDataSources();
     expect(card.items[0].reason).toBe("upstream_timeout");
   });
+
+  it("keeps legacy raw.state as status and counts it degraded in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ connector_id: "legacy-a", name: "Legacy source", state: "down", observed_at: "2026-12-01T07:50:00Z", freshness: "stale", reason: "upstream_timeout" }] }));
+    const card = await readCockpitDataSources();
+    expect(card.via).toBe("full");
+    expect(card.degraded).toBe(1);
+    expect(card.items[0]).toMatchObject({ status: "down", observedAt: "2026-12-01T07:50:00Z", reason: "upstream_timeout" });
+  });
+
+  it("keeps instance.observed_at in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1", observed_at: "2026-12-01T07:51:00Z" }, observed: { health_state: "healthy" } }] }));
+    const card = await readCockpitDataSources();
+    expect(card.items[0].observedAt).toBe("2026-12-01T07:51:00Z");
+  });
 });
 
 describe("cockpit summary vs full-list shared v5 cache", () => {
