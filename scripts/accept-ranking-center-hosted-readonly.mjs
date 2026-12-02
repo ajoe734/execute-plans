@@ -147,7 +147,7 @@ async function loadChromium() {
  * Pure assertion on one rendered tab's text: every witness persona has its display name on a line
  * with `#<rank>`, no retired persona is rendered with a rank, and the page does not claim nothing was returned.
  */
-export function assessRenderedTab(tab, text, witness, retiredNames = []) {
+export function assessRenderedTab(tab, text, witness, retiredNames = [], formulaVersion = null) {
   const failures = [];
   const lines = String(text).split("\n");
   for (const w of witness) {
@@ -160,6 +160,7 @@ export function assessRenderedTab(tab, text, witness, retiredNames = []) {
     if (lines.some((l) => l.includes(name) && /#\d+/.test(l))) failures.push(`${tab}: retired persona ${name} is rendered with a rank`);
   }
   if (/No Live Rows Loaded/i.test(text)) failures.push(`${tab}: renders "No Live Rows Loaded"`);
+  if (formulaVersion && !String(text).includes(formulaVersion)) failures.push(`${tab}: rendered tab does not show the published formula version ${formulaVersion}`);
   return failures;
 }
 
@@ -179,7 +180,7 @@ export async function checkFrontend({ chromium, token, fe = FE, summary, retired
         const first = summary.witness_personas[0]?.name;
         if (first) await page.getByText(first).first().waitFor({ timeout: 15_000 }).catch(() => {});
         const text = await page.evaluate(() => document.body.innerText);
-        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames));
+        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames, summary.formula_version ?? null));
       } catch (error) {
         failures.push(`${tab}: FE render check error: ${error instanceof Error ? error.message : String(error)}`);
       } finally {

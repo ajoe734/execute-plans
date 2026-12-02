@@ -172,6 +172,17 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
     expect(screen.getByText("搜尋與篩選")).toBeInTheDocument();
   });
 
+  it("zh-TW renders no English Tier / Performance Center labels on either tab", async () => {
+    await i18n.changeLanguage("zh-TW");
+    mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
+    for (const page of [<PersonaLeaguePage key="r" />, <QuarterlyRankingPage key="q" />]) {
+      const view = renderPage(page);
+      expect(view.container.textContent).not.toMatch(/Performance Center|\bTier\b/);
+      expect(view.container.textContent).toContain("績效中心");
+      view.unmount();
+    }
+  });
+
   it("cold-route read budget: distinct backend reads each tab issues (evidence for AC9)", () => {
     mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
     const keysFor = (el: ReactElement) => {

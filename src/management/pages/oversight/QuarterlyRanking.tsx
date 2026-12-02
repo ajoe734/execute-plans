@@ -770,7 +770,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
                         • {t("nav.personaFleet")}
                       </Link>
                       <Link to={`/management/performance?tab=attribution&persona=${encodeURIComponent(r.personaId)}`} className="text-muted-foreground hover:text-primary transition-colors">
-                        • Performance Center
+                        • {t("nav.performanceCenter")}
                       </Link>
                       <Link aria-label={`${r.personaId} trade journeys`} to={tradeJourneyHref(location, { personaId: r.personaId }, "Rankings Center")} className="text-muted-foreground hover:text-primary transition-colors">
                         • {t("nav.tradeJourneys", { defaultValue: "Trade Journeys" })}

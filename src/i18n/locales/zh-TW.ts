@@ -7685,7 +7685,7 @@ export default {
       preset: "預設視角",
       rank: "排名",
       persona: "Persona",
-      tier: "Tier",
+      tier: "分級",
       score: "分數",
       pnl30d: "30 天損益",
       sharpe: "Sharpe",

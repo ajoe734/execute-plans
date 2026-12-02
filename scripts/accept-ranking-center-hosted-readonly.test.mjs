@@ -134,4 +134,6 @@ test("assessRenderedTab: witness must be listed with its rank; retired must not 
   assert.match(assessRenderedTab("rolling", "衡岳 NT$843.08", w).join(), /does not list 衡岳 with #1/);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳\n#2 probe", w, ["probe"]).join(), /retired persona probe is rendered with a rank/);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳 No Live Rows Loaded", w).join(), /No Live Rows Loaded/);
+  assert.deepEqual(assessRenderedTab("rolling", "#1 衡岳 pm12-return-on-capital-v2", w, [], "pm12-return-on-capital-v2"), []);
+  assert.match(assessRenderedTab("rolling", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the published formula version pm12-return-on-capital-v2/);
 });
