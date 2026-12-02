@@ -39,6 +39,11 @@
       "CockpitDataSourceCache.test.tsx: real useV5Live + real adapters, both navigation directions on a shared cache"
     ],
     "changed_assertions": "CockpitOverview.test.tsx/LiveOnlyFallbacks.test.tsx: cache-key expectation/mocks updated to the new key; no assertion weakened",
-    "open": "e2e/18-perf.spec.ts installPerfRoutes lacks the /data-sources/summary fixture (F18); file is outside this task's artifact contract"
+    "open": null
+  },
+  "e2e_fixture": {
+    "file": "e2e/18-perf.spec.ts",
+    "change": "installPerfRoutes adds GET /bff/management/data-sources/summary fixture (merged #8264 shape: data.items[], data.summary{total_items,degraded_items,observed_at,status}); existing full-list route and all assertions unchanged",
+    "verification": "fixture-only change; browser run left to PR #1171 CI (local worktree has no node_modules)"
   }
 }
