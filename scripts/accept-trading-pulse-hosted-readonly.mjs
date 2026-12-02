@@ -899,7 +899,14 @@ export function assessJourney(history, detail, text, locale, heading = text) {
   // page translates this same wire reason_code with these canonical labels.
   const renderedReason = history.reason_code === "insufficient_cash"
     ? { "zh-TW": "現金不足", "en-US": "Not enough cash" }[locale] : null;
-  if (![history.reason_text[locale], renderedReason].some((reason) => string(reason) && text.includes(reason)) || !hasNumber(text, history.required) || !hasNumber(text, history.available) ||
+  // Journey renders cash in whole units unless rounding hides the pair's
+  // difference. Keep legacy decimals and the exact independent wire checks above.
+  const wholeCashPair = history.reason_code === "insufficient_cash" && finite(history.required) && finite(history.available) &&
+    history.required !== history.available && Math.sign(history.required - history.available) ===
+      Math.sign(Number(history.required.toFixed(0)) - Number(history.available.toFixed(0)));
+  const visibleAmounts = (hasNumber(text, history.required) && hasNumber(text, history.available)) ||
+    (wholeCashPair && hasNumber(text, history.required, 0) && hasNumber(text, history.available, 0));
+  if (![history.reason_text[locale], renderedReason].some((reason) => string(reason) && text.includes(reason)) || !visibleAmounts ||
     !hasNumber(text, history.requested_quantity)) failures.push("journey_visible_source_reason");
   return failures;
 }
