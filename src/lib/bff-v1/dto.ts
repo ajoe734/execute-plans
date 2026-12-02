@@ -1424,13 +1424,13 @@ export interface McpTool extends BaseObject {
 }
 
 export interface Skill extends BaseObject {
-  version: string;
-  archetype: string;
+  version?: string;
+  archetype?: string;
   description: string;
-  draft: boolean;
+  draft?: boolean;
   publishedAt?: string;
   evalScore?: number;
-  usedByPersonas: number;
+  usedByPersonas?: number;
   /** Code catalog: "active" when a live service calls the skill, else "dormant". */
   status?: string;
   caller?: string | null;

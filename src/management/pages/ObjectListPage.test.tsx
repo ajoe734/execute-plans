@@ -2689,6 +2689,33 @@ describe("ObjectListPage", () => {
     expect(container.textContent).not.toContain("capabilities.actions.disabledReason");
   });
 
+  it("renders the four code-catalog skill rows with status labels and no Archetype column", async () => {
+    await i18n.changeLanguage("en-US");
+    const base = { owner: "", updatedAt: "2026-12-02T00:00:00Z", state: "approved", risk: "low" };
+    mocks.useLiveListV1.mockReturnValue({
+      items: [
+        { ...base, id: "trading_room_workspace", name: "trading_room_workspace", description: "d1", caller: "a/b.py", status: "active" },
+        { ...base, id: "expert_consult", name: "expert_consult", description: "d2", caller: null, status: "dormant" },
+        { ...base, id: "result_synthesis", name: "result_synthesis", description: "d3", caller: null, status: "dormant" },
+        { ...base, id: "strategy_completeness", name: "strategy_completeness", description: "d4", caller: null, status: "dormant" },
+      ],
+      pending: 0, refresh: vi.fn(), meta: {},
+    });
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/management/skills"]}>
+            <SkillsList />
+          </MemoryRouter>
+        </TooltipProvider>
+      </I18nextProvider>,
+    );
+    expect(await screen.findAllByText("Used by a live service")).toHaveLength(1);
+    expect(screen.getAllByText("Not used by any live service")).toHaveLength(3);
+    expect(container.textContent).not.toContain("Archetype");
+    expect(container.textContent).not.toContain("undefined");
+  });
+
   it("renders the entity display name as primary text and moves the raw id to secondary monospace text when id differs from name", () => {
     mocks.useLiveListV1.mockReturnValue({
       items: [
