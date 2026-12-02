@@ -6392,6 +6392,7 @@ export default {
         shares: " {{count}} 股",
         filled: "已成交",
         refused: "被拒絕",
+        failed: "執行失敗",
         pending: "處理中",
         cycle: {
           completed: "已完成",

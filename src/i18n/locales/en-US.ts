@@ -6415,6 +6415,7 @@ export default {
         shares: " {{count}} shares",
         filled: "filled",
         refused: "refused",
+        failed: "failed",
         pending: "in progress",
         cycle: {
           completed: "Completed",

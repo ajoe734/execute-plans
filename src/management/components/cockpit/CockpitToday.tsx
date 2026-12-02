@@ -28,6 +28,9 @@ export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): str
   if (/reject|refus|block|denied/.test(status)) {
     return `${actionText}${qty} ${t("mgmt.cockpit.today.refused")}${reasonText ? `：${reasonText}` : ""}`;
   }
+  if (/fail|error|cancel|expire/.test(status)) {
+    return `${actionText}${qty} ${t("mgmt.cockpit.today.failed")}${reasonText ? `：${reasonText}` : ""}`;
+  }
   if (/unavailable|missing/.test(status)) return t("mgmt.cockpit.today.noDecision");
   return `${actionText}${qty} ${t("mgmt.cockpit.today.pending")}${reasonText ? `：${reasonText}` : ""}`;
 }

@@ -298,7 +298,7 @@ describe("live-only management page fallbacks", () => {
   describe("cockpit child load semantics", () => {
     type St = { data?: unknown; loading?: boolean; error?: unknown };
     const cockpit = { snapshotAt: "2026-10-23T00:00:00Z", status: "ok", health: { status: "ok", headline: "Cockpit ok" }, cards: [] };
-    const keys = ["portfolioBook.summary", "personaLeague.rankings", "quarterlyRanking.list", "quarterlyRanking.formula", "dataSources"];
+    const keys = ["portfolioBook.summary", "quarterlyRanking.list", "quarterlyRanking.formula", "dataSources"];
     let states: Record<string, St>;
     const apply = (next: Record<string, St>) => {
       states = { ...states, ...next };
@@ -313,7 +313,7 @@ describe("live-only management page fallbacks", () => {
       states = Object.fromEntries(keys.map((k) => [k, { loading: true }]));
       mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
         const key = (opts?.cacheKey ?? "").replace("oversight.", "");
-        const st = key === "cockpit" ? { data: cockpit, loading: false } : states[key] ?? {};
+        const st = key === "cockpit" ? (states.cockpit ?? { data: cockpit, loading: false }) : states[key] ?? {};
         return { data: st.data, loading: st.loading ?? false, error: st.error ?? null, refresh: vi.fn() };
       });
     });
@@ -356,20 +356,28 @@ describe("live-only management page fallbacks", () => {
       expect(screen.getByText(/no valuation yet today/)).toBeInTheDocument();
     });
 
-    it("competition: pending shows no claim, settles with backend order, empty says why", () => {
+    it("competition: pending shows no claim, settles with backend order, empty says why, incomplete says unavailable", () => {
+      apply({ cockpit: { loading: true } });
       const view = renderPage(<OneRingCockpitPage />);
       expect(screen.getByText("Loading the competition ranking.")).toBeInTheDocument();
       const row = (rank: number, name: string, pnl: number) => ({
         personaId: `p${rank}`, personaName: name, rank, returnFraction: pnl / 100000, pnl, fillCount: 1,
         currency: "TWD", asOf: "2026-11-30T05:30:00Z", href: `/management/personas/p${rank}`,
       });
-      rerenderWith(view, { "personaLeague.rankings": { data: [row(1, "衡岳", 843.08), row(2, "澄川", 436.05), row(3, "青禾", 124.09)] } });
+      const withTrading = (competition: unknown, incompleteSections: string[] = []) => ({
+        data: { ...cockpit, trading: { systemHealth: null, today: null, attention: null, competition, incompleteSections } },
+        loading: false,
+      });
+      rerenderWith(view, { cockpit: withTrading([row(1, "衡岳", 843.08), row(2, "澄川", 436.05), row(3, "青禾", 124.09)]) });
       const names = screen.getAllByTestId("cockpit-competition-row").map((r) => r.textContent ?? "");
       expect(names[0]).toContain("衡岳");
       expect(names[2]).toContain("青禾");
       expect(screen.getByText("+0.84%")).toBeInTheDocument();
-      rerenderWith(view, { "personaLeague.rankings": { data: [] } });
+      rerenderWith(view, { cockpit: withTrading([]) });
       expect(screen.getByTestId("cockpit-competition-empty")).toHaveTextContent("No trader can be ranked yet");
+      rerenderWith(view, { cockpit: withTrading(null, ["trading_pulse"]) });
+      expect(screen.queryByTestId("cockpit-competition-empty")).not.toBeInTheDocument();
+      expect(screen.getByTestId("cockpit-competition")).toHaveTextContent(/unavailable/i);
     });
 
     it("data sources: registry totals, and a registry older than one day says so", () => {
@@ -387,17 +395,14 @@ describe("live-only management page fallbacks", () => {
       apply({
         "quarterlyRanking.list": { data: [qrow(0, "eligible")], error: new Error("refetch") },
         "quarterlyRanking.formula": { data: { version: "1" } },
-        "personaLeague.rankings": { data: [{
-          personaId: "p1", personaName: "衡岳", rank: 1, returnFraction: 0.01, pnl: 1, fillCount: 1,
-          currency: "TWD", asOf: null, href: "/m/p1",
-        }], error: new Error("refetch") },
+        dataSources: { data: { items: [{ source_instance_id: "s", observed: { health_state: "healthy", observed_at: new Date().toISOString() } }] }, error: new Error("refetch") },
         "portfolioBook.summary": { data: {
           nav: { value: 1, reason: null }, cash: { value: 1, reason: null }, holdings: { value: 0, reason: null },
           pnlToday: { value: 0, reason: null }, totalPnl: { value: 0, reason: null }, currency: "TWD", asOf: null, personas: [],
         }, error: new Error("refetch") },
       });
       renderPage(<OneRingCockpitPage />);
-      for (const id of ["quarterly-stale", "competition-stale", "capital-stale"]) {
+      for (const id of ["quarterly-stale", "data-sources-stale", "capital-stale"]) {
         expect(screen.getByTestId(id)).toHaveTextContent("may be stale");
       }
     });

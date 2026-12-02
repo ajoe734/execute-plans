@@ -9,9 +9,9 @@ import i18n from "@/i18n";
 import {
   adaptCockpitSnapshot,
   adaptTradingCapital,
-  adaptTradingCompetitionRows,
   summarizeCockpitDataSources,
 } from "@/lib/bff-v1/management";
+import { liveStatus } from "@/lib/bff-v1/liveStatus";
 import { adaptDataSourceV2OrLegacy } from "@/lib/bff-v1/managementConsoleReads";
 import { OneRingCockpitPage } from "./_core";
 
@@ -27,21 +27,14 @@ const probes = Array.from({ length: 169 }, (_, i) => ({
   persona_id: `persona-probe-${i}`, persona_name: `release-probe-${i}`, rank: null, eligible: false,
 }));
 
-const leagueRaw = {
-  data: {
-    items: [{
-      criteria: "overall",
-      items: [
-        // Backend order is authoritative: shuffle the array to prove the page does not re-sort.
-        ...probes,
-        ...[TRADERS[0], TRADERS[1], TRADERS[2]].map((t, i) => ({
-          persona_id: t.id, persona_name: t.name, rank: i + 1, pnl: t.pnl, return: t.pnl / 100000,
-          fill_count: t.fills, currency: "TWD", as_of: "2026-11-30T05:30:00Z", eligible: true,
-        })),
-      ],
-    }],
-  },
-};
+// Cockpit trading_pulse.rankings exactly as the backend ships them: probes unranked, rank order authoritative.
+const pulseRankings = [
+  ...probes.map((p) => ({ ...p, ranking_eligible: false })),
+  ...TRADERS.map((t, i) => ({
+    persona_id: t.id, persona_name: t.name, rank: i + 1, pnl: t.pnl, return: t.pnl / 100000,
+    fill_count: t.fills, currency: "TWD", as_of: "2026-11-30T05:30:00Z", ranking_eligible: true,
+  })),
+];
 
 const portfolioRaw = {
   data: {
@@ -65,12 +58,13 @@ const cockpitRaw = {
       session_state: "outside_session", active_attention_count: 3, stale_attention_count: 2,
     },
     incomplete_sections: [],
+    trading_pulse: { rankings: pulseRankings },
     today: {
       items: [
         { persona_id: TRADERS[0].id, persona_name: "衡岳", daily_cycle: { status: "completed", updated_at: "2026-11-30T05:40:00Z" },
           latest_decision: { action: "buy", quantity: 45, status: "filled", journey_id: "j1" } },
         { persona_id: TRADERS[1].id, persona_name: "澄川", daily_cycle: { status: "failed", failure_reason: "boom" },
-          latest_decision: { action: "buy", quantity: 10, status: "rejected", reason: "single_name_limit_exceeded" } },
+          latest_decision: { action: "buy", quantity: 452, status: "failed", reason: "insufficient_cash" } },
         { persona_id: TRADERS[2].id, persona_name: "青禾", daily_cycle: { status: "unobserved" },
           latest_decision: { action: "hold", status: "available" } },
       ],
@@ -103,7 +97,6 @@ function renderCockpit(lang: string) {
     const data: Record<string, unknown> = {
       cockpit: adaptCockpitSnapshot(cockpitRaw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
-      "personaLeague.rankings": adaptTradingCompetitionRows(leagueRaw),
       "quarterlyRanking.list": quarterlyRows,
       "quarterlyRanking.formula": { version: "pm12-return-on-capital-v2" },
       dataSources: { items: sourcesRaw.items.map((r, i) => adaptDataSourceV2OrLegacy(r, i)) },
@@ -116,15 +109,24 @@ function renderCockpit(lang: string) {
 describe("cockpit from hosted-shape payloads", () => {
   beforeEach(() => mocks.useV5Live.mockReset());
 
-  it("issues exactly six reads (was seven) and none of the dropped ones", () => {
+  it("issues exactly five reads (was seven) and the real loaders request none of the dropped routes", async () => {
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     renderCockpit("zh-TW");
     const keys = new Set(mocks.useV5Live.mock.calls.map((c) => c[2]?.cacheKey));
     expect(keys).toEqual(new Set([
-      "oversight.cockpit", "oversight.portfolioBook.summary", "oversight.personaLeague.rankings",
+      "oversight.cockpit", "oversight.portfolioBook.summary",
       "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources",
     ]));
-    expect(keys.has("oversight.personaLeague.inventory")).toBe(false);
-    expect(keys.has("oversight.personaFleet")).toBe(false);
+    const loaders = new Map<string, (signal: AbortSignal) => Promise<unknown>>();
+    for (const c of mocks.useV5Live.mock.calls) loaders.set(c[2]?.cacheKey, c[0]);
+    for (const load of loaders.values()) await Promise.resolve(load(new AbortController().signal)).catch(() => undefined);
+    const urls = fetchSpy.mock.calls.map((c) => String(c[0]));
+    expect(urls.length).toBeGreaterThanOrEqual(5);
+    expect(urls.some((u) => /persona-league|persona-fleet/.test(u))).toBe(false);
+    expect(urls.some((u) => /management\/cockpit/.test(u))).toBe(true);
+    expect(urls.some((u) => /data-sources/.test(u))).toBe(true);
+    fetchSpy.mockRestore();
   });
 
   it("competition shows the backend order for the three traders and no retired probe", () => {
@@ -155,7 +157,8 @@ describe("cockpit from hosted-shape payloads", () => {
     renderCockpit("zh-TW");
     const rows = screen.getAllByTestId("cockpit-today-row");
     expect(rows[0]).toHaveTextContent("買進 45 股 已成交");
-    expect(rows[1]).toHaveTextContent("被拒絕：超過單一標的上限");
+    expect(rows[1]).toHaveTextContent("買進 452 股 執行失敗：現金不足");
+    expect(rows[1]).not.toHaveTextContent("處理中");
     expect(rows[2]).toHaveTextContent("持有，不動作");
     expect(within(rows[0]).getByRole("link").getAttribute("href")).toContain("/management/trade-journeys");
   });

@@ -199,11 +199,10 @@ function quarterlySnapshotFromLive(
 export const OneRingCockpitPage = () => {
   const { t } = useTranslation();
   const location = useLocation();
-  // Six reads (was seven): cockpit aggregate, trading capital, competition ranking,
-  // quarterly rows + formula, and the data-source registry.
+  // Five reads (was seven): cockpit aggregate (also carries the backend-ranked competition rows),
+  // trading capital, quarterly rows + formula, and the data-source registry.
   const { data: model, loading } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
   const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
-  const { data: competition, loading: competitionLoading, error: competitionError = null } = useV5Live((signal) => mgmt.personaLeague.competitionLiveOnly({ signal }), [], { cacheKey: "oversight.personaLeague.rankings" });
   const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
   const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => managementConsoleReads.dataSources({ signal }), [], { cacheKey: "oversight.dataSources" });
@@ -254,10 +253,9 @@ export const OneRingCockpitPage = () => {
       )}
       <div className="grid gap-4 xl:grid-cols-2">
         <TradingCompetition
-          rows={competition}
-          loading={competitionLoading}
-          failed={!competition && !!competitionError}
-          stale={!!competition && !!competitionError}
+          rows={trading?.competition ?? undefined}
+          loading={loading}
+          failed={!trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
         />
         <TotalCapitalSnapshot
           capital={capital}
@@ -292,7 +290,7 @@ export const OneRingCockpitPage = () => {
             action={<Link to={canonicalCenterUrl("rankings", "quarterly")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
           />
         )}
-        <DataSourceHealthSnapshot summary={sourceSummary} loading={sourcesLoading} failed={!sourceSummary && !!sourcesError} />
+        <DataSourceHealthSnapshot summary={sourceSummary} loading={sourcesLoading} failed={!sourceSummary && !!sourcesError} stale={!!sourceSummary && !!sourcesError} />
       </div>
     </section>
   );

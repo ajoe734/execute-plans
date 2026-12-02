@@ -242,6 +242,8 @@ export interface CockpitTradingSections {
   systemHealth: CockpitSystemHealth | null;
   today: { items: CockpitTodayItem[]; status: string } | null;
   attention: { active: CockpitAttentionItem[]; stale: CockpitAttentionItem[] } | null;
+  /** Backend-ranked trading rows from the cockpit trading_pulse section; null when that section is incomplete. */
+  competition: CompetitionRow[] | null;
   incompleteSections: string[];
 }
 

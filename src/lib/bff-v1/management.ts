@@ -3562,7 +3562,29 @@ function adaptCockpitTradingSections(data: Record<string, unknown>): CockpitTrad
   const attItems = attRaw && Array.isArray(attRaw.items)
     ? attRaw.items.map(adaptCockpitAttentionItem).filter((i): i is CockpitAttentionItem => i !== null)
     : null;
+  const pulse = isObject(data.trading_pulse) ? data.trading_pulse : null;
+  // Rows keep the backend order and rank; rows the backend did not rank are skipped, never re-ranked here.
+  const competition = pulse && Array.isArray(pulse.rankings) && !incomplete.includes("trading_pulse")
+    ? pulse.rankings.filter(isObject).flatMap((r): CompetitionRow[] => {
+        const personaId = asString(r.persona_id);
+        const rank = asNullableNumber(r.rank);
+        if (!personaId || rank === null || r.ranking_eligible === false) return [];
+        const links = isObject(r.links) ? r.links : {};
+        return [{
+          personaId,
+          personaName: asString(r.persona_name, personaId),
+          rank,
+          returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
+          pnl: asNullableNumber(r.pnl),
+          fillCount: asNullableNumber(r.fill_count),
+          currency: nullableString(r.currency),
+          asOf: nullableString(r.as_of),
+          href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
+        }];
+      })
+    : null;
   return {
+    competition,
     systemHealth: sh ? {
       status: asString(sh.status, "unavailable"),
       running: asNullableNumber(sh.trading_runtimes_running),

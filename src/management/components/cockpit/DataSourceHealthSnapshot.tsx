@@ -13,10 +13,11 @@ export interface DataSourceHealthSnapshotProps {
   summary: CockpitDataSourceSummary | undefined;
   loading: boolean;
   failed: boolean;
+  stale?: boolean;
   now?: number;
 }
 
-export function DataSourceHealthSnapshot({ summary, loading, failed, now = Date.now() }: DataSourceHealthSnapshotProps) {
+export function DataSourceHealthSnapshot({ summary, loading, failed, stale, now = Date.now() }: DataSourceHealthSnapshotProps) {
   const { t, i18n } = useTranslation();
   const observedMs = summary?.observedAt ? Date.parse(summary.observedAt) : NaN;
   const old = !Number.isFinite(observedMs) || now - observedMs > ONE_DAY_MS;
@@ -53,6 +54,7 @@ export function DataSourceHealthSnapshot({ summary, loading, failed, now = Date.
           )}
         </div>
       )}
+      {stale && <p className="mt-1 text-xs text-status-warning" data-testid="data-sources-stale">{t("mgmt.cockpit.staleNote")}</p>}
     </Card>
   );
 }
