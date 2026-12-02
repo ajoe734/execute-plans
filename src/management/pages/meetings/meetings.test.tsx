@@ -2804,3 +2804,550 @@ describe("Meeting REVIEW outcome wording (FE-MEETING-REVIEW-OUTCOME-LABEL-202612
     expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
   });
 });
+
+describe("Meeting Center readable cards and structured conclusion (FE-MEETINGS-CENTER-CARD-READABLE-20261202)", () => {
+  // Recorded hosted shapes from GET /bff/management/meetings?page_size=100 (2026-12-01)
+  // augmented with the BFF-MEETING-LIST-CONCLUSION-20261202 contract fields (conclusion + topic_summary.has_note).
+  const recordedQingheMt2Row = {
+    execution_state: {
+      status: "completed",
+      attempt_count: 1,
+      max_attempts: 3,
+      last_error: null,
+      updated_at: "2026-11-30T16:59:40.395935+00:00",
+    },
+    effective_status: "closed",
+    id: "mtg-b6daec0bc86b1651",
+    meeting_id: "mtg-b6daec0bc86b1651",
+    meeting_type: "MT-2",
+    topic:
+      "Optimisation review for persona-2448c7053e33ea48da47: lessons:4 (operator re-run after #8096 re-ask fix; prior mtg-4aa14e1dff8715bf dead-lettered)",
+    status: "closed",
+    outcome: "completed_no_proposal",
+    synthesis_unreadable_reason: null,
+    unreadable_reason: null,
+    operator_review: null,
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    chair_persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+    convened_by: {
+      id: "pantheon-dev-admin-test",
+      kind: "operator",
+    },
+    participants: [
+      {
+        persona_id: "persona-2448c7053e33ea48da47",
+        role: "chair",
+        origin: "institutional",
+        style: "daily_learning_paper_momentum",
+        persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+      },
+      {
+        persona_id: "persona-risk-officer",
+        role: "risk_reviewer",
+        origin: "institutional",
+        style: "risk_governance",
+        persona_display_name: "Risk Officer",
+      },
+    ],
+    participant_count: 2,
+    round: 2,
+    created_at: "2026-11-30T16:53:38Z",
+    closed_at: "2026-11-30T16:59:39Z",
+    has_agora_participants: false,
+    has_private_servant: false,
+    topic_summary: {
+      kind: "optimisation_review",
+      subject_persona_id: "persona-2448c7053e33ea48da47",
+      period: null,
+      lesson_count: 4,
+      has_note: true,
+    },
+    conclusion: {
+      proposal_count: 0,
+      adopted_action_count: 0,
+      rejected_action_count: 1,
+      has_dissent_memo: true,
+      convened_by_kind: "operator",
+    },
+    href: "/management/meetings/mtg-b6daec0bc86b1651",
+  };
+
+  const recordedChengchuanMt2Row = {
+    execution_state: {
+      status: "completed",
+      attempt_count: 1,
+      max_attempts: 3,
+      last_error: null,
+      updated_at: "2026-11-30T10:16:08.833365+00:00",
+    },
+    effective_status: "closed",
+    id: "mtg-c7bc36c4e4522551",
+    meeting_id: "mtg-c7bc36c4e4522551",
+    meeting_type: "MT-2",
+    topic: "Optimisation review for persona-6507750312870d03a241: lessons:5",
+    status: "closed",
+    outcome: "REVIEW",
+    synthesis_unreadable_reason: "model_output_missing",
+    unreadable_reason: "model_output_missing",
+    operator_review: null,
+    chair_persona_id: "persona-6507750312870d03a241",
+    chair_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+    convened_by: {
+      id: "persona-6507750312870d03a241",
+      kind: "persona",
+    },
+    participants: [
+      {
+        persona_id: "persona-6507750312870d03a241",
+        role: "chair",
+        origin: "institutional",
+        style: "daily_learning_paper_momentum",
+        persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+      },
+      {
+        persona_id: "persona-risk-officer",
+        role: "risk_reviewer",
+        origin: "institutional",
+        style: "risk_governance",
+        persona_display_name: "Risk Officer",
+      },
+    ],
+    participant_count: 2,
+    round: 2,
+    created_at: "2026-11-30T10:09:43Z",
+    closed_at: "2026-11-30T10:16:08Z",
+    has_agora_participants: false,
+    has_private_servant: false,
+    topic_summary: {
+      kind: "optimisation_review",
+      subject_persona_id: "persona-6507750312870d03a241",
+      period: null,
+      lesson_count: 5,
+      has_note: false,
+    },
+    conclusion: {
+      proposal_count: 0,
+      adopted_action_count: 0,
+      rejected_action_count: 1,
+      has_dissent_memo: true,
+      convened_by_kind: "persona",
+    },
+    href: "/management/meetings/mtg-c7bc36c4e4522551",
+  };
+
+  const recordedRefusedBudgetRow = {
+    execution_state: null,
+    effective_status: "refused",
+    id: "mtg-15084bd7f0216a88",
+    meeting_id: "mtg-15084bd7f0216a88",
+    meeting_type: "MT-1",
+    topic: "Pool evolution review for persona-2448c7053e33ea48da47 (2026-W47)",
+    status: "refused",
+    outcome: "weekly_persona_budget_exceeded",
+    operator_review: null,
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    chair_persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+    convened_by: {
+      id: "pantheon-dev-admin-test",
+      kind: "operator",
+    },
+    participants: [],
+    participant_count: 0,
+    round: 0,
+    created_at: "2026-11-20T17:35:03Z",
+    closed_at: "2026-11-20T17:35:03Z",
+    topic_summary: {
+      kind: "pool_evolution_review",
+      subject_persona_id: "persona-2448c7053e33ea48da47",
+      period: "2026-W47",
+      lesson_count: null,
+      has_note: false,
+    },
+    conclusion: null,
+    href: "/management/meetings/mtg-15084bd7f0216a88",
+  };
+
+  const recordedRefusedParticipantsRow = {
+    execution_state: null,
+    effective_status: "refused",
+    id: "mtg-fd08f490b178e756",
+    meeting_id: "mtg-fd08f490b178e756",
+    meeting_type: "MT-3",
+    topic: "Strategy ideation (2026-W48)",
+    status: "refused",
+    outcome: "insufficient_participants",
+    operator_review: null,
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    chair_persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+    convened_by: {
+      id: "persona-2448c7053e33ea48da47",
+      kind: "persona",
+    },
+    participants: [],
+    participant_count: 0,
+    round: 0,
+    created_at: "2026-11-23T10:02:47Z",
+    closed_at: "2026-11-23T10:02:47Z",
+    topic_summary: null,
+    conclusion: null,
+    href: "/management/meetings/mtg-fd08f490b178e756",
+  };
+
+  const recordedRefusedMissingSubjectRow = {
+    execution_state: null,
+    effective_status: "refused",
+    id: "mtg-c6fa375e0e5f7f88",
+    meeting_id: "mtg-c6fa375e0e5f7f88",
+    meeting_type: "MT-1",
+    topic: "Pool evolution review for persona-ee7112a829d38b9135ac (2026-W47)",
+    status: "refused",
+    outcome: "subject_persona_not_found",
+    operator_review: null,
+    chair_persona_id: "persona-ee7112a829d38b9135ac",
+    chair_persona_display_name: "衡岳｜0050 台股 Paper 學習 R2",
+    convened_by: {
+      id: "pantheon-dev-admin-test",
+      kind: "operator",
+    },
+    participants: [],
+    participant_count: 0,
+    round: 0,
+    created_at: "2026-11-20T17:34:21Z",
+    closed_at: "2026-11-20T17:34:21Z",
+    topic_summary: {
+      kind: "pool_evolution_review",
+      subject_persona_id: "persona-ee7112a829d38b9135ac",
+      period: "2026-W47",
+      lesson_count: null,
+      has_note: false,
+    },
+    conclusion: null,
+    href: "/management/meetings/mtg-c6fa375e0e5f7f88",
+  };
+
+  const registerListAndCatalogue = (items: Array<Record<string, unknown>>) => {
+    on("GET", "/bff/management/meetings", { status: "ok", owner: "consultation", data: { items } });
+    on("GET", "/bff/management/meetings/proposals", { status: "ok", owner: "consultation", data: { items: [] } });
+    on("GET", "/bff/management/meetings/catalogue", recordedCatalogueResponse);
+  };
+
+  it("renders recorded W49 MT-2 cards (mtg-b6daec0bc86b1651 and mtg-c7bc36c4e4522551) and refused rows in words with conclusions, formatted times, deduplicated chair, and no raw codes or hard-coded English in both zh-TW and en-US", async () => {
+    registerListAndCatalogue([
+      recordedQingheMt2Row,
+      recordedChengchuanMt2Row,
+      recordedRefusedBudgetRow,
+      recordedRefusedParticipantsRow,
+      recordedRefusedMissingSubjectRow,
+    ]);
+
+    for (const lang of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(lang);
+      resetSharedQueryClientForTests();
+      const { unmount } = renderCenter("/management/meetings?tab=history");
+
+      // 1. 青禾 W49 MT-2 (completed_no_proposal, operator-convened, has_note: true)
+      const qingheCard = await screen.findByTestId("meeting-history-row-mtg-b6daec0bc86b1651");
+      expect(within(qingheCard).getByTestId("meeting-title-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "優化會議 · 青禾｜2330 台股 Paper 學習 R3"
+          : "Optimisation Review · 青禾｜2330 台股 Paper 學習 R3",
+      );
+      expect(within(qingheCard).getByTestId("meeting-outcome-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        lang === "zh-TW" ? "已結束，未提出提案" : "Completed without a proposal",
+      );
+      expect(qingheCard).not.toHaveTextContent("completed_no_proposal");
+      expect(qingheCard).not.toHaveTextContent("MT-2");
+      expect(qingheCard).not.toHaveTextContent("2026-11-30T16:59:39Z");
+      expect(within(qingheCard).getByTestId("meeting-datetime-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        "2026-11-30 16:59 UTC",
+      );
+      expect(within(qingheCard).getByTestId("meeting-topic-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "優化檢討（青禾｜2330 台股 Paper 學習 R3 · 4 則教訓 · 附備註）"
+          : "Optimisation review (青禾｜2330 台股 Paper 學習 R3 · 4 lessons · with note)",
+      );
+      expect(qingheCard).not.toHaveTextContent("Optimisation review for");
+      expect(qingheCard).not.toHaveTextContent("lessons:4");
+      expect(qingheCard).not.toHaveTextContent("#8096");
+      expect(qingheCard).not.toHaveTextContent("mtg-4aa14e1dff8715bf");
+      expect(within(qingheCard).getByTestId("meeting-conclusion-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "結論：0 件提案 · 退回 1 項工作 · 已記錄異議備忘"
+          : "Conclusion: 0 proposals · 1 action rejected · dissent recorded",
+      );
+      expect(within(qingheCard).getByTestId("meeting-operator-convened-mtg-b6daec0bc86b1651")).toHaveTextContent(
+        lang === "zh-TW" ? "操作員召開" : "Operator convened",
+      );
+      // Chair appears once; other participants shows only Risk Officer with role
+      const qingheOthers = within(qingheCard).getByTestId("meeting-other-participants-mtg-b6daec0bc86b1651");
+      expect(qingheOthers).not.toHaveTextContent("青禾｜2330 台股 Paper 學習 R3");
+      expect(qingheOthers).toHaveTextContent(lang === "zh-TW" ? "風控官" : "Risk Officer");
+      expect(
+        within(qingheOthers).getByTestId("meeting-row-mtg-b6daec0bc86b1651-participant-persona-risk-officer-role"),
+      ).toHaveTextContent(lang === "zh-TW" ? "（風險審查）" : "(Risk reviewer)");
+      if (lang === "zh-TW") {
+        expect(qingheCard).toHaveTextContent("主席:");
+        expect(qingheCard).toHaveTextContent("輪次:");
+        expect(qingheCard).toHaveTextContent("出席者:");
+        expect(qingheCard).not.toHaveTextContent(/\b(?:Chair|Round|Participants|Risk Officer|Private Servant)\b/);
+      } else {
+        expect(qingheCard).toHaveTextContent("Chair:");
+        expect(qingheCard).toHaveTextContent("Round:");
+        expect(qingheCard).toHaveTextContent("Participants:");
+      }
+
+      // 2. 澄川 W49 MT-2 (REVIEW preserved unchanged, persona-convened so no operator badge)
+      const chengchuanCard = screen.getByTestId("meeting-history-row-mtg-c7bc36c4e4522551");
+      const chengchuanOutcome = within(chengchuanCard).getByTestId("meeting-outcome-mtg-c7bc36c4e4522551");
+      expect(chengchuanOutcome).toHaveTextContent(
+        lang === "zh-TW"
+          ? "結論無法讀取，待操作員處置"
+          : "Chair conclusion unreadable; awaiting operator disposition",
+      );
+      expect(within(chengchuanOutcome).getByText("REVIEW")).toBeInTheDocument();
+      expect(within(chengchuanCard).queryByTestId("meeting-operator-convened-mtg-c7bc36c4e4522551")).toBeNull();
+      expect(within(chengchuanCard).getByTestId("meeting-datetime-mtg-c7bc36c4e4522551")).toHaveTextContent(
+        "2026-11-30 10:16 UTC",
+      );
+      expect(chengchuanCard).not.toHaveTextContent("2026-11-30T10:16:08Z");
+      expect(chengchuanCard).not.toHaveTextContent("MT-2");
+      expect(within(chengchuanCard).getByTestId("meeting-conclusion-mtg-c7bc36c4e4522551")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "結論：0 件提案 · 退回 1 項工作 · 已記錄異議備忘"
+          : "Conclusion: 0 proposals · 1 action rejected · dissent recorded",
+      );
+      const chengchuanOthers = within(chengchuanCard).getByTestId("meeting-other-participants-mtg-c7bc36c4e4522551");
+      expect(chengchuanOthers).not.toHaveTextContent("澄川｜2317 台股 Paper 學習 R2");
+      expect(chengchuanOthers).toHaveTextContent(lang === "zh-TW" ? "風控官" : "Risk Officer");
+
+      // 3. Refused rows: translated refusal outcomes, no raw codes, no invented conclusion when conclusion is null
+      const refusedBudgetCard = screen.getByTestId("meeting-history-row-mtg-15084bd7f0216a88");
+      expect(within(refusedBudgetCard).getByTestId("meeting-outcome-mtg-15084bd7f0216a88")).toHaveTextContent(
+        lang === "zh-TW" ? "已達本週 Persona 會議次數上限" : "Weekly persona meeting budget exceeded",
+      );
+      expect(refusedBudgetCard).not.toHaveTextContent("weekly_persona_budget_exceeded");
+      expect(refusedBudgetCard).not.toHaveTextContent("MT-1");
+      expect(within(refusedBudgetCard).queryByTestId("meeting-conclusion-mtg-15084bd7f0216a88")).toBeNull();
+      expect(within(refusedBudgetCard).getByTestId("meeting-operator-convened-mtg-15084bd7f0216a88")).toBeInTheDocument();
+
+      const refusedParticipantsCard = screen.getByTestId("meeting-history-row-mtg-fd08f490b178e756");
+      expect(within(refusedParticipantsCard).getByTestId("meeting-outcome-mtg-fd08f490b178e756")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "合格參與人數不足，無法召開會議"
+          : "Insufficient eligible participants to convene meeting",
+      );
+      expect(refusedParticipantsCard).not.toHaveTextContent("insufficient_participants");
+      expect(refusedParticipantsCard).not.toHaveTextContent("MT-3");
+      expect(within(refusedParticipantsCard).queryByTestId("meeting-conclusion-mtg-fd08f490b178e756")).toBeNull();
+      expect(within(refusedParticipantsCard).queryByTestId("meeting-operator-convened-mtg-fd08f490b178e756")).toBeNull();
+
+      const refusedSubjectCard = screen.getByTestId("meeting-history-row-mtg-c6fa375e0e5f7f88");
+      expect(within(refusedSubjectCard).getByTestId("meeting-outcome-mtg-c6fa375e0e5f7f88")).toHaveTextContent(
+        lang === "zh-TW" ? "找不到受審或目標 Persona" : "Subject persona not found",
+      );
+      expect(refusedSubjectCard).not.toHaveTextContent("subject_persona_not_found");
+      expect(within(refusedSubjectCard).queryByTestId("meeting-conclusion-mtg-c6fa375e0e5f7f88")).toBeNull();
+
+      if (lang === "zh-TW") {
+        expect(refusedBudgetCard).not.toHaveTextContent(/\b(?:Chair|Round|Participants|last|next due)\b/);
+      }
+      unmount();
+    }
+
+    await i18n.changeLanguage("en-US");
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+  });
+
+  it("uses the shared outcome helper for every non-REVIEW outcome and falls back to generic wording plus code for unknown outcomes on both list and detail", async () => {
+    const outcomeCases = [
+      {
+        id: "mtg-out-proposals",
+        outcome: "proposals_issued",
+        zh: "已提出提案",
+        en: "Proposals issued",
+        conclusion: { proposal_count: 2, adopted_action_count: 1, rejected_action_count: 0, has_dissent_memo: false, convened_by_kind: "persona" },
+      },
+      {
+        id: "mtg-out-no-hyp",
+        outcome: "no_testable_hypothesis",
+        zh: "未形成可驗證的假設",
+        en: "No testable hypothesis",
+        conclusion: { proposal_count: 0, adopted_action_count: 0, rejected_action_count: 0, has_dissent_memo: false, convened_by_kind: null },
+      },
+      {
+        id: "mtg-out-actions",
+        outcome: "actions_adopted",
+        zh: "主席已採納工作",
+        en: "Tasks adopted by the chair",
+        conclusion: null,
+      },
+      {
+        id: "mtg-out-retain",
+        outcome: "retain_pool",
+        zh: "主席決議：維持目前策略池",
+        en: "Chair decision: retain current strategy pool",
+        conclusion: null,
+      },
+    ];
+    const unknownRow = {
+      id: "mtg-out-unknown",
+      meeting_id: "mtg-out-unknown",
+      meeting_type: "MT-1",
+      topic: "Weekly review",
+      status: "closed",
+      outcome: "future_unmapped_outcome",
+      chair_persona_id: "persona-alpha",
+      chair_persona_display_name: "青禾",
+      participants: [{ persona_id: "persona-alpha", role: "chair", persona_display_name: "青禾" }],
+      round: 2,
+      closed_at: "2026-12-01T08:00:00Z",
+      conclusion: null,
+    };
+
+    registerListAndCatalogue([
+      ...outcomeCases.map((c) => ({
+        id: c.id,
+        meeting_id: c.id,
+        meeting_type: "MT-1",
+        topic: "Weekly review",
+        status: "closed",
+        outcome: c.outcome,
+        chair_persona_id: "persona-alpha",
+        chair_persona_display_name: "青禾",
+        participants: [{ persona_id: "persona-alpha", role: "chair", persona_display_name: "青禾" }],
+        round: 2,
+        closed_at: "2026-12-01T08:00:00Z",
+        conclusion: c.conclusion,
+      })),
+      unknownRow,
+    ]);
+    on("GET", "/bff/management/meetings/mtg-out-unknown", {
+      status: "ok",
+      owner: "consultation",
+      data: {
+        ...unknownRow,
+        case_file_items: [],
+        rounds: [],
+        proposals: [],
+        writebacks: [],
+        synthesis: { proposals: [], outcome: "future_unmapped_outcome" },
+      },
+    });
+
+    for (const lang of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(lang);
+      resetSharedQueryClientForTests();
+      const { unmount } = renderCenter("/management/meetings?tab=history");
+
+      for (const c of outcomeCases) {
+        const badge = await screen.findByTestId(`meeting-outcome-${c.id}`);
+        expect(badge).toHaveTextContent(lang === "zh-TW" ? c.zh : c.en);
+        expect(badge).not.toHaveTextContent(c.outcome);
+      }
+
+      // Adopted actions + proposals conclusion formatting & empty synthesis conclusion formatting
+      expect(screen.getByTestId("meeting-conclusion-mtg-out-proposals")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "結論：2 件提案 · 採納 1 項工作"
+          : "Conclusion: 2 proposals · 1 action adopted",
+      );
+      expect(screen.getByTestId("meeting-conclusion-mtg-out-no-hyp")).toHaveTextContent(
+        lang === "zh-TW"
+          ? "結論：0 件提案 · 採納 0 項工作"
+          : "Conclusion: 0 proposals · 0 actions adopted",
+      );
+
+      // Unknown outcome shows generic phrase followed by code on list
+      const unknownBadge = screen.getByTestId("meeting-outcome-mtg-out-unknown");
+      expect(unknownBadge).toHaveTextContent(lang === "zh-TW" ? "未分類會議結果" : "Other meeting outcome");
+      expect(unknownBadge).toHaveTextContent("future_unmapped_outcome");
+      unmount();
+
+      // Unknown outcome shows generic phrase followed by code on detail via the same helper
+      resetSharedQueryClientForTests();
+      const detail = renderDetail("/management/meetings/mtg-out-unknown");
+      const heading = await screen.findByTestId("meeting-detail-outcome");
+      expect(heading).toHaveTextContent(lang === "zh-TW" ? "未分類會議結果" : "Other meeting outcome");
+      expect(screen.getByTestId("meeting-detail-outcome-code")).toHaveTextContent("future_unmapped_outcome");
+      detail.unmount();
+    }
+
+    await i18n.changeLanguage("en-US");
+  });
+
+  it("hides raw topics containing internal ids from list cards when topic_summary is null and keeps the raw topic only on the detail page", async () => {
+    const nullSummaryNotedRow = {
+      ...recordedQingheMt2Row,
+      id: "mtg-null-summary-note",
+      meeting_id: "mtg-null-summary-note",
+      topic_summary: null,
+    };
+    registerListAndCatalogue([nullSummaryNotedRow, recordedQingheMt2Row]);
+    on("GET", "/bff/management/meetings/mtg-b6daec0bc86b1651", {
+      status: "ok",
+      owner: "consultation",
+      data: {
+        ...recordedQingheMt2Row,
+        case_file_items: [],
+        rounds: [],
+        proposals: [],
+        writebacks: [],
+        synthesis: {
+          proposals: [],
+          actions: [],
+          rejected_actions: [{ title: "Rejected" }],
+          dissent_memo_id: "mem-886f4bff7c8ea0257c1c",
+          outcome: "completed_no_proposal",
+        },
+      },
+    });
+
+    await i18n.changeLanguage("zh-TW");
+    const { unmount } = renderCenter("/management/meetings?tab=history");
+    const nullSummaryCard = await screen.findByTestId("meeting-history-row-mtg-null-summary-note");
+    expect(within(nullSummaryCard).queryByTestId("meeting-topic-mtg-null-summary-note")).toBeNull();
+    expect(nullSummaryCard).not.toHaveTextContent("Optimisation review for");
+    expect(nullSummaryCard).not.toHaveTextContent("mtg-4aa14e1dff8715bf");
+    unmount();
+
+    // Detail page shows localized heading and preserves full raw topic with operator note in Record details
+    const detail = renderDetail("/management/meetings/mtg-b6daec0bc86b1651");
+    const header = await screen.findByTestId("meeting-detail-header");
+    expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent(
+      "優化檢討（青禾｜2330 台股 Paper 學習 R3 · 4 則教訓 · 附備註）",
+    );
+    expect(screen.getByTestId("meeting-detail-raw-topic")).toHaveTextContent(
+      "Optimisation review for persona-2448c7053e33ea48da47: lessons:4 (operator re-run after #8096 re-ask fix; prior mtg-4aa14e1dff8715bf dead-lettered)",
+    );
+    detail.unmount();
+    await i18n.changeLanguage("en-US");
+  });
+
+  it("localizes the Rules & Budget tab labels in zh-TW without hard-coded English last:/next due: text", async () => {
+    registerListAndCatalogue([recordedQingheMt2Row]);
+
+    await i18n.changeLanguage("zh-TW");
+    const { unmount } = renderCenter("/management/meetings?tab=rules");
+    const rulesView = await screen.findByTestId("meetings-catalogue-view");
+    expect(rulesView).toHaveTextContent("討論型會議類型與 M9 預算上限");
+    expect(rulesView).toHaveTextContent("排程與各 Persona 召開頻率");
+    expect(rulesView).toHaveTextContent("已記錄的召開與額度拒絕");
+    const scheduleRow = screen.getByTestId("catalogue-schedule-persona-alpha-MT-1");
+    expect(scheduleRow).toHaveTextContent("上次召開:");
+    expect(scheduleRow).toHaveTextContent("下次預定:");
+    expect(scheduleRow).toHaveTextContent("本週：1/3");
+    expect(scheduleRow).not.toHaveTextContent(/\blast:\b|next due:|weekly:/i);
+    expect(screen.getByTestId("catalogue-type-MT-1")).toHaveTextContent("出席規則:");
+    expect(screen.getByTestId("catalogue-type-MT-1")).toHaveTextContent("週期:");
+    expect(screen.getByTestId("catalogue-type-MT-1")).not.toHaveTextContent(/\b(?:Cadence|Roster|max_participants|max_rounds|weekly_limit)\b/);
+    unmount();
+
+    await i18n.changeLanguage("en-US");
+    const enView = renderCenter("/management/meetings?tab=rules");
+    const enScheduleRow = await screen.findByTestId("catalogue-schedule-persona-alpha-MT-1");
+    expect(enScheduleRow).toHaveTextContent("Last run:");
+    expect(enScheduleRow).toHaveTextContent("Next due:");
+    expect(enScheduleRow).toHaveTextContent("Weekly: 1/3");
+    enView.unmount();
+  });
+});

@@ -43,31 +43,30 @@ import {
 import {
   collectGatePanelReviewers,
   extractGatePanelPoolVersion,
+  formatDeliberativeConclusionText,
   formatGatePanelConclusionText,
   formatGatePanelDecisionLabel,
   formatGatePanelTitle,
   formatMeetingDateTimeText,
+  formatMeetingOutcomeDisplay,
+  formatMeetingRoleLabel,
+  formatMeetingSystemPersonaName,
+  getOtherMeetingParticipants,
   isFailedMeeting,
   isGatePanelHistoryItem,
   isGatePanelMeeting,
   isGatePanelOperatorDecisionRequired,
   isGatePanelTypeFilter,
+  isOperatorConvenedMeeting,
   matchesMeetingTypeFilter,
+  meetingCardTopicText,
   meetingLastError,
-  meetingTopicText,
   resolveGatePanelSubjectPersona,
 } from "./meetingDisplay";
 
 const CENTER = CANONICAL_CENTERS.meetings;
 
-const MEETING_TYPES = [
-  { id: "MT-1", label: "MT-1 Pool Evolution Review (池子演進會議)" },
-  { id: "MT-2", label: "MT-2 Optimisation Review (優化會議)" },
-  { id: "MT-3", label: "MT-3 Strategy Ideation (新策略發想會議)" },
-  { id: "MT-4", label: "MT-4 Performance Attribution Review (績效歸因檢討)" },
-  { id: "MT-5", label: "MT-5 Regime Interpretation (盤勢研判會議)" },
-  { id: "MT-6", label: "MT-6 Quarterly Review (季度檢討會議)" },
-] as const;
+const MEETING_TYPES = ["MT-1", "MT-2", "MT-3", "MT-4", "MT-5", "MT-6"] as const;
 
 export const FILTERABLE_MEETING_TYPES = [
   "MT-1",
@@ -79,8 +78,8 @@ export const FILTERABLE_MEETING_TYPES = [
   "gate_panel",
 ] as const;
 
-const CLOSED_STATUSES = new Set(["closed", "completed"]);
-const TERMINAL_NON_OPEN = new Set(["closed", "completed", "refused", "cancelled", "canceled"]);
+const CLOSED_STATUSES = new Set(["closed", "completed", "refused", "cancelled", "canceled"]);
+const TERMINAL_NON_OPEN = CLOSED_STATUSES;
 
 export function normalizeMeetingsTab(value: string | null): "upcoming" | "history" | "proposals" | "rules" {
   const v = (value ?? "").trim().toLowerCase();
@@ -112,7 +111,7 @@ function UnavailableSurface({
         {t("meetingsCenter.unavailable", { defaultValue: "Consultation meetings surface is unavailable" })}
       </div>
       <div className="font-mono text-xs">
-        reason: <span className="font-sans text-foreground">{reasonDisplay.text}</span>
+        {t("meetingsCenter.unavailableReason")}: <span className="font-sans text-foreground">{reasonDisplay.text}</span>
         {reasonDisplay.code && reasonDisplay.code !== reasonDisplay.text ? (
           <>
             {" "}
@@ -121,7 +120,7 @@ function UnavailableSurface({
         ) : null}
         {owner ? (
           <>
-            {" · "}owner: <code>{owner}</code>
+            {" · "}{t("meetingsCenter.unavailableOwner")}: <code>{owner}</code>
           </>
         ) : null}
       </div>
@@ -293,20 +292,31 @@ function MeetingRowCard({
     : null;
   const outcomeDisplay = reviewOutcome
     ? { text: reviewOutcome.text, code: reviewOutcome.code }
-    : meeting.outcome
-      ? reasonCodeDisplay(meeting.outcome, t)
-      : null;
+    : formatMeetingOutcomeDisplay(meeting.outcome, t);
   const failed = isFailedMeeting(meeting);
+  const isRefusedWithoutRounds =
+    String(meeting.status ?? "").trim().toLowerCase() === "refused" && !meeting.round;
   const typeLabel = t(`meetingsCenter.typeName.${meeting.meeting_type}`, { defaultValue: meeting.meeting_type });
+  const chairDisplayName = formatMeetingSystemPersonaName(
+    meeting.chair_persona_id,
+    meeting.chair_persona_display_name,
+    meeting.chair_persona_name_missing,
+    t,
+  );
   const chair = resolveBffSubjectDisplay(
     {
       id: meeting.chair_persona_id,
-      displayName: meeting.chair_persona_display_name,
+      displayName: chairDisplayName,
       nameMissing: meeting.chair_persona_name_missing,
     },
     t,
   );
-  const topicText = meetingTopicText(meeting, t);
+  const topicText = meetingCardTopicText(meeting, t);
+  const conclusionText = formatDeliberativeConclusionText(meeting, t);
+  const operatorConvened = isOperatorConvenedMeeting(meeting);
+  const otherParticipants = getOtherMeetingParticipants(meeting);
+  const meetingTimestamp = meeting.closed_at ?? meeting.completed_at ?? meeting.created_at ?? null;
+  const formattedDateTime = formatMeetingDateTimeText(meetingTimestamp);
   const titleParts = [typeLabel, chair.primaryText !== "—" ? chair.primaryText : ""].filter(Boolean);
   const lastErrorRaw = meetingLastError(meeting);
   const lastErrorText = lastErrorRaw ? reasonCodeDisplay(lastErrorRaw, t).text : "";
@@ -314,18 +324,12 @@ function MeetingRowCard({
   return (
     <Card className="p-4 space-y-2" data-testid={testId} data-execution-failed={failed ? "true" : undefined}>
       <div className="text-sm font-semibold text-foreground" data-testid={`meeting-title-${meeting.meeting_id}`}>
-        {titleParts.join(" · ")}
+        <Link to={href} className="hover:underline">
+          {titleParts.join(" · ")}
+        </Link>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to={href}
-            className="font-mono text-xs text-muted-foreground underline"
-            data-testid={`meeting-link-${meeting.meeting_id}`}
-          >
-            {meeting.meeting_id}
-          </Link>
-          <Badge variant="outline">{meeting.meeting_type}</Badge>
           {failed ? (
             <Badge variant="destructive" data-testid={`meeting-execution-failed-${meeting.meeting_id}`}>
               {t("meetingsCenter.executionFailed")}
@@ -348,20 +352,41 @@ function MeetingRowCard({
               ) : null}
             </Badge>
           ) : null}
+          {operatorConvened ? (
+            <Badge variant="outline" data-testid={`meeting-operator-convened-${meeting.meeting_id}`}>
+              {t("meetingsCenter.card.operatorConvened")}
+            </Badge>
+          ) : null}
           {meeting.has_agora_participants ? (
-            <Badge variant="outline">Agora</Badge>
+            <Badge variant="outline">{t("meetingsCenter.card.agoraParticipants")}</Badge>
           ) : null}
           {meeting.has_private_servant ? (
-            <Badge variant="outline">Private Servant</Badge>
+            <Badge variant="outline">{t("meetingsCenter.card.privateServant")}</Badge>
           ) : null}
+          <Link
+            to={href}
+            className="text-xs text-primary underline"
+            data-testid={`meeting-link-${meeting.meeting_id}`}
+          >
+            {t("meetingsCenter.card.viewDetail")}
+          </Link>
         </div>
-        <span className="text-xs font-mono text-muted-foreground">
-          {meeting.closed_at ?? meeting.created_at ?? "—"}
-        </span>
+        <time
+          dateTime={meetingTimestamp ?? undefined}
+          className="text-xs font-mono text-muted-foreground"
+          data-testid={`meeting-datetime-${meeting.meeting_id}`}
+        >
+          {formattedDateTime}
+        </time>
       </div>
       {topicText ? (
         <p className="text-sm text-foreground" data-testid={`meeting-topic-${meeting.meeting_id}`}>
           {topicText}
+        </p>
+      ) : null}
+      {conclusionText ? (
+        <p className="text-sm text-foreground" data-testid={`meeting-conclusion-${meeting.meeting_id}`}>
+          {conclusionText}
         </p>
       ) : null}
       {failed && lastErrorText ? (
@@ -371,17 +396,17 @@ function MeetingRowCard({
       ) : null}
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
-          Chair:{" "}
+          {t("meetingsCenter.card.chairLabel")}:{" "}
           <BffSubjectInline
             id={meeting.chair_persona_id}
-            displayName={meeting.chair_persona_display_name}
+            displayName={chairDisplayName}
             nameMissing={meeting.chair_persona_name_missing}
             testIdPrefix={`meeting-chair-${meeting.meeting_id}`}
           />
         </span>
         {meeting.strategy_id || meeting.strategy_display_name ? (
           <span className="inline-flex items-center gap-1">
-            Strategy:{" "}
+            {t("meetingsCenter.card.strategyLabel")}:{" "}
             <BffSubjectInline
               id={meeting.strategy_id}
               displayName={meeting.strategy_display_name}
@@ -390,32 +415,44 @@ function MeetingRowCard({
             />
           </span>
         ) : null}
-        {failed ? null : (
+        {failed || isRefusedWithoutRounds ? null : (
           <span>
-            Round: <code className="text-foreground">{meeting.round ?? 1}</code>
+            {t("meetingsCenter.card.roundLabel")}: <code className="text-foreground">{meeting.round ?? 1}</code>
           </span>
         )}
         <span>
-          Participants:{" "}
+          {t("meetingsCenter.card.participantsLabel")}:{" "}
           <code className="text-foreground">
             {meeting.participant_count ?? meeting.participants?.length ?? 0}
           </code>
         </span>
-        {meeting.participants?.length ? (
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            (
-            {meeting.participants.map((p, idx) => (
+        {otherParticipants.length > 0 ? (
+          <span
+            className="inline-flex flex-wrap items-center gap-1.5"
+            data-testid={`meeting-other-participants-${meeting.meeting_id}`}
+          >
+            {t("meetingsCenter.card.otherParticipantsLabel")}:{" "}
+            {otherParticipants.map((p, idx) => (
               <span key={`${p.persona_id}-${idx}`} className="inline-flex items-center gap-1">
                 {idx > 0 ? <span>, </span> : null}
                 <BffSubjectInline
                   id={p.persona_id}
-                  displayName={p.persona_display_name}
+                  displayName={formatMeetingSystemPersonaName(
+                    p.persona_id,
+                    p.persona_display_name,
+                    p.persona_name_missing,
+                    t,
+                  )}
                   nameMissing={p.persona_name_missing}
                   testIdPrefix={`meeting-row-${meeting.meeting_id}-participant-${p.persona_id}`}
                 />
+                <span data-testid={`meeting-row-${meeting.meeting_id}-participant-${p.persona_id}-role`}>
+                  {t("meetingsCenter.card.participantRoleFmt", {
+                    role: formatMeetingRoleLabel(p.role, t),
+                  })}
+                </span>
               </span>
             ))}
-            )
           </span>
         ) : null}
       </div>
@@ -456,7 +493,7 @@ function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
               className="font-mono underline text-primary"
               data-testid={`proposal-meeting-link-${proposal.proposal_id}`}
             >
-              Meeting {proposal.meeting_id}
+              {t("meetingsCenter.proposals.meetingLink", { id: proposal.meeting_id })}
             </Link>
           ) : null}
           {ds.href ? (
@@ -465,15 +502,17 @@ function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
               className="font-mono underline text-primary"
               data-testid={`proposal-downstream-link-${proposal.proposal_id}`}
             >
-              Downstream: {ds.target ?? "target"}
-              {ds.id ? ` (${ds.id})` : ""} →
+              {t("meetingsCenter.proposals.downstreamLink", {
+                target: ds.target ?? t("meetingsCenter.proposals.downstreamTargetFallback"),
+                idSuffix: ds.id ? ` (${ds.id})` : "",
+              })}
             </Link>
           ) : null}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
-          Sponsor:{" "}
+          {t("meetingsCenter.detail.sponsor")}:{" "}
           <BffSubjectInline
             id={proposal.sponsor_persona_id}
             displayName={proposal.sponsor_persona_display_name ?? proposal.persona_display_name}
@@ -483,7 +522,7 @@ function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
         </span>
         {proposal.strategy_id || proposal.strategy_display_name ? (
           <span className="inline-flex items-center gap-1">
-            Strategy:{" "}
+            {t("meetingsCenter.detail.strategy")}:{" "}
             <BffSubjectInline
               id={proposal.strategy_id}
               displayName={proposal.strategy_display_name}
@@ -493,11 +532,11 @@ function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
           </span>
         ) : null}
         <span>
-          Downstream Target: <code className="text-foreground">{ds.target ?? "—"}</code>
+          {t("meetingsCenter.proposals.downstreamTargetLabel")}: <code className="text-foreground">{ds.target ?? "—"}</code>
         </span>
         {ds.id ? (
           <span>
-            Downstream ID: <code className="text-foreground">{ds.id}</code>
+            {t("meetingsCenter.proposals.downstreamIdLabel")}: <code className="text-foreground">{ds.id}</code>
           </span>
         ) : null}
       </div>
@@ -587,7 +626,7 @@ export const MeetingsCenterPage = () => {
   const handleConvene = async (event: FormEvent) => {
     event.preventDefault();
     if (!writeAllowed) {
-      setConveneError(writeDisabledReason ?? "Convene writes are disabled.");
+      setConveneError(writeDisabledReason ?? t("meetingsCenter.convene.writeDisabled"));
       return;
     }
     const topic = conveneTopic.trim();
@@ -628,7 +667,7 @@ export const MeetingsCenterPage = () => {
       } else {
         setConveneError(
           res.reason === "owner_write_outcome_unknown"
-            ? "The meeting may already have been convened (the owner did not confirm in time). Check the meetings list; retrying reuses the same request and will not open a second meeting."
+            ? t("meetingsCenter.convene.outcomeUnknown")
             : res.reason,
         );
       }
@@ -744,15 +783,15 @@ export const MeetingsCenterPage = () => {
             </label>
             <select
               id="convene-meeting-type"
-              aria-label="Meeting Type"
+              aria-label={t("meetingsCenter.convene.typeLabel")}
               data-testid="convene-meeting-type"
               className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
               value={conveneType}
               onChange={(e) => setConveneType(e.target.value)}
             >
               {MEETING_TYPES.map((mt) => (
-                <option key={mt.id} value={mt.id}>
-                  {mt.label}
+                <option key={mt} value={mt}>
+                  {`${mt} ${t(`meetingsCenter.typeName.${mt}`)}`}
                 </option>
               ))}
             </select>
@@ -796,10 +835,10 @@ export const MeetingsCenterPage = () => {
           <div className="md:col-span-2 flex flex-col gap-1">
             {conveneType === "MT-4" ? (
               <Input
-                aria-label="Attribution Record ID"
+                aria-label={t("meetingsCenter.convene.attributionIdLabel")}
                 data-testid="convene-meeting-attribution-id"
                 className="h-8 text-xs font-mono mb-1"
-                placeholder="attr-001 (optional)"
+                placeholder={t("meetingsCenter.convene.attributionIdPlaceholder")}
                 value={conveneAttributionId}
                 onChange={(e) => setConveneAttributionId(e.target.value)}
               />
@@ -811,9 +850,9 @@ export const MeetingsCenterPage = () => {
               disabled={!writeAllowed || conveneBusy || !conveneTopic.trim()}
               title={
                 !writeAllowed
-                  ? (writeDisabledReason ?? "Convene disabled")
+                  ? (writeDisabledReason ?? t("meetingsCenter.convene.writeDisabled"))
                   : !conveneTopic.trim()
-                    ? "Enter a meeting topic to convene"
+                    ? t("meetingsCenter.convene.topicRequiredHint")
                     : undefined
               }
             >
@@ -1056,10 +1095,10 @@ export const MeetingsCenterPage = () => {
               {/* Catalogue types & M9 budget caps */}
               <Card className="p-4 space-y-3" data-testid="meetings-catalogue-types">
                 <h3 className="text-sm font-semibold">
-                  Deliberative Meeting Types & M9 Budget Caps (Coordinator Proposals)
+                  {t("meetingsCenter.rules.typesTitle")}
                 </h3>
                 {catalogueRead.data.types.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No meeting types configured.</p>
+                  <p className="text-xs text-muted-foreground">{t("meetingsCenter.rules.typesEmpty")}</p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {catalogueRead.data.types.map((mt) => (
@@ -1071,18 +1110,20 @@ export const MeetingsCenterPage = () => {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono font-semibold text-sm">{mt.meeting_type}</span>
                           <Badge variant={mt.enabled ? "default" : "outline"}>
-                            {mt.enabled ? "enabled" : "disabled"}
+                            {mt.enabled ? t("meetingsCenter.rules.enabled") : t("meetingsCenter.rules.disabled")}
                           </Badge>
                         </div>
                         <div>
-                          Cadence: <code>{mt.cadence ?? "—"}</code> · Roster:{" "}
+                          {t("meetingsCenter.rules.cadenceLabel")}: <code>{mt.cadence ?? "—"}</code> · {t("meetingsCenter.rules.rosterLabel")}:{" "}
                           <code>{formatMeetingRosterRule(mt.roster_rule)}</code>
                         </div>
                         {mt.budget ? (
                           <div className="text-muted-foreground font-mono">
-                            max_participants: {mt.budget.max_participants ?? 5} · max_rounds:{" "}
-                            {mt.budget.max_rounds ?? 2} · weekly_limit:{" "}
-                            {mt.budget.weekly_limit ?? 3}
+                            {t("meetingsCenter.rules.budgetSummary", {
+                              maxParticipants: mt.budget.max_participants ?? 5,
+                              maxRounds: mt.budget.max_rounds ?? 2,
+                              weeklyLimit: mt.budget.weekly_limit ?? 3,
+                            })}
                           </div>
                         ) : null}
                       </div>
@@ -1093,9 +1134,9 @@ export const MeetingsCenterPage = () => {
 
               {/* Schedule & weekly count */}
               <Card className="p-4 space-y-3" data-testid="meetings-catalogue-schedule">
-                <h3 className="text-sm font-semibold">Schedule & Per-Persona Cadence</h3>
+                <h3 className="text-sm font-semibold">{t("meetingsCenter.rules.scheduleTitle")}</h3>
                 {catalogueRead.data.schedule.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No scheduled runs recorded.</p>
+                  <p className="text-xs text-muted-foreground">{t("meetingsCenter.rules.scheduleEmpty")}</p>
                 ) : (
                   <ul className="space-y-1 text-xs font-mono">
                     {catalogueRead.data.schedule.map((s, idx) => (
@@ -1109,10 +1150,10 @@ export const MeetingsCenterPage = () => {
                           nameMissing={s.persona_name_missing}
                           testIdPrefix={`catalogue-schedule-persona-${s.persona_id}-${s.meeting_type}`}
                         />{" "}
-                        · {s.meeting_type} · last: {s.last_run_at ?? "—"} · next due:{" "}
+                        · {s.meeting_type} · {t("meetingsCenter.rules.lastRunLabel")}: {s.last_run_at ?? "—"} · {t("meetingsCenter.rules.nextDueLabel")}:{" "}
                         {s.next_due_at ?? "—"}
                         {s.weekly_count !== undefined
-                          ? ` · weekly: ${s.weekly_count}/${s.weekly_limit ?? 3}`
+                          ? ` · ${t("meetingsCenter.rules.weeklyCountFmt", { count: s.weekly_count, limit: s.weekly_limit ?? 3 })}`
                           : ""}
                       </li>
                     ))}
@@ -1122,9 +1163,9 @@ export const MeetingsCenterPage = () => {
 
               {/* Recorded Refusals */}
               <Card className="p-4 space-y-3" data-testid="meetings-catalogue-refusals">
-                <h3 className="text-sm font-semibold">Recorded Convene & Budget Refusals</h3>
+                <h3 className="text-sm font-semibold">{t("meetingsCenter.rules.refusalsTitle")}</h3>
                 {catalogueRead.data.refusals.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">No refusals recorded.</p>
+                  <p className="text-xs text-muted-foreground">{t("meetingsCenter.rules.refusalsEmpty")}</p>
                 ) : (
                   <ul className="space-y-1 text-xs font-mono">
                     {catalogueRead.data.refusals.map((r, idx) => {
@@ -1142,9 +1183,9 @@ export const MeetingsCenterPage = () => {
                               testIdPrefix={`catalogue-refusal-persona-${r.meeting_type}-${idx}`}
                             />
                           ) : (
-                            "cross-persona"
+                            t("meetingsCenter.rules.crossPersona")
                           )}{" "}
-                          · {r.meeting_type} · reason:{" "}
+                          · {r.meeting_type} · {t("meetingsCenter.rules.reasonLabel")}:{" "}
                           <span className="text-destructive font-semibold font-sans">{refusalReason.text}</span>
                           {refusalReason.code && refusalReason.code !== refusalReason.text ? (
                             <>
@@ -1152,7 +1193,7 @@ export const MeetingsCenterPage = () => {
                               <code className="font-mono text-muted-foreground">({refusalReason.code})</code>
                             </>
                           ) : null}{" "}
-                          · at: {r.at ?? "—"}
+                          · {t("meetingsCenter.rules.atLabel")}: {r.at ?? "—"}
                         </li>
                       );
                     })}

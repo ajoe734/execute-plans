@@ -1,7 +1,9 @@
 import type { TFunction } from "i18next";
-import { statusLabel } from "@/lib/enumLabels";
+import { reasonCodeDisplay, statusLabel } from "@/lib/enumLabels";
 import type {
+  MeetingDeliberativeConclusion,
   MeetingDetail,
+  MeetingGatePanelConclusion,
   MeetingGatePanelReviewer,
   MeetingParticipant,
   MeetingRoundPosition,
@@ -24,9 +26,32 @@ export const GATE_PANEL_TERMINAL_STATUSES = new Set([
 ]);
 
 const RAW_ID_PATTERN = /^(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+$/i;
+const INTERNAL_ID_IN_TEXT_PATTERN = /\b(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+\b/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isDeliberativeConclusion(
+  conclusion: MeetingSummaryItem["conclusion"],
+): conclusion is MeetingDeliberativeConclusion {
+  return (
+    isRecord(conclusion) &&
+    typeof conclusion.proposal_count === "number" &&
+    Number.isFinite(conclusion.proposal_count) &&
+    typeof conclusion.adopted_action_count === "number" &&
+    Number.isFinite(conclusion.adopted_action_count) &&
+    typeof conclusion.rejected_action_count === "number" &&
+    Number.isFinite(conclusion.rejected_action_count) &&
+    typeof conclusion.has_dissent_memo === "boolean"
+  );
+}
+
+export function asGatePanelConclusion(
+  conclusion: MeetingSummaryItem["conclusion"],
+): MeetingGatePanelConclusion | null {
+  if (!isRecord(conclusion) || isDeliberativeConclusion(conclusion)) return null;
+  return conclusion as MeetingGatePanelConclusion;
 }
 
 function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
@@ -260,7 +285,8 @@ export function resolveGatePanelSubjectPersona(
     meeting.chair_persona_display_name,
   ];
   if (rawId) {
-    const fromReviewers = meeting.conclusion?.reviewers?.find(
+    const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+    const fromReviewers = gateConclusion?.reviewers?.find(
       (r) => r.persona_id === rawId,
     )?.persona_display_name;
     const fromParticipants = meeting.participants?.find(
@@ -451,7 +477,7 @@ export function formatGatePanelRecommendationLabel(
 export function isGatePanelOperatorDecisionRequired(
   meeting: MeetingSummaryItem,
 ): boolean | null {
-  const conclusion = meeting.conclusion;
+  const conclusion = asGatePanelConclusion(meeting.conclusion);
   if (typeof conclusion?.operator_decision_required === "boolean") {
     return conclusion.operator_decision_required;
   }
@@ -483,8 +509,9 @@ export function formatGatePanelDecisionLabel(
   meeting: MeetingSummaryItem,
   t: TFunction,
 ): string {
+  const conclusion = asGatePanelConclusion(meeting.conclusion);
   const decision = String(
-    meeting.conclusion?.gate_decision ?? meeting.outcome ?? "",
+    conclusion?.gate_decision ?? meeting.outcome ?? "",
   ).trim().toLowerCase();
   if (decision) {
     return t(`meetingsCenter.gatePanel.gateDecision.${decision}`, {
@@ -543,7 +570,8 @@ export function collectGatePanelReviewers(
   for (const p of (meeting.participants ?? []) as MeetingParticipant[]) {
     addKnownName(p.persona_id, p.persona_display_name);
   }
-  for (const r of (meeting.conclusion?.reviewers ?? []) as MeetingGatePanelReviewer[]) {
+  const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+  for (const r of (gateConclusion?.reviewers ?? []) as MeetingGatePanelReviewer[]) {
     addKnownName(r.persona_id, r.persona_display_name);
   }
 
@@ -587,7 +615,7 @@ export function collectGatePanelReviewers(
     });
   };
 
-  for (const rev of meeting.conclusion?.reviewers ?? []) {
+  for (const rev of gateConclusion?.reviewers ?? []) {
     if (!isRecord(rev)) continue;
     const pid = String(rev.persona_id ?? "").trim();
     const role = typeof rev.role === "string" ? rev.role.trim() : "";
@@ -709,8 +737,9 @@ export function formatGatePanelConclusionText(
   const recordedReviewers = reviewers.filter(
     (r) => typeof r.recommendation === "string" && r.recommendation.trim().length > 0,
   );
+  const gateConclusion = asGatePanelConclusion(meeting.conclusion);
   const decision = String(
-    meeting.conclusion?.gate_decision ?? meeting.outcome ?? "",
+    gateConclusion?.gate_decision ?? meeting.outcome ?? "",
   ).trim().toLowerCase();
   const status = String(meeting.status ?? "").trim().toLowerCase();
   const operatorRequired = isGatePanelOperatorDecisionRequired(meeting);
@@ -766,20 +795,154 @@ export function formatGatePanelConclusionText(
   });
 }
 
-export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
-  if (isGatePanelMeeting(meeting)) {
-    return formatGatePanelTitle(meeting, t);
+export interface MeetingOutcomeDisplay {
+  text: string;
+  code: string | null;
+  isKnown: boolean;
+}
+
+const KNOWN_MEETING_OUTCOME_KEYS = new Set([
+  "completed_no_proposal",
+  "proposals_issued",
+  "no_testable_hypothesis",
+  "actions_adopted",
+  "retain_pool",
+  "insufficient_participants",
+  "weekly_persona_budget_exceeded",
+  "subject_persona_not_found",
+  "in_progress",
+]);
+
+/**
+ * Shared formatter for non-REVIEW meeting outcomes across MeetingsCenterPage
+ * and MeetingDetailPage. REVIEW outcomes remain owned by
+ * meetingReviewOutcomeDisplay (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201).
+ */
+export function formatMeetingOutcomeDisplay(
+  outcome: string | null | undefined,
+  t: TFunction,
+): MeetingOutcomeDisplay | null {
+  const raw = String(outcome ?? "").trim();
+  if (!raw) return null;
+  const key = raw.toLowerCase();
+  if (KNOWN_MEETING_OUTCOME_KEYS.has(key)) {
+    return {
+      text: t(`meetingsCenter.detail.outcomes.${key}`),
+      code: null,
+      isKnown: true,
+    };
   }
+  const fromReason = reasonCodeDisplay(raw, t);
+  if (fromReason.isKnown && fromReason.text && fromReason.text !== raw) {
+    return {
+      text: fromReason.text,
+      code: null,
+      isKnown: true,
+    };
+  }
+  return {
+    text: t("meetingsCenter.detail.outcomes.unknown"),
+    code: raw,
+    isKnown: false,
+  };
+}
+
+export function formatDeliberativeConclusionText(
+  meeting: Pick<MeetingSummaryItem, "conclusion">,
+  t: TFunction,
+): string | null {
+  if (!isDeliberativeConclusion(meeting.conclusion)) return null;
+  const { proposal_count, adopted_action_count, rejected_action_count, has_dissent_memo } =
+    meeting.conclusion;
+  const parts: string[] = [
+    t("meetingsCenter.conclusion.proposals", { count: proposal_count }),
+  ];
+  if (
+    adopted_action_count > 0 ||
+    (proposal_count === 0 && rejected_action_count === 0 && !has_dissent_memo)
+  ) {
+    parts.push(t("meetingsCenter.conclusion.adoptedActions", { count: adopted_action_count }));
+  }
+  if (rejected_action_count > 0) {
+    parts.push(t("meetingsCenter.conclusion.rejectedActions", { count: rejected_action_count }));
+  }
+  if (has_dissent_memo) {
+    parts.push(t("meetingsCenter.conclusion.dissentRecorded"));
+  }
+  return t("meetingsCenter.conclusion.prefix", { summary: parts.join(" · ") });
+}
+
+export function isOperatorConvenedMeeting(
+  meeting: Pick<MeetingSummaryItem, "conclusion" | "convened_by">,
+): boolean {
+  const fromConclusion = isDeliberativeConclusion(meeting.conclusion)
+    ? meeting.conclusion.convened_by_kind
+    : null;
+  const kind = String(fromConclusion ?? meeting.convened_by?.kind ?? "").trim().toLowerCase();
+  return kind === "operator";
+}
+
+export function getOtherMeetingParticipants(
+  meeting: Pick<MeetingSummaryItem, "chair_persona_id" | "participants">,
+): MeetingParticipant[] {
+  const chairId = String(meeting.chair_persona_id ?? "").trim();
+  return (meeting.participants ?? []).filter((p) => {
+    const pid = String(p.persona_id ?? "").trim();
+    const role = String(p.role ?? "").trim().toLowerCase();
+    if (chairId && pid && pid === chairId) return false;
+    if (role === "chair") return false;
+    return true;
+  });
+}
+
+export function formatMeetingRoleLabel(
+  role: string | null | undefined,
+  t: TFunction,
+): string {
+  const key = String(role ?? "").trim().toLowerCase() || "participant";
+  return t(`meetingsCenter.detail.roles.${key}`, {
+    defaultValue: t("meetingsCenter.detail.roles.participant"),
+  });
+}
+
+export function formatMeetingSystemPersonaName(
+  personaId: string | null | undefined,
+  displayName: string | null | undefined,
+  nameMissing: boolean | null | undefined,
+  t: TFunction,
+): string | null | undefined {
+  if (nameMissing) return displayName;
+  const cleanId = String(personaId ?? "").trim().toLowerCase();
+  const cleanDisplay = String(displayName ?? "").trim().toLowerCase();
+  if (cleanId === "persona-risk-officer" || cleanDisplay === "risk officer") {
+    return t("meetingsCenter.gatePanel.systemPersona.risk_officer");
+  }
+  if (cleanId === "persona-red-team" || cleanDisplay === "red team") {
+    return t("meetingsCenter.gatePanel.systemPersona.red_team");
+  }
+  return displayName;
+}
+
+function resolveStructuredTopicSummaryText(
+  meeting: MeetingSummaryItem,
+  t: TFunction,
+): string | null {
   const summary = meeting.topic_summary;
   if (typeof summary === "string" && summary.trim()) {
     return t(`meetingsCenter.topicSummary.${summary.trim()}`, { defaultValue: summary.trim() });
   }
 
   if (summary && typeof summary === "object") {
+    const chairFallback =
+      summary.subject_persona_id &&
+      meeting.chair_persona_id === summary.subject_persona_id
+        ? meeting.chair_persona_display_name
+        : undefined;
     const name = [
       summary.subject_persona_display_name,
       meeting.subject_persona_display_name,
       meeting.persona_display_name,
+      chairFallback,
     ].find((value) => value && value !== summary.subject_persona_id);
     if (summary.kind === "pool_evolution_review" || summary.kind === "optimisation_review") {
       const topic = t(`meetingsCenter.topicSummary.${summary.kind}`);
@@ -789,6 +952,7 @@ export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): str
         typeof summary.lesson_count === "number"
           ? t("meetingsCenter.topicSummary.lessonCount", { count: summary.lesson_count })
           : undefined,
+        summary.has_note === true ? t("meetingsCenter.topicSummary.hasNote") : undefined,
       ].filter(Boolean);
       return context.length
         ? t("meetingsCenter.topicSummary.withContext", { topic, context: context.join(" · ") })
@@ -796,5 +960,27 @@ export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): str
     }
   }
 
+  return null;
+}
+
+export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
+  if (isGatePanelMeeting(meeting)) {
+    return formatGatePanelTitle(meeting, t);
+  }
+  const structured = resolveStructuredTopicSummaryText(meeting, t);
+  if (structured) return structured;
   return meeting.topic?.trim() || "";
+}
+
+export function meetingCardTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
+  if (isGatePanelMeeting(meeting)) {
+    return formatGatePanelTitle(meeting, t);
+  }
+  const structured = resolveStructuredTopicSummaryText(meeting, t);
+  if (structured) return structured;
+  const raw = meeting.topic?.trim() || "";
+  if (!raw || INTERNAL_ID_IN_TEXT_PATTERN.test(raw)) {
+    return "";
+  }
+  return raw;
 }
