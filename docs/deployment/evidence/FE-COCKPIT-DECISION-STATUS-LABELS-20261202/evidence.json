@@ -1,0 +1,26 @@
+{
+  "task": "FE-COCKPIT-DECISION-STATUS-LABELS-20261202",
+  "screenshot": "today-card-1600.png (1600px chromium, CockpitToday rendered via vite dev against the test fixtures; zh-TW)",
+  "enumeration_source": "pantheon services/control-plane/bff/trade_journeys.py (_outcome, _rejection_evidence, _reconciliation_analysis) via management_read_models/service.py _pulse_latest_outcome, read from a local checkout dated 2026-12-01 (/tmp/sicons-devcheck); origin/dev was not readable from this worktree. Residual: the cockpit builder mapping latest_outcome -> latest_decision {action,status,reason} was not in that checkout, so status values are matched by pattern (fill/reject/fail/expire/pending) and reasons by exact code.",
+  "reason_codes": {
+    "pending_settlement": {"zh-TW": "等待隔日開盤價成交", "en-US": "waiting for the next session open price to fill"},
+    "expired_no_price": {"zh-TW": "已失效：等不到開盤價", "en-US": "lapsed: no open price arrived"},
+    "target_session_not_reconciled_by_expiry": {"zh-TW": "已失效：等不到開盤價", "en-US": "lapsed: no open price arrived"},
+    "superseded_by_publication": {"zh-TW": "已失效：被較新的發布取代", "en-US": "lapsed: replaced by a newer publication"},
+    "partially_filled": {"zh-TW": "部分成交", "en-US": "partially filled"},
+    "insufficient_cash / insufficient_buying_power / insufficient_initial_margin": {"zh-TW": "現金不足", "en-US": "insufficient cash"},
+    "insufficient_position / sell_without_holdings": {"zh-TW": "沒有可賣的持股", "en-US": "no holdings to sell"},
+    "reason_not_recorded": {"zh-TW": "原因未記錄", "en-US": "reason not recorded"},
+    "broker_record_missing / broker_fill_mismatch / position_variance / cash_variance / reconciliation_check_failed": {"zh-TW": "對帳有差異", "en-US": "reconciliation variance"},
+    "runtime_unhealthy_at_reconciliation / broker_unavailable_at_reconciliation / reconciliation_deferred_*": {"zh-TW": "對帳延後，系統或券商暫時無法確認", "en-US": "reconciliation deferred; runtime or broker unavailable"},
+    "single-name / concentration / position-limit (pattern)": {"zh-TW": "超過單一標的上限", "en-US": "above the single-name limit"},
+    "market closed / outside session (pattern)": {"zh-TW": "不在交易時段", "en-US": "outside trading hours"},
+    "risk gate / risk rule / risk limit (pattern)": {"zh-TW": "風控規則", "en-US": "risk rule"},
+    "unrecognised": {"zh-TW": "其他原因", "en-US": "other reason"}
+  },
+  "statuses": {"fill*": "已成交", "reject/refus/block/denied": "被拒絕", "fail/error/cancel/expire": "執行失敗", "open/other": "處理中", "unavailable/missing": "尚無決策紀錄"},
+  "null_action": "未提供動作（N 股） / Action not provided; mgmt.cockpit.today.otherAction (下單) removed",
+  "behaviour_change": "reason.other changed from 風控規則 to 其他原因; risk wording now only for explicit risk-gate patterns. Existing assertions in CockpitOverview.test.tsx unchanged and pass.",
+  "tests": "vitest: CockpitToday.test.tsx (3), CockpitOverview.test.tsx (10), DataSourceHealthSnapshot (5) pass; tsc --noEmit -p tsconfig.app.json clean",
+  "residuals": ["Backend: why 澄川 latest_decision.action is null (routed to problem register owner)."]
+}

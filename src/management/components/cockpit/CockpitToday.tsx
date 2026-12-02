@@ -8,31 +8,65 @@ import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
-/** Chinese sentence for the latest decision; unknown tokens fall back to a generic phrase, never a raw code. */
+/**
+ * Explicit backend reason codes (trade journey outcome.reason_code) -> label key.
+ * Lifecycle codes describe the paper decision, not a refusal; only risk-gate codes may use risk wording.
+ */
+const LIFECYCLE_REASONS: Record<string, "pendingSettlement" | "expiredNoPrice" | "supersededByPublication" | "partiallyFilled"> = {
+  pending_settlement: "pendingSettlement",
+  expired_no_price: "expiredNoPrice",
+  target_session_not_reconciled_by_expiry: "expiredNoPrice",
+  superseded_by_publication: "supersededByPublication",
+  partially_filled: "partiallyFilled",
+};
+const REASON_KEYS: Record<string, string> = {
+  insufficient_cash: "cash",
+  insufficient_buying_power: "cash",
+  insufficient_initial_margin: "cash",
+  insufficient_position: "position",
+  sell_without_holdings: "position",
+  reason_not_recorded: "notRecorded",
+  broker_record_missing: "variance",
+  broker_fill_mismatch: "variance",
+  position_variance: "variance",
+  cash_variance: "variance",
+  reconciliation_check_failed: "variance",
+  runtime_unhealthy_at_reconciliation: "deferred",
+  broker_unavailable_at_reconciliation: "deferred",
+  reconciliation_deferred_runtime_unhealthy: "deferred",
+  reconciliation_deferred_broker_unavailable: "deferred",
+};
+
+function reasonLabel(t: TFunction, reason: string): string | null {
+  if (!reason) return null;
+  const key = REASON_KEYS[reason];
+  if (key) return t(`mgmt.cockpit.today.reason.${key}`);
+  if (/single.?name|concentration|position.?limit/.test(reason)) return t("mgmt.cockpit.today.reason.singleName");
+  if (/market.?closed|outside.?session|session.?closed/.test(reason)) return t("mgmt.cockpit.today.reason.session");
+  if (/risk.?gate|risk.?rule|risk.?limit/.test(reason)) return t("mgmt.cockpit.today.reason.riskRule");
+  return t("mgmt.cockpit.today.reason.other");
+}
+
+/** Chinese sentence for the latest decision; unknown tokens fall back to a neutral phrase, never a raw code or risk wording. */
 export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): string {
   const action = (d.action ?? "").toLowerCase();
   const status = (d.status ?? "").toLowerCase();
-  if (!action && !status) return t("mgmt.cockpit.today.noDecision");
+  if (!action && !status && d.quantity === null) return t("mgmt.cockpit.today.noDecision");
   const reason = (d.reason ?? "").toLowerCase();
-  let reasonText: string | null = null;
-  if (reason) {
-    if (/single.?name|concentration|position.?limit/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.singleName");
-    else if (/cash|insufficient|buying.?power/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.cash");
-    else if (/market.?closed|session|outside/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.session");
-    else reasonText = t("mgmt.cockpit.today.reason.other");
-  }
   if (action === "hold" || action === "no_action" || action === "none") return t("mgmt.cockpit.today.hold");
-  const actionText = action === "buy" ? t("mgmt.cockpit.today.buy") : action === "sell" ? t("mgmt.cockpit.today.sell") : t("mgmt.cockpit.today.otherAction");
+  const actionText = action === "buy" ? t("mgmt.cockpit.today.buy") : action === "sell" ? t("mgmt.cockpit.today.sell") : null;
   const qty = d.quantity !== null ? t("mgmt.cockpit.today.shares", { count: d.quantity }) : "";
-  if (/fill/.test(status)) return `${actionText}${qty} ${t("mgmt.cockpit.today.filled")}`;
-  if (/reject|refus|block|denied/.test(status)) {
-    return `${actionText}${qty} ${t("mgmt.cockpit.today.refused")}${reasonText ? `：${reasonText}` : ""}`;
-  }
-  if (/fail|error|cancel|expire/.test(status)) {
-    return `${actionText}${qty} ${t("mgmt.cockpit.today.failed")}${reasonText ? `：${reasonText}` : ""}`;
-  }
+  // Null/unknown action never reads as an order: show quantity with an "action not provided" label.
+  const head = actionText !== null ? `${actionText}${qty}` : `${t("mgmt.cockpit.today.actionMissing")}${qty ? `（${qty.trim()}）` : ""}`;
+  const lifecycle = LIFECYCLE_REASONS[reason] ?? (status === "expired_no_price" ? "expiredNoPrice" : status === "superseded_by_publication" ? "supersededByPublication" : status === "pending_settlement" ? "pendingSettlement" : null);
+  if (lifecycle) return `${head} ${t(`mgmt.cockpit.today.lifecycle.${lifecycle}`)}`;
+  const reasonText = reasonLabel(t, reason);
+  const tail = reasonText ? `：${reasonText}` : "";
+  if (/fill/.test(status)) return `${head} ${t("mgmt.cockpit.today.filled")}`;
+  if (/reject|refus|block|denied/.test(status)) return `${head} ${t("mgmt.cockpit.today.refused")}${tail}`;
+  if (/fail|error|cancel|expire/.test(status)) return `${head} ${t("mgmt.cockpit.today.failed")}${tail}`;
   if (/unavailable|missing/.test(status)) return t("mgmt.cockpit.today.noDecision");
-  return `${actionText}${qty} ${t("mgmt.cockpit.today.pending")}${reasonText ? `：${reasonText}` : ""}`;
+  return `${head} ${t("mgmt.cockpit.today.pending")}${tail}`;
 }
 
 const cycleTone: Record<string, string> = {
