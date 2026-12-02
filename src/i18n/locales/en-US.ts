@@ -2246,7 +2246,7 @@ export default {
     filters: "Filters", subscribers: "Subscribers", destination: "Destination",
     category: "Category", inputs: "Inputs", usedBy: "Used by", endpoint: "Endpoint",
     tools: "Tools", envs: "Envs", mode: "Mode", eval: "Eval", personas: "Personas",
-    roleType: "Role type", summary: "Summary",
+    roleType: "Role type", summary: "Summary", caller: "Caller",
   },
   section: {
     timeline: "Timeline", rationale: "Rationale", changeSummary: "Change Summary",
