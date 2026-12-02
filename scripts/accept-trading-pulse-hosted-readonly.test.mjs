@@ -267,6 +267,67 @@ test("historical event remains separately provable after current Persona starts 
   assert.deepEqual(assessJourney(history, journey(), journeyText, "zh-TW"), []);
   assert.deepEqual(assessJourney(undefined, journey(), journeyText, "zh-TW"), ["missing_historical_event_witness"]);
 });
+
+// Synthetic identity, with the historical 2317 cash figures supplied by the
+// task witness. Visible formatting must never replace the unrounded wire oracle.
+const cashHistory = (required = 100034.3461, available = 100000) => ({ ...history,
+  symbol: "2317", required, available, requested_quantity: 452 });
+const cashJourney = (h) => {
+  const j = journey();
+  j.outcome.reason_code = h.reason_code;
+  j.outcome.reason_detail = { required: h.required, available: h.available, requested_quantity: h.requested_quantity };
+  return j;
+};
+for (const [locale, side, reason, unit] of [
+  ["zh-TW", "買", "現金不足", "股"], ["en-US", "Buy", "Not enough cash", "shares"],
+]) {
+  const heading = `離線甲 ${side} 2317 452 ${unit}`;
+  const text = (required, available, shares = 452) => locale === "zh-TW"
+    ? `2317 Paper ${reason}：需要 ${required}、可用 ${available}、委託 ${shares} 股`
+    : `2317 Paper ${reason}: needs ${required}, ${available} available, requested ${shares} shares`;
+  test(`historical cash accepts renderer whole units and legacy decimals (${locale})`, () => {
+    const h = cashHistory();
+    for (const amount of ["100,034", "100,034.35", "100034.3461"])
+      assert.deepEqual(assessJourney(h, cashJourney(h), text(amount, "100,000"), locale, heading), []);
+    const roundedUp = cashHistory(100034.6);
+    assert.deepEqual(assessJourney(roundedUp, cashJourney(roundedUp), text("100,035", "100,000"), locale, heading), []);
+  });
+  test(`historical cash rejects wrong visible amounts, shares and missing reason (${locale})`, () => {
+    const h = cashHistory();
+    for (const bad of [text("100,033", "100,000"), text("100,035", "100,000"),
+      text("100,034", "99,999"), text("100,034", "100,001"), text("100,034.34", "100,000"),
+      text("100,034", "100,000", 451), text("100,034", "100,000").replace(reason, "other reason")])
+      assert.ok(assessJourney(h, cashJourney(h), bad, locale, heading).includes("journey_visible_source_reason"), bad);
+    const nonCash = { ...h, reason_code: "insufficient_position", reason_text: { ...h.reason_text, [locale]: reason } };
+    assert.ok(assessJourney(nonCash, cashJourney(nonCash), text("100,034", "100,000"), locale, heading)
+      .includes("journey_visible_source_reason"));
+  });
+  test(`historical cash keeps exact independent wire and refusal checks (${locale})`, () => {
+    const h = cashHistory();
+    for (const [mutate, code] of [
+      [(j) => { j.outcome.reason_detail.required = 100034.35; }, "historical_required"],
+      [(j) => { j.outcome.reason_detail.available += 0.01; }, "historical_available"],
+      [(j) => { j.outcome.reason_detail.requested_quantity = 451; }, "historical_requested_quantity"],
+      [(j) => { j.outcome.submitted_to_broker = true; }, "historical_source_reason"],
+      [(j) => { delete j.outcome.reason_code; }, "historical_source_reason"],
+      [(j) => { j.outcome.source_event_id = "wrong"; j.timeline[0].source_event_id = "wrong"; }, "historical_source_reason"],
+      [(j) => { j.timeline = []; }, "historical_event_time"],
+      [(j) => { j.timeline[0].occurred_at = "2021-01-01"; }, "historical_event_time"],
+      [(j) => { j.tenant_id = "other"; }, "journey_tenant_id"],
+    ]) {
+      const j = cashJourney(h); mutate(j);
+      assert.ok(assessJourney(h, j, text("100,034", "100,000"), locale, heading).includes(code), code);
+    }
+  });
+  test(`close cash amounts retain two decimals and reject ambiguous whole units (${locale})`, () => {
+    for (const [required, available] of [[100000.4, 100000.1], [100000.1, 100000.4], [100000.49, 100000.01]]) {
+      const h = cashHistory(required, available);
+      assert.deepEqual(assessJourney(h, cashJourney(h), text(required.toFixed(2), available.toFixed(2)), locale, heading), []);
+      assert.ok(assessJourney(h, cashJourney(h), text("100,000", "100,000"), locale, heading)
+        .includes("journey_visible_source_reason"));
+    }
+  });
+}
 for (const key of ["journey_id", "persona_id", "tenant_id", "environment"]) test(`history rejects wrong ${key}`, () => {
   const j = journey(); j[key] = "wrong";
   assert.ok(assessJourney(history, j, journeyText, "zh-TW").includes(`journey_${key}`));

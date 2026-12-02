@@ -1,0 +1,72 @@
+{
+  "task_id": "FE-TRADING-PULSE-JOURNEY-CASH-PRECISION-20261202",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-JOURNEY-CASH-PRECISION-20261202",
+  "base_sha": "61592be5534f85bed434916b774332e6ca82775f",
+  "scope": "RC6 WP6.5 original hosted acceptance: historical insufficient_cash visible amount precision only",
+  "change": "assessJourney retains legacy two-decimal/raw visible amounts and additionally accepts whole-unit required/available cash amounts only when the rounded pair preserves the sign of their nonzero difference. Existing hasNumber is unchanged. Exact independent wire, refusal, source event/time, tenant, persona, environment and requested share checks are unchanged.",
+  "renderer_contract": "Existing journeyReadable.ts formatMoney and needsTwoDecimalMoneyPair; both zh-TW and en-US use whole currency units unless a distinct pair would become indistinguishable. No product code changes.",
+  "historical_case": {
+    "symbol": "2317",
+    "reason_code": "insufficient_cash",
+    "required": 100034.3461,
+    "available": 100000,
+    "requested_quantity": 452,
+    "display_required": "100,034",
+    "display_available": "100,000",
+    "identity_note": "Offline tests use synthetic identity and timestamps with task-supplied historical figures; these fixtures are not fresh hosted source evidence."
+  },
+  "verification": [
+    {
+      "command": "timeout 60 node --test --test-name-pattern='historical cash|close cash' scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "phase": "before helper fix",
+      "exit_code": 1,
+      "result": "8 tests: 6 passed, 2 failed; whole-unit acceptance failed in both locales, reproducing journey_visible_source_reason."
+    },
+    {
+      "command": "timeout 90 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "phase": "final patch",
+      "exit_code": 0,
+      "result": "94 passed, 0 failed, 0 skipped, including existing real Chromium tests."
+    },
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "regressions": [
+    "Both locales accept 100,034/100,000 against exact raw 100034.3461/100000 and 452 shares, legacy 100,034.35, raw precision, and rounding upward.",
+    "Wrong whole required/available amounts, wrong two-decimal values, wrong visible shares and absent visible reason fail.",
+    "Whole-unit tolerance does not extend to other reasons or share counts.",
+    "Wire required rounded to 100034.35, available drift of 0.01, wrong shares, broker submission, missing reason/event, wrong time and wrong tenant fail independently of valid whole-unit text.",
+    "Close pairs including reversed ordering accept precise decimals and reject indistinguishable whole-unit text."
+  ],
+  "preserved": [
+    "Existing typed route and Playwright runner",
+    "Three browser scenarios: zh-TW desktop 1440, zh-TW mobile 390, en-US desktop 1440",
+    "Read-only policy, independent source witness, one sanitized summary and at most two masked screenshots within 5 MiB; routine daily growth zero"
+  ],
+  "integration_context": {
+    "frontend_previous_repair": "https://github.com/ajoe734/execute-plans/pull/1163",
+    "backend_roster_repair": "https://github.com/ajoe734/pantheon/pull/8263",
+    "original_hosted_run": "https://github.com/ajoe734/pantheon/actions/runs/46843069435",
+    "independent_roster_root_run": "https://github.com/ajoe734/pantheon/actions/runs/46898535632"
+  },
+  "hosted_acceptance": {
+    "status": "pending_merge_and_exact_dev_pair",
+    "required_followup": "After independent review and merge, confirm the served exact FE/BFF pair contains all repairs and run both original read-only API and browser probes with a fresh independent witness. Retain genuine results under the original hosted track and only then close that track.",
+    "frontend": "https://app.dev.mvl-cap.tw",
+    "backend": "https://api.dev.mvl-cap.tw",
+    "accepted": false
+  }
+}
