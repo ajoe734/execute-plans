@@ -1,0 +1,119 @@
+{
+  "task_id": "FE-PERSONA-TRADING-TOGGLE-READBACK-20261202",
+  "owner": "Antigravity2",
+  "reviewer": "Claude2",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "7761fc6194d876209ba752ab4704a35660b1f4cb"
+  },
+  "register_class": "RC2 Done means merged, not working (Persona detail page actions)",
+  "status": "functional verification passed; independent review, merge, and post-deploy hosted acceptance pending",
+  "summary": "After PausePaperRuntime or ResumePaperRuntime is accepted, PersonaDetail now performs bounded persona readback (up to 6 reads within 15 seconds, starting no earlier than receipt expected_completion_at when provided), keeps the trading button disabled with a pending label until readback confirms the target paperRuntime state or hits the bound, stops pending reads immediately on route change or unmount via the existing generation guard plus AbortController, and renders a plain localized approval-required sentence plus the server reason (instead of the raw English message) on 409 HUMAN_GATE_PENDING.",
+  "scoped_files": [
+    "src/lib/bff-v1/personas.ts",
+    "src/management/pages/PersonaDetail.tsx",
+    "src/management/pages/PersonaDetail.test.ts",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-PERSONA-TRADING-TOGGLE-READBACK-20261202/evidence.json"
+  ],
+  "acceptance_evidence": {
+    "ac1_bounded_readback": "src/lib/bff-v1/personas.ts exports PAPER_RUNTIME_READBACK_MAX_ATTEMPTS (6), PAPER_RUNTIME_READBACK_TIMEOUT_MS (15000), PAPER_RUNTIME_READBACK_INTERVAL_MS (2000), extractCommandExpectedCompletionAt, isPaperTradingControlApplied, and waitForPaperRuntimeReadback. When the accepted 202 command response includes data.expected_completion_at, the first persona re-read waits until now() >= expected_completion_at (bounded by the 15s deadline). Subsequent re-reads retry every 2s until paperRuntime reaches the requested state, 6 re-reads complete, or 15s elapses. Only after readback settles does PersonaDetail.tsx update the persona state and emit the success toast or persona.ops.notApplied error.",
+    "ac2_pending_button_and_generation_guard": "PersonaDetail.tsx tracks tradingPending ('pausing' | 'resuming' | null) and tradingWaitAbortRef. After command acceptance the confirm dialog closes cleanly while the trading button stays disabled with persona.ops.pausingTrading / persona.ops.resumingTrading; the 202 response alone never flips the button. Route change or unmount bumps tradingOperationRef.current.generation, aborts any active wait timer via AbortController, and clears pending state so stale reads never touch a replacement persona or unmounted page.",
+    "ac3_human_gate_pending_copy": "extractPaperTradingHumanGateError detects BffError with code HUMAN_GATE_PENDING and extracts details.reason (falling back to details.precondition_failed or envelope cause). PersonaDetail.tsx renders persona.ops.resumeApprovalRequired / pauseApprovalRequired (e.g. zh-TW '這次恢復交易需要先取得核准，目前無法直接送出（原因：APPROVAL_EVIDENCE_MISSING）。', en-US 'This resume requires approval before it can proceed (reason: APPROVAL_EVIDENCE_MISSING).') without leaking the raw English server message. Non-HUMAN_GATE_PENDING errors keep persona.ops.commandFailed unchanged.",
+    "ac4_hosted_shape_tests": "PersonaDetail.test.ts adds describe 'bounded paper trading readback and HUMAN_GATE_PENDING copy (FE-PERSONA-TRADING-TOGGLE-READBACK-20261202)' using the recorded hosted shapes for persona-d64835a203ce276b8fbb (runtime rt-49c1c3d1, binding rb-23c9d71a91c5420dae77ca14eea9f988): (1) 202 receipt with accepted_at 2026-12-02T03:06:22Z and expected_completion_at 2026-12-02T03:06:24Z, asserting 0 re-reads at +1999ms, 1st still-active re-read at +2000ms, and 2nd operator_requested_pause re-read at +4000ms flipping the button and emitting toast; (2) ResumePaperRuntime pending label and flip on 2nd re-read; (3) never-changing state hitting the 6-read bound within 15s and rendering persona.ops.notApplied with 0 further reads; (4) 15s wall-clock cap stopping after 3 reads when expected_completion_at is +11s; (5) hosted 409 HUMAN_GATE_PENDING envelope rendering the plain approval sentence with APPROVAL_EVIDENCE_MISSING in both zh-TW and en-US without the raw English message and with no re-read; (6) route change and unmount during the pre-expected_completion_at wait stopping all scheduled re-reads.",
+    "ac5_lint_tsc_parity": "tsc -p tsconfig.app.json --noEmit exit 0; tsc -p tsconfig.agora.json --noEmit exit 0; eslint . exit 0 (0 errors, 154 pre-existing warnings; 0 new warnings on touched files); src/lib/v5/management/__tests__/i18nParity.test.ts (17/17) and src/agora/i18n.guard.test.ts (8/8) passed.",
+    "ac6_runtime_budget": {
+      "new_jobs": 0,
+      "new_persistent_writers": 0,
+      "extra_reads_per_operator_click_max": 6,
+      "extra_reads_when_idle": 0,
+      "bound_window_ms": 15000,
+      "basis": "No recurring job, timer loop, or persistent writer is added. Bounded readback runs only after an operator confirms PausePaperRuntime or ResumePaperRuntime, performs at most 6 GET /bff/personas/{id} calls within 15s, stops immediately once paperRuntime matches or on read error, and aborts its timer on route change or unmount."
+    },
+    "ac7_hosted_acceptance": "Not run by worker (no VM/SSH access; dev deployment is not claimed; none of the three trading personas were touched). Post-deploy hosted browser acceptance on test persona persona-d64835a203ce276b8fbb belongs to the coordinator.",
+    "ac8_test_integrity": "No existing test was deleted or weakened; two existing assertions in PersonaDetail.test.ts were updated and strengthened to match the new bounded-readback and pending-button contract."
+  },
+  "hosted_shapes_used": {
+    "persona_id": "persona-d64835a203ce276b8fbb",
+    "persona_name": "Pantheon Dev Paper Release 43688794313 Attempt 1",
+    "runtime_id": "rt-49c1c3d1",
+    "runtime_binding_id": "rb-23c9d71a91c5420dae77ca14eea9f988",
+    "pause_202_receipt_data": {
+      "status": "accepted",
+      "routing_path": "direct",
+      "accepted_at": "2026-12-02T03:06:22Z",
+      "expected_completion_at": "2026-12-02T03:06:24Z",
+      "tracking_url": "/api/v1/operator/commands/cmd-9a9eeb54d4e34a7abaf4a5fed6c01b0c"
+    },
+    "paused_paper_runtime": {
+      "runtimeId": "rt-49c1c3d1",
+      "runtimeBindingId": "rb-23c9d71a91c5420dae77ca14eea9f988",
+      "status": "paused",
+      "pauseReason": "operator_requested_pause",
+      "pausedAt": "2026-12-02T03:06:23.284798Z",
+      "pausedBy": "pantheon-dev-admin-test",
+      "pauseExpiresAt": null,
+      "pausePolicy": "until_resume"
+    },
+    "resume_409_error": {
+      "code": "HUMAN_GATE_PENDING",
+      "message": "Approval evidence is required before this action can be accepted",
+      "details": {
+        "reason": "APPROVAL_EVIDENCE_MISSING",
+        "precondition_failed": "approval",
+        "kind": "approval",
+        "actionId": "ResumePaperRuntime",
+        "entityType": "Runtime",
+        "entityId": "rt-49c1c3d1"
+      }
+    }
+  },
+  "tests": {
+    "added": [
+      "src/management/pages/PersonaDetail.test.ts › bounded paper trading readback and HUMAN_GATE_PENDING copy (FE-PERSONA-TRADING-TOGGLE-READBACK-20261202) (7 test cases: hosted 202 expected_completion_at wait + 1st active + 2nd operator_paused; ResumePaperRuntime pending label + 2nd active; never-changing 6-read bound -> notApplied; 15s timeout bound with <6 reads; hosted 409 HUMAN_GATE_PENDING in zh-TW and en-US; route change and unmount during wait)."
+    ],
+    "changed_assertions": [
+      {
+        "test": "PersonaDetail > header actions and real paper pause (FE-PERSONA-DETAIL-ACTIONS-TRIM-20261201) > pauses through a confirm token, then re-reads the persona before the button changes",
+        "change": "While the held re-read is in flight, replaced toHaveTextContent(pauseTrading) with toBeDisabled(), toHaveTextContent(pausingTrading), and not.toHaveTextContent(resumeTrading), plus toBeEnabled() once the re-read lands.",
+        "justification": "Acceptance 2 requires the trading button to be disabled and show a pending label while waiting for readback rather than keeping the idle action label; the updated assertions strictly strengthen verification of that behavior."
+      },
+      {
+        "test": "PersonaDetail > header actions and real paper pause (FE-PERSONA-DETAIL-ACTIONS-TRIM-20261201) > says so when the re-read still shows the old state",
+        "change": "Enabled fake timers before clicking confirm, advanced timers by PAPER_RUNTIME_READBACK_TIMEOUT_MS, and added assertions for toBeEnabled() and getPersona called exactly 7 times (1 initial + 6 bounded re-reads).",
+        "justification": "Acceptance 1 replaces the single immediate re-read with up to 6 bounded re-reads across 15s; advancing fake timers keeps the test deterministic and fast while strengthening it to verify the exact 6-read upper bound."
+      }
+    ],
+    "deleted_or_weakened": []
+  },
+  "verification": [
+    {
+      "command": "NODE_ENV=test ./node_modules/.bin/vitest run src/management/pages/PersonaDetail.test.ts src/lib/bff-v1/personas.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts src/agora/i18n.guard.test.ts",
+      "exit_status": 0,
+      "result": "4 test files passed, 134 passed (89 PersonaDetail, 20 personas, 17 i18nParity, 8 i18n.guard)"
+    },
+    {
+      "command": "./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit",
+      "exit_status": 0,
+      "result": "0 errors"
+    },
+    {
+      "command": "./node_modules/.bin/eslint .",
+      "exit_status": 0,
+      "result": "0 errors, 154 pre-existing warnings"
+    },
+    {
+      "command": "./node_modules/.bin/eslint src/management/pages/PersonaDetail.tsx src/management/pages/PersonaDetail.test.ts src/lib/bff-v1/personas.ts src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_status": 0,
+      "result": "0 errors, 3 pre-existing warnings on PersonaDetail.tsx"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "clean"
+    }
+  ],
+  "residual_findings": []
+}
