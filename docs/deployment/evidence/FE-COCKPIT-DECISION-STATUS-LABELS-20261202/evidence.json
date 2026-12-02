@@ -1,6 +1,6 @@
 {
   "task": "FE-COCKPIT-DECISION-STATUS-LABELS-20261202",
-  "screenshot": "today-card-1600.png (1600px chromium, CockpitToday rendered via vite dev against the test fixtures; zh-TW)",
+  "screenshot": "/tmp/pantheon-worker-temp/772208-claude-20261202T162457Z-af038cfd/claude-1802994780/-tmp-pantheon-worker-worktrees-execute-plans-fe-cockpit-decision-status-labels-20261202/58f9617c-d82d-46b3-a3d2-304341515632/scratchpad/today-card-1600.png - not committed, PNG is outside the artifact contract (1600px chromium, CockpitToday rendered via vite dev against the test fixtures; zh-TW)",
   "enumeration_source": "pantheon services/control-plane/bff/trade_journeys.py (_outcome, _rejection_evidence, _reconciliation_analysis) via management_read_models/service.py _pulse_latest_outcome, read from a local checkout dated 2026-12-01 (/tmp/sicons-devcheck); origin/dev was not readable from this worktree. Residual: the cockpit builder mapping latest_outcome -> latest_decision {action,status,reason} was not in that checkout, so status values are matched by pattern (fill/reject/fail/expire/pending) and reasons by exact code.",
   "reason_codes": {
     "pending_settlement": {"zh-TW": "等待隔日開盤價成交", "en-US": "waiting for the next session open price to fill"},
