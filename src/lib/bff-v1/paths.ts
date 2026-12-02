@@ -182,6 +182,7 @@ export const paths = {
     return `${BASE}/alpha-factory${query ? `?${query}` : ""}`;
   },
   mgmtDataSources: () => `${BASE}/management/data-sources`,
+  mgmtDataSourcesSummary: (pageSize = 200) => `${BASE}/management/data-sources/summary?page_size=${enc(String(pageSize))}`,
   mgmtDataSourcesCatalog: () => `${BASE}/management/data-sources/catalog`,
   mgmtDataSourceDetail: (id: string) => `${BASE}/management/data-sources/${enc(id)}`,
   mgmtDataSourceRuns: (id: string, limit?: number) =>

@@ -852,6 +852,15 @@ async function installPerfRoutes(page: Page, counters: RouteCounters): Promise<v
   await page.route(/\/bff\/management\/data-sources(?:\?.*)?$/, async (route) => {
     await fulfillJson(route, { data: { items: [] }, meta: { snapshot_at: nowIso() } });
   });
+  await page.route(/\/bff\/management\/data-sources\/summary(?:\?.*)?$/, async (route) => {
+    await fulfillJson(route, {
+      data: {
+        items: [],
+        summary: { total_items: 0, degraded_items: 0, observed_at: nowIso(), status: "ok" },
+      },
+      meta: { snapshot_at: nowIso() },
+    });
+  });
   await page.route(/\/bff\/management\/persona-fleet(?:\?.*)?$/, async (route) => {
     await fulfillJson(route, { data: PERSONA_FLEET_RESPONSE, meta: { snapshot_at: nowIso() } });
   });
