@@ -38,6 +38,7 @@ import {
 } from "./meetingDisplay";
 
 const FT = "meetingsCenter.detail.followThrough";
+const EMPTY_PERSONA_NAME_MAP: ReadonlyMap<string, string> = new Map();
 
 function ActionCriterion({
   value,
@@ -109,7 +110,10 @@ export function MeetingActionRow({
 }) {
   const { t } = useTranslation();
   const action = projectMeetingActionIdentity(sourceAction, meeting);
-  const effectiveNameMap = meeting?.anonymised_labels_revealed === false ? undefined : personaNameMap;
+  const effectiveNameMap =
+    personaNameMap && meeting?.anonymised_labels_revealed === false
+      ? EMPTY_PERSONA_NAME_MAP
+      : personaNameMap;
   const renderText = (value: string) => replaceMeetingPersonaIds(value, effectiveNameMap);
   const due = formatMeetingActionWhen(action.due_at, meeting, t, effectiveNameMap);
   const review = formatMeetingActionWhen(action.next_review, meeting, t, effectiveNameMap);

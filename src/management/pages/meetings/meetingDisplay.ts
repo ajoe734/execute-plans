@@ -416,13 +416,15 @@ export function formatMeetingActor(
       ? label
       : t("meetingsCenter.detail.followThrough.anonymousParticipant");
   }
-  const cleanId = actor.id?.trim() || undefined;
+  const optInDetailFormatting = personaNameMap !== undefined;
+  const cleanId = optInDetailFormatting ? actor.id?.trim() || undefined : actor.id || undefined;
   if (cleanId && personaNameMap?.has(cleanId)) {
     return personaNameMap.get(cleanId)!;
   }
   if (label && label !== actor.id && !RAW_ID_PATTERN.test(label) &&
       !/^(?:role:|#\?)/.test(label)) {
     if (!scopedRole) {
+      if (!optInDetailFormatting) return label;
       const normalized = formatMeetingSystemPersonaName(cleanId, label, false, t);
       return isDistinctDisplayName(normalized, cleanId) ? normalized.trim() : label;
     }
@@ -432,25 +434,29 @@ export function formatMeetingActor(
   const participant = cleanId
     ? meeting?.participants?.find((p) => p.persona_id === cleanId)
     : undefined;
-  const participantName = formatMeetingSystemPersonaName(
-    cleanId,
-    participant?.persona_display_name,
-    participant?.persona_name_missing,
-    t,
-  );
-  if (isDistinctDisplayName(participantName, cleanId)) {
-    return participantName.trim();
-  }
-  if (cleanId && cleanId === meeting?.chair_persona_id && !meeting?.chair_persona_name_missing) {
-    const chairName = formatMeetingSystemPersonaName(
+  if (optInDetailFormatting) {
+    const participantName = formatMeetingSystemPersonaName(
       cleanId,
-      meeting.chair_persona_display_name,
-      meeting.chair_persona_name_missing,
+      participant?.persona_display_name,
+      participant?.persona_name_missing,
       t,
     );
-    if (isDistinctDisplayName(chairName, cleanId)) {
-      return chairName.trim();
+    if (isDistinctDisplayName(participantName, cleanId)) {
+      return participantName.trim();
     }
+    if (cleanId && cleanId === meeting?.chair_persona_id && !meeting?.chair_persona_name_missing) {
+      const chairName = formatMeetingSystemPersonaName(
+        cleanId,
+        meeting.chair_persona_display_name,
+        meeting.chair_persona_name_missing,
+        t,
+      );
+      if (isDistinctDisplayName(chairName, cleanId)) {
+        return chairName.trim();
+      }
+    }
+  } else if (isDistinctDisplayName(participant?.persona_display_name, actor.id)) {
+    return participant.persona_display_name.trim();
   }
   const roundLabel = actor.id
     ? Object.entries(meeting?.label_reveal ?? {}).find(([, id]) => id === actor.id)?.[0] ||
@@ -496,19 +502,34 @@ export function formatMeetingActionWhen(
   }
   // The owner supplies a relative review, not a deadline. Keep arbitrary prose
   // verbatim; localize only this structured owner format without making a date.
-  const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
+  // Period-less relative review strings and render-time prose substitution apply
+  // only when a personaNameMap is passed (meeting-detail opt-in), preserving
+  // pre-task behavior for no-map callers such as Human Gate detail reuse.
+  if (personaNameMap !== undefined) {
+    const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
+    if (relative) {
+      const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+      const actorId = relative[3];
+      return t("meetingsCenter.detail.followThrough.relativeReview", {
+        type,
+        actor: formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
+        scope: relative[2],
+      });
+    }
+    return meeting?.anonymised_labels_revealed !== false
+      ? replaceMeetingPersonaIds(value, personaNameMap)
+      : value;
+  }
+  const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
   if (relative) {
     const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
-    const actorId = relative[3];
     return t("meetingsCenter.detail.followThrough.relativeReview", {
       type,
-      actor: formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
-      scope: relative[2],
+      actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
+      scope: value.slice(`Next ${relative[1]} `.length, value.lastIndexOf(" review for ")),
     });
   }
-  return personaNameMap && meeting?.anonymised_labels_revealed !== false
-    ? replaceMeetingPersonaIds(value, personaNameMap)
-    : value;
+  return value;
 }
 
 export function resolveGatePanelSubjectPersona(

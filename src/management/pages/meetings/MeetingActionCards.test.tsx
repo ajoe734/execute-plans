@@ -829,4 +829,120 @@ describe("meeting action follow-through", () => {
       );
     });
   }
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`preserves pre-task Human Gate / no-map formatting with meeting, actor identity, and period-less next_review in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const humanGateMeeting = {
+        meeting_id: "mtg-human-gate-regression",
+        meeting_type: "MT-2",
+        status: "closed",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-alpha",
+        chair_persona_display_name: "Alpha",
+        participants: [
+          {
+            persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+          },
+        ],
+        rounds: [],
+      } as unknown as MeetingDetail;
+      const chairRoleLabel = locale === "zh-TW" ? "主席" : "Chair";
+
+      // Matches HumanGateDetail.tsx supplying meeting to MeetingActionResponseCard without personaNameMap.
+      wrap(
+        <MeetingActionResponseCard
+          meeting={humanGateMeeting}
+          work={work({
+            owner: "persona-risk-officer",
+            assignee: "persona-risk-officer",
+            ownerDisplayName: "Risk Officer",
+            assigneeKind: "persona",
+            requiredActor: "persona-alpha",
+            resumesWith: "persona-risk-officer",
+            nextReview: "Next MT-2 optimisation review for persona-alpha",
+            deliverable: "Read-only research_note for persona-alpha",
+            requestedMaterial: "Read-only research_note for persona-alpha",
+            acceptanceCriterion: "Check persona-alpha baseline.",
+          })}
+        />,
+      );
+
+      const card = screen.getByTestId("inbox-meeting-action-card");
+      // Actor label and participant-resolved resumes actor keep pre-task literal "Risk Officer" (no zh-TW system normalization).
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Risk Officer");
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toHaveTextContent("Risk Officer");
+      expect(card).not.toHaveTextContent("風控官");
+      // Chair-only actor without a participant row keeps pre-task role fallback (no chair_persona_display_name fallback).
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chairRoleLabel);
+      expect(screen.getByTestId("meeting-action-next")).not.toHaveTextContent("Alpha");
+      // Period-less next_review stays verbatim without a personaNameMap.
+      expect(card).toHaveTextContent("Next MT-2 optimisation review for persona-alpha");
+      expect(card).not.toHaveTextContent("尚未指定日期");
+      expect(card).not.toHaveTextContent("date not specified");
+      // Prose stays verbatim.
+      expect(screen.getByTestId("inbox-meeting-action-deliverable")).toHaveTextContent(
+        "Read-only research_note for persona-alpha",
+      );
+      expect(screen.getByTestId("inbox-meeting-action-criterion")).toHaveTextContent(
+        "Check persona-alpha baseline.",
+      );
+
+      // Participant-resolved owner (no ownerDisplayName) and period-terminated next_review also retain pre-task behavior.
+      cleanup();
+      wrap(
+        <MeetingActionResponseCard
+          meeting={humanGateMeeting}
+          work={work({
+            owner: "persona-risk-officer",
+            assignee: "persona-risk-officer",
+            assigneeKind: "persona",
+            requiredActor: "persona-alpha",
+            nextReview: "Next MT-2 optimisation review for persona-alpha.",
+          })}
+        />,
+      );
+      const secondCard = screen.getByTestId("inbox-meeting-action-card");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Risk Officer");
+      expect(secondCard).not.toHaveTextContent("風控官");
+      expect(secondCard).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：於 主席 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "Next review: At Chair’s next Optimisation Review (optimisation; date not specified)",
+      );
+      expect(secondCard).not.toHaveTextContent("Alpha");
+
+      // Opted-in meeting-detail caller on an unrevealed meeting still hides raw persona IDs in period-less next_review.
+      cleanup();
+      const unrevealedMeeting = {
+        ...humanGateMeeting,
+        anonymised_labels_revealed: false,
+      } as unknown as MeetingDetail;
+      const unrevealedAction = normalizeMeetingAction({
+        ticket_id: "rt-action-unrevealed",
+        owner: "persona-alpha",
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        next_review: "Next MT-2 optimisation review for persona-alpha",
+        state: "open",
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={unrevealedAction}
+            meeting={unrevealedMeeting}
+            personaNameMap={buildMeetingPersonaNameMap(unrevealedMeeting, i18n.t.bind(i18n))}
+          />
+        </ul>,
+      );
+      const unrevealedCard = screen.getByTestId("meeting-action-rt-action-unrevealed");
+      expect(unrevealedCard).not.toHaveTextContent("persona-alpha");
+      expect(unrevealedCard).not.toHaveTextContent("Alpha");
+      expect(unrevealedCard).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+    });
+  }
 });
