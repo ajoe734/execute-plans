@@ -1,0 +1,64 @@
+{
+  "task_id": "FE-MEETING-ACTION-DECISION-REASON-20261130",
+  "repository": "ajoe734/execute-plans",
+  "owner": "Codex",
+  "reviewer": "Antigravity2",
+  "base_branch": "dev",
+  "implementation_anchor": "127feae1a",
+  "changes": [
+    "CaseFileDecision accepts the optional public reason field from the existing packet detail view.",
+    "The existing meeting_action decision row shows localized kind and distinct declined/submitted/adjudicated/rejected labels, with unknown statuses retained verbatim.",
+    "Recorded reasons render as React text with preserved line breaks and wrapping; declined/rejected rows with absent, null or blank reasons show an honest missing-reason label.",
+    "Unrelated decision formatting, none_applicable_reason, citation scope/focus, unavailable states and shared memo/session views remain covered."
+  ],
+  "verification": [
+    {
+      "command": "npm test -- src/management/components/case-file/CaseFileViewPanel.test.tsx src/management/components/persona/PersonaCyclePanel.test.tsx",
+      "result": "20 passed across 2 files; both UI locales, distinct same-row reasons/citations, missing historical reasons, known/unknown statuses, HTML-looking text, no raw-packet join or extra read."
+    },
+    {
+      "command": "npm test -- src/agora/pages/learning/CommitteePage.test.tsx src/agora/pages/learning/learning.pages.test.tsx src/lib/bff-v1/meetings.test.ts",
+      "result": "34 passed across 3 files; shared panel modes, private-item/citation redaction and original citation focus regressions."
+    },
+    {
+      "command": "npm test -- src/lib/auth/bffBrowserSession.test.ts src/lib/auth/ProtectedRoute.test.tsx src/lib/auth/AuthProvider.test.tsx src/test/public-build-auth-contract.test.ts",
+      "result": "124 passed across 4 files; existing strict browser session/auth and public build boundaries. These are local regression tests, not a new hosted authenticated receipt."
+    },
+    {
+      "command": "npm run typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed, 0 errors and 155 existing repository warnings"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "result": "passed; existing bundle-size warning"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false node docs/deployment/evidence/FE-MEETING-ACTION-DECISION-REASON-20261130/check-layout.mjs",
+      "result": "8 Chromium checks: 320px and 1280px, zh-TW/en-US, ordinary reasons and 400-character unbroken-text stress. No decision/reason horizontal overflow or page errors; both original-shaped citation controls independently focused their target. Narrow zh-TW and desktop en-US screenshots visually inspected. Temporary local Vite fixture only; server/browser closed in finally."
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "fixtures": {
+    "classification": "synthetic public DTO; ticket ids follow the task's original-shaped references, reason strings are test data",
+    "not_hosted_evidence": true
+  },
+  "boundaries": {
+    "new_api_or_route": false,
+    "persistent_writer": false,
+    "new_viewer_exposure": false,
+    "raw_packet_join_or_ticket_refetch": false,
+    "historical_packet_or_ticket_mutation": false
+  },
+  "hosted_acceptance": {
+    "status": "pending matched FE/BFF deployment and coordinator acceptance",
+    "required": "After independent review and supervisor integration into dev, require successful integration/deploy workflows, matching /deployment.json, and direct FE/BFF gate. Coordinator opens the original daily packet, clicks both W48 citations and verifies each actual persisted reason, plus prior W47/W48 and independent reviewed-result checks.",
+    "residual": "This FE consumes only the optional public projection. Until the BFF supplies reason, historical declined/rejected rows honestly show no reason recorded. No claim of current dev publication or actual original-reason verification."
+  }
+}

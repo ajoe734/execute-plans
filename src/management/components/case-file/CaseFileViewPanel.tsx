@@ -8,12 +8,35 @@ import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import type {
-  CaseFile, CaseFileCitations, CaseFileGroup, CaseFileRead, CaseFileView,
+  CaseFile, CaseFileCitations, CaseFileDecision, CaseFileGroup, CaseFileRead, CaseFileView,
 } from "@/lib/bff-v1/caseFile";
 import { readCaseFileView } from "@/lib/bff-v1/caseFile";
 
 const anchorId = (scope: string, itemId: string) => `cf-${scope}-${itemId}`;
 const dash = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
+
+function DecisionSummary({ decision: d, testId }: { decision: CaseFileDecision; testId: string }) {
+  const { t } = useTranslation();
+  if (d.kind !== "meeting_action") return <>{dash(d.kind)} · {dash(d.status)}</>;
+  const statuses = new Map([
+    ["declined", t("caseFile.meetingActionDeclined")],
+    ["submitted", t("caseFile.meetingActionSubmitted")],
+    ["adjudicated", t("caseFile.meetingActionAdjudicated")],
+    ["rejected", t("caseFile.meetingActionRejected")],
+  ]);
+  const reason = typeof d.reason === "string" && d.reason.trim() ? d.reason : null;
+  return (
+    <>
+      {t("caseFile.meetingAction")} · {statuses.get(d.status ?? "") ?? dash(d.status)}
+      {reason || d.status === "declined" || d.status === "rejected" ? (
+        <p className="mt-1 whitespace-pre-wrap text-sm" data-testid={`${testId}-reason`}>
+          <span className="font-medium">{t("caseFile.decisionReason")}: </span>
+          <span>{reason ?? t("caseFile.reasonNotRecorded")}</span>
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 function Unavailable({ reason, testId, title }: { reason?: string | null; testId: string; title?: string }) {
   const { t } = useTranslation();
@@ -175,8 +198,9 @@ export function CaseFileViewPanel({
           <h5 className="text-sm font-medium">{t("caseFile.decisions")}</h5>
           <ul className="space-y-1">
             {v.decisions.map((d, n) => (
-              <li key={n} data-testid={`${testId}-decision-${n}`} className="text-sm">
-                {dash(d.kind)} · {dash(d.status)} {cite(d, `${testId}-decision-${n}`, d.case_file_id)}
+              <li key={n} data-testid={`${testId}-decision-${n}`} className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
+                <DecisionSummary decision={d} testId={`${testId}-decision-${n}`} />
+                {" "}{cite(d, `${testId}-decision-${n}`, d.case_file_id)}
                 {d.none_applicable_reason ? (
                   <span className="ml-2 text-xs text-muted-foreground">
                     {t("caseFile.noneApplicable")}: {d.none_applicable_reason}

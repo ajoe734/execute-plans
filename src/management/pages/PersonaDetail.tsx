@@ -918,6 +918,7 @@ export const PersonaDetail = () => {
         title={t("persona.ops.retireTitle", { name: p.name, defaultValue: `Retire persona — ${p.name}` })}
         description={t("persona.ops.retireDesc", { defaultValue: "Persona 將進入 retired 終態，從預設列表移除，但保留審計軌跡 7 年。Persona 為審計實體，無法物理刪除；若需替換請使用 Fork from Retired。" })}
         actionId="persona.retire"
+        canonicalCommand={{ actionId: "RetirePaperPersonaCase", entityType: "Persona", entityId: p.id }}
         confirmEntity={{ type: "persona", id: p.id }}
         target={{ type: "Persona", id: p.id, name: p.name }}
         risk="high"

@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
@@ -165,6 +166,23 @@ describe("PersonaStrategyPoolPanel", () => {
       expect(screen.getByTestId("observed-pool-version-pool_health").textContent).toContain("v1");
       expect(screen.queryByTestId("observed-pool-version-member_virtual_books")).toBeNull();
     });
+  });
+
+  it.each(["zh-TW", "en-US"])("shows a survivorship refusal without raw codes in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const { unmount } = render(<PersonaStrategyPoolPanel management={envelope({ openDemands: [{
+      demand_id: "rd-796e24e24bf2055d3c42", persona_id: "persona-ee7112a829d38b9135ac",
+      short_measure: "effective_bets", status: "open", tried_families: [],
+      discovery: { template_search: { reason: "template_search_unavailable:survivorship_unattested:includes_delisted,includes_suspended" } },
+    }] })} />);
+    const t = i18n.getFixedT(language);
+    const outcome = screen.getByTestId("pool-demand-outcome");
+    expect(outcome).toHaveTextContent(t("research.demand.reasons.survivorship_unattested", {
+      coverage: [t("research.demand.reasons.coverageDelisted"), t("research.demand.reasons.coverageSuspended")].join(t("research.demand.reasons.coverageJoin")),
+    }));
+    expect(outcome.textContent).not.toMatch(/template_search_unavailable|survivorship_unattested|includes_delisted|includes_suspended/);
+    unmount();
+    await i18n.changeLanguage("zh-TW");
   });
 
   it("shows what an open demand lacks, what was tried, expiry and the plain failed-search reason", () => {

@@ -17,7 +17,7 @@ import { ObjectDetailLayout, Section, Field } from "./ObjectDetailLayout";
 import { StatCard } from "@/platform/components/StatCard";
 import { HighRiskConfirm } from "@/platform/components/HighRiskConfirm";
 import { statusLabel } from "@/lib/enumLabels";
-import { collectorCheckStatus, isCollectorQueryPlan, isNonRealRun, researchTitle, runReasonCode, templateSearchCounts } from "./researchPresentation";
+import { collectorCheckStatus, demandReasonText, isCollectorQueryPlan, isNonRealRun, researchTitle, runReasonCode, templateSearchCounts } from "./researchPresentation";
 import { ReasonText } from "./ResearchReasonText";
 import { AuditTimeline } from "@/platform/components/AuditTimeline";
 
@@ -485,6 +485,10 @@ export const ResearchDetail = () => {
                         const createdAt = run.createdAt ?? run.created_at ?? "";
                         const nonReal = isNonRealRun(adapter, dispatchMode);
                         const searchCounts = run.template_search ? templateSearchCounts(run.template_search) : null;
+                        const searchReason = run.template_search?.reason;
+                        const completedStop = run.status === "completed" && searchCounts?.attempted === 0 &&
+                          /^(?:template_search_unavailable:)?market_evaluation_over_(?:memory|limit):/.test(searchReason ?? "")
+                          ? demandReasonText(searchReason, t) : null;
                         return (
                           <div
                             key={runId}
@@ -514,6 +518,7 @@ export const ResearchDetail = () => {
                                 <p>{searchCounts.attempted === null
                                   ? t("research.detail.templatesTriedNotRecorded")
                                   : t("research.detail.templatesTried", { count: searchCounts.attempted })}</p>
+                                {completedStop && <p className="text-muted-foreground" data-testid="research-task-run-stop-reason">{completedStop.text}</p>}
                                 {Object.entries(searchCounts.excluded).map(([reason, count]) => (
                                   <p key={reason}>{t("research.detail.templatesExcluded", {
                                     count,

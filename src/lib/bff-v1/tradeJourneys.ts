@@ -34,7 +34,7 @@ export type JourneyOutcomeKind = "normal" | "no_trade" | "rejected" | "reconcili
 export interface JourneyOutcome {
   kind: JourneyOutcomeKind;
   reason_code?: string | null;
-  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}`; reconciliation: a list of per-check records. */
+  /** Rejection: `{required, available, limit, holding_quantity, requested_quantity}` with units defined by reason_code (weights, multiples, shares or amounts). Reconciliation: per-check records. No-trade reasons may omit detail. */
   reason_detail?: Record<string, unknown> | Array<Record<string, unknown>> | null;
   rejected_stage?: string | null;
   expression_reason_code?: string | null;
@@ -71,6 +71,13 @@ export interface JourneyStage {
 /** A link for the operator, never an action: governed actions stay on the actions route. */
 export interface JourneyNextStep { action_needed: string; href: string }
 
+/** Read-only submission resize explanation; quantities may be absent in source evidence. */
+export interface JourneyQuantityAdjustment {
+  requested_quantity: number | null;
+  adjusted_quantity: number | null;
+  reason_code: string;
+}
+
 export interface JourneyRow {
   journey_id: string;
   tenant_id?: string | null;
@@ -91,6 +98,7 @@ export interface JourneyRow {
   quantity?: number | null;
   price?: number | null;
   filled_quantity?: number | null;
+  quantity_adjustment?: JourneyQuantityAdjustment | null;
   outcome?: JourneyOutcome | null;
   next_step?: JourneyNextStep | null;
   decision_id?: string | null;

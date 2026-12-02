@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -26,6 +26,7 @@ import { usePlatform } from "@/platform/store";
 import * as meSession from "@/lib/v4/session/me";
 import { useAgoraWriteAccess } from "@/agora/useAgoraWriteAccess";
 import { liveWriteGated } from "@/lib/bff-v1/writeGate";
+import { liveStatus } from "@/lib/bff-v1/liveStatus";
 
 vi.mock("@/agora/useAgoraWriteAccess", () => ({ useAgoraWriteAccess: vi.fn() }));
 vi.mock("@/lib/bff-v1/writeGate", async (importOriginal) => ({
@@ -279,6 +280,106 @@ describe("PersonaDetail", () => {
         },
       );
       expect(res).toMatchObject({ ok: true, data: { commandId: "cmd-retire-1" } });
+    });
+  });
+
+  describe("retire dialog confirm-token transport", () => {
+    const personaId = "ps_retire_confirmation_test";
+    const token = "ct_retire_confirmation_test";
+    const phrase = `RetirePaperPersonaCase ${personaId}`;
+    const memo = "Retire this synthetic draft Persona after reviewing its audit history.";
+    let requests: Array<{ path: string; body: Record<string, unknown>; headers: Headers }>;
+
+    beforeEach(() => {
+      vi.spyOn(writes, "runAction").mockRestore();
+      liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://persona-bff.test" });
+      usePlatform.getState().setEnv("paper");
+      requests = [];
+      vi.mocked(getPersona).mockResolvedValue({
+        id: personaId, name: "Synthetic retire confirmation Persona", owner: "you",
+        updatedAt: "2026-11-30T00:00:00Z", state: "draft", risk: "low",
+        archetype: "macro", routedStrategies: 0, successRate: 0,
+      });
+    });
+
+    afterEach(() => {
+      liveStatus._reset();
+      vi.restoreAllMocks();
+    });
+
+    async function openRetireDialog(tokenResult: "success" | "failure" | "empty" = "success") {
+      // Every transport call is intercepted; these tests never contact a Persona owner.
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const path = new URL(String(input), "https://persona-bff.test").pathname;
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        const headers = new Headers(init?.headers);
+        requests.push({ path, body, headers });
+        if (path === "/bff/confirm-tokens") {
+          if (tokenResult === "failure") throw new Error("Retire confirmation service unavailable");
+          return new Response(JSON.stringify({ data: {
+            tokenId: tokenResult === "empty" ? "" : token,
+            requiredPhrase: phrase,
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          } }), { status: 201, headers: { "Content-Type": "application/json" } });
+        }
+        if (path === "/bff/v1/commands") {
+          return new Response(JSON.stringify({
+            status: "accepted",
+            data: { status: "accepted", command: "PersonaAction", command_id: "cmd-retire-test" },
+            meta: { durable: true },
+          }), { status: 202, headers: { "Content-Type": "application/json" } });
+        }
+        throw new Error(`Unexpected test transport: ${path}`);
+      });
+      render(createElement(MemoryRouter, {
+        initialEntries: [`/management/personas/${personaId}`],
+      }, createElement(Routes, null,
+        createElement(Route, { path: "/management/personas/:id", element: createElement(PersonaDetail) }),
+        createElement(Route, { path: "/management/personas", element: createElement("div", null, "Persona list") }),
+      )));
+      expect(requests.filter((r) => r.path === "/bff/confirm-tokens")).toHaveLength(0);
+      fireEvent.click(await screen.findByRole("button", { name: i18n.t("actions.retire") }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(dialog.querySelector("textarea")!, { target: { value: memo } });
+      return dialog;
+    }
+
+    it("requests RetirePaperPersonaCase on the Persona and submits the issued token as X-Confirm-Token", async () => {
+      const dialog = await openRetireDialog();
+      await waitFor(() => expect(requests.filter((r) => r.path === "/bff/confirm-tokens")).toHaveLength(1));
+      expect(requests.find((r) => r.path === "/bff/confirm-tokens")!.body).toMatchObject({
+        actionId: "RetirePaperPersonaCase", command: "RetirePaperPersonaCase",
+        entityType: "Persona", entityId: personaId, target: { type: "Persona", id: personaId },
+      });
+      await within(dialog).findByText(/token:/i);
+      const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
+      expect(confirm).toBeDisabled();
+      fireEvent.change(dialog.querySelector("input")!, { target: { value: phrase } });
+      expect(confirm).toBeEnabled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(requests.filter((r) => r.path === "/bff/v1/commands")).toHaveLength(1));
+      const command = requests.find((r) => r.path === "/bff/v1/commands")!;
+      expect(command.body).toMatchObject({
+        command: "PersonaAction", action: "retire", target: { type: "Persona", id: personaId },
+        audit_context: { reason: memo },
+      });
+      expect(command.headers.get("X-Confirm-Token")).toBe(token);
+      expect(command.headers.get("Idempotency-Key")).toBeTruthy();
+      await screen.findByText("Persona list");
+    });
+
+    it.each(["failure", "empty"] as const)("keeps submission disabled when token issuance returns %s", async (result) => {
+      const dialog = await openRetireDialog(result);
+      if (result === "failure") {
+        await within(dialog).findByText(/Retire confirmation service unavailable/);
+      } else {
+        await within(dialog).findByText(i18n.t("confirm.typeToConfirm", { token: phrase }));
+      }
+      fireEvent.change(dialog.querySelector("input")!, { target: { value: phrase } });
+      const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
+      expect(confirm).toBeDisabled();
+      fireEvent.click(confirm);
+      expect(requests.filter((r) => r.path === "/bff/v1/commands")).toHaveLength(0);
     });
   });
 

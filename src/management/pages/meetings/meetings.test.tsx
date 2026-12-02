@@ -689,6 +689,89 @@ describe("MeetingsCenterPage (AC1, AC5, AC6, AC7)", () => {
       participants: ["persona-alpha", "persona-red-team"],
     });
   });
+
+  describe("convene retry idempotency", () => {
+    const enable = () => {
+      access.value = {
+        loading: false,
+        interactionAllowed: true,
+        interactionDisabledReason: null,
+        writeAllowed: true,
+        writeDisabledReason: null,
+      };
+    };
+    const postKeys = () =>
+      calls
+        .filter((c) => c.method === "POST" && c.path === "/bff/management/meetings")
+        .map((c) => c.headers["Idempotency-Key"]);
+    const setup = async (handler: MockHandler) => {
+      on("GET", "/bff/management/meetings", recordedListResponse);
+      on("GET", "/bff/management/meetings/proposals", recordedProposalsResponse);
+      on("GET", "/bff/management/meetings/catalogue", recordedCatalogueResponse);
+      on("POST", "/bff/management/meetings", handler);
+      enable();
+      renderCenter();
+      await screen.findByTestId("meeting-row-mtg-001");
+    };
+    const fill = (topic: string) =>
+      fireEvent.change(screen.getByTestId("convene-meeting-topic"), { target: { value: topic } });
+    const submit = () => fireEvent.click(screen.getByTestId("convene-meeting-submit"));
+    const okBody = {
+      status: "ok",
+      meeting_id: "mtg-conv-002",
+      data: { meeting_id: "mtg-conv-002", status: "convened" },
+    };
+
+    it("reuses the key on retry of the same form, mints a new key for a changed topic and after success", async () => {
+      let n = 0;
+      await setup(() => {
+        n += 1;
+        if (n <= 2) {
+          return {
+            kind: "error",
+            error: makeBffError({ code: "UNKNOWN_ERROR", message: "boom", cause: "some_failure" }),
+          };
+        }
+        return json(okBody);
+      });
+      fill("Topic A");
+      submit();
+      await screen.findByTestId("convene-meeting-error");
+      await waitFor(() => expect(screen.getByTestId("convene-meeting-submit")).not.toBeDisabled());
+      submit();
+      await waitFor(() => expect(postKeys()).toHaveLength(2));
+      await waitFor(() => expect(screen.getByTestId("convene-meeting-submit")).not.toBeDisabled());
+      expect(postKeys()[1]).toBe(postKeys()[0]);
+
+      fill("Topic B");
+      submit();
+      await screen.findByTestId("convene-meeting-receipt");
+      expect(postKeys()).toHaveLength(3);
+      expect(postKeys()[2]).not.toBe(postKeys()[0]);
+
+      fill("Topic B");
+      submit();
+      await waitFor(() => expect(postKeys()).toHaveLength(4));
+      expect(postKeys()[3]).not.toBe(postKeys()[2]);
+    });
+
+    it("shows outcome-unknown text on owner_write_outcome_unknown and keeps the form", async () => {
+      await setup(() => ({
+        kind: "error",
+        error: makeBffError({
+          code: "UNKNOWN_ERROR",
+          message: "timeout",
+          details: { reason: "owner_write_outcome_unknown" },
+        }),
+      }));
+      fill("Topic A");
+      submit();
+      const err = await screen.findByTestId("convene-meeting-error");
+      expect(err).toHaveTextContent(/may already have been convened/);
+      expect(err).not.toHaveTextContent("owner_write_outcome_unknown");
+      expect(screen.getByTestId("convene-meeting-topic")).toHaveValue("Topic A");
+    });
+  });
 });
 
 describe("MeetingDetailPage (AC2, AC6, AC7)", () => {
@@ -2077,7 +2160,7 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
 
     // 3. Prior action shows returned review reason, navigable artifact link, and evidence note body
     expect(priorSection).toHaveTextContent("Validate chip concentration threshold");
-    expect(within(priorSection).getByTestId("meeting-action-owner")).toHaveTextContent("#1");
+    expect(within(priorSection).getByTestId("meeting-action-owner")).toHaveTextContent("Chair");
     expect(within(priorSection).getByTestId("meeting-action-owner")).not.toHaveTextContent("澄川");
     expect(priorSection).toHaveTextContent(
       "Sharpe below 1.25 acceptance criterion; add liquidity tier filter.",
@@ -2095,7 +2178,7 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
     expect(adoptedSection).toHaveTextContent("Confirm exchange fee schedule update");
     expect(adoptedSection).toHaveTextContent("Requires operator sign-off on exchange fee schedule.");
     const humanActionRow = within(adoptedSection).getByTestId("meeting-action-tkt-adopt-human");
-    expect(within(humanActionRow).getByTestId("meeting-action-owner")).toHaveTextContent("operator");
+    expect(within(humanActionRow).getByTestId("meeting-action-owner")).toHaveTextContent("Human owner");
     expect(
       within(humanActionRow).getByTestId("meeting-action-live-status"),
     ).toHaveTextContent("Submitted, not yet accepted");

@@ -37,6 +37,8 @@ import {
 import { CaseFileViewPanel } from "@/management/components/case-file/CaseFileViewPanel";
 import {
   collectGatePanelReviewers,
+  formatMeetingSpeakerLabel,
+  meetingSpeakerRoles,
   formatGatePanelConclusionText,
   formatGatePanelDecisionLabel,
   formatGatePanelRecommendationLabel,
@@ -266,21 +268,12 @@ export const MeetingDetailPage = () => {
     (item) => item.text?.trim() || item.summary?.trim() || item.citations?.length,
   );
   const rounds = [...m.rounds].sort((a, b) => a.round - b.round);
-  const speakerRoles = new Map(
-    rounds.flatMap((round) => round.positions.map((position) => [position.label, position.role ?? "participant"] as const)),
-  );
+  const speakerRoles = meetingSpeakerRoles(m);
   const participantRoles = [...new Set(m.participants.map((participant) => participant.role).filter(Boolean))];
   const labelForRole = (role?: string) => t(`meetingsCenter.detail.roles.${role ?? "participant"}`, {
     defaultValue: t("meetingsCenter.detail.roles.participant"),
   });
-  const speakerLabel = (label: string, role?: string) => {
-    const speakersWithRole = [...speakerRoles].filter(([, value]) => value === (role ?? "participant"));
-    const position = speakersWithRole.findIndex(([value]) => value === label);
-    const roleName = labelForRole(role);
-    return speakersWithRole.length > 1 && position >= 0
-      ? t("meetingsCenter.detail.speakerNumber", { role: roleName, number: position + 1 })
-      : roleName;
-  };
+  const speakerLabel = (label: string, role?: string) => formatMeetingSpeakerLabel(label, role, speakerRoles, t);
   const labelForStance = (stance: string) =>
     t(`meetingsCenter.detail.stances.${stance.trim().toLowerCase()}`, { defaultValue: stance });
   const openCaseFile = () => {
@@ -908,14 +901,16 @@ export const MeetingDetailPage = () => {
       {/* Follow-through first: previous decisions, then what this meeting adopted. */}
       {!isGatePanel ? (
         <Card className="space-y-4 p-4 sm:p-6" data-testid="meeting-detail-follow-through">
-          <PriorActionsSection read={m.prior_actions} focusedActionId={focusedActionId} />
+          <PriorActionsSection meeting={m} read={m.prior_actions} focusedActionId={focusedActionId} />
           <AdoptedActionsSection
+            meeting={m}
             actions={m.adopted_actions ?? []}
             noActionReason={m.no_action_reason}
             decisionKind={m.decision_kind}
             focusedActionId={focusedActionId}
           />
           <ParticipantCapabilities
+            meeting={m}
             items={m.participant_capabilities ?? []}
             revealed={m.anonymised_labels_revealed !== false}
           />
