@@ -107,11 +107,9 @@ export const SkillsList = () => {
         }),
       )}
       extraColumns={[
-        { key: "arch", header: "Archetype", cell: (r) => r.archetype },
-        { key: "ver", header: t("table.version"), cell: (r) => <span className="text-mono text-xs">{r.version}</span> },
-        { key: "draft", header: t("table.mode"), cell: (r) => <span className={`text-xs tracking-wide ${r.draft ? "text-status-warning" : "text-status-success"}`}>{r.draft ? "Draft" : "Published"}</span> },
-        { key: "eval", header: t("table.eval"), cell: (r) => <span className="text-mono text-xs">{r.evalScore?.toFixed(2) ?? "—"}</span> },
-        { key: "use", header: t("table.personas"), cell: (r) => <span className="text-mono text-xs">{r.usedByPersonas}</span> },
+        { key: "desc", header: t("table.description"), cell: (r) => <span className="text-xs text-muted-foreground">{r.description ?? "—"}</span> },
+        { key: "status", header: t("table.state"), cell: (r) => <span className="text-xs">{r.status === "active" ? t("riskCenter.skill.active") : r.status === "dormant" ? t("riskCenter.skill.dormant") : r.status || "—"}</span> },
+        { key: "caller", header: "Caller", cell: (r) => <span className="text-mono text-xs">{r.caller ?? "—"}</span> },
       ]}
     />
   );
