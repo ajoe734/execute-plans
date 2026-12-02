@@ -14,8 +14,9 @@ import { mgmt } from "@/lib/bff-v1";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
 import type { PersonaLeagueRow } from "@/lib/v5/management/personaLeague";
 import { currentPm12QuarterId } from "@/lib/v5/management/rankingGovernance";
-import { ProposalCell, useSavedProposals } from "./QuarterlyRanking";
 import {
+  ProposalCell,
+  useSavedProposals,
   NoData,
   RankingFormulaCard,
   ReasonList,
@@ -26,7 +27,7 @@ import {
   hasRank,
   reasonLines,
   tierText,
-} from "./rankingCenterShared";
+} from "./QuarterlyRanking";
 import {
   ShieldAlert,
   ShieldCheck,

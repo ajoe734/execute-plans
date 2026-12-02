@@ -10,7 +10,8 @@
     "formula": "RankingFormulaCard (both tabs) shows version + effective date (from version_history of GET /quarterly-ranking/formula, new adaptQuarterlyRankingFormula) and links to /management/ranking/formulas/<formula_id> and /management/governance-decisions?tab=policy. Shares cache key oversight.quarterlyRanking.formula with the cockpit and the quarterly tab => no additional read.",
     "ranks": "adaptQuarterlyRankingRows no longer uses index + 1; page normalizers no longer use ?? i + 1. A rank counts only when backend sends a finite number; NaN = unranked. adaptPersonaLeagueRankedRows (cockpit) is unchanged.",
     "reasons": "rankingCenterShared.reasonLines maps exclusion_codes (+ optional exclusion_details actual/required numbers and partial_period start) to Chinese text; unknown codes -> a generic Chinese line, never the raw code or the English exclusion_reason. The backend's number/partial-period field names are not yet shipped by the backend task, so the adapter accepts exclusion_details[{code,actual|value,required|minimum|threshold}] and partial_period / partial_period_start (assumption recorded; the code path is covered by a unit test with that shape).",
-    "i18n": "mgmt.rankingCenter.* in zh-TW and en-US; TWD as NT$; Asia/Taipei."
+    "i18n": "mgmt.rankingCenter.* in zh-TW and en-US; TWD as NT$; Asia/Taipei.",
+    "shared_helpers": "Shared display helpers (NoData, RankingFormulaCard, reasonLines, ReasonList, hasRank, formatters) are exported from QuarterlyRanking.tsx and imported by PersonaLeague.tsx because the artifact contract has no separate shared file; paths.ts is unchanged (the page_token query is appended in management.ts listAllLiveOnly)."
   },
   "reads_on_page": {
     "rolling": [
@@ -55,12 +56,7 @@
   },
   "screenshots": {
     "method": "real Chromium via Playwright against the production build (vite build + preview), /bff routes served from the fixture (3 ranked traders + 12 retired probes, zh-TW)",
-    "files": [
-      "ranking-center-rolling-1600.png",
-      "ranking-center-quarterly-1600.png",
-      "ranking-center-rolling-1280.png",
-      "ranking-center-quarterly-1280.png"
-    ],
+    "files": "not committed: the task artifact contract allows only evidence.json under the evidence directory. The four PNGs (ranking-center-{rolling,quarterly}-{1600,1280}.png, 1600 px and 1280 px wide) were captured on the worker host in the session scratchpad (…/scratchpad/screens/) and viewed by the owner: rolling shows #1 衡岳 NT$843.08 0.84%, #2 澄川, #3 青禾, formula card with 2026-11-12 起生效, 未排名 section with Chinese reasons; quarterly shows the same ranks, weights card, Evaluation Context.",
     "note": "temporary spec used for capture was deleted; quarterly table keeps its existing horizontal scroll at 1280 (min-width 1120 table + sidebar)."
   },
   "runtime_budget": "no recurring job, no persistent writer; the probe writes one result file per manual run.",

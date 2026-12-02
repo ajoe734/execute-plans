@@ -8654,7 +8654,11 @@ export const mgmt = {
       do {
         const page = await strictLiveRead<{ rows: QuarterlyRankingRow[]; next?: string }>(
           "mgmt.quarterlyRanking.listAll",
-          { method: "GET", path: paths.mgmtQuarterlyRanking(quarter, { ...filters, pageToken: token }), signal: opts?.signal },
+          {
+            method: "GET",
+            path: paths.mgmtQuarterlyRanking(quarter, filters) + (token ? `${paths.mgmtQuarterlyRanking(quarter, filters).includes("?") ? "&" : "?"}page_token=${encodeURIComponent(token)}` : ""),
+            signal: opts?.signal,
+          },
           (raw) => {
             const info = (isObject(raw) ? raw.page_info : undefined) as { next_page_token?: string | null } | undefined;
             const parsed = adaptQuarterlyRankingRows(raw);
