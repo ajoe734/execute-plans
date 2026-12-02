@@ -5,7 +5,8 @@
  *   node --test scripts/accept-ranking-center-hosted-readonly.test.mjs
  *
  * stdin (credentials stay in RAM, never written): { "profile": {"client_id","client_secret"},
- *   "expected": { "trading_persona_ids": ["persona-..."] (optional, each must be ranked on both tabs),
+ *   "expected": { "trading_persona_ids": ["persona-..."] (REQUIRED, non-empty: every id must be ranked
+ *                 on both tabs with the same rank and be listed in the rendered FE tab),
  *                 "min_ranked": 1 (optional, default 1) } }
  *
  * Login pattern of accept-trading-pulse-hosted-readonly.mjs (dev maintained pair, POST
@@ -24,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const BFF = "https://api.dev.mvl-cap.tw";
+export const FE = "https://app.dev.mvl-cap.tw";
 export const MAX_PAGES = 50;
 const TIMEOUT_MS = 30_000;
 
@@ -41,8 +43,8 @@ export function validateInput(input) {
   const e = input.expected ?? {};
   if (!isObject(e)) errors.push("expected must be an object");
   else {
-    if (e.trading_persona_ids !== undefined && (!Array.isArray(e.trading_persona_ids) || e.trading_persona_ids.some((x) => typeof x !== "string" || !x))) {
-      errors.push("expected.trading_persona_ids must be an array of persona ids");
+    if (!Array.isArray(e.trading_persona_ids) || e.trading_persona_ids.length === 0 || e.trading_persona_ids.some((x) => typeof x !== "string" || !x)) {
+      errors.push("expected.trading_persona_ids must be a non-empty array of persona ids (the trading-persona witness)");
     }
     if (e.min_ranked !== undefined && !(Number.isInteger(e.min_ranked) && e.min_ranked >= 0)) errors.push("expected.min_ranked must be a non-negative integer");
   }
@@ -65,6 +67,7 @@ export const quarterlyRows = (raw) => {
 
 const personaId = (r) => String(r.persona_id ?? r.id ?? "");
 const rankOf = (r) => (finite(r.rank) ? r.rank : finite(r.current_rank) ? r.current_rank : null);
+const nameOf = (r) => String(r.name ?? r.display_name ?? r.persona_name ?? "");
 const isRetired = (r) => r.state === "retired" || r.owner_lifecycle_state === "retired" || r.stage === "retired";
 
 function rankChecks(label, rows) {
@@ -92,12 +95,17 @@ export function assess({ rolling, quarterly, formula, expected = {} }) {
   const minRanked = expected.min_ranked ?? 1;
   if (rollRank.size < minRanked) failures.push(`rolling: ${rollRank.size} ranked persona(s), expected at least ${minRanked}`);
   if (quarterRank.size < minRanked) failures.push(`quarterly: ${quarterRank.size} ranked persona(s), expected at least ${minRanked}`);
-  for (const [id, rank] of rollRank) {
-    if (quarterRank.has(id) && quarterRank.get(id) !== rank) failures.push(`rank differs between tabs for ${id}: rolling ${rank}, quarterly ${quarterRank.get(id)}`);
-  }
-  for (const id of expected.trading_persona_ids ?? []) {
+  const witness = expected.trading_persona_ids ?? [];
+  if (witness.length === 0) failures.push("expected.trading_persona_ids is empty: no trading-persona witness to check");
+  for (const id of witness) {
     if (!rollRank.has(id)) failures.push(`rolling: trading persona ${id} has no backend rank`);
     if (!quarterRank.has(id)) failures.push(`quarterly: trading persona ${id} has no backend rank`);
+    if (rollRank.has(id) && quarterRank.has(id) && rollRank.get(id) !== quarterRank.get(id)) {
+      failures.push(`rank differs between tabs for ${id}: rolling ${rollRank.get(id)}, quarterly ${quarterRank.get(id)}`);
+    }
+  }
+  for (const [id, rank] of rollRank) {
+    if (quarterRank.has(id) && quarterRank.get(id) !== rank) failures.push(`rank differs between tabs for ${id}: rolling ${rank}, quarterly ${quarterRank.get(id)}`);
   }
   const data = unwrap(formula);
   const published = isObject(data) ? (data.version ?? data.formula_version ?? null) : null;
@@ -117,9 +125,71 @@ export function assess({ rolling, quarterly, formula, expected = {} }) {
       formula_version: published,
       rolling_formula_version: roll.formulaVersion,
       ranking_snapshot_id: roll.snapshotId,
+      witness_personas: witness.map((id) => ({ persona_id: id, name: nameOf(roll.rows.find((r) => personaId(r) === id) ?? {}) || null, rolling_rank: rollRank.get(id) ?? null, quarterly_rank: quarterRank.get(id) ?? null })),
       ranked_personas: [...rollRank].map(([id, rank]) => ({ persona_id: id, rolling_rank: rank, quarterly_rank: quarterRank.get(id) ?? null })),
     },
   };
+}
+
+async function loadChromium() {
+  for (const pkg of ["playwright", "@playwright/test"]) {
+    try {
+      const mod = await import(pkg);
+      if (mod.chromium) return mod.chromium;
+    } catch {
+      /* try next */
+    }
+  }
+  throw new Error("playwright chromium is not installed");
+}
+
+/**
+ * Pure assertion on one rendered tab's text: every witness persona has its display name on a line
+ * with `#<rank>`, no retired persona is rendered with a rank, and the page does not claim nothing was returned.
+ */
+export function assessRenderedTab(tab, text, witness, retiredNames = []) {
+  const failures = [];
+  const lines = String(text).split("\n");
+  for (const w of witness) {
+    if (!w.name) { failures.push(`${tab}: witness ${w.persona_id} has no display name on the wire`); continue; }
+    const rank = tab === "rolling" ? w.rolling_rank : w.quarterly_rank;
+    const hit = lines.some((l) => l.includes(w.name) && l.includes(`#${rank}`)) || String(text).replace(/\s+/g, " ").includes(`#${rank} ${w.name}`);
+    if (!hit) failures.push(`${tab}: rendered tab does not list ${w.name} with #${rank}`);
+  }
+  for (const name of retiredNames) {
+    if (lines.some((l) => l.includes(name) && /#\d+/.test(l))) failures.push(`${tab}: retired persona ${name} is rendered with a rank`);
+  }
+  if (/No Live Rows Loaded/i.test(text)) failures.push(`${tab}: renders "No Live Rows Loaded"`);
+  return failures;
+}
+
+/** Opens both tabs in a real browser (token only in sessionStorage, GET-only guard) and asserts their text. */
+export async function checkFrontend({ chromium, token, fe = FE, summary, retiredNames = [] }) {
+  const failures = [];
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const tab of ["rolling", "quarterly"]) {
+      const context = await browser.newContext({ locale: "zh-TW", viewport: { width: 1600, height: 1000 }, serviceWorkers: "block" });
+      await context.addInitScript(([t]) => { sessionStorage.setItem("pantheon.bff.bearerToken", t); localStorage.setItem("pantheon.locale", "zh-TW"); }, [token]);
+      await context.route("**/*", (route) => (route.request().method() === "GET" || route.request().method() === "HEAD" || route.request().method() === "OPTIONS" ? route.continue() : route.abort()));
+      const page = await context.newPage();
+      page.setDefaultTimeout(TIMEOUT_MS);
+      try {
+        await page.goto(`${fe}/management/rankings?tab=${tab}`, { waitUntil: "networkidle" });
+        const first = summary.witness_personas[0]?.name;
+        if (first) await page.getByText(first).first().waitFor({ timeout: 15_000 }).catch(() => {});
+        const text = await page.evaluate(() => document.body.innerText);
+        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames));
+      } catch (error) {
+        failures.push(`${tab}: FE render check error: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  return failures;
 }
 
 async function getJson(fetchImpl, base, token, pathname) {
@@ -150,7 +220,7 @@ export async function readQuarterly(fetchImpl, base, token) {
   throw new Error(`quarterly-ranking exceeded ${MAX_PAGES} pages`);
 }
 
-export async function run({ input, fetchImpl = fetch, base = BFF, outPath, now = () => new Date() }) {
+export async function run({ input, fetchImpl = fetch, base = BFF, outPath, now = () => new Date(), frontend }) {
   const errors = validateInput(input);
   if (errors.length) return { exitCode: 2, errors };
   const login = await fetchImpl(`${base}/bff/auth/dev-login`, {
@@ -166,6 +236,17 @@ export async function run({ input, fetchImpl = fetch, base = BFF, outPath, now =
   const quarterly = await readQuarterly(fetchImpl, base, token);
   const formula = await getJson(fetchImpl, base, token, "/bff/management/quarterly-ranking/formula");
   const result = { task: "FE-RANKING-CENTER-TRADING-RANKS-20261201", checked_at: now().toISOString(), target: base, ...assess({ rolling, quarterly, formula, expected: input.expected ?? {} }) };
+  // Rendered-tab assertions run only when a frontend checker is supplied (the CLI always supplies one).
+  if (frontend) {
+    const retiredNames = rollingRows(rolling).rows.filter(isRetired).map(nameOf).filter(Boolean);
+    const feFailures = await frontend({ token, summary: result.summary, retiredNames });
+    result.summary.frontend_checked = true;
+    result.failures.push(...feFailures);
+  } else {
+    result.summary.frontend_checked = false;
+    result.failures.push("frontend: rendered-tab assertions were not run");
+  }
+  result.accepted = result.failures.length === 0;
   if (outPath) {
     fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
     fs.writeFileSync(outPath, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
@@ -188,7 +269,8 @@ async function main() {
     process.exit(2);
   }
   try {
-    const out = await run({ input, outPath });
+    const chromium = await loadChromium();
+    const out = await run({ input, outPath, frontend: (a) => checkFrontend({ chromium, ...a }) });
     if (out.errors) console.error(out.errors.join("\n"));
     else console.log(out.result.accepted ? "accepted" : `failed:\n${out.result.failures.join("\n")}`);
     process.exit(out.exitCode);

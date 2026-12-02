@@ -436,7 +436,8 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
   }, [rankedRanking, currentPage]);
   const [unrankedPage, setUnrankedPage] = useState(1);
   const unrankedPages = Math.ceil(unrankedRanking.length / UNRANKED_PAGE_SIZE) || 1;
-  const unrankedSlice = unrankedRanking.slice((unrankedPage - 1) * UNRANKED_PAGE_SIZE, unrankedPage * UNRANKED_PAGE_SIZE);
+  const safeUnrankedPage = Math.min(unrankedPage, unrankedPages);
+  const unrankedSlice = unrankedRanking.slice((safeUnrankedPage - 1) * UNRANKED_PAGE_SIZE, safeUnrankedPage * UNRANKED_PAGE_SIZE);
   const rankedTotal = ranking.filter((r) => hasRank(r.currentRank)).length;
   const noneRanked = ranking.length > 0 && rankedTotal === 0;
   const showRankedTable = rankedRanking.length > 0 || unrankedRanking.length === 0;
@@ -585,25 +586,25 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         {/* Snapshot / Criteria ID Card */}
         <Card className="p-3 bg-card/40 border-border/60">
           <h2 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
-            <Info className="h-4 w-4 text-primary" /> Evaluation Context
+            <Info className="h-4 w-4 text-primary" /> {t("mgmt.quarterly.evalContext")}
           </h2>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Snapshot ID:</span>
-              <span className="font-mono font-semibold text-foreground">{servedSnapshotId ?? "unavailable"}</span>
+              <span className="text-muted-foreground">{t("mgmt.quarterly.snapshotIdLabel")}</span>
+              <span className="font-mono font-semibold text-foreground">{servedSnapshotId ?? t("mgmt.quarterly.snapshotUnavailable")}</span>
             </div>
             {requestedSnapshotId && requestedSnapshotId !== servedSnapshotId && (
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Requested Snapshot:</span>
+                <span className="text-muted-foreground">{t("mgmt.quarterly.requestedSnapshotLabel")}</span>
                 <span className="font-mono text-muted-foreground">{requestedSnapshotId}</span>
               </div>
             )}
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Formula ID:</span>
+              <span className="text-muted-foreground">{t("mgmt.quarterly.formulaIdLabel")}</span>
               <span className="font-mono font-semibold text-foreground">{f.formulaId}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Active From:</span>
+              <span className="text-muted-foreground">{t("mgmt.quarterly.activeFromLabel")}</span>
               <span className="font-mono text-foreground">{f.activeFrom ? (fmtTaipeiDate(f.activeFrom) ?? f.activeFrom) : "—"}</span>
             </div>
           </div>
@@ -612,13 +613,13 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
 
       {/* Advanced Filtering Block */}
       <Card className="p-4 bg-muted/20 border-border/50 space-y-3">
-        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Search & Filters</div>
+        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{t("mgmt.quarterly.searchFilters")}</div>
         <div className="flex flex-col sm:flex-row flex-wrap gap-3">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Search persona name or ID..."
+              placeholder={t("mgmt.quarterly.searchPlaceholder")}
               className="pl-8 h-9"
               value={searchQuery}
               onChange={(e) => {
@@ -635,12 +636,12 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
                 setSelectedEligibility(e.target.value);
                 setCurrentPage(1);
               }}
-              aria-label="Filter by Eligibility"
+              aria-label={t("mgmt.quarterly.filterEligibilityAria")}
             >
-              <option value="all">All Eligibility</option>
-              <option value="eligible">Eligible</option>
-              <option value="insufficient_data">Insufficient Data</option>
-              <option value="disqualified">Disqualified</option>
+              <option value="all">{t("mgmt.quarterly.allEligibility")}</option>
+              <option value="eligible">{t("mgmt.quarterly.eligEligible")}</option>
+              <option value="insufficient_data">{t("mgmt.quarterly.eligInsufficient")}</option>
+              <option value="disqualified">{t("mgmt.quarterly.eligDisqualified")}</option>
             </select>
           </div>
           <div className="w-[150px]">
@@ -651,14 +652,14 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
                 setSelectedTier(e.target.value);
                 setCurrentPage(1);
               }}
-              aria-label="Filter by Tier"
+              aria-label={t("mgmt.quarterly.filterTierAria")}
             >
-              <option value="all">All Tiers</option>
-              <option value="S">Tier S</option>
-              <option value="A">Tier A</option>
-              <option value="B">Tier B</option>
-              <option value="C">Tier C</option>
-              <option value="disqualified">Disqualified</option>
+              <option value="all">{t("mgmt.quarterly.allTiers")}</option>
+              <option value="S">{t("mgmt.quarterly.tierOption", { tier: "S" })}</option>
+              <option value="A">{t("mgmt.quarterly.tierOption", { tier: "A" })}</option>
+              <option value="B">{t("mgmt.quarterly.tierOption", { tier: "B" })}</option>
+              <option value="C">{t("mgmt.quarterly.tierOption", { tier: "C" })}</option>
+              <option value="disqualified">{t("mgmt.quarterly.tierDisqualifiedOption")}</option>
             </select>
           </div>
           {(searchQuery || selectedEligibility !== "all" || selectedTier !== "all" || personaFocus) && (
@@ -675,7 +676,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
                 }
               }}
             >
-              Reset Filters
+              {t("mgmt.quarterly.resetFilters")}
             </Button>
           )}
         </div>
@@ -871,11 +872,11 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
           </ManagementTableScroll>
           {unrankedPages > 1 && (
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3 bg-muted/20">
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={unrankedPage === 1}>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={safeUnrankedPage === 1}>
                 {t("mgmt.rankingCenter.unrankedPrev")}
               </Button>
-              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: unrankedPage, pages: unrankedPages })}</span>
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={unrankedPage === unrankedPages}>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: safeUnrankedPage, pages: unrankedPages })}</span>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={safeUnrankedPage === unrankedPages}>
                 {t("mgmt.rankingCenter.unrankedNext")}
               </Button>
             </div>

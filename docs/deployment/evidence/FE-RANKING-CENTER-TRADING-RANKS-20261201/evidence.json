@@ -55,14 +55,46 @@
     "hosted_run": "not executed in this task (no credentials in the worker; no hosted proof claimed)"
   },
   "screenshots": {
-    "method": "real Chromium via Playwright against the production build (vite build + preview), /bff routes served from the fixture (3 ranked traders + 12 retired probes, zh-TW)",
-    "files": "not committed: the task artifact contract allows only evidence.json under the evidence directory. The four PNGs (ranking-center-{rolling,quarterly}-{1600,1280}.png, 1600 px and 1280 px wide) were captured on the worker host in the session scratchpad (…/scratchpad/screens/) and viewed by the owner: rolling shows #1 衡岳 NT$843.08 0.84%, #2 澄川, #3 青禾, formula card with 2026-11-12 起生效, 未排名 section with Chinese reasons; quarterly shows the same ranks, weights card, Evaluation Context.",
-    "note": "temporary spec used for capture was deleted; quarterly table keeps its existing horizontal scroll at 1280 (min-width 1120 table + sidebar)."
+    "method": "real Chromium via Playwright (temporary e2e spec, removed) against the vite-preview build; /bff routes answered from fixtures (3 ranked traders 衡岳/澄川/青禾 + 12 retired probes, zh-TW)",
+    "durable_locator": "host path /var/tmp/ranking-center-20261202/ (worker host; PNGs not committed because the artifact contract allows only evidence.json here); SHA256SUMS file in the same directory",
+    "files": [
+      {
+        "tab": "quarterly",
+        "width_px": 1280,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-quarterly-1280.png",
+        "sha256": "c31dcc9ac322ab9aec794ec0776eb606f0471f20638cf14e954ccad8804ca8c8"
+      },
+      {
+        "tab": "quarterly",
+        "width_px": 1600,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-quarterly-1600.png",
+        "sha256": "c9a03452d43109b08faab68db723db920bf76ca4e89da1f59aa390441e1fa37f"
+      },
+      {
+        "tab": "rolling",
+        "width_px": 1280,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-rolling-1280.png",
+        "sha256": "3862788ef572978815c7dbe68efd5e95129683d7aca2b5a5dfc935a9675253f4"
+      },
+      {
+        "tab": "rolling",
+        "width_px": 1600,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-rolling-1600.png",
+        "sha256": "57e3cb350072cc4bd95970cac9e0b4b8648952800fe3eea07a76b42c102a51d1"
+      }
+    ],
+    "captured_at_head": "review-fix commit on top of e4fe79f0b (see git log)"
   },
   "runtime_budget": "no recurring job, no persistent writer; the probe writes one result file per manual run.",
   "known_gaps": [
     "Hosted acceptance run not performed (credentials/backend ranks).",
-    "Search & Filters block on the quarterly tab and the 'Evaluation Context' card keep their English labels because existing tests pin them; the rolling tab's filter block was replaced by a zh-TW search.",
     "Evidence-coverage card shows 無資料 until the backend sends evidence_coverage on the ranking group/summary (per-row coverage is not aggregated by the page)."
-  ]
+  ],
+  "review_fixes_20261202": {
+    "AC7": "Quarterly Evaluation Context, Search & Filters, eligibility/tier options, placeholder, reset text now go through mgmt.quarterly.* in zh-TW/en-US. en-US strings are identical to the former hard-coded text, so the pinned layout-label assertions in RankingRecommendationPages.test.tsx are unchanged; new zh-TW test asserts none of the English labels remain.",
+    "unranked_paging": "QuarterlyRanking derives safeUnrankedPage = min(page, pages); regression test pages to 2 then searches 'Trader 20' among 21 unranked rows and sees the match.",
+    "AC10": "Probe: expected.trading_persona_ids is now required and non-empty (exit 2 otherwise); every witness id must be ranked on BOTH tabs with equal ranks; added negative tests (unrelated ranked personas, empty witness, witness missing from a tab); added checkFrontend/assessRenderedTab which open both tabs in real Chromium (token only in sessionStorage, non-GET aborted) and assert each witness name is rendered with #rank, no retired persona rendered with a rank, no 'No Live Rows Loaded'. run() without a frontend checker is never accepted; the CLI always supplies one. 14 node tests pass. Still NOT executed on hosted.",
+    "AC9": "Cold-route distinct reads, asserted by a test: rolling = rankings + formula + recommendations (3; previously inventory + recommendations = 2); quarterly = rows(all pages) + formula + recommendations (3, unchanged apart from extra pages). The extra rolling read is the formula read required by AC3 (formula version + effective date on both tabs). It cannot be removed without dropping AC3 for the rolling tab; REQUESTING an explicit acceptance amendment: +1 formula read on the rolling tab.",
+    "AC11": "Screenshots recaptured; durable host locator and sha256 recorded under screenshots."
+  }
 }

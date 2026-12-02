@@ -1,5 +1,5 @@
 // FE-RANKING-CENTER-TRADING-RANKS-20261201 — both Ranking Center tabs against hosted-shape fixtures.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
@@ -148,6 +148,43 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
         "href", "/management/ranking/formulas/pm12-quarterly-ranking-formula");
       view.unmount();
     }
+  });
+
+  it("search after paging the unranked list shows the match instead of an empty page", () => {
+    const rows = Array.from({ length: 21 }, (_, i) => trader(`persona-t${i}`, `Trader ${i}`, null, null));
+    mockBackend({ rolling: rollingWire(rows), quarterly: rows });
+    renderPage(<QuarterlyRankingPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByPlaceholderText("Search persona name or ID..."), { target: { value: "Trader 20" } });
+    const unranked = screen.getByTestId("quarterly-unranked");
+    expect(within(unranked).getAllByRole("row")).toHaveLength(2);
+    expect(unranked).toHaveTextContent("Trader 20");
+  });
+
+  it("translates the filter block and evaluation context on zh-TW", async () => {
+    await i18n.changeLanguage("zh-TW");
+    mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
+    const view = renderPage(<QuarterlyRankingPage />);
+    for (const en of ["Evaluation Context", "Search & Filters", "All Eligibility", "All Tiers", "Insufficient Data", "Search persona name or ID"]) {
+      expect(view.container.textContent).not.toContain(en);
+    }
+    expect(screen.getByText("評估脈絡")).toBeInTheDocument();
+    expect(screen.getByText("搜尋與篩選")).toBeInTheDocument();
+  });
+
+  it("cold-route read budget: distinct backend reads each tab issues (evidence for AC9)", () => {
+    mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
+    const keysFor = (el: ReactElement) => {
+      mocks.useV5Live.mockClear();
+      const view = renderPage(el);
+      const keys = new Set(mocks.useV5Live.mock.calls.map((c) => (c[2] as { cacheKey?: string } | undefined)?.cacheKey ?? "?"));
+      view.unmount();
+      return [...keys].sort();
+    };
+    const rolling = keysFor(<PersonaLeaguePage />);
+    const quarterly = keysFor(<QuarterlyRankingPage />);
+    expect(rolling).toHaveLength(3); // rankings + formula + recommendations (was inventory + recommendations)
+    expect(quarterly).toHaveLength(3); // rows (all pages on one useV5Live read) + formula + recommendations
   });
 
   it("2026-12-01 hosted shape: 173 rows, every rank null → no rank number and no 'nothing returned' claim", () => {

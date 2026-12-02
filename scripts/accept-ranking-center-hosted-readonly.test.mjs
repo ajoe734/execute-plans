@@ -3,9 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { assess, readQuarterly, run, validateInput } from "./accept-ranking-center-hosted-readonly.mjs";
+import { assess, assessRenderedTab, readQuarterly, run, validateInput } from "./accept-ranking-center-hosted-readonly.mjs";
 
-const row = (id, rank, state = "paper_owner") => ({ persona_id: id, id, rank, state, stage: state === "retired" ? "retired" : "running" });
+const row = (id, rank, state = "paper_owner") => ({ persona_id: id, id, name: `N-${id}`, rank, state, stage: state === "retired" ? "retired" : "running" });
 const rolling = (items, fv = "pm12-return-on-capital-v2") => ({ data: { ranking_snapshot_id: "snap-1", items: [{ criteria: "overall", ranking_id: "persona-league-overall", formula_version: fv, items }] } });
 const quarterly = (items) => ({ data: { items } });
 const formula = { data: { version: "pm12-return-on-capital-v2" } };
@@ -47,7 +47,9 @@ test("formula version must be served and equal on the rolling tab", () => {
 });
 
 test("validateInput rejects missing credentials and malformed expectations", () => {
-  assert.deepEqual(validateInput({ profile: { client_id: "a", client_secret: "b" } }), []);
+  assert.deepEqual(validateInput({ profile: { client_id: "a", client_secret: "b" }, expected }), [])
+  assert.ok(validateInput({ profile: { client_id: "a", client_secret: "b" } }).length > 0, "witness required");
+  assert.ok(validateInput({ profile: { client_id: "a", client_secret: "b" }, expected: { trading_persona_ids: [] } }).length > 0);
   assert.ok(validateInput({}).length > 0);
   assert.ok(validateInput({ profile: { client_id: "a", client_secret: "b" }, expected: { trading_persona_ids: [1] } }).length > 0);
 });
@@ -82,7 +84,7 @@ test("run: only the login is a write; writes exactly one sanitized result file; 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rank-probe-"));
   const outPath = path.join(dir, "out", "result.json");
   const { impl, calls } = fakeFetch({ pages: { "": { items: [...TRADERS, ...RETIRED], next: null } } });
-  const out = await run({ input: { profile: { client_id: "cid", client_secret: "s3cret" }, expected }, fetchImpl: impl, base: "https://x", outPath, now: () => new Date("2026-12-02T00:00:00Z") });
+  const out = await run({ input: { profile: { client_id: "cid", client_secret: "s3cret" }, expected }, fetchImpl: impl, base: "https://x", outPath, frontend: async () => [], now: () => new Date("2026-12-02T00:00:00Z") });
   assert.equal(out.exitCode, 0, JSON.stringify(out.result?.failures));
   assert.deepEqual(calls.filter((c) => c.method !== "GET").map((c) => c.path), ["/bff/auth/dev-login"]);
   assert.deepEqual(fs.readdirSync(dir), ["out"]);
@@ -94,7 +96,7 @@ test("run: only the login is a write; writes exactly one sanitized result file; 
 
 test("run: failed login and invalid input exit 2 without reading rankings", async () => {
   const { impl, calls } = fakeFetch({ pages: {}, loginOk: false });
-  assert.equal((await run({ input: { profile: { client_id: "a", client_secret: "b" } }, fetchImpl: impl, base: "https://x" })).exitCode, 2);
+  assert.equal((await run({ input: { profile: { client_id: "a", client_secret: "b" }, expected }, fetchImpl: impl, base: "https://x" })).exitCode, 2);
   assert.equal(calls.length, 1);
   assert.equal((await run({ input: {}, fetchImpl: impl, base: "https://x" })).exitCode, 2);
 });
@@ -102,5 +104,34 @@ test("run: failed login and invalid input exit 2 without reading rankings", asyn
 test("run: measured failure exits 1", async () => {
   const all = [...TRADERS.map((t) => row(t.id, null)), ...RETIRED];
   const { impl } = fakeFetch({ pages: { "": { items: all, next: null } }, rankingsBody: rolling(all) });
-  assert.equal((await run({ input: { profile: { client_id: "a", client_secret: "b" }, expected }, fetchImpl: impl, base: "https://x" })).exitCode, 1);
+  assert.equal((await run({ input: { profile: { client_id: "a", client_secret: "b" }, expected }, fetchImpl: impl, base: "https://x", frontend: async () => [] })).exitCode, 1);
+});
+
+test("unrelated ranked personas with no witness present are not accepted (no empty-witness pass)", () => {
+  const r = assess({ rolling: rolling([row("unrelated-a", 1)]), quarterly: quarterly([row("unrelated-b", 1)]), formula });
+  assert.equal(r.accepted, false);
+  assert.match(r.failures.join("\n"), /no trading-persona witness/);
+  const r2 = assess({ rolling: rolling([row("unrelated-a", 1)]), quarterly: quarterly([row("unrelated-b", 1)]), formula, expected });
+  assert.equal(r2.accepted, false);
+  assert.match(r2.failures.join("\n"), /trading persona hengyue has no backend rank/);
+});
+
+test("a witness missing from one tab or ranked differently fails", () => {
+  const r = assess({ rolling: rolling(TRADERS), quarterly: quarterly(TRADERS.slice(0, 2)), formula, expected });
+  assert.match(r.failures.join("\n"), /quarterly: trading persona qinghe has no backend rank/);
+});
+
+test("run without a frontend checker is not accepted", async () => {
+  const { impl } = fakeFetch({ pages: { "": { items: [...TRADERS, ...RETIRED], next: null } } });
+  const out = await run({ input: { profile: { client_id: "a", client_secret: "b" }, expected }, fetchImpl: impl, base: "https://x" });
+  assert.equal(out.exitCode, 1);
+  assert.match(out.result.failures.join("\n"), /rendered-tab assertions were not run/);
+});
+
+test("assessRenderedTab: witness must be listed with its rank; retired must not carry a rank; no empty-state claim", () => {
+  const w = [{ persona_id: "h", name: "衡岳", rolling_rank: 1, quarterly_rank: 1 }];
+  assert.deepEqual(assessRenderedTab("rolling", "#1 衡岳 NT$843.08", w, ["probe"]), []);
+  assert.match(assessRenderedTab("rolling", "衡岳 NT$843.08", w).join(), /does not list 衡岳 with #1/);
+  assert.match(assessRenderedTab("quarterly", "#1 衡岳\n#2 probe", w, ["probe"]).join(), /retired persona probe is rendered with a rank/);
+  assert.match(assessRenderedTab("quarterly", "#1 衡岳 No Live Rows Loaded", w).join(), /No Live Rows Loaded/);
 });
