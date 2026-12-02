@@ -1,0 +1,123 @@
+{
+  "task_id": "FE-MEETINGS-CENTER-CARD-READABLE-20261202",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "ae683aa03cfe52bd298e065968cecbc234e913ed"
+  },
+  "prerequisite": {
+    "task_id": "BFF-MEETING-LIST-CONCLUSION-20261202",
+    "status": "done",
+    "pantheon_pr": 8216,
+    "pantheon_merge_commit": "d0718c824276108f90643b8d0add349b6a109549",
+    "contract_source": "services/control-plane/bff/BFF_API_CONTRACT.md (line 1350-1351)"
+  },
+  "register_class": "RC6 WP6.1 (Meeting Center cards)",
+  "defects_fixed": [
+    "1. Non-REVIEW outcomes now use one shared helper formatMeetingOutcomeDisplay() across MeetingsCenterPage and MeetingDetailPage (covering completed_no_proposal, proposals_issued, no_testable_hypothesis, actions_adopted, retain_pool, insufficient_participants, weekly_persona_budget_exceeded, subject_persona_not_found, in_progress) with no raw code on known outcomes and generic wording plus code for unknown outcomes. REVIEW wording and code from FE-MEETING-REVIEW-OUTCOME-LABEL-20261201 remain unchanged.",
+    "2. Replaced all hard-coded English labels on /management/meetings (Chair, Strategy, Round, Participants, Private Servant, Proposal card labels, Convene form labels, Unavailable labels, and Rules & Budget tab labels including last:/next due:/weekly:/Cadence:/Roster:) with symmetric meetingsCenter.* i18n keys in zh-TW.ts and en-US.ts.",
+    "3. Removed duplicate raw MT-n meeting_type badge from non-gate-panel MeetingRowCard so the translated meeting type appears once in the title.",
+    "4. Formatted non-gate-panel card timestamps with formatMeetingDateTimeText() matching the gate-panel card (data-testid meeting-datetime-<id>).",
+    "5. Deduplicated the chair out of the participants list via getOtherMeetingParticipants(); other participants display with their localized role and localized system persona name (Risk Officer -> 風控官 in zh-TW).",
+    "6. Added BFF deliberative conclusion rendering via formatDeliberativeConclusionText() (proposals, adopted actions, rejected actions, dissent memo) and operator-convened badge via isOperatorConvenedMeeting() when convened_by kind is operator; renders nothing when conclusion is null.",
+    "7. Updated topic rendering so topic_summary with has_note=true renders the localized summary (with note indicator) on list cards, raw topics containing internal IDs are suppressed on cards when topic_summary is null, and the full original raw topic remains visible on MeetingDetailPage under Record details.",
+    "8. Included terminal refused/cancelled statuses in CLOSED_STATUSES on MeetingsCenterPage so refused meetings render on the History tab instead of being dropped between tabs."
+  ],
+  "scoped_files": [
+    "src/lib/bff-v1/meetings.ts",
+    "src/management/pages/meetings/meetingDisplay.ts",
+    "src/management/pages/meetings/MeetingsCenterPage.tsx",
+    "src/management/pages/meetings/MeetingDetailPage.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "src/management/pages/meetings/meetings.test.tsx",
+    "docs/deployment/evidence/FE-MEETINGS-CENTER-CARD-READABLE-20261202/evidence.json"
+  ],
+  "hosted_shapes_used": [
+    {
+      "meeting_id": "mtg-b6daec0bc86b1651",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "completed_no_proposal",
+      "topic_summary": {
+        "kind": "optimisation_review",
+        "subject_persona_id": "persona-2448c7053e33ea48da47",
+        "period": null,
+        "lesson_count": 4,
+        "has_note": true
+      },
+      "conclusion": {
+        "proposal_count": 0,
+        "adopted_action_count": 0,
+        "rejected_action_count": 1,
+        "has_dissent_memo": true,
+        "convened_by_kind": "operator"
+      }
+    },
+    {
+      "meeting_id": "mtg-c7bc36c4e4522551",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "REVIEW",
+      "synthesis_unreadable_reason": "model_output_missing",
+      "topic_summary": {
+        "kind": "optimisation_review",
+        "subject_persona_id": "persona-6507750312870d03a241",
+        "period": null,
+        "lesson_count": 5,
+        "has_note": false
+      },
+      "conclusion": {
+        "proposal_count": 0,
+        "adopted_action_count": 0,
+        "rejected_action_count": 1,
+        "has_dissent_memo": true,
+        "convened_by_kind": "persona"
+      }
+    },
+    {
+      "meeting_id": "mtg-15084bd7f0216a88",
+      "meeting_type": "MT-1",
+      "status": "refused",
+      "outcome": "weekly_persona_budget_exceeded",
+      "conclusion": null
+    },
+    {
+      "meeting_id": "mtg-fd08f490b178e756",
+      "meeting_type": "MT-3",
+      "status": "refused",
+      "outcome": "insufficient_participants",
+      "conclusion": null
+    },
+    {
+      "meeting_id": "mtg-c6fa375e0e5f7f88",
+      "meeting_type": "MT-1",
+      "status": "refused",
+      "outcome": "subject_persona_not_found",
+      "conclusion": null
+    }
+  ],
+  "tests": {
+    "added": [
+      "src/management/pages/meetings/meetings.test.tsx › Meeting Center readable cards and structured conclusion (FE-MEETINGS-CENTER-CARD-READABLE-20261202) (4 tests): recorded W49 MT-2 cards (mtg-b6daec0bc86b1651 & mtg-c7bc36c4e4522551) and 3 recorded refused rows in zh-TW and en-US with no raw codes or hard-coded English; shared non-REVIEW outcome helper + unknown outcome generic fallback on list and detail; null topic_summary with internal IDs hidden on card and raw topic preserved on detail; Rules & Budget tab localization in zh-TW and en-US."
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "npm run typecheck": "exit 0 (tsc -p tsconfig.app.json --noEmit)",
+    "npm run typecheck:agora": "exit 0 (tsc -p tsconfig.agora.json --noEmit)",
+    "npm run lint": "exit 0 (0 errors, 154 pre-existing warnings)",
+    "vitest meetings.test.tsx": "29 passed (25 existing + 4 added)",
+    "vitest MeetingActionCards.test.tsx": "27 passed",
+    "vitest i18nParity.test.ts": "17 passed",
+    "vitest enumLabels.test.ts": "25 passed",
+    "vitest i18n.guard.test.ts": "8 passed",
+    "git diff --check": "exit 0"
+  },
+  "runtime_budget": "Presentation only; no new request, polling, background job, or persistent writer. Reads conclusion and topic_summary.has_note already returned on GET /bff/management/meetings and GET /bff/management/meetings/{id}. Tests assert zero non-GET calls.",
+  "hosted_verification": "Pending post-release read-only check by coordinator as operator on hosted dev (/management/meetings?tab=history showing both W49 MT-2 cards in words with screenshots). Worker has no VM/SSH access; dev deployment is not claimed.",
+  "residual_findings": []
+}

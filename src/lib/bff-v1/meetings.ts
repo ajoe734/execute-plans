@@ -361,6 +361,16 @@ export interface MeetingGatePanelReviewer {
   [key: string]: unknown;
 }
 
+export type MeetingConvenedByKind = "persona" | "operator" | "agora_user" | "trader";
+
+export interface MeetingDeliberativeConclusion {
+  proposal_count: number;
+  adopted_action_count: number;
+  rejected_action_count: number;
+  has_dissent_memo: boolean;
+  convened_by_kind: MeetingConvenedByKind | null;
+}
+
 export interface MeetingGatePanelConclusion {
   gate_decision?: string | null;
   operator_decision_required?: boolean | null;
@@ -397,7 +407,7 @@ export interface MeetingSummaryItem {
   topic?: string;
   status: string;
   outcome?: string | null;
-  conclusion?: MeetingGatePanelConclusion | null;
+  conclusion?: MeetingGatePanelConclusion | MeetingDeliberativeConclusion | null;
   gated_decision?: MeetingGatedDecision | null;
   policy_id?: string | null;
   synthesis_unreadable_reason?: string | null;
@@ -445,6 +455,7 @@ export interface MeetingTopicSummary {
   subject_persona_display_name?: string | null;
   period?: string | null;
   lesson_count?: number | null;
+  has_note?: boolean;
 }
 
 export interface MeetingExecutionState {

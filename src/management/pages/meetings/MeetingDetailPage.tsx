@@ -41,7 +41,9 @@ import {
 } from "./MeetingActionCards";
 import { CaseFileViewPanel } from "@/management/components/case-file/CaseFileViewPanel";
 import {
+  asGatePanelConclusion,
   collectGatePanelReviewers,
+  formatMeetingOutcomeDisplay,
   formatMeetingSpeakerLabel,
   meetingSpeakerRoles,
   formatGatePanelConclusionText,
@@ -314,7 +316,7 @@ export const MeetingDetailPage = () => {
   const failed = isFailedMeeting(m);
   const executionError = meetingLastError(m);
   const rawOutcome = m.synthesis?.outcome ?? m.outcome;
-  const outcomeKey = rawOutcome?.trim().toLowerCase();
+  const gateConclusion = isGatePanel ? asGatePanelConclusion(m.conclusion) : null;
   const tally = m.synthesis?.tally;
   const stanceCounts = Object.entries(tally?.by_stance ?? {}).filter(([, count]) => Number.isFinite(count));
   const referenceOnly = m.case_file_items.length > 0 && m.case_file_items.every((item) =>
@@ -324,11 +326,14 @@ export const MeetingDetailPage = () => {
   // disposition (SD §5 M4); a recorded disposition replaces the waiting label.
   const reviewOutcome =
     !isGatePanel && isReview ? meetingReviewOutcomeDisplay(rawOutcome ?? "REVIEW", operatorReview, t) : null;
+  const nonReviewOutcome =
+    !isGatePanel && !reviewOutcome ? formatMeetingOutcomeDisplay(rawOutcome, t) : null;
   const outcomeText = isGatePanel
     ? formatGatePanelDecisionLabel(m, t)
     : reviewOutcome
       ? reviewOutcome.text
-      : rawOutcome && t(`meetingsCenter.detail.outcomes.${outcomeKey}`, { defaultValue: reasonCodeDisplay(rawOutcome, t).text });
+      : nonReviewOutcome?.text;
+  const outcomeCode = reviewOutcome ? reviewOutcome.code : nonReviewOutcome?.code ?? null;
   const operatorWriteRoles = new Set([
     "operator",
     "approver",
@@ -462,11 +467,11 @@ export const MeetingDetailPage = () => {
         <div className="space-y-2 rounded-md border-l-2 border-primary bg-muted/30 px-4 py-3" data-testid="meeting-detail-synthesis">
           <h2 className="text-sm font-semibold" data-testid="meeting-detail-outcome">
             {outcomeText || t("meetingsCenter.detail.synthesisTitle")}
-            {reviewOutcome ? (
+            {outcomeCode ? (
               <>
                 {" "}
                 <code className="ml-1 font-mono text-[10px] font-normal text-muted-foreground" data-testid="meeting-detail-outcome-code">
-                  {reviewOutcome.code}
+                  {outcomeCode}
                 </code>
               </>
             ) : null}
@@ -476,18 +481,18 @@ export const MeetingDetailPage = () => {
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground" data-testid="meeting-detail-gate-conclusion">
                 {formatGatePanelConclusionText(m, t)}
               </p>
-              {m.conclusion?.vetoed_by ? (
+              {gateConclusion?.vetoed_by ? (
                 <p className="text-xs text-destructive" data-testid="meeting-detail-gate-vetoed-by">
                   {t("meetingsCenter.detail.gatePanel.vetoedByFmt", {
-                    vetoedBy: Array.isArray(m.conclusion.vetoed_by)
-                      ? m.conclusion.vetoed_by.join(", ")
-                      : String(m.conclusion.vetoed_by),
+                    vetoedBy: Array.isArray(gateConclusion.vetoed_by)
+                      ? gateConclusion.vetoed_by.join(", ")
+                      : String(gateConclusion.vetoed_by),
                   })}
                 </p>
               ) : null}
-              {Array.isArray(m.conclusion?.reasons) && m.conclusion.reasons.length > 0 ? (
+              {Array.isArray(gateConclusion?.reasons) && gateConclusion.reasons.length > 0 ? (
                 <p className="text-xs text-muted-foreground" data-testid="meeting-detail-gate-reasons">
-                  {t("meetingsCenter.detail.gatePanel.reasonsLabel")}: {m.conclusion.reasons.join(" · ")}
+                  {t("meetingsCenter.detail.gatePanel.reasonsLabel")}: {gateConclusion.reasons.join(" · ")}
                 </p>
               ) : null}
             </>
@@ -1368,6 +1373,11 @@ export const MeetingDetailPage = () => {
           <div className="mt-4 space-y-4">
             <div className="space-y-1 break-all font-mono text-xs text-muted-foreground">
               <p>{[m.meeting_id, m.meeting_type, m.status, rawOutcome].filter(Boolean).join(" · ")}</p>
+              {m.topic?.trim() && m.topic.trim() !== topic ? (
+                <p data-testid="meeting-detail-raw-topic">
+                  {t("meetingsCenter.detail.originalTopicLabel")}: {m.topic.trim()}
+                </p>
+              ) : null}
               {m.synthesis?.dissent_memo_id ? (
                 <p data-testid="meeting-dissent-memo">{t("meetingsCenter.detail.dissentMemo")} {m.synthesis.dissent_memo_id}</p>
               ) : null}
