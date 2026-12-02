@@ -155,8 +155,8 @@
   },
   "null_action": "未提供動作（N 股） / Action not provided; mgmt.cockpit.today.otherAction (下單) removed",
   "behaviour_change": "reason.other changed from 風控規則 to 其他原因; risk wording now only for explicit risk-gate patterns. Existing assertions in CockpitOverview.test.tsx unchanged and pass. Regex pattern mappings removed; status 'open' + unknown code no longer risk, completed/no_order/unreconciled no longer read 處理中. No existing assertion changed.",
-  "tests": "vitest CockpitToday (4, incl. adversarial unknown codes zh-TW/en-US), CockpitOverview (10), DataSourceHealthSnapshot pass; npm run typecheck clean",
-  "method": "No regex inference: status and reason are exact-key maps (STATUS_KEYS, REASON_KEYS, LIFECYCLE_REASONS); unknown reason -> 其他原因, unknown status -> 其他狀態; risk wording only for exact risk_gate_rejected.",
+  "tests": "vitest cockpit dir + CockpitOverview: 20 passed (CockpitToday 5 incl. prototype-name regression for reason and status in zh-TW/en-US); npm run typecheck clean",
+  "method": "No regex inference: status and reason are exact-key maps (STATUS_KEYS, REASON_KEYS, LIFECYCLE_REASONS); unknown reason -> 其他原因, unknown status -> 其他狀態; risk wording only for exact risk_gate_rejected. Lookups use own-property-only helper own() so constructor/__proto__/toString codes fall to neutral labels.",
   "residuals": [
     "Backend: why 澄川 latest_decision.action is null (routed to problem register owner).",
     "Audit of explicit reconciliation producer codes: reconciliation_evidence_incomplete, reconciliation_identity_unverified, reconciliation_failed now have explicit labels; any other reconciliation code falls back to the neutral 其他原因 / other reason label."
