@@ -21,10 +21,15 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { agentPanel } from "@/management/components/agent/useAgentPanel";
 import type { QuarterlyRankingFormula, QuarterlyRankingRow, QuarterlySnapshot } from "@/lib/v5/management/quarterlyRanking";
 import { TotalCapitalSnapshot } from "@/management/components/cockpit/TotalCapitalSnapshot";
-import { PersonaLeagueSnapshot } from "@/management/components/cockpit/PersonaLeagueSnapshot";
+import { TradingCompetition } from "@/management/components/cockpit/TradingCompetition";
+import { CockpitToday } from "@/management/components/cockpit/CockpitToday";
+import { CockpitAttention } from "@/management/components/cockpit/CockpitAttention";
+import { SystemStateStrip } from "@/management/components/cockpit/SystemStateStrip";
 import { QuarterlyRankingCountdown } from "@/management/components/cockpit/QuarterlyRankingCountdown";
 import { DataSourceHealthSnapshot } from "@/management/components/cockpit/DataSourceHealthSnapshot";
-import { OpenClawLlmAuthPanel } from "@/management/components/openclaw/OpenClawLlmAuthPanel";
+import { managementConsoleReads } from "@/lib/bff-v1/managementConsoleReads";
+import { extractDataSourceEnvelopeItems } from "@/lib/bff-v1/managementDataSources";
+import { summarizeCockpitDataSources } from "@/lib/bff-v1/management";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
@@ -92,7 +97,6 @@ import {
   personaFleetPurposeFromParams,
   personaFleetDataFilterFromParams,
   personaFleetQuery,
-  productionPersonaFleetRows,
 } from "./personaFleetFilters";
 import {
   personaFleetArtifactHref,
@@ -195,26 +199,24 @@ function quarterlySnapshotFromLive(
 export const OneRingCockpitPage = () => {
   const { t } = useTranslation();
   const location = useLocation();
-  const { data: model, loading } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
-  const { data: pSummary, loading: pSummaryLoading, error: pSummaryError = null } = useV5Live((signal) => mgmt.portfolioBook.summaryLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
-  const { data: league, loading: leagueLoading, error: leagueError = null } = useV5Live((signal) => mgmt.personaLeague.rankingsLiveOnly({ signal, criteria: "overall", limit: 200 }), [], { cacheKey: "oversight.personaLeague.rankings" });
-  const { data: leagueInventory, loading: inventoryLoading, error: inventoryError = null } = useV5Live((signal) => mgmt.personaLeague.inventoryLiveOnly({ signal }), [], { cacheKey: "oversight.personaLeague.inventory" });
+  // Five reads (was seven): cockpit aggregate (also carries the backend-ranked competition rows),
+  // trading capital, quarterly rows + formula, and the data-source registry.
+  const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
+  const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
   const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
-  const { data: fleetRows, loading: fleetLoading, error: fleetError = null } = useV5Live((signal) => mgmt.personaFleet.get({}, { signal }), [], { cacheKey: "oversight.personaFleet" });
-  const productionFleetRows = useMemo(() => productionPersonaFleetRows(fleetRows ?? []), [fleetRows]);
+  const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => managementConsoleReads.dataSources({ signal }), [], { cacheKey: "oversight.dataSources" });
   const quarterlySnapshot = useMemo(
     () => quarterlySnapshotFromLive(quarterlyRows, quarterlyFormula),
     [quarterlyFormula, quarterlyRows],
   );
+  const sourceSummary = useMemo(
+    () => (sourcesRes ? summarizeCockpitDataSources(extractDataSourceEnvelopeItems(sourcesRes)) : undefined),
+    [sourcesRes],
+  );
+  const trading = model?.trading;
+  const incomplete = trading?.incompleteSections ?? [];
 
-  const staleNote = (testId: string, error: unknown) =>
-    error ? (
-      <p className="text-xs text-status-warning" data-testid={testId}>
-        Latest read failed; the values above are retained from an earlier successful read and may be stale.
-      </p>
-    ) : null;
-  const loadingBody = t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." });
   const unavailableTitle = t("mgmt.liveOnly.unavailableTitle", { defaultValue: "Live data unavailable" });
   const unavailableBody = t("mgmt.liveOnly.unavailableBody", {
     defaultValue: "This page does not render seed, demo, or non-production fallback data.",
@@ -245,102 +247,55 @@ export const OneRingCockpitPage = () => {
         />
       )}
       {model && (
-        <div className="space-y-3" data-testid="cockpit-live-aggregate">
-          <Card className="p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">{model.health.headline ?? unavailableTitle}</h2>
-              <Badge variant="outline">{model.status}</Badge>
-            </div>
-            {model.health.message && <p className="text-sm text-muted-foreground">{model.health.message}</p>}
-            {model.message && <p className="text-sm text-status-warning">{model.message}</p>}
-            {model.snapshotAt && <time className="text-xs text-muted-foreground" dateTime={model.snapshotAt}>{safeDateTime(model.snapshotAt)}</time>}
-          </Card>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            {model.cards.map((card) => (
-              <Card key={card.id} className="p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">{card.label}</h3>
-                  <Badge variant="outline">{card.status}</Badge>
-                </div>
-                <p className="text-sm text-muted-foreground">{card.summary ?? "—"}</p>
-              </Card>
-            ))}
-          </div>
+        <div data-testid="cockpit-live-aggregate">
+          <SystemStateStrip health={trading?.systemHealth} />
+          {modelError && (
+            <p className="mt-1 text-xs text-status-warning" data-testid="cockpit-aggregate-stale">{t("mgmt.cockpit.staleNote")}</p>
+          )}
         </div>
       )}
-      <OpenClawLlmAuthPanel mode="summary" />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {pSummary ? (
-          <div className="space-y-1">
-            <TotalCapitalSnapshot summary={pSummary} />
-            {staleNote("capital-stale", pSummaryError)}
-          </div>
-        ) : (
-          <LiveOnlyNotice
-            title={t("mgmt.cockpit.totalCapital")}
-            body={pSummaryLoading ? loadingBody : unavailableBody}
-            action={<Link to={canonicalCenterUrl("performance", "overview")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
-          />
-        )}
-        {!league || (league.length === 0 && !leagueInventory && inventoryLoading) ? (
-          <LiveOnlyNotice
-            title={t("mgmt.cockpit.personaLeague")}
-            body={leagueLoading || (league && inventoryLoading) ? loadingBody : unavailableBody}
-            action={<Link to={canonicalCenterUrl("rankings", "rolling")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
-          />
-        ) : (
-          <div className="space-y-1">
-            <PersonaLeagueSnapshot rows={league} inventory={leagueInventory ?? []} />
-            {staleNote("persona-league-stale", leagueError ?? inventoryError)}
-            {!leagueInventory && inventoryLoading && (
-              <p className="text-xs text-muted-foreground" data-testid="persona-league-inventory-pending">
-                Population coverage: waiting for inventory (unknown). Showing {league.length} ranked rows loaded.
-              </p>
-            )}
-          </div>
-        )}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <TradingCompetition
+          rows={trading?.competition ?? undefined}
+          loading={loading}
+          failed={!trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
+          stale={!!trading?.competition && !!modelError}
+        />
+        <TotalCapitalSnapshot
+          capital={capital}
+          loading={capitalLoading}
+          failed={!capital && !!capitalError}
+          stale={!!capital && !!capitalError}
+        />
+        <CockpitToday
+          items={trading?.today?.items}
+          loading={loading}
+          incomplete={incomplete.includes("today") || (!!model && !trading?.today)}
+        />
+        <CockpitAttention
+          active={trading?.attention?.active}
+          stale={trading?.attention?.stale ?? []}
+          loading={loading}
+          incomplete={incomplete.includes("attention") || (!!model && !trading?.attention)}
+        />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
         {quarterlySnapshot && quarterlyRows ? (
           <div className="space-y-1">
             <QuarterlyRankingCountdown snap={quarterlySnapshot} />
-            <p className="text-xs text-muted-foreground" data-testid="quarterly-loaded-scope">
-              已載入項目 (current returned page): {quarterlyRows.length} rows. Disqualified / Insufficient data includes insufficient_data rows; counts cover loaded items only.
-            </p>
-            {staleNote("quarterly-stale", quarterlyRowsError ?? quarterlyFormulaError)}
+            {(quarterlyRowsError ?? quarterlyFormulaError) && (
+              <p className="text-xs text-status-warning" data-testid="quarterly-stale">{t("mgmt.cockpit.staleNote")}</p>
+            )}
           </div>
         ) : (
           <LiveOnlyNotice
             title={t("mgmt.cockpit.quarterlyCountdown")}
-            body={quarterlyRowsLoading ? `${loadingBody}${quarterlyFormula ? ` Formula ${quarterlyFormula.version} loaded; waiting for ranking rows.` : ""}` : `${unavailableBody}${quarterlyFormula ? ` Formula ${quarterlyFormula.version} loaded; ranking rows unavailable.` : ""}`}
+            body={quarterlyRowsLoading && !quarterlyRowsError ? t("mgmt.cockpit.quarterlyLoading") : t("mgmt.cockpit.quarterlyUnavailable")}
             action={<Link to={canonicalCenterUrl("rankings", "quarterly")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
           />
         )}
-        {!fleetRows ? (
-          <LiveOnlyNotice
-            title={t("mgmt.dataSources.cockpitTitle")}
-            body={fleetLoading ? loadingBody : unavailableBody}
-          />
-        ) : productionFleetRows.length === 0 ? (
-          <LiveOnlyNotice
-            title={t("mgmt.dataSources.cockpitTitle")}
-            body={`已載入項目 (current returned page): ${fleetRows.length} fleet rows; none match the current production filter, so no source health is claimed.${fleetError ? " Latest read failed; this is retained from an earlier read and may be stale." : ""}`}
-          />
-        ) : (
-          <div className="space-y-1">
-            <DataSourceHealthSnapshot rows={productionFleetRows} />
-            <p className="text-xs text-muted-foreground" data-testid="fleet-loaded-scope">
-              已載入項目 (current returned page): {fleetRows.length} fleet rows, {productionFleetRows.length} match the current production filter.
-            </p>
-            {staleNote("fleet-stale", fleetError)}
-          </div>
-        )}
+        <DataSourceHealthSnapshot summary={sourceSummary} loading={sourcesLoading} failed={!sourceSummary && !!sourcesError} stale={!!sourceSummary && !!sourcesError} />
       </div>
-      {model && (
-        <>
-          <p className="text-sm text-muted-foreground" data-testid="cockpit-projection-unavailable">
-            {t("mgmt.cockpit.projectionUnavailable", { defaultValue: "Loops / OODA: the BFF has not supplied these projections. No completion counts are inferred from service health." })}
-          </p>
-        </>
-      )}
     </section>
   );
 };

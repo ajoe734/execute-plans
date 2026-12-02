@@ -24,6 +24,9 @@ import { liveWriteGated } from "./writeGate";
 
 import {
   composeCockpit, defaultCockpitSeed, type CockpitModel,
+  type CockpitTradingSections, type CockpitTodayItem, type CockpitAttentionItem,
+  type CockpitCycleStatus, type CompetitionRow, type TradingCapital,
+  type TradingCapitalValue, type CockpitDataSourceSummary,
 } from "@/lib/v5/management/cockpit";
 import {
   defaultPulseRankings,
@@ -3499,9 +3502,112 @@ export interface ManagementCockpitSnapshot {
   message: string | null;
   health: { status: string; headline: string | null; message: string | null };
   cards: Array<{ id: string; label: string; status: string; summary: string | null }>;
+  /** BFF-COCKPIT-TRADING-OVERVIEW sections; absent on an older backend. */
+  trading?: CockpitTradingSections;
 }
 
-function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
+const CYCLE_STATUSES = new Set(["completed", "running", "failed", "unobserved", "unavailable"]);
+
+function adaptCockpitAttentionItem(raw: unknown): CockpitAttentionItem | null {
+  if (!isObject(raw)) return null;
+  const id = asString(raw.id ?? raw.incident_id);
+  if (!id) return null;
+  return {
+    id,
+    category: asString(raw.category, "incident"),
+    severity: asString(raw.severity, "medium").toLowerCase(),
+    personaName: nullableString(raw.persona_name),
+    component: nullableString(raw.component),
+    openedAt: nullableString(raw.opened_at),
+    stale: raw.stale === true || raw.attention_state === "stale",
+    staleReason: nullableString(raw.stale_reason),
+    href: nullableString(raw.href),
+  };
+}
+
+function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: unknown): CockpitTradingSections {
+  const incomplete = asArray<unknown>(data.incomplete_sections)?.filter((v): v is string => typeof v === "string") ?? [];
+  const sh = isObject(data.system_health) ? data.system_health : null;
+  const todayRaw = isObject(data.today) ? data.today : null;
+  const todaySurface = todayRaw && isObject(todayRaw.meta) && isObject(todayRaw.meta.surfaces) && isObject(todayRaw.meta.surfaces.today)
+    ? todayRaw.meta.surfaces.today : {};
+  const todayItems = todayRaw && Array.isArray(todayRaw.items)
+    ? todayRaw.items.filter(isObject).map((row): CockpitTodayItem => {
+        const cycle = isObject(row.daily_cycle) ? row.daily_cycle : {};
+        const dec = isObject(row.latest_decision) ? row.latest_decision : {};
+        const cycleStatus = asString(cycle.status, "unavailable");
+        return {
+          personaId: asString(row.persona_id),
+          personaName: nullableString(row.persona_name),
+          runtimeStatus: nullableString(row.runtime_status),
+          symbol: nullableString(row.underlying_symbol),
+          cycle: {
+            status: (CYCLE_STATUSES.has(cycleStatus) ? cycleStatus : "unavailable") as CockpitCycleStatus,
+            updatedAt: nullableString(cycle.updated_at),
+            failureReason: nullableString(cycle.failure_reason),
+          },
+          decision: {
+            action: nullableString(dec.action),
+            quantity: asNullableNumber(dec.quantity),
+            status: nullableString(dec.status),
+            reason: nullableString(dec.reason),
+            occurredAt: nullableString(dec.occurred_at),
+            symbol: nullableString(dec.symbol),
+            journeyId: nullableString(dec.journey_id),
+          },
+        };
+      })
+    : null;
+  const attRaw = isObject(data.attention) ? data.attention : null;
+  const attItems = attRaw && Array.isArray(attRaw.items)
+    ? attRaw.items.map(adaptCockpitAttentionItem).filter((i): i is CockpitAttentionItem => i !== null)
+    : null;
+  const attSurface = (m: unknown): unknown =>
+    isObject(m) && isObject(m.surfaces) && isObject(m.surfaces.attention) ? m.surfaces.attention.status : undefined;
+  const attentionUnavailable = [attSurface(attRaw?.meta), attSurface(topMeta)].some(
+    (st) => st === "unavailable" || st === "error" || st === "incomplete",
+  );
+  const pulse = isObject(data.trading_pulse) ? data.trading_pulse : null;
+  // Rows keep the backend order and rank; rows the backend did not rank are skipped, never re-ranked here.
+  const competition = pulse && Array.isArray(pulse.rankings) && !incomplete.includes("trading_pulse")
+    ? pulse.rankings.filter(isObject).flatMap((r): CompetitionRow[] => {
+        const personaId = asString(r.persona_id);
+        const rank = asNullableNumber(r.rank);
+        if (!personaId || rank === null || r.ranking_eligible === false) return [];
+        const links = isObject(r.links) ? r.links : {};
+        return [{
+          personaId,
+          personaName: asString(r.persona_name, personaId),
+          rank,
+          returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
+          pnl: asNullableNumber(r.pnl),
+          fillCount: asNullableNumber(r.fill_count),
+          currency: nullableString(r.currency),
+          asOf: nullableString(r.as_of),
+          href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
+        }];
+      })
+    : null;
+  return {
+    competition,
+    systemHealth: sh ? {
+      status: asString(sh.status, "unavailable"),
+      running: asNullableNumber(sh.trading_runtimes_running),
+      total: asNullableNumber(sh.trading_runtimes_total),
+      paused: asNullableNumber(sh.trading_runtimes_paused),
+      sessionState: nullableString(sh.session_state),
+      activeAttention: asNullableNumber(sh.active_attention_count),
+      staleAttention: asNullableNumber(sh.stale_attention_count),
+    } : null,
+    today: todayItems && !incomplete.includes("today")
+      ? { items: todayItems, status: asString((todaySurface as Record<string, unknown>).status, "ok") } : null,
+    attention: attItems && !attentionUnavailable && !incomplete.includes("attention")
+      ? { active: attItems.filter((i) => !i.stale), stale: attItems.filter((i) => i.stale) } : null,
+    incompleteSections: incomplete,
+  };
+}
+
+export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
   const data = unwrap(raw);
   if (!isObject(data) || data.id !== "management-cockpit" ||
       !isObject(data.runtime_health) || !isObject(data.operator_home) ||
@@ -3525,6 +3631,80 @@ function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
         id: String(card.card_id), label: String(card.label),
         status: asString(card.status, "unknown"), summary: nullableString(card.summary),
       })),
+    trading: adaptCockpitTradingSections(data, meta),
+  };
+}
+
+/** Competition rows exactly as the backend ranks them (no sorting, no re-ranking). */
+export function adaptTradingCompetitionRows(raw: unknown): CompetitionRow[] | null {
+  const ranked = adaptPersonaLeagueRankedRows(raw);
+  if (!ranked) return null;
+  return ranked.map((row): CompetitionRow => {
+    const r = row as unknown as Record<string, unknown>;
+    return {
+      personaId: row.personaId,
+      personaName: row.personaName,
+      rank: row.currentRank,
+      returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
+      pnl: asNullableNumber(r.pnl),
+      fillCount: asNullableNumber(r.fill_count),
+      currency: nullableString(r.currency),
+      asOf: nullableString(r.as_of),
+      href: row.links.manageHref,
+    };
+  });
+}
+
+/** Trading-scope capital from GET /bff/management/portfolio-book (BFF ledger totals). */
+export function adaptTradingCapital(raw: unknown): TradingCapital | null {
+  const data = unwrap(raw);
+  if (!isObject(data)) return null;
+  if (!("totalNav" in data) && !("unavailable_reasons" in data) && !Array.isArray(data.persona_breakdown)) return null;
+  const reasons = isObject(data.unavailable_reasons) ? data.unavailable_reasons : {};
+  const val = (value: unknown, key: string): TradingCapitalValue => {
+    const n = asNullableNumber(value);
+    return { value: n, reason: n === null ? (nullableString(reasons[key]) ?? "unavailable") : null };
+  };
+  const gross = asNullableNumber(data.grossExposure ?? data.gross_exposure);
+  const lines = Array.isArray(data.persona_breakdown) ? data.persona_breakdown.filter(isObject) : [];
+  return {
+    nav: val(data.totalNav ?? data.total_nav, "totalNav"),
+    cash: val(data.totalCash ?? data.total_cash, "totalCash"),
+    holdings: val(gross, "grossExposure"),
+    pnlToday: val(data.pnlToday ?? data.pnl_today, "pnlToday"),
+    totalPnl: val(data.total_pnl ?? data.totalPnl, "total_pnl"),
+    currency: nullableString(data.currency),
+    asOf: nullableString(data.as_of),
+    personas: lines.map((l) => ({
+      personaId: asString(l.persona_id),
+      personaName: nullableString(l.persona_name),
+      nav: asNullableNumber(l.nav ?? l.portfolio_value),
+      cash: asNullableNumber(l.cash),
+      holdings: asNullableNumber(l.gross_exposure),
+      pnl: asNullableNumber(l.pnl),
+      pnlToday: asNullableNumber(l.pnl_today),
+    })),
+  };
+}
+
+const DEGRADED_HEALTH = /degrad|error|fail|stale|down|blocked|unavailable/i;
+
+/** Registry totals, degraded count and the newest registry observed time. */
+export function summarizeCockpitDataSources(items: unknown[]): CockpitDataSourceSummary {
+  let degraded = 0;
+  let observedMs = 0;
+  for (const item of items) {
+    if (!isObject(item)) continue;
+    const observed = isObject(item.observed) ? item.observed : {};
+    const health = asString(observed.health_state ?? item.status ?? item.health_state);
+    if (DEGRADED_HEALTH.test(health) || item.tone === "bad" || item.tone === "warn") degraded += 1;
+    const at = Date.parse(asString(observed.observed_at ?? item.observed_at));
+    if (Number.isFinite(at) && at > observedMs) observedMs = at;
+  }
+  return {
+    total: items.length,
+    degraded,
+    observedAt: observedMs > 0 ? new Date(observedMs).toISOString() : null,
   };
 }
 
@@ -8176,6 +8356,11 @@ export const mgmt = {
   // ---------- PM-12 ----------
 
   portfolioBook: {
+    tradingCapitalLiveOnly: (opts?: { signal?: AbortSignal }): Promise<TradingCapital | undefined> =>
+      liveOnlyRead<TradingCapital>(
+        { method: "GET", path: paths.mgmtPortfolioBook(), signal: opts?.signal },
+        adaptTradingCapital,
+      ),
     summaryLiveOnly: (opts?: { signal?: AbortSignal }): Promise<CockpitCapitalSummary | undefined> =>
       liveOnlyRead<CockpitCapitalSummary>(
         { method: "GET", path: paths.mgmtPortfolioBook(), signal: opts?.signal },
@@ -8273,6 +8458,16 @@ export const mgmt = {
       ),
     list: (seedFn: () => PersonaLeagueRow[]): Promise<PersonaLeagueRow[]> =>
       mgmtRead("mgmt.personaLeague.list", { method: "GET", path: paths.mgmtPersonaLeague() }, seedFn, adaptArrayPassthrough<PersonaLeagueRow>),
+    competitionLiveOnly: (opts?: { signal?: AbortSignal }): Promise<CompetitionRow[]> =>
+      liveOnlyList<CompetitionRow>(
+        {
+          method: "GET",
+          path: paths.mgmtPersonaLeagueRankings(),
+          query: { criteria: "overall", limit: 10 },
+          signal: opts?.signal,
+        },
+        adaptTradingCompetitionRows,
+      ),
     rankingsLiveOnly: (opts?: { signal?: AbortSignal; criteria?: string; limit?: number }): Promise<PersonaLeagueRow[]> =>
       liveOnlyList<PersonaLeagueRow>(
         {
