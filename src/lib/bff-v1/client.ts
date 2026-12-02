@@ -153,14 +153,12 @@ export async function bffFetch<T = unknown>(req: BffRequest): Promise<T> {
     if (envelope) {
       throw new BffError(res.status, envelope);
     }
-    const unknown = makeBffError({
+    throw makeBffError({
       code: "UNKNOWN_ERROR",
       message: `HTTP ${res.status}`,
       correlationId: headers["X-Request-Id"],
       cause: ownerReasonFrom(json),
     });
-    // Keep the real HTTP status so callers can tell a plain 404 from a 500.
-    throw new BffError(res.status, unknown.envelope);
   }
   return json as T;
 }

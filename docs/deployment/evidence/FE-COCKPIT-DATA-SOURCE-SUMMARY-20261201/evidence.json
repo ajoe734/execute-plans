@@ -24,7 +24,7 @@
   ],
   "review_rework": {
     "fixes": [
-      "client.ts: plain HTTP 4xx without a BFF envelope keeps its real status (404 no longer becomes 500), so the one-time full fallback fires on older-BFF {detail:Not Found}",
+      "managementDataSources.ts: plain envelope-less HTTP 404 (bffFetch maps to UNKNOWN_ERROR/500, message 'HTTP 404') is recognised as not-found so the single full fallback fires; client.ts untouched (outside task contract)",
       "managementDataSources.ts: unavailable reason read via resolveDataSourceSurfaceState (meta.surfaces.data_sources.reason, meta.degradation.reason, data/summary) for both summary and full fallback",
       "managementDataSources.ts: full fallback per-source reason also reads observed/instance reasons arrays"
     ],

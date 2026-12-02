@@ -955,7 +955,9 @@ export async function readCockpitDataSources(opts?: { signal?: AbortSignal }): P
       adaptCockpitSummaryRead,
     );
   } catch (err) {
-    if (!(err instanceof BffError) || err.status !== 404) throw err;
+    // bffFetch maps a plain (envelope-less) HTTP 404 such as {detail:"Not Found"} to UNKNOWN_ERROR/500 with message "HTTP 404".
+    const isNotFound = err instanceof BffError && (err.status === 404 || /^HTTP 404$/.test(err.message));
+    if (!isNotFound) throw err;
   }
   return strictLiveRead<CockpitDataSourceCard>(
     "managementDataSources.cockpitFullFallback",
