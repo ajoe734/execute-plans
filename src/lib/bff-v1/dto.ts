@@ -1398,13 +1398,15 @@ export interface SearchResult {
 }
 
 export interface Tool extends BaseObject {
-  category: "data" | "execution" | "research" | "communication" | "analysis";
-  version: string;
-  inputs: number;
+  category: string;
+  version?: string;
+  inputs?: number;
   description: string;
   usedBy: number;
   /** Code catalog (BFF-RISK-RUNTIME-CAPABILITY-20261201): e.g. read_only. */
   side_effect?: string;
+  /** Code catalog status: e.g. "active". */
+  status?: string;
 }
 
 export interface McpServer extends BaseObject {
