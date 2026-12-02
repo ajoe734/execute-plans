@@ -132,11 +132,13 @@ function BffSubjectInline({
   id,
   displayName,
   nameMissing,
+  showSecondaryId = true,
   testIdPrefix,
 }: {
   id?: string | null;
   displayName?: string | null;
   nameMissing?: boolean | null;
+  showSecondaryId?: boolean;
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
@@ -152,7 +154,7 @@ function BffSubjectInline({
       >
         {resolved.primaryText}
       </span>
-      {resolved.secondaryId ? (
+      {showSecondaryId && resolved.secondaryId ? (
         <code
           className="font-mono text-[11px] text-muted-foreground"
           data-testid={testIdPrefix ? `${testIdPrefix}-id` : undefined}
@@ -290,8 +292,10 @@ function MeetingRowCard({
         t,
       )
     : null;
+  // Operator decision 2026-12-02 (FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202):
+  // Meeting Center cards show only localized REVIEW wording without the raw REVIEW code chip.
   const outcomeDisplay = reviewOutcome
-    ? { text: reviewOutcome.text, code: reviewOutcome.code }
+    ? { text: reviewOutcome.text, code: null }
     : formatMeetingOutcomeDisplay(meeting.outcome, t);
   const failed = isFailedMeeting(meeting);
   const isRefusedWithoutRounds =
@@ -401,6 +405,7 @@ function MeetingRowCard({
             id={meeting.chair_persona_id}
             displayName={chairDisplayName}
             nameMissing={meeting.chair_persona_name_missing}
+            showSecondaryId={false}
             testIdPrefix={`meeting-chair-${meeting.meeting_id}`}
           />
         </span>
@@ -444,6 +449,7 @@ function MeetingRowCard({
                     t,
                   )}
                   nameMissing={p.persona_name_missing}
+                  showSecondaryId={false}
                   testIdPrefix={`meeting-row-${meeting.meeting_id}-participant-${p.persona_id}`}
                 />
                 <span data-testid={`meeting-row-${meeting.meeting_id}-participant-${p.persona_id}-role`}>
@@ -515,8 +521,14 @@ function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
           {t("meetingsCenter.detail.sponsor")}:{" "}
           <BffSubjectInline
             id={proposal.sponsor_persona_id}
-            displayName={proposal.sponsor_persona_display_name ?? proposal.persona_display_name}
+            displayName={formatMeetingSystemPersonaName(
+              proposal.sponsor_persona_id,
+              proposal.sponsor_persona_display_name ?? proposal.persona_display_name,
+              proposal.sponsor_persona_name_missing ?? proposal.persona_name_missing,
+              t,
+            )}
             nameMissing={proposal.sponsor_persona_name_missing ?? proposal.persona_name_missing}
+            showSecondaryId={false}
             testIdPrefix={`proposal-sponsor-${proposal.proposal_id}`}
           />
         </span>
@@ -1146,8 +1158,14 @@ export const MeetingsCenterPage = () => {
                       >
                         <BffSubjectInline
                           id={s.persona_id}
-                          displayName={s.persona_display_name}
+                          displayName={formatMeetingSystemPersonaName(
+                            s.persona_id,
+                            s.persona_display_name,
+                            s.persona_name_missing,
+                            t,
+                          )}
                           nameMissing={s.persona_name_missing}
+                          showSecondaryId={false}
                           testIdPrefix={`catalogue-schedule-persona-${s.persona_id}-${s.meeting_type}`}
                         />{" "}
                         · {s.meeting_type} · {t("meetingsCenter.rules.lastRunLabel")}: {s.last_run_at ?? "—"} · {t("meetingsCenter.rules.nextDueLabel")}:{" "}
@@ -1178,8 +1196,14 @@ export const MeetingsCenterPage = () => {
                           {r.persona_id || r.persona_display_name ? (
                             <BffSubjectInline
                               id={r.persona_id}
-                              displayName={r.persona_display_name}
+                              displayName={formatMeetingSystemPersonaName(
+                                r.persona_id,
+                                r.persona_display_name,
+                                r.persona_name_missing,
+                                t,
+                              )}
                               nameMissing={r.persona_name_missing}
+                              showSecondaryId={false}
                               testIdPrefix={`catalogue-refusal-persona-${r.meeting_type}-${idx}`}
                             />
                           ) : (
