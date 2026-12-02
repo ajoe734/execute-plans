@@ -90,12 +90,12 @@ const sourcesRaw = { items: [...Array.from({ length: 17 }, () => sourceItem("hea
 
 const quarterlyRows = TRADERS.map((t, i) => ({ personaId: t.id, quarter: "2026-Q4", eligibility: i < 2 ? "eligible" : "disqualified", evidenceRefs: [] }));
 
-function renderCockpit(lang: string) {
+function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
   void i18n.changeLanguage(lang);
   mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
     const key = (opts?.cacheKey ?? "").replace("oversight.", "");
     const data: Record<string, unknown> = {
-      cockpit: adaptCockpitSnapshot(cockpitRaw),
+      cockpit: adaptCockpitSnapshot(raw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
       "quarterlyRanking.list": quarterlyRows,
       "quarterlyRanking.formula": { version: "pm12-return-on-capital-v2" },
@@ -173,6 +173,16 @@ describe("cockpit from hosted-shape payloads", () => {
     expect(card).not.toHaveTextContent("observed=degraded");
     expect(card).not.toHaveTextContent("drift:runtime_state");
     expect(document.body.textContent).not.toContain("Alerts duplicate card");
+  });
+
+  it("attention shows unavailable text, not all-clear, when the BFF incident read failed (empty items, unavailable surface)", () => {
+    const raw = JSON.parse(JSON.stringify(cockpitRaw));
+    raw.data.attention = { items: [], meta: { surfaces: { attention: { status: "unavailable", source: "bff_composed" } } } };
+    raw.data.incomplete_sections = [];
+    renderCockpit("zh-TW", raw);
+    const card = screen.getByTestId("cockpit-attention");
+    expect(card).not.toHaveTextContent("目前沒有需要你處理的事");
+    expect(card).toHaveTextContent("待處理事項區段尚未完成讀取");
   });
 
   it("health is one line; LLM auth panel, Loops/OODA line and page-one footnotes are gone", () => {

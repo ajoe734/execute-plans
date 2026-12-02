@@ -3525,7 +3525,7 @@ function adaptCockpitAttentionItem(raw: unknown): CockpitAttentionItem | null {
   };
 }
 
-function adaptCockpitTradingSections(data: Record<string, unknown>): CockpitTradingSections {
+function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: unknown): CockpitTradingSections {
   const incomplete = asArray<unknown>(data.incomplete_sections)?.filter((v): v is string => typeof v === "string") ?? [];
   const sh = isObject(data.system_health) ? data.system_health : null;
   const todayRaw = isObject(data.today) ? data.today : null;
@@ -3562,6 +3562,11 @@ function adaptCockpitTradingSections(data: Record<string, unknown>): CockpitTrad
   const attItems = attRaw && Array.isArray(attRaw.items)
     ? attRaw.items.map(adaptCockpitAttentionItem).filter((i): i is CockpitAttentionItem => i !== null)
     : null;
+  const attSurface = (m: unknown): unknown =>
+    isObject(m) && isObject(m.surfaces) && isObject(m.surfaces.attention) ? m.surfaces.attention.status : undefined;
+  const attentionUnavailable = [attSurface(attRaw?.meta), attSurface(topMeta)].some(
+    (st) => st === "unavailable" || st === "error" || st === "incomplete",
+  );
   const pulse = isObject(data.trading_pulse) ? data.trading_pulse : null;
   // Rows keep the backend order and rank; rows the backend did not rank are skipped, never re-ranked here.
   const competition = pulse && Array.isArray(pulse.rankings) && !incomplete.includes("trading_pulse")
@@ -3596,7 +3601,7 @@ function adaptCockpitTradingSections(data: Record<string, unknown>): CockpitTrad
     } : null,
     today: todayItems && !incomplete.includes("today")
       ? { items: todayItems, status: asString((todaySurface as Record<string, unknown>).status, "ok") } : null,
-    attention: attItems && !incomplete.includes("attention")
+    attention: attItems && !attentionUnavailable && !incomplete.includes("attention")
       ? { active: attItems.filter((i) => !i.stale), stale: attItems.filter((i) => i.stale) } : null,
     incompleteSections: incomplete,
   };
@@ -3626,7 +3631,7 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
         id: String(card.card_id), label: String(card.label),
         status: asString(card.status, "unknown"), summary: nullableString(card.summary),
       })),
-    trading: adaptCockpitTradingSections(data),
+    trading: adaptCockpitTradingSections(data, meta),
   };
 }
 
