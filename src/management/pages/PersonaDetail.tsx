@@ -8,11 +8,13 @@ import { bffV1, idempotencyKey } from "@/lib/bff-v1";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import {
+  extractPaperTradingHumanGateError,
   getPersonaManagement,
   patchPersonaRisk,
   resolvePersonaPaperTradingControl,
   runPersonaAction,
   setPaperRuntimePaused,
+  waitForPaperRuntimeReadback,
   type PaperRiskTier,
   type PersonaManagementEnvelope,
 } from "@/lib/bff-v1/personas";
@@ -21,7 +23,7 @@ import { useT } from "@/platform/hooks";
 import { usePermissions } from "@/lib/usePermissions";
 import { useMe } from "@/lib/v4/session/me";
 import type { Persona, Strategy, AuditEvent } from "@/lib/bff-v1";
-import { ArrowLeft, Pause, Play, Edit, Archive, Inbox, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, Pause, Play, Edit, Archive, Inbox, MoreHorizontal, Loader2 } from "lucide-react";
 import { ObjectDetailLayout, Section, Field } from "./ObjectDetailLayout";
 import { DataTable } from "@/platform/components/DataTable";
 import { StatusBadge } from "@/platform/components/StatusBadge";
@@ -99,6 +101,9 @@ export const PersonaDetail = () => {
   // previous persona cannot close a newer confirmation.
   const [tradingConfirm, setTradingConfirm] = useState<{ mode: "pause" | "resume"; session: number } | null>(null);
   const tradingConfirmSessionRef = useRef(0);
+  const [tradingPending, setTradingPending] = useState<"pausing" | "resuming" | null>(null);
+  const tradingPendingRef = useRef<"pausing" | "resuming" | null>(null);
+  const tradingWaitAbortRef = useRef<AbortController | null>(null);
   const [tradingError, setTradingError] = useState<string | null>(null);
   const [riskEditorOpen, setRiskEditorOpen] = useState(false);
   const [selectedRiskTier, setSelectedRiskTier] = useState<PaperRiskTier>("low");
@@ -125,11 +130,18 @@ export const PersonaDetail = () => {
     riskIdemKeyRef.current = idempotencyKey();
     riskIdemTierRef.current = null;
     tradingOperationRef.current = { personaId: id, generation: tradingOperationRef.current.generation + 1 };
+    tradingWaitAbortRef.current?.abort();
+    tradingWaitAbortRef.current = null;
+    tradingPendingRef.current = null;
+    setTradingPending(null);
     setTradingConfirm(null);
     setTradingError(null);
     return () => {
       riskOperationRef.current = { personaId: undefined, generation: riskOperationRef.current.generation + 1 };
       tradingOperationRef.current = { personaId: undefined, generation: tradingOperationRef.current.generation + 1 };
+      tradingWaitAbortRef.current?.abort();
+      tradingWaitAbortRef.current = null;
+      tradingPendingRef.current = null;
     };
   }, [id]);
 
@@ -410,10 +422,18 @@ export const PersonaDetail = () => {
         }).trim()
       : null;
 
-  // Send the command, then re-read the persona. Only the re-read decides the
+  // Send the command, then re-read the persona with bounded waits until
+  // paperRuntime reaches the requested state. Only the re-read decides the
   // button state; the command response alone never flips it.
   const handleTradingCommand = async (pause: boolean, memo: string, token?: string) => {
-    if (tradingControl.kind === "unavailable" || tradingControl.kind === "market_paused" || p.id !== id) return;
+    if (
+      tradingPendingRef.current !== null ||
+      tradingControl.kind === "unavailable" ||
+      tradingControl.kind === "market_paused" ||
+      p.id !== id
+    ) {
+      return;
+    }
     const personaId = p.id;
     // A route change or unmount bumps the generation; a stale command or
     // re-read must not touch the page that replaced it.
@@ -421,38 +441,83 @@ export const PersonaDetail = () => {
     const isCurrentOperation = () =>
       tradingOperationRef.current.personaId === personaId && tradingOperationRef.current.generation === generation;
     const actionLabel = pause ? t("persona.ops.pauseTrading") : t("persona.ops.resumeTrading");
+    const pendingMode: "pausing" | "resuming" = pause ? "pausing" : "resuming";
+    tradingWaitAbortRef.current?.abort();
+    tradingWaitAbortRef.current = null;
+    tradingPendingRef.current = pendingMode;
+    setTradingPending(pendingMode);
     setTradingError(null);
+    let receipt: Record<string, unknown>;
     try {
-      await setPaperRuntimePaused(tradingControl.runtimeId, pause, { memo, confirmToken: token });
+      receipt = await setPaperRuntimePaused(tradingControl.runtimeId, pause, { memo, confirmToken: token });
     } catch (err) {
       if (!isCurrentOperation()) return;
+      tradingPendingRef.current = null;
+      setTradingPending(null);
+      const humanGate = extractPaperTradingHumanGateError(err);
+      if (humanGate) {
+        if (humanGate.reason) {
+          setTradingError(
+            t(pause ? "persona.ops.pauseApprovalRequired" : "persona.ops.resumeApprovalRequired", {
+              reason: humanGate.reason,
+            }),
+          );
+        } else {
+          setTradingError(
+            t(pause ? "persona.ops.pauseApprovalRequiredNoReason" : "persona.ops.resumeApprovalRequiredNoReason"),
+          );
+        }
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       setTradingError(t("persona.ops.commandFailed", { action: actionLabel, message }));
       return;
     }
     if (!isCurrentOperation()) return;
-    let fresh: Persona | undefined;
-    try {
-      fresh = await resolvePersonaForDetail(personaId);
-    } catch (err) {
-      if (!isCurrentOperation()) return;
-      const message = err instanceof Error ? err.message : String(err);
-      setTradingError(t("persona.ops.refetchFailed", { message }));
-      return;
-    }
-    if (!isCurrentOperation()) return;
-    if (!fresh) {
-      setTradingError(t("persona.ops.refetchFailed", { message: t("errors.RESOURCE_NOT_FOUND", { defaultValue: "Persona not found on readback" }) }));
-      return;
-    }
-    setP(fresh);
-    const after = resolvePersonaPaperTradingControl(fresh);
-    const applied = pause ? after.kind === "operator_paused" || after.kind === "market_paused" : after.kind === "active";
-    if (applied) {
-      toast.success(pause ? t("persona.ops.paused") : t("persona.ops.resumed"));
-    } else {
-      setTradingError(t("persona.ops.notApplied", { state: after.kind === "unavailable" ? t(`persona.ops.pauseUnavailable.${after.reason}`) : after.kind }));
-    }
+
+    const abortController = new AbortController();
+    tradingWaitAbortRef.current = abortController;
+    void (async () => {
+      const result = await waitForPaperRuntimeReadback({
+        paused: pause,
+        receipt,
+        readPersona: () => resolvePersonaForDetail(personaId),
+        isCurrent: isCurrentOperation,
+        signal: abortController.signal,
+      });
+      if (!isCurrentOperation() || result.status === "cancelled") return;
+      if (tradingWaitAbortRef.current === abortController) {
+        tradingWaitAbortRef.current = null;
+      }
+      tradingPendingRef.current = null;
+      setTradingPending(null);
+      if (result.status === "error") {
+        const message = result.error instanceof Error ? result.error.message : String(result.error);
+        setTradingError(t("persona.ops.refetchFailed", { message }));
+        return;
+      }
+      if (result.status === "not_found") {
+        setTradingError(
+          t("persona.ops.refetchFailed", {
+            message: t("errors.RESOURCE_NOT_FOUND", { defaultValue: "Persona not found on readback" }),
+          }),
+        );
+        return;
+      }
+      setP(result.persona);
+      if (result.status === "applied") {
+        toast.success(pause ? t("persona.ops.paused") : t("persona.ops.resumed"));
+      } else {
+        setTradingError(
+          t("persona.ops.notApplied", {
+            state:
+              result.control.kind === "unavailable"
+                ? t(`persona.ops.pauseUnavailable.${result.control.reason}`)
+                : result.control.kind,
+          }),
+        );
+      }
+    })();
   };
 
   return (
@@ -503,16 +568,27 @@ export const PersonaDetail = () => {
               size="sm"
               variant="outline"
               data-testid="persona-trading-toggle"
-              disabled={tradingDisabledReason !== null || tradingControl.kind === "unavailable"}
-              title={tradingDisabledReason ?? undefined}
-              onClick={() =>
+              disabled={tradingPending !== null || tradingDisabledReason !== null || tradingControl.kind === "unavailable"}
+              title={
+                tradingPending === "pausing"
+                  ? t("persona.ops.pausingTrading")
+                  : tradingPending === "resuming"
+                    ? t("persona.ops.resumingTrading")
+                    : (tradingDisabledReason ?? undefined)
+              }
+              onClick={() => {
+                if (tradingPendingRef.current !== null) return;
                 setTradingConfirm({
                   mode: tradingControl.kind === "active" ? "pause" : "resume",
                   session: ++tradingConfirmSessionRef.current,
-                })
-              }
+                });
+              }}
             >
-              {tradingControl.kind === "operator_paused" ? (
+              {tradingPending === "pausing" ? (
+                <><Loader2 className="h-4 w-4 mr-1 animate-spin" />{t("persona.ops.pausingTrading")}</>
+              ) : tradingPending === "resuming" ? (
+                <><Loader2 className="h-4 w-4 mr-1 animate-spin" />{t("persona.ops.resumingTrading")}</>
+              ) : tradingControl.kind === "operator_paused" ? (
                 <><Play className="h-4 w-4 mr-1" />{t("persona.ops.resumeTrading")}</>
               ) : tradingControl.kind === "market_paused" ? (
                 <><Pause className="h-4 w-4 mr-1" />{t("persona.ops.pausedMarketData")}</>
