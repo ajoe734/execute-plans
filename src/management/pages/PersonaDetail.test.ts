@@ -17,8 +17,11 @@ import {
   getPersona,
   getPersonaManagement,
   normalizePersonaRiskPolicyChange,
+  PAPER_RUNTIME_READBACK_MAX_ATTEMPTS,
+  PAPER_RUNTIME_READBACK_TIMEOUT_MS,
   patchPersonaRisk,
   runPersonaAction,
+  waitForPaperRuntimeReadback,
 } from "@/lib/bff-v1/personas";
 import * as writes from "@/lib/bff-v1/writes";
 import { usePlatform } from "@/platform/store";
@@ -274,6 +277,7 @@ describe("PersonaDetail", () => {
     });
 
     afterEach(() => {
+      vi.useRealTimers();
       liveStatus._reset();
       vi.restoreAllMocks();
     });
@@ -410,6 +414,7 @@ describe("PersonaDetail", () => {
     });
 
     afterEach(() => {
+      vi.useRealTimers();
       liveStatus._reset();
       vi.restoreAllMocks();
     });
@@ -530,11 +535,15 @@ describe("PersonaDetail", () => {
       expect(command.headers.get("X-Confirm-Token")).toBe(token);
       expect(command.headers.get("Idempotency-Key")).toBeTruthy();
 
-      // The accepted command response alone must not flip the button.
+      // The accepted command response alone must not flip the button; while waiting it is disabled with a pending label.
       await waitFor(() => expect(getPersona).toHaveBeenCalledTimes(2));
-      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+      const pendingToggle = screen.getByTestId("persona-trading-toggle");
+      expect(pendingToggle).toBeDisabled();
+      expect(pendingToggle).toHaveTextContent(i18n.t("persona.ops.pausingTrading"));
+      expect(pendingToggle).not.toHaveTextContent(i18n.t("persona.ops.resumeTrading"));
       await act(async () => { releaseReread(operatorPaused()); });
       await waitFor(() => expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.resumeTrading")));
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
       expect(screen.getByTestId("persona-trading-note")).toHaveTextContent("紙上交易已暫停");
       expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
     });
@@ -597,9 +606,15 @@ describe("PersonaDetail", () => {
       fireEvent.change(dialog.querySelector("input")!, { target: { value: `PausePaperRuntime ${runtimeId}` } });
       const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
       await waitFor(() => expect(confirm).toBeEnabled());
+      vi.useFakeTimers();
       fireEvent.click(confirm);
-      expect(await screen.findByTestId("persona-trading-error")).toHaveTextContent("仍然是「active」");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PAPER_RUNTIME_READBACK_TIMEOUT_MS);
+      });
+      expect(screen.getByTestId("persona-trading-error")).toHaveTextContent("仍然是「active」");
       expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+      expect(getPersona).toHaveBeenCalledTimes(1 + PAPER_RUNTIME_READBACK_MAX_ATTEMPTS);
     });
 
     describe("stale pause after navigation or unmount", () => {
@@ -766,6 +781,431 @@ describe("PersonaDetail", () => {
         expect(getPersona).toHaveBeenCalledTimes(reads);
         expect(success).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("bounded paper trading readback and HUMAN_GATE_PENDING copy (FE-PERSONA-TRADING-TOGGLE-READBACK-20261202)", () => {
+    const personaId = "persona-d64835a203ce276b8fbb";
+    const runtimeId = "rt-49c1c3d1";
+    const bindingId = "rb-23c9d71a91c5420dae77ca14eea9f988";
+    const token = "ct_release_probe_toggle_test";
+    const memo = "Hosted release-probe operator pause/resume verification.";
+
+    const hostedReleaseProbePersona = (paperRuntime: unknown): Persona => ({
+      id: personaId,
+      name: "Pantheon Dev Paper Release 43688794313 Attempt 1",
+      owner: "pantheon-dev-admin-test",
+      updatedAt: "2026-12-02T03:06:23.284798Z",
+      state: "active",
+      lifecycleStatus: "paper_owner",
+      risk: "low",
+      archetype: "generalist",
+      routedStrategies: 1,
+      successRate: null,
+      capitalMode: "paper",
+      deploymentStage: "paper",
+      runtimeId,
+      runtimeBindingId: bindingId,
+      paperRuntime,
+      paperRuntimeUnavailableReason: null,
+    } as unknown as Persona);
+
+    const hostedActivePersona = () =>
+      hostedReleaseProbePersona({
+        runtimeId,
+        runtimeBindingId: bindingId,
+        status: "active",
+        pauseReason: null,
+        pausedAt: null,
+        pausedBy: null,
+        pauseExpiresAt: null,
+        pausePolicy: null,
+      });
+
+    const hostedOperatorPausedPersona = () =>
+      hostedReleaseProbePersona({
+        runtimeId,
+        runtimeBindingId: bindingId,
+        status: "paused",
+        pauseReason: "operator_requested_pause",
+        pausedAt: "2026-12-02T03:06:23.284798Z",
+        pausedBy: "pantheon-dev-admin-test",
+        pauseExpiresAt: null,
+        pausePolicy: "until_resume",
+      });
+
+    const hostedAcceptedReceipt = () =>
+      new Response(
+        JSON.stringify({
+          status: "accepted",
+          data: {
+            status: "accepted",
+            routing_path: "direct",
+            accepted_at: "2026-12-02T03:06:22Z",
+            expected_completion_at: "2026-12-02T03:06:24Z",
+            tracking_url: "/api/v1/operator/commands/cmd-9a9eeb54d4e34a7abaf4a5fed6c01b0c",
+          },
+          meta: { durable: true },
+        }),
+        { status: 202, headers: { "Content-Type": "application/json" } },
+      );
+
+    const hostedHumanGate409 = () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "HUMAN_GATE_PENDING",
+            message: "Approval evidence is required before this action can be accepted",
+            details: {
+              reason: "APPROVAL_EVIDENCE_MISSING",
+              precondition_failed: "approval",
+              kind: "approval",
+              actionId: "ResumePaperRuntime",
+              entityType: "Runtime",
+              entityId: runtimeId,
+            },
+          },
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      );
+
+    let requests: Array<{ path: string; body: Record<string, unknown>; headers: Headers }>;
+    let commandResponse: () => Response | Promise<Response>;
+
+    beforeEach(() => {
+      liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://persona-bff.test" });
+      usePlatform.getState().setEnv("paper");
+      requests = [];
+      commandResponse = hostedAcceptedReceipt;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const path = new URL(String(input), "https://persona-bff.test").pathname;
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        const headers = new Headers(init?.headers);
+        requests.push({ path, body, headers });
+        if (path === "/bff/confirm-tokens") {
+          return new Response(
+            JSON.stringify({
+              data: {
+                tokenId: token,
+                requiredPhrase: `${String(body.actionId)} ${runtimeId}`,
+                expiresAt: new Date(Date.now() + 300_000).toISOString(),
+              },
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        if (path === "/bff/v1/commands") return commandResponse();
+        throw new Error(`Unexpected test transport: ${path}`);
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      liveStatus._reset();
+      vi.restoreAllMocks();
+    });
+
+    const renderReleaseProbe = (withNav = false) => {
+      function ProbeNav() {
+        const navigate = useNavigate();
+        return createElement(
+          "button",
+          { onClick: () => navigate("/management/personas/persona-other") },
+          "Go to Other",
+        );
+      }
+      return render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: [`/management/personas/${personaId}`] },
+          withNav ? createElement(ProbeNav) : null,
+          createElement(
+            Routes,
+            null,
+            createElement(Route, { path: "/management/personas/:id", element: createElement(PersonaDetail) }),
+          ),
+        ),
+      );
+    };
+
+    const prepareConfirmDialog = async (action: "PausePaperRuntime" | "ResumePaperRuntime") => {
+      const buttonLabel =
+        action === "PausePaperRuntime"
+          ? i18n.t("persona.ops.pauseTrading")
+          : i18n.t("persona.ops.resumeTrading");
+      fireEvent.click(await screen.findByRole("button", { name: buttonLabel }));
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(requests.some((r) => r.path === "/bff/confirm-tokens")).toBe(true));
+      fireEvent.change(dialog.querySelector("textarea")!, { target: { value: memo } });
+      fireEvent.change(dialog.querySelector("input")!, { target: { value: `${action} ${runtimeId}` } });
+      const confirm = within(dialog).getByRole("button", { name: i18n.t("actions.confirm") });
+      await waitFor(() => expect(confirm).toBeEnabled());
+      return confirm;
+    };
+
+    it("waits until expected_completion_at, retries after a still-active first re-read, and flips on the second operator-paused re-read", async () => {
+      const success = vi.spyOn(toast, "success");
+      vi.mocked(getPersona)
+        .mockResolvedValueOnce(hostedActivePersona())
+        .mockResolvedValueOnce(hostedActivePersona())
+        .mockResolvedValueOnce(hostedOperatorPausedPersona());
+
+      renderReleaseProbe();
+      const confirm = await prepareConfirmDialog("PausePaperRuntime");
+
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-02T03:06:22.000Z"));
+      fireEvent.click(confirm);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      // Immediately after 202 accepted: dialog closes, button shows pending label and is disabled,
+      // and no re-read has fired before expected_completion_at (03:06:24Z).
+      expect(requests.filter((r) => r.path === "/bff/v1/commands")).toHaveLength(1);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(getPersona).toHaveBeenCalledTimes(1);
+      const toggle = screen.getByTestId("persona-trading-toggle");
+      expect(toggle).toBeDisabled();
+      expect(toggle).toHaveTextContent(i18n.t("persona.ops.pausingTrading"));
+      expect(toggle).not.toHaveTextContent(i18n.t("persona.ops.resumeTrading"));
+      expect(success).not.toHaveBeenCalled();
+
+      // 1ms before expected_completion_at: still no re-read.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1999);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pausingTrading"));
+
+      // At expected_completion_at (03:06:24Z): first re-read fires and still sees active.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pausingTrading"));
+      expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+      expect(success).not.toHaveBeenCalled();
+
+      // Second re-read fires after retry interval and sees operator_requested_pause.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.resumeTrading"));
+      expect(screen.getByTestId("persona-trading-note")).toHaveTextContent("pantheon-dev-admin-test");
+      expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+      expect(success).toHaveBeenCalledTimes(1);
+      expect(success).toHaveBeenCalledWith(i18n.t("persona.ops.paused"));
+
+      // No further polling after reaching the requested state.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(3);
+    });
+
+    it("shows the pending resuming label while waiting for ResumePaperRuntime to land and flips on the second re-read", async () => {
+      const success = vi.spyOn(toast, "success");
+      vi.mocked(getPersona)
+        .mockResolvedValueOnce(hostedOperatorPausedPersona())
+        .mockResolvedValueOnce(hostedOperatorPausedPersona())
+        .mockResolvedValueOnce(hostedActivePersona());
+
+      renderReleaseProbe();
+      const confirm = await prepareConfirmDialog("ResumePaperRuntime");
+
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-02T03:06:22.000Z"));
+      fireEvent.click(confirm);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(getPersona).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.resumingTrading"));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.resumingTrading"));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+      expect(success).toHaveBeenCalledTimes(1);
+      expect(success).toHaveBeenCalledWith(i18n.t("persona.ops.resumed"));
+    });
+
+    it("stops at 6 re-reads within 15s and renders the not-applied sentence when paperRuntime never changes", async () => {
+      const success = vi.spyOn(toast, "success");
+      vi.mocked(getPersona).mockResolvedValue(hostedActivePersona());
+
+      renderReleaseProbe();
+      const confirm = await prepareConfirmDialog("PausePaperRuntime");
+
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-02T03:06:22.000Z"));
+      fireEvent.click(confirm);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      // After 5 re-reads (t = +10s), still waiting with no error or toast.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(6); // 1 initial + 5 re-reads
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pausingTrading"));
+      expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+
+      // 6th re-read at t = +12s hits the max-attempt bound.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(7); // 1 initial + 6 re-reads
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+      expect(screen.getByTestId("persona-trading-error")).toHaveTextContent("仍然是「active」");
+      expect(success).not.toHaveBeenCalled();
+
+      // No extra reads after hitting the bound.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(getPersona).toHaveBeenCalledTimes(7);
+    });
+
+    it("respects the 15-second time bound even when fewer than 6 re-reads fit", async () => {
+      let virtualNow = Date.parse("2026-12-02T03:06:22.000Z");
+      const readTimes: number[] = [];
+      const result = await waitForPaperRuntimeReadback({
+        paused: true,
+        receipt: {
+          commandResponse: {
+            data: {
+              accepted_at: "2026-12-02T03:06:22Z",
+              expected_completion_at: "2026-12-02T03:06:33Z", // +11s
+            },
+          },
+        },
+        readPersona: async () => {
+          readTimes.push(virtualNow);
+          return hostedActivePersona();
+        },
+        now: () => virtualNow,
+        sleep: async (ms) => {
+          virtualNow += ms;
+          return true;
+        },
+      });
+
+      expect(result.status).toBe("not_applied");
+      expect(result.attempts).toBeLessThan(PAPER_RUNTIME_READBACK_MAX_ATTEMPTS);
+      expect(result.attempts).toBe(3); // t = +11s, +13s, +15s
+      expect(readTimes[0]).toBeGreaterThanOrEqual(Date.parse("2026-12-02T03:06:33.000Z"));
+      expect(virtualNow - Date.parse("2026-12-02T03:06:22.000Z")).toBeLessThanOrEqual(PAPER_RUNTIME_READBACK_TIMEOUT_MS);
+    });
+
+    it.each([
+      ["zh-TW", "這次恢復交易需要先取得核准，目前無法直接送出（原因：APPROVAL_EVIDENCE_MISSING）。"],
+      ["en-US", "This resume requires approval before it can proceed (reason: APPROVAL_EVIDENCE_MISSING)."],
+    ] as const)("renders a plain approval sentence with the server reason on 409 HUMAN_GATE_PENDING in %s without the raw English message", async (locale, expectedSentence) => {
+      const previousLanguage = i18n.language;
+      await i18n.changeLanguage(locale);
+      vi.mocked(getPersona).mockResolvedValue(hostedOperatorPausedPersona());
+      commandResponse = hostedHumanGate409;
+
+      const view = renderReleaseProbe();
+      try {
+        const confirm = await prepareConfirmDialog("ResumePaperRuntime");
+        fireEvent.click(confirm);
+
+        const error = await screen.findByTestId("persona-trading-error");
+        expect(error).toHaveTextContent(expectedSentence);
+        expect(error).not.toHaveTextContent("Approval evidence is required before this action can be accepted");
+        expect(getPersona).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+        expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.resumeTrading"));
+      } finally {
+        view.unmount();
+        await i18n.changeLanguage(previousLanguage);
+      }
+    });
+
+    it("stops scheduled re-reads on route change or unmount while waiting for expected_completion_at", async () => {
+      const otherPersona: Persona = {
+        ...hostedActivePersona(),
+        id: "persona-other",
+        name: "Other Persona",
+        runtimeId: "rt-other",
+        paperRuntime: {
+          runtimeId: "rt-other",
+          runtimeBindingId: "rb-other",
+          status: "active",
+          pauseReason: null,
+          pausedAt: null,
+          pausedBy: null,
+          pauseExpiresAt: null,
+          pausePolicy: null,
+        },
+      } as unknown as Persona;
+
+      let readsOfProbe = 0;
+      vi.mocked(getPersona).mockImplementation(async (targetId) => {
+        if (targetId === personaId) {
+          readsOfProbe += 1;
+          return hostedActivePersona();
+        }
+        return otherPersona;
+      });
+      const success = vi.spyOn(toast, "success");
+
+      const view = renderReleaseProbe(true);
+      const confirm = await prepareConfirmDialog("PausePaperRuntime");
+
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-02T03:06:22.000Z"));
+      fireEvent.click(confirm);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(readsOfProbe).toBe(1);
+      expect(screen.getByTestId("persona-trading-toggle")).toBeDisabled();
+
+      // Navigate away before expected_completion_at fires.
+      await act(async () => {
+        fireEvent.click(screen.getByText("Go to Other"));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole("heading", { level: 1, name: "Other Persona" })).toBeInTheDocument();
+      expect(screen.getByTestId("persona-trading-toggle")).toBeEnabled();
+      expect(screen.getByTestId("persona-trading-toggle")).toHaveTextContent(i18n.t("persona.ops.pauseTrading"));
+
+      // Advance well past expected_completion_at and the 15s window; probe persona is never re-read.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(readsOfProbe).toBe(1);
+      expect(success).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("persona-trading-error")).not.toBeInTheDocument();
+
+      // Also confirm unmount during wait leaves no dangling re-read.
+      view.unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(readsOfProbe).toBe(1);
     });
   });
 
