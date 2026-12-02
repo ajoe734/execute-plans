@@ -380,6 +380,20 @@ describe("live-only management page fallbacks", () => {
       expect(screen.getByTestId("cockpit-competition")).toHaveTextContent(/unavailable/i);
     });
 
+    it("aggregate: retained competition rows + refetch error is visibly stale", () => {
+      const rows = [{
+        personaId: "p1", personaName: "衡岳", rank: 1, returnFraction: 0.01, pnl: 1000, fillCount: 1,
+        currency: "TWD", asOf: "2026-11-30T05:30:00Z", href: "/management/personas/p1",
+      }];
+      apply({ cockpit: {
+        data: { ...cockpit, trading: { systemHealth: null, today: null, attention: null, competition: rows, incompleteSections: [] } },
+        loading: false, error: new Error("refetch"),
+      } });
+      renderPage(<OneRingCockpitPage />);
+      expect(screen.getByTestId("competition-stale")).toHaveTextContent("may be stale");
+      expect(screen.getByTestId("cockpit-aggregate-stale")).toHaveTextContent("may be stale");
+    });
+
     it("data sources: registry totals, and a registry older than one day says so", () => {
       const view = renderPage(<OneRingCockpitPage />);
       expect(screen.getByText("Loading the data-source registry.")).toBeInTheDocument();

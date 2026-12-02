@@ -201,7 +201,7 @@ export const OneRingCockpitPage = () => {
   const location = useLocation();
   // Five reads (was seven): cockpit aggregate (also carries the backend-ranked competition rows),
   // trading capital, quarterly rows + formula, and the data-source registry.
-  const { data: model, loading } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
+  const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
   const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
   const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
@@ -249,6 +249,9 @@ export const OneRingCockpitPage = () => {
       {model && (
         <div data-testid="cockpit-live-aggregate">
           <SystemStateStrip health={trading?.systemHealth} />
+          {modelError && (
+            <p className="mt-1 text-xs text-status-warning" data-testid="cockpit-aggregate-stale">{t("mgmt.cockpit.staleNote")}</p>
+          )}
         </div>
       )}
       <div className="grid gap-4 xl:grid-cols-2">
@@ -256,6 +259,7 @@ export const OneRingCockpitPage = () => {
           rows={trading?.competition ?? undefined}
           loading={loading}
           failed={!trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
+          stale={!!trading?.competition && !!modelError}
         />
         <TotalCapitalSnapshot
           capital={capital}
