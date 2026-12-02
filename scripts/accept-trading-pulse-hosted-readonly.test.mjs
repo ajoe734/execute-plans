@@ -2760,6 +2760,8 @@ test("known fill_rate verifies 0% with positive denominator, positive ratios, bo
   assert.ok(hasPercent("66.67% · 2/3", 200 / 3) && !hasPercent("66.67", 200 / 3));
   assert.ok(matchFillRateBasis("25% (Period intent 4 shares, filled 1 shares)", 1, 4, "shares", "en-US"));
   assert.ok(pnlDefinitionMatches("已實現＋未實現合計損益", "realized_plus_unrealized", "zh-TW"));
+  assert.ok(pnlDefinitionMatches("按市價估值的帳本損益", "fill_cash_ledger_mark_to_market", "zh-TW"));
+  assert.ok(pnlDefinitionMatches("Mark-to-market ledger P&L", "fill_cash_ledger_mark_to_market", "en-US"));
   assert.ok(!pnlDefinitionMatches("損益定義未由來源證實", "fill_cash_ledger_mark_to_market", "zh-TW"));
   assert.ok(!pnlDefinitionMatches("P&L definition not verified by source", "fill_cash_ledger_mark_to_market", "en-US"));
 });
@@ -3171,4 +3173,123 @@ test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diag
       ["zh-TW", 1440, 1], ["zh-TW", 390, 1], ["en-US", 1440, 1],
     ]);
   } finally { await browser.close(); fs.rmSync(outDir, { recursive: true, force: true }); }
+});
+
+// Copied verbatim from the independent #8200 Python caller's observed-shape
+// producer fixture (be-1a9b7ef/scripts/test_run_dev_trading_pulse_readonly_qa.py,
+// WINDOW/LEDGER and witness()), not from the Trading Pulse projection.
+const pythonCallerLedgerWitness = {
+  "tenant_id": "tenant-1",
+  "captured_at": "2026-12-01T14:22:08.080244+00:00",
+  "provenance": [
+    {
+      "source": "registry:/api/v1/personas+/api/v1/runtime-bindings",
+      "sha256": "a4c7565fb0090d572d0c866ab58348fe053827d945ce7f655fed4a63a29f4a74"
+    },
+    {
+      "source": "ledger:/api/v1/telemetry/{runtime}/summary",
+      "sha256": "9c02c9b53ce72b84feed5519dd6cd21ffb831a9fcc02ae375b4a0710b2fbefd9"
+    },
+    {
+      "source": "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}",
+      "sha256": "f5751b7adf2cbc5a08d89e899ecf82109b9cf8d4f50e40193005e97dbf3f8e60"
+    }
+  ],
+  "rows": [
+    {
+      "persona_id": "p1",
+      "persona_name": "澄川",
+      "runtime_id": "rt-1",
+      "binding_id": "rb-1",
+      "underlying_symbol": "2317.TWSE",
+      "stage": "paper",
+      "ledger_fill_count": 0.0,
+      "pnl": -168.0851249999978,
+      "pnl_currency": "TWD",
+      "pnl_period": "2026-11-18T07:00:04Z",
+      "pnl_period_start_at": "2026-11-18T07:00:04Z",
+      "pnl_period_end_at": "2026-11-23T23:34:52Z",
+      "pnl_definition": "fill_cash_ledger_mark_to_market",
+      "source_status": "available",
+      "filled_quantity": 0.0,
+      "requested_quantity": 452.0,
+      "fill_rate_state": "known",
+      "fill_rate_window": {
+        "start_at": "2026-11-19T00:00:00Z",
+        "end_exclusive_at": "2026-11-20T00:00:00Z",
+        "timezone": "UTC",
+        "basis": "submitted_orders"
+      },
+      "quantity_unit": {
+        "zh-TW": "股",
+        "en-US": "shares"
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "persona_id": "p2",
+      "persona_name": "Probe",
+      "runtime_id": "rt-2"
+    }
+  ],
+  "pnl_groups": [
+    {
+      "stage": "paper",
+      "currency": "TWD",
+      "period": "2026-11-18T07:00:04Z",
+      "period_start_at": "2026-11-18T07:00:04Z",
+      "period_end_at": "2026-11-23T23:34:52Z",
+      "as_of": "2026-11-23T23:34:52Z",
+      "pnl_definition": "fill_cash_ledger_mark_to_market",
+      "value": -168.0851249999978,
+      "covered_persona_count": 1,
+      "eligible_persona_count": 1
+    }
+  ]
+};
+
+test("original Python caller full window reaches bilingual row assertions and rejects false current percentages", () => {
+  for (const locale of ["zh-TW", "en-US"]) {
+    const i = input();
+    i.sources = structuredClone(pythonCallerLedgerWitness);
+    i.expected.tenant_id = i.sources.tenant_id;
+    assert.equal(validateInput(i, Date.parse(i.sources.captured_at)), i);
+    const s = i.sources.rows[0];
+    assert.deepEqual(s.fill_rate_window, { start_at: "2026-11-19T00:00:00Z",
+      end_exclusive_at: "2026-11-20T00:00:00Z", timezone: "UTC", basis: "submitted_orders" });
+    const date = (v) => new Date(v).toLocaleString(locale, { timeZone: "UTC" });
+    const r = { text: `${s.persona_name} 2317.TWSE ${locale === "zh-TW" ? "模擬" : "Paper"}`,
+      fields: [
+        { label: locale === "zh-TW" ? "帳本成交筆數" : "Ledger fill count", value: "0" },
+        { label: locale === "zh-TW" ? "區間成交率" : "Period fill rate",
+          value: (locale === "zh-TW" ? "0%（區間意向 452 股、成交 0 股）" : "0% (Period intent 452 shares, filled 0 shares)")
+            + ` ${date(s.fill_rate_window.start_at)} — ${date(s.fill_rate_window.end_exclusive_at)}` },
+        { label: locale === "zh-TW" ? "區間損益" : "Period P&L",
+          value: `TWD −168.09 ${date(s.pnl_period)} — ${date(s.pnl_period_end_at)}` },
+      ], links: [{ href: `/management/personas/${s.persona_id}`, visible: true, inViewportX: true }] };
+    assert.deepEqual(assessRow(s, r, locale, { timeZone: "UTC" }), []);
+    const measured = r.fields[1].value;
+    r.fields[1].value = measured.replace("0%", "1%");
+    assert.ok(assessRow(s, r, locale).some((f) => f.includes("percent")));
+    r.fields[1].value = measured.replace(date(s.fill_rate_window.end_exclusive_at), date(s.fill_rate_window.start_at));
+    assert.ok(assessRow(s, r, locale, { timeZone: "UTC" }).includes("fill_rate_period"));
+  }
+});
+
+test("window metadata cannot replace bounds, mask contradictions, or bypass field validation", () => {
+  for (const patch of [
+    { start_at: null }, { end_exclusive_at: null },
+    { start_at: "2026-11-21T00:00:00Z" },
+    { end_at: "2026-11-21T00:00:00Z" }, { as_of: "2026-11-21T00:00:00Z" },
+    { timezone: 8 }, { basis: {} }, { timezone: "" }, { basis: "" }, { unexpected: "value" },
+  ]) {
+    const i = input(); i.sources = structuredClone(pythonCallerLedgerWitness);
+    i.expected.tenant_id = i.sources.tenant_id;
+    Object.assign(i.sources.rows[0].fill_rate_window, patch);
+    assert.throws(() => validateInput(i, Date.parse(i.sources.captured_at)), JSON.stringify(patch));
+  }
+  const i = input();
+  i.sources.rows[0].fill_rate_window = { timezone: "UTC", basis: "submitted_orders" };
+  assert.throws(() => validateInput(i), /bounds/);
 });
