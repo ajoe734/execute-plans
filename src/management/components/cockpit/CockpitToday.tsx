@@ -25,6 +25,8 @@ const REASON_KEYS: Record<string, string> = {
   insufficient_initial_margin: "cash",
   insufficient_position: "position",
   sell_without_holdings: "position",
+  single_name_limit: "singleName",
+  risk_gate_rejected: "riskRule",
   reason_not_recorded: "notRecorded",
   broker_record_missing: "variance",
   broker_fill_mismatch: "variance",
@@ -37,36 +39,61 @@ const REASON_KEYS: Record<string, string> = {
   reconciliation_deferred_broker_unavailable: "deferred",
 };
 
+/** Exact risk-gate refusal codes seen in the backend (execution expression policy / risk gate evidence). */
+const LIFECYCLE_STATUS = new Set(["pendingSettlement", "expiredNoPrice", "supersededByPublication", "partiallyFilled"]);
 function reasonLabel(t: TFunction, reason: string): string | null {
   if (!reason) return null;
   const key = REASON_KEYS[reason];
-  if (key) return t(`mgmt.cockpit.today.reason.${key}`);
-  if (/single.?name|concentration|position.?limit/.test(reason)) return t("mgmt.cockpit.today.reason.singleName");
-  if (/market.?closed|outside.?session|session.?closed/.test(reason)) return t("mgmt.cockpit.today.reason.session");
-  if (/risk.?gate|risk.?rule|risk.?limit/.test(reason)) return t("mgmt.cockpit.today.reason.riskRule");
-  return t("mgmt.cockpit.today.reason.other");
+  // Arbitrary backend passthrough: unknown codes are neutral, never risk wording and never shown raw.
+  return t(`mgmt.cockpit.today.reason.${key ?? "other"}`);
 }
 
-/** Chinese sentence for the latest decision; unknown tokens fall back to a neutral phrase, never a raw code or risk wording. */
+/**
+ * Backend decision_status values (trade_journey TERMINAL_STATUSES + pulse states + paper lifecycle).
+ * Each maps to an exact label key; anything else gets the neutral statusOther label.
+ */
+const STATUS_KEYS: Record<string, string> = {
+  filled: "filled",
+  completed: "completed",
+  completed_with_variance: "completedWithVariance",
+  no_order: "noOrder",
+  unreconciled: "unreconciled",
+  rejected: "refused",
+  failed: "failed",
+  cancelled: "cancelled",
+  expired: "expired",
+  partially_filled: "partiallyFilled",
+  waiting_human: "waitingHuman",
+  blocked: "blocked",
+  pending_settlement: "pendingSettlement",
+  expired_no_price: "expiredNoPrice",
+  superseded_by_publication: "supersededByPublication",
+  open: "pending",
+  available: "pending",
+  running: "pending",
+  in_progress: "pending",
+};
+const STATUS_WITH_REASON = new Set(["refused", "failed", "noOrder", "blocked", "unreconciled", "completedWithVariance", "pending"]);
+
+/** Sentence for the latest decision from exact status/reason mappings; unknown tokens never show raw codes or risk wording. */
 export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): string {
   const action = (d.action ?? "").toLowerCase();
   const status = (d.status ?? "").toLowerCase();
   if (!action && !status && d.quantity === null) return t("mgmt.cockpit.today.noDecision");
   const reason = (d.reason ?? "").toLowerCase();
+  if (status === "unavailable" || status === "not_observed") return t(`mgmt.cockpit.today.${status === "unavailable" ? "noDecision" : "notObserved"}`);
   if (action === "hold" || action === "no_action" || action === "none") return t("mgmt.cockpit.today.hold");
   const actionText = action === "buy" ? t("mgmt.cockpit.today.buy") : action === "sell" ? t("mgmt.cockpit.today.sell") : null;
   const qty = d.quantity !== null ? t("mgmt.cockpit.today.shares", { count: d.quantity }) : "";
   // Null/unknown action never reads as an order: show quantity with an "action not provided" label.
   const head = actionText !== null ? `${actionText}${qty}` : `${t("mgmt.cockpit.today.actionMissing")}${qty ? `（${qty.trim()}）` : ""}`;
-  const lifecycle = LIFECYCLE_REASONS[reason] ?? (status === "expired_no_price" ? "expiredNoPrice" : status === "superseded_by_publication" ? "supersededByPublication" : status === "pending_settlement" ? "pendingSettlement" : null);
+  const lifecycle = LIFECYCLE_REASONS[reason] ?? (STATUS_KEYS[status] && LIFECYCLE_STATUS.has(STATUS_KEYS[status]) ? STATUS_KEYS[status] : null);
   if (lifecycle) return `${head} ${t(`mgmt.cockpit.today.lifecycle.${lifecycle}`)}`;
-  const reasonText = reasonLabel(t, reason);
+  const statusKey = STATUS_KEYS[status] ?? "statusOther";
+  const reasonText = STATUS_WITH_REASON.has(statusKey) ? reasonLabel(t, reason) : null;
   const tail = reasonText ? `：${reasonText}` : "";
-  if (/fill/.test(status)) return `${head} ${t("mgmt.cockpit.today.filled")}`;
-  if (/reject|refus|block|denied/.test(status)) return `${head} ${t("mgmt.cockpit.today.refused")}${tail}`;
-  if (/fail|error|cancel|expire/.test(status)) return `${head} ${t("mgmt.cockpit.today.failed")}${tail}`;
-  if (/unavailable|missing/.test(status)) return t("mgmt.cockpit.today.noDecision");
-  return `${head} ${t("mgmt.cockpit.today.pending")}${tail}`;
+  const label = LIFECYCLE_STATUS.has(statusKey) ? t(`mgmt.cockpit.today.lifecycle.${statusKey}`) : t(`mgmt.cockpit.today.${statusKey}`);
+  return `${head} ${label}${tail}`;
 }
 
 const cycleTone: Record<string, string> = {

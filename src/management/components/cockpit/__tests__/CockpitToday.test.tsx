@@ -63,4 +63,27 @@ describe("CockpitToday decision labels", () => {
     expect(rows[1]).toHaveTextContent("Action not provided");
     for (const r of rows) expect(within(r).getByRole("link").textContent).not.toMatch(/pending_settlement|zzz_unknown/);
   });
+
+  it("backend terminal, no-order and unobserved statuses are named exactly; adversarial codes stay neutral (zh-TW and en-US)", async () => {
+    const mk = (status: string, reason: string | null = null) => row("x" + status, "X", { action: "buy", quantity: 2, status, reason });
+    const cases: [string, string | null, string, string][] = [
+      ["completed", null, "已完成", "completed"],
+      ["completed_with_variance", "cash_variance", "已完成，對帳有差異：對帳有差異", "completed with variance"],
+      ["no_order", "reason_not_recorded", "未下單：原因未記錄", "no order placed"],
+      ["unreconciled", null, "尚未完成對帳", "not yet reconciled"],
+      ["not_observed", null, "尚未觀測到決策", "No decision observed yet"],
+      ["open", "risk_gate_new_unrecognised_code", "處理中：其他原因", "other reason"],
+      ["brand_new_status", "risk_gate_x", "其他狀態", "other status"],
+    ];
+    for (const lng of ["zh-TW", "en-US"]) {
+      await i18n.changeLanguage(lng);
+      for (const [status, reason, zh, en] of cases) {
+        document.body.innerHTML = "";
+        render(<I18nextProvider i18n={i18n}><MemoryRouter><CockpitToday items={[mk(status, reason)]} loading={false} incomplete={false} /></MemoryRouter></I18nextProvider>);
+        const text = screen.getByTestId("cockpit-today-row").textContent ?? "";
+        expect(text).toContain(lng === "zh-TW" ? zh : en);
+        expect(text).not.toMatch(/風控|risk|_/);
+      }
+    }
+  });
 });
