@@ -878,7 +878,7 @@ export function adaptCockpitSummaryItem(raw: unknown): CockpitDataSourceItem | n
     status: textOrNull(raw.status) ?? "unknown",
     observedAt: textOrNull(raw.observed_at),
     freshness: labelOrNull(raw.freshness),
-    reason: labelOrNull(raw.reason),
+    reason: labelOrNull(raw.reason) ?? firstReasonOf(raw.reasons),
   };
 }
 
@@ -898,12 +898,35 @@ export function adaptFullListItemForCockpit(raw: unknown): CockpitDataSourceItem
       "unknown",
     observedAt: textOrNull(observed.observed_at ?? observed.last_run_at ?? raw.observed_at ?? inst.last_heartbeat_at ?? inst.updated_at),
     freshness: labelOrNull(observed.freshness ?? raw.freshness ?? inst.freshness),
-    reason: labelOrNull(observed.reason ?? observed.degraded_reason ?? raw.reason ?? inst.reason),
+    reason:
+      labelOrNull(observed.reason ?? observed.degraded_reason ?? raw.reason ?? inst.reason) ??
+      firstReasonOf(observed.reasons) ??
+      firstReasonOf(raw.reasons) ??
+      firstReasonOf(inst.reasons),
   };
 }
 
-function cardFromItems(items: CockpitDataSourceItem[], via: "summary" | "full"): CockpitDataSourceCard {
+/** Named reason when the BFF answered 200 but flagged the data_sources surface unavailable (status/reason may live in data, summary or meta.surfaces/degradation). */
+function surfaceUnavailableReason(body: unknown, fallback: string): string | undefined {
+  const state = resolveDataSourceSurfaceState(body);
+  if (!state.isUnavailable) return undefined;
+  return state.rawReason ?? state.message ?? fallback;
+}
+
+const firstReasonOf = (v: unknown): string | null => {
+  if (Array.isArray(v)) {
+    for (const r of v) {
+      const t = labelOrNull(r);
+      if (t) return t;
+    }
+    return null;
+  }
+  return labelOrNull(v);
+};
+
+function cardFromItems(items: CockpitDataSourceItem[], via: "summary" | "full", unavailableReason?: string): CockpitDataSourceCard {
   return {
+    ...(unavailableReason ? { unavailableReason } : {}),
     total: items.length,
     degraded: items.filter((i) => DEGRADED_STATUS.test(i.status)).length,
     observedAt: newestObserved(items),
@@ -918,9 +941,7 @@ export function adaptCockpitSummaryRead(body: unknown): CockpitDataSourceCard {
   const rawItems = Array.isArray(data.items) ? data.items : Array.isArray(root.items) ? root.items : [];
   const items = rawItems.map(adaptCockpitSummaryItem).filter((i): i is CockpitDataSourceItem => i !== null);
   const summary = isObjectRecord(data.summary) ? data.summary : {};
-  const surfaceStatus = textOrNull(summary.status ?? data.status);
-  const unavailableReason =
-    surfaceStatus === "unavailable" ? (textOrNull(summary.reason ?? data.reason) ?? "data-sources summary unavailable") : undefined;
+  const unavailableReason = surfaceUnavailableReason(body, "data-sources summary unavailable");
   const total = typeof summary.total_items === "number" ? summary.total_items : items.length;
   const degraded = typeof summary.degraded_items === "number" ? summary.degraded_items : items.filter((i) => DEGRADED_STATUS.test(i.status)).length;
   return { total, degraded, observedAt: textOrNull(summary.observed_at) ?? newestObserved(items), items, via: "summary", ...(unavailableReason ? { unavailableReason } : {}) };
@@ -939,7 +960,12 @@ export async function readCockpitDataSources(opts?: { signal?: AbortSignal }): P
   return strictLiveRead<CockpitDataSourceCard>(
     "managementDataSources.cockpitFullFallback",
     { method: "GET", path: paths.mgmtDataSources(), signal: opts?.signal },
-    (raw) => cardFromItems(extractDataSourceEnvelopeItems(raw).map(adaptFullListItemForCockpit).filter((i): i is CockpitDataSourceItem => i !== null), "full"),
+    (raw) =>
+      cardFromItems(
+        extractDataSourceEnvelopeItems(raw).map(adaptFullListItemForCockpit).filter((i): i is CockpitDataSourceItem => i !== null),
+        "full",
+        surfaceUnavailableReason(raw, "data-sources unavailable"),
+      ),
   );
 }
 

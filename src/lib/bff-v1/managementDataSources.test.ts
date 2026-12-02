@@ -993,4 +993,37 @@ describe("readCockpitDataSources (FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201)", () 
     const card = await readCockpitDataSources();
     expect(card.unavailableReason).toBe("owner_unreachable");
   });
+
+  it("reads the owner reason from meta.surfaces.data_sources.reason on the summary envelope", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { items: [], summary: { status: "unavailable" }, status: "unavailable" }, meta: { surfaces: { data_sources: { status: "unavailable", reason: "owner_unreachable" } }, degradation: { reason: "owner_unreachable" } } }));
+    const card = await readCockpitDataSources();
+    expect(card.unavailableReason).toBe("owner_unreachable");
+  });
+
+  it("falls back exactly once on a plain HTTP 404 {detail:Not Found} from an older BFF", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input)) ? json({ detail: "Not Found" }, 404) : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1" }, observed: { health_state: "healthy" } }] }));
+    const card = await readCockpitDataSources();
+    expect(spy.mock.calls).toHaveLength(2);
+    expect(card.via).toBe("full");
+  });
+
+  it("keeps the named unavailable reason when the full-list fallback answers 200 unavailable", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ data: { items: [], status: "unavailable", summary: { status: "unavailable" } }, meta: { surfaces: { data_sources: { status: "unavailable", reason: "owner_unreachable" } } } }));
+    const card = await readCockpitDataSources();
+    expect(card).toMatchObject({ via: "full", unavailableReason: "owner_unreachable" });
+  });
+
+  it("keeps per-source reason from observed.reasons arrays in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1" }, observed: { health_state: "degraded", reasons: ["upstream_timeout", "x"] } }] }));
+    const card = await readCockpitDataSources();
+    expect(card.items[0].reason).toBe("upstream_timeout");
+  });
 });

@@ -48,6 +48,15 @@ describe("DataSourceHealthSnapshot", () => {
     expect(screen.queryByTestId("data-sources-row")).toBeNull();
   });
 
+  it("renders the fallback-full card with the same per-source facts", () => {
+    const card = adaptCockpitSummaryRead({ data: { items: [] } });
+    renderCard({ summary: { ...card, total: 1, degraded: 1, items: [{ id: "s", name: "Old BFF source", status: "degraded", observedAt: "2026-12-01T07:50:00Z", freshness: "stale", reason: "upstream_timeout" }] } });
+    const row = screen.getByTestId("data-sources-row");
+    expect(row).toHaveTextContent("Old BFF source");
+    expect(row).toHaveTextContent("stale");
+    expect(row).toHaveTextContent("upstream_timeout");
+  });
+
   it("zh-TW labels exist", () => {
     void i18n.changeLanguage("zh-TW");
     expect(i18n.t("mgmt.cockpit.dataSources.freshness")).toBe("新鮮度");
