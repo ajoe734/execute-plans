@@ -60,6 +60,19 @@
     "risk_gate_rejected": {
       "zh-TW": "風控規則",
       "en-US": "risk rule"
+    },
+    "reconciliation_evidence_incomplete": {
+      "zh-TW": "對帳證據不完整，無法確認",
+      "en-US": "reconciliation evidence incomplete",
+      "source": "pantheon dev 2e84eb83 services/control-plane/bff/trade_journeys.py:1343-1345 (_reconciliation_analysis -> _outcome -> _pulse_latest_outcome -> latest_decision.reason)"
+    },
+    "reconciliation_identity_unverified": {
+      "zh-TW": "對帳身分無法確認",
+      "en-US": "reconciliation identity unverified"
+    },
+    "reconciliation_failed": {
+      "zh-TW": "對帳失敗",
+      "en-US": "reconciliation failed"
     }
   },
   "statuses": {
@@ -145,7 +158,8 @@
   "tests": "vitest CockpitToday (4, incl. adversarial unknown codes zh-TW/en-US), CockpitOverview (10), DataSourceHealthSnapshot pass; npm run typecheck clean",
   "method": "No regex inference: status and reason are exact-key maps (STATUS_KEYS, REASON_KEYS, LIFECYCLE_REASONS); unknown reason -> 其他原因, unknown status -> 其他狀態; risk wording only for exact risk_gate_rejected.",
   "residuals": [
-    "Backend: why 澄川 latest_decision.action is null (routed to problem register owner)."
+    "Backend: why 澄川 latest_decision.action is null (routed to problem register owner).",
+    "Audit of explicit reconciliation producer codes: reconciliation_evidence_incomplete, reconciliation_identity_unverified, reconciliation_failed now have explicit labels; any other reconciliation code falls back to the neutral 其他原因 / other reason label."
   ],
   "rollup_enumeration": "materializer._rollup full output set: incomplete, cancelled, waiting_human, blocked, failed, completed, completed_with_variance, expired, partially_filled, executing, no_order, open; deadline_status adds unreconciled (and pending_settlement lifecycle). All mapped exactly; executing and incomplete added in this revision with regression cases in CockpitToday.test.tsx."
 }
