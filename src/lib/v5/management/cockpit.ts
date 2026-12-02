@@ -190,3 +190,102 @@ export function defaultCockpitSeed(): CockpitSeed {
     ],
   };
 }
+
+// ---------------------------------------------------------------------------
+// FE-COCKPIT-TRADING-OVERVIEW-20261201 — view-model types bound to the
+// BFF-COCKPIT-TRADING-OVERVIEW-20261201 response fields. Pure data; the page
+// does no ranking math and never invents a value the backend marked unavailable.
+// ---------------------------------------------------------------------------
+
+export type CockpitCycleStatus = "completed" | "running" | "failed" | "unobserved" | "unavailable";
+
+export interface CockpitTodayItem {
+  personaId: string;
+  personaName: string | null;
+  runtimeStatus: string | null;
+  symbol: string | null;
+  cycle: { status: CockpitCycleStatus; updatedAt: string | null; failureReason: string | null };
+  decision: {
+    action: string | null;
+    quantity: number | null;
+    status: string | null;
+    reason: string | null;
+    occurredAt: string | null;
+    symbol: string | null;
+    journeyId: string | null;
+  };
+}
+
+export interface CockpitAttentionItem {
+  id: string;
+  category: string;
+  severity: string;
+  personaName: string | null;
+  component: string | null;
+  openedAt: string | null;
+  stale: boolean;
+  staleReason: string | null;
+  href: string | null;
+}
+
+export interface CockpitSystemHealth {
+  status: string;
+  running: number | null;
+  total: number | null;
+  paused: number | null;
+  sessionState: string | null;
+  activeAttention: number | null;
+  staleAttention: number | null;
+}
+
+export interface CockpitTradingSections {
+  systemHealth: CockpitSystemHealth | null;
+  today: { items: CockpitTodayItem[]; status: string } | null;
+  attention: { active: CockpitAttentionItem[]; stale: CockpitAttentionItem[] } | null;
+  incompleteSections: string[];
+}
+
+export interface CompetitionRow {
+  personaId: string;
+  personaName: string;
+  rank: number;
+  returnFraction: number | null;
+  pnl: number | null;
+  fillCount: number | null;
+  currency: string | null;
+  asOf: string | null;
+  href: string;
+}
+
+export interface TradingCapitalValue {
+  value: number | null;
+  /** Backend reason code when the value is null; never rendered raw. */
+  reason: string | null;
+}
+
+export interface TradingCapitalPersonaLine {
+  personaId: string;
+  personaName: string | null;
+  nav: number | null;
+  cash: number | null;
+  holdings: number | null;
+  pnl: number | null;
+  pnlToday: number | null;
+}
+
+export interface TradingCapital {
+  nav: TradingCapitalValue;
+  cash: TradingCapitalValue;
+  holdings: TradingCapitalValue;
+  pnlToday: TradingCapitalValue;
+  totalPnl: TradingCapitalValue;
+  currency: string | null;
+  asOf: string | null;
+  personas: TradingCapitalPersonaLine[];
+}
+
+export interface CockpitDataSourceSummary {
+  total: number;
+  degraded: number;
+  observedAt: string | null;
+}

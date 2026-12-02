@@ -1,0 +1,47 @@
+{
+  "task_id": "FE-COCKPIT-TRADING-OVERVIEW-20261201",
+  "owner": "Claude",
+  "reviewer": "Codex2",
+  "backend_contract_source": "pantheon origin/dev 3c7ff05f6 (PR #8203) docs/deployment/evidence/BFF-COCKPIT-TRADING-OVERVIEW-20261201/evidence.json frontend_contract_for_FE_COCKPIT_TRADING_OVERVIEW_20261201; field names confirmed against management_read_models/service.py and trading_performance.py",
+  "layout_top_to_bottom": ["health line (1 line, links to /management/readiness/bff-ha and /management/llm-provider-auth)", "competition ranking", "capital overview", "today cycle + latest decision", "attention list (active, then stale apart)", "quarterly countdown", "data sources"],
+  "reads_on_page": {
+    "before": 7,
+    "after": 6,
+    "now": ["management/cockpit", "management/portfolio-book", "management/persona-league/rankings (criteria=overall, limit=10)", "management/quarterly-ranking", "management/quarterly-ranking/formula", "management/data-sources"],
+    "dropped": ["persona-league inventory", "persona-fleet"],
+    "note": "AC8 lists persona-league rankings as droppable, but the competition card needs backend-ranked return/PnL/fills/as_of rows and the persona-league/rankings route is the one that ranks by return on capital (Trading Pulse blocks rank per metric by PnL). It is kept as the single competition source, so the total is still below today's seven. Raise with reviewer if a different source is wanted."
+  },
+  "acceptance": {
+    "1_order": "CockpitOverview.test.tsx 'section order'",
+    "2_competition": "rows rendered in backend order, no sorting/ranking math; 169 retired probe rows with rank null are dropped by the adapter; empty/unavailable states in Chinese",
+    "3_capital": "TWD with as-of (Asia/Taipei); null values show 'cannot be computed (reason)', never zero; per-persona lines",
+    "4_today": "daily_cycle + latest_decision in Chinese (e.g. 買進 45 股 已成交; 被拒絕：超過單一標的上限), linked to trade journeys",
+    "5_attention": "one list, persona + Chinese text composed in the FE from category/persona (backend English prose is never rendered), age, stale items apart with reason; Alerts/Incidents/Health duplicate cards removed",
+    "6_removed": "OpenClawLlmAuthPanel, Loops/OODA line, 'current returned page' footnotes",
+    "7_countdown_sources": "eligible vs not eligible from backend quarterly rows; data-sources card reads the registry, shows totals, degraded, observed time and an explicit 'not updated for N days' warning when older than one day or untimed",
+    "9_i18n_time": "zh-TW and en-US keys under mgmt.cockpit.*; TWD; Asia/Taipei",
+    "10_unit_test": "src/management/pages/oversight/CockpitOverview.test.tsx (9 tests) renders hosted-shape payloads (3 traders + 169 probes, 39 registry sources/22 degraded, 5 incidents with 2 stale) through the real adapters",
+    "11_screenshots": ["cockpit-1600.png", "cockpit-1280.png"]
+  },
+  "screenshots": {
+    "method": "esbuild bundle of the real OneRingCockpitPage + local fixture BFF served over HTTP + Playwright Chromium; 1600x1000 and 1280x1000 full page, zh-TW. Styling compiled with the tailwindcss 3.4 CLI available in the shared node_modules (package.json asks for ^4.3.3), so pixel styling can differ slightly from the Vite build.",
+    "fixtures": "hosted row shapes from the task brief (衡岳 843.08/3 fills, 澄川 436.05/1, 青禾 124.09/3; NAV 301403.22, cash 256910.5, holdings 44492.72, pnlToday unavailable)"
+  },
+  "changed_tests_and_justification": [
+    {"file": "src/management/pages/oversight/LiveOnlyFallbacks.test.tsx", "tests": "cockpit aggregate; capital snapshot; 'cockpit child load semantics' describe", "why": "The cockpit layout changed: the operator_home cards, Loops/OODA line, page-one footnotes, persona-league inventory and persona-fleet reads, and the old USD-style capital card no longer exist. The semantic guarantees are kept and re-asserted on the new components (formula-before-rows is not 0/0/0, empty list is a genuine zero, pending/error/known capital, pending ranking makes no claim, stale marker on retained data + error). Tests of PersonaLeagueSnapshot (component retained, no longer on the cockpit) are untouched."},
+    {"file": "e2e/18-perf.spec.ts", "why": "Cockpit fixture gains system_health/today/attention and a data-sources stub; assertions on the removed card headings/summaries and Loops placeholder replaced with health-line/competition assertions. Not executed here (no e2e stack in this worker)."}
+  ],
+  "verification_runs": {
+    "tsc_app": "0 errors",
+    "vitest": "src/management src/i18n src/lib/v5/management src/lib/bff-v1/__tests__/management.test.ts: 110 files, 1489 tests passed",
+    "eslint": "0 errors on changed files",
+    "not_passing_in_this_environment": "src/test/build-tailwind-sources.test.ts and src/test/public-build-auth-contract.test.ts (23 tests) fail; they run vite builds and this worktree uses the shared node_modules whose tailwindcss is 3.4.17 while package.json asks ^4.3.3. Not investigated against base; unrelated to cockpit sources.",
+    "e2e": "not run"
+  },
+  "residual_findings_outside_scope": [
+    "Backend 'what_happened' and 'title' attention strings are English; the FE composes its own Chinese text from category/persona, so any new backend incident category falls back to the generic incident sentence.",
+    "Decision reason mapping (single-name limit, cash, session) is by pattern on the backend reason code; unknown codes show the generic 風控規則 text. A stable documented reason-code list from the backend would let this be exact.",
+    "Registry observed time is stuck at 2026-11-20 (SRC-OBSERVED-STATE-FROM-RUNS-20261201); the card now says so instead of claiming health.",
+    "scripts/accept-management-hosted-production.mjs and scripts/lib/management-routes.mjs needed no change (route set unchanged)."
+  ]
+}
