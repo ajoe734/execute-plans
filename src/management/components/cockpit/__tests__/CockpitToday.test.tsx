@@ -71,6 +71,8 @@ describe("CockpitToday decision labels", () => {
       ["completed_with_variance", "cash_variance", "已完成，對帳有差異：對帳有差異", "completed with variance"],
       ["no_order", "reason_not_recorded", "未下單：原因未記錄", "no order placed"],
       ["unreconciled", null, "尚未完成對帳", "not yet reconciled"],
+      ["executing", null, "已送單，執行中", "order submitted, executing"],
+      ["incomplete", null, "資料不完整", "journey data incomplete"],
       ["not_observed", null, "尚未觀測到決策", "No decision observed yet"],
       ["open", "risk_gate_new_unrecognised_code", "處理中：其他原因", "other reason"],
       ["brand_new_status", "risk_gate_x", "其他狀態", "other status"],

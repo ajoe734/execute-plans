@@ -65,6 +65,8 @@ const STATUS_KEYS: Record<string, string> = {
   partially_filled: "partiallyFilled",
   waiting_human: "waitingHuman",
   blocked: "blocked",
+  executing: "statusExecuting",
+  incomplete: "statusIncomplete",
   pending_settlement: "pendingSettlement",
   expired_no_price: "expiredNoPrice",
   superseded_by_publication: "supersededByPublication",

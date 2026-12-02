@@ -6425,6 +6425,8 @@ export default {
         waitingHuman: "waiting for a person",
         blocked: "blocked",
         notObserved: "No decision observed yet",
+        statusExecuting: "order submitted, executing",
+        statusIncomplete: "journey data incomplete",
         statusOther: "other status",
         actionMissing: "Action not provided",
         lifecycle: {

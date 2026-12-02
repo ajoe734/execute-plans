@@ -6402,6 +6402,8 @@ export default {
         waitingHuman: "等待人工處理",
         blocked: "已被阻擋",
         notObserved: "尚未觀測到決策",
+        statusExecuting: "已送單，執行中",
+        statusIncomplete: "資料不完整",
         statusOther: "其他狀態",
         actionMissing: "未提供動作",
         lifecycle: {

@@ -1,6 +1,11 @@
 {
   "task": "FE-COCKPIT-DECISION-STATUS-LABELS-20261202",
-  "screenshot": "/tmp/pantheon-worker-temp/772208-claude-20261202T162457Z-af038cfd/claude-1802994780/-tmp-pantheon-worker-worktrees-execute-plans-fe-cockpit-decision-status-labels-20261202/58f9617c-d82d-46b3-a3d2-304341515632/scratchpad/today-card-1600.png - not committed, PNG is outside the artifact contract (1600px chromium, CockpitToday rendered via vite dev against the test fixtures; zh-TW)",
+  "screenshot": {
+    "path": "docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/screenshots/today-card-1600.png",
+    "viewport": "1600x900 real Chromium (Playwright), zh-TW, CockpitToday rendered by vite dev from the task fixtures",
+    "capture_command": "VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw node docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/capture.mjs",
+    "harness": "docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/"
+  },
   "enumeration_source": "Read via GitHub API from ajoe734/pantheon default branch: services/control-plane/bff/management_read_models/service.py _pulse_latest_outcome (decision_status = outcome.status or item.status or event.stage_status or 'available'; reason = outcome.reason_code) and cockpit builder (latest_decision; status 'unavailable'/'not_observed' pass through); services/trade_journey/materializer.py TERMINAL_STATUSES; services/control-plane/bff/trade_journeys.py _outcome/_rejection_evidence/_reconciliation_analysis. Reasons beyond the enumerated codes are arbitrary producer passthrough (reject_reason/risk_reason/no_order reason_code) and get the neutral label.",
   "reason_codes": {
     "pending_settlement": {
@@ -124,6 +129,14 @@
     "any other value": [
       "其他狀態",
       "other status"
+    ],
+    "executing": [
+      "已送單，執行中",
+      "order submitted, executing"
+    ],
+    "incomplete": [
+      "資料不完整",
+      "journey data incomplete"
     ]
   },
   "null_action": "未提供動作（N 股） / Action not provided; mgmt.cockpit.today.otherAction (下單) removed",
@@ -132,5 +145,6 @@
   "method": "No regex inference: status and reason are exact-key maps (STATUS_KEYS, REASON_KEYS, LIFECYCLE_REASONS); unknown reason -> 其他原因, unknown status -> 其他狀態; risk wording only for exact risk_gate_rejected.",
   "residuals": [
     "Backend: why 澄川 latest_decision.action is null (routed to problem register owner)."
-  ]
+  ],
+  "rollup_enumeration": "materializer._rollup full output set: incomplete, cancelled, waiting_human, blocked, failed, completed, completed_with_variance, expired, partially_filled, executing, no_order, open; deadline_status adds unreconciled (and pending_settlement lifecycle). All mapped exactly; executing and incomplete added in this revision with regression cases in CockpitToday.test.tsx."
 }
