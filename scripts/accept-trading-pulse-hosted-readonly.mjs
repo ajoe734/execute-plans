@@ -65,7 +65,7 @@ export const digest = (v) => sha256(JSON.stringify(v));
 
 const NOT_A_CURRENCY = new Set(["NULL", "NONE", "UNKNOWN", "MIXED", "NA", "N/A", "UNAVAILABLE", "UNSET"]);
 const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
-const WINDOW_KEYS = new Set(["start_at", "end_exclusive_at", "end_at", "as_of", "window"]);
+const WINDOW_KEYS = new Set(["start_at", "end_exclusive_at", "end_at", "as_of", "window", "timezone", "basis"]);
 const CANONICAL_UNITS = {
   shares: { "zh-TW": "股", "en-US": "shares" },
   share: { "zh-TW": "股", "en-US": "shares" },
