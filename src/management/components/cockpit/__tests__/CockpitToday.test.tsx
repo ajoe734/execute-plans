@@ -57,6 +57,26 @@ describe("CockpitToday decision labels", () => {
     expect(rows[7]).toHaveTextContent("已失效：被較新的發布取代");
   });
 
+  it("prototype-named reason/status codes never leak translation keys or object strings (zh-TW and en-US)", async () => {
+    const { decisionText } = await import("../CockpitToday");
+    for (const lng of ["zh-TW", "en-US"]) {
+      await i18n.changeLanguage(lng);
+      const t = i18n.getFixedT(lng);
+      const cases = [
+        { status: "open", reason: "constructor" },
+        { status: "open", reason: "__proto__" },
+        { status: "rejected", reason: "toString" },
+        { status: "constructor", reason: null },
+        { status: "__proto__", reason: null },
+        { status: "hasOwnProperty", reason: "constructor" },
+      ];
+      for (const c of cases) {
+        const text = decisionText(t, { action: "buy", quantity: 1, symbol: "2330.TWSE", journeyId: null, ...c } as never);
+        expect(text).not.toMatch(/mgmt\.cockpit|\[object|native code|undefined|風控規則/);
+      }
+    }
+  });
+
   it("en-US has labels without raw codes", async () => {
     const rows = await renderToday("en-US");
     expect(rows[0]).toHaveTextContent("waiting for the next session open price to fill");

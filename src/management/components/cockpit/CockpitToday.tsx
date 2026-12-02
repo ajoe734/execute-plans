@@ -44,9 +44,13 @@ const REASON_KEYS: Record<string, string> = {
 
 /** Exact risk-gate refusal codes seen in the backend (execution expression policy / risk gate evidence). */
 const LIFECYCLE_STATUS = new Set(["pendingSettlement", "expiredNoPrice", "supersededByPublication", "partiallyFilled"]);
+/** Own-property-only lookup: backend codes are arbitrary strings (e.g. "constructor", "__proto__"). */
+function own<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
 function reasonLabel(t: TFunction, reason: string): string | null {
   if (!reason) return null;
-  const key = REASON_KEYS[reason];
+  const key = own(REASON_KEYS, reason);
   // Arbitrary backend passthrough: unknown codes are neutral, never risk wording and never shown raw.
   return t(`mgmt.cockpit.today.reason.${key ?? "other"}`);
 }
@@ -92,9 +96,10 @@ export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): str
   const qty = d.quantity !== null ? t("mgmt.cockpit.today.shares", { count: d.quantity }) : "";
   // Null/unknown action never reads as an order: show quantity with an "action not provided" label.
   const head = actionText !== null ? `${actionText}${qty}` : `${t("mgmt.cockpit.today.actionMissing")}${qty ? `（${qty.trim()}）` : ""}`;
-  const lifecycle = LIFECYCLE_REASONS[reason] ?? (STATUS_KEYS[status] && LIFECYCLE_STATUS.has(STATUS_KEYS[status]) ? STATUS_KEYS[status] : null);
+  const knownStatusKey = own(STATUS_KEYS, status);
+  const lifecycle = own(LIFECYCLE_REASONS, reason) ?? (knownStatusKey && LIFECYCLE_STATUS.has(knownStatusKey) ? knownStatusKey : null);
   if (lifecycle) return `${head} ${t(`mgmt.cockpit.today.lifecycle.${lifecycle}`)}`;
-  const statusKey = STATUS_KEYS[status] ?? "statusOther";
+  const statusKey = knownStatusKey ?? "statusOther";
   const reasonText = STATUS_WITH_REASON.has(statusKey) ? reasonLabel(t, reason) : null;
   const tail = reasonText ? `：${reasonText}` : "";
   const label = LIFECYCLE_STATUS.has(statusKey) ? t(`mgmt.cockpit.today.lifecycle.${statusKey}`) : t(`mgmt.cockpit.today.${statusKey}`);
