@@ -203,7 +203,7 @@ export const OneRingCockpitPage = () => {
   const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
   const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
-  const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => readCockpitDataSources({ signal }), [], { cacheKey: "oversight.dataSources" });
+  const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => readCockpitDataSources({ signal }), [], { cacheKey: "oversight.dataSources.cockpitSummary" });
   const quarterlySnapshot = useMemo(
     () => quarterlySnapshotFromLive(quarterlyRows, quarterlyFormula),
     [quarterlyFormula, quarterlyRows],

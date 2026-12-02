@@ -313,7 +313,7 @@ describe("live-only management page fallbacks", () => {
     beforeEach(() => {
       states = Object.fromEntries(keys.map((k) => [k, { loading: true }]));
       mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
-        const key = (opts?.cacheKey ?? "").replace("oversight.", "");
+        const key = (opts?.cacheKey ?? "").replace("oversight.", "").replace("dataSources.cockpitSummary", "dataSources");
         const st = key === "cockpit" ? (states.cockpit ?? { data: cockpit, loading: false }) : states[key] ?? {};
         return { data: st.data, loading: st.loading ?? false, error: st.error ?? null, refresh: vi.fn() };
       });

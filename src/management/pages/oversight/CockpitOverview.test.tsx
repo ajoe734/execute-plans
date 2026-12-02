@@ -109,7 +109,7 @@ const quarterlyRows = TRADERS.map((t, i) => ({ personaId: t.id, quarter: "2026-Q
 function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
   void i18n.changeLanguage(lang);
   mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
-    const key = (opts?.cacheKey ?? "").replace("oversight.", "");
+    const key = (opts?.cacheKey ?? "").replace("oversight.", "").replace("dataSources.cockpitSummary", "dataSources");
     const data: Record<string, unknown> = {
       cockpit: adaptCockpitSnapshot(raw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
@@ -132,7 +132,7 @@ describe("cockpit from hosted-shape payloads", () => {
     const keys = new Set(mocks.useV5Live.mock.calls.map((c) => c[2]?.cacheKey));
     expect(keys).toEqual(new Set([
       "oversight.cockpit", "oversight.portfolioBook.summary",
-      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources",
+      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
     ]));
     const loaders = new Map<string, (signal: AbortSignal) => Promise<unknown>>();
     for (const c of mocks.useV5Live.mock.calls) loaders.set(c[2]?.cacheKey, c[0]);

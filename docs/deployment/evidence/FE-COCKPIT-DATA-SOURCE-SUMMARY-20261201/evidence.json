@@ -32,5 +32,13 @@
       "adapter: meta.surfaces reason; plain 404 single fallback; fallback 200 unavailable named reason; reasons array",
       "component: fallback-full card renders per-source facts"
     ]
+  },
+  "cache_key_rework": {
+    "fix": "_core.tsx cockpit summary read now uses cacheKey oversight.dataSources.cockpitSummary; full-list callers keep oversight.dataSources",
+    "tests_added": [
+      "CockpitDataSourceCache.test.tsx: real useV5Live + real adapters, both navigation directions on a shared cache"
+    ],
+    "changed_assertions": "CockpitOverview.test.tsx/LiveOnlyFallbacks.test.tsx: cache-key expectation/mocks updated to the new key; no assertion weakened",
+    "open": "e2e/18-perf.spec.ts installPerfRoutes lacks the /data-sources/summary fixture (F18); file is outside this task's artifact contract"
   }
 }
