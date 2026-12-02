@@ -1,0 +1,147 @@
+{
+  "schema": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-LEDGER-SCOPE-20261202",
+  "work_package": "RC6 WP6.5",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-TRADING-PULSE-LEDGER-SCOPE-20261202",
+  "base_commit": "78b7d39fb0b73a824d0f1e4d852b2c8fb085b990",
+  "anchor_commit": "c7628f90fffb62190bd8d3bf7485e2210f7af0a0",
+  "root_class": {
+    "id": "RC6",
+    "title": "Pages for people show internal records",
+    "work_package": "WP6.5 Trading Pulse",
+    "register": "ajoe734/pantheon:docs/operations/problem-register.md#rc6-pages-for-people-show-internal-records",
+    "original_package": ".orchestrator/task-briefs/TRADING-PULSE-OPERATOR-READABILITY-20261122.md",
+    "incident": "Root 46645600037 showed sourced ledger valuation subtotals labeled unverified and duplicated ISO dates; merged FE #1160 rejected #8200 caller timezone/basis before browser assertions.",
+    "observed_release": "https://github.com/ajoe734/pantheon/actions/runs/46645600037",
+    "observed_artifact": "https://github.com/ajoe734/pantheon/actions/runs/46645600037/artifacts/15511742152"
+  },
+  "artifacts": [
+    {
+      "path": "scripts/accept-trading-pulse-hosted-readonly.mjs",
+      "sha256": "005ef581f9b1ecae8f9d4fb5433ae0c0bd87f52d124a7e038502ea3573d7b3df"
+    },
+    {
+      "path": "scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "sha256": "b1cc2b0d1b0fd9f37be7e588b4ff89450f5a28475d8d5dc378f5287dcd002b04"
+    },
+    {
+      "path": "src/management/pages/oversight/_core.tsx",
+      "sha256": "3c7cfbc20d48474d1e6f62d8829b65de9ecc1f6a39485c19374e51fd0c278f99"
+    },
+    {
+      "path": "src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "sha256": "dcbce067c268a715696daf8e7fa6889995cd9d57adf844f0ab1733d27852236b"
+    },
+    {
+      "path": "src/i18n/locales/zh-TW.ts",
+      "sha256": "8b108517dd232addca2d8b4f0516a0e49fdfecebc426eff61e5fac6e3623a440"
+    },
+    {
+      "path": "src/i18n/locales/en-US.ts",
+      "sha256": "cef0e27973993ee6d81c2a42b8216cc50d6f12f7e55e34ddfe6d165a0f7fac0d"
+    }
+  ],
+  "behavior": [
+    "The existing verifier admits string/null timezone and basis metadata on fill_rate_window. Existing start/end, contradictory end, reversed interval, missing bound, known-zero and wire/visible-date comparisons remain in place.",
+    "The existing formatter maps fill_cash_ledger_mark_to_market to 按市價估值的帳本損益 / Mark-to-market ledger P&L for row/detail, subtotal and existing callers. Unknown definitions retain the unverified fallback.",
+    "Subtotal cards retain localized interval, independent valuation time, stage, currency, value, coverage and eligibility. Remove only the redundant visible raw ISO token row.",
+    "No amount, formula, grouping/inclusion rule, source clock, source writer, request, runner entry point, workflow or release gate changes."
+  ],
+  "fixture_provenance": {
+    "producer": "Pantheon #8200, be-1a9b7ef/scripts/test_run_dev_trading_pulse_readonly_qa.py WINDOW/LEDGER/witness(); synthetic observed-shape raw owner fixtures, not Trading Pulse copied as an oracle",
+    "worker_fixture": "/tmp/pantheon-pulse-rc6-20261201/offline-witness-fixtures.json",
+    "fixture_sha256": "270ce0ca90fc5d4650e3376b9f3301998bb1ef5f8df1a78e60c1e1bcf155c313",
+    "retained_regression": "Original known Python caller sources object embedded verbatim in accept-trading-pulse-hosted-readonly.test.mjs as pythonCallerLedgerWitness, including full window, provenance and negative TWD; freshness checked at its own captured_at.",
+    "window": {
+      "start_at": "2026-11-19T00:00:00Z",
+      "end_exclusive_at": "2026-11-20T00:00:00Z",
+      "timezone": "UTC",
+      "basis": "submitted_orders"
+    }
+  },
+  "before_after": {
+    "known": {
+      "before": "invalid input: source row fill_rate_window fields",
+      "after": "accepted"
+    },
+    "stale": {
+      "before": "invalid input: source row fill_rate_window fields",
+      "after": "accepted"
+    },
+    "unavailable": {
+      "before": "invalid input: source row fill_rate_window fields",
+      "after": "accepted"
+    },
+    "no_orders": {
+      "before": "accepted",
+      "after": "accepted"
+    }
+  },
+  "validation": [
+    {
+      "command": "timeout 60 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "result": "86 passed; includes existing end-to-end 3-scenario read-only browser runner, full Python caller window, negative bound/metadata mutations, visible window mismatch, real known 0/452 and human valuation-label assessment.",
+      "log_sha256": "668cf09707dcb15b1bd0775ab0a19e3e79c3868728f98d7c2cf0d82860d6b3b1"
+    },
+    {
+      "command": "timeout 180 npm run test -- src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "result": "20 passed; both locales, two distinct group start dates, separate valuation timestamp, row/detail and subtotal ledger labels, currency/eligibility, no raw ISO duplicate and unknown fallback.",
+      "log_sha256": "5a252de3d8b4aca72dff6d7157f7faf89baa98537f9e937ff037a5e0d9be5bac"
+    },
+    {
+      "command": "timeout 300 npm run typecheck",
+      "exit_code": 0,
+      "log_sha256": "e38c26b5e7b0982ac7fdacb4832749746b5c3c678e6de661d1a003afe6ce9d6d"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "result": "production build passed; existing chunk-size warning",
+      "log_sha256": "fc60a27d603d2917b6e613c32583ce933026d1b52b1cefda622ba6a7f224cfe7"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "replay": {
+    "script": "/tmp/pantheon-pulse-rc6-20261201/replay-witness.mjs",
+    "script_sha256": "e3966a297bcd1b64a79cc16437359384d738c4b44c9eda6a1d4e3f0b4cf8e9bf",
+    "raw_replay_result": "Reached assertions after metadata admission, then rejected zh-TW unavailable because its old display fixture combined unavailable with the stale explanation 無法確認當期成交率.",
+    "current_copy_replay": "Evaluate the same replay in memory via a data URL; set import.meta.url to the original replay file URL so its unchanged producer fixture resolves. Replace only 資料暫時無法取得（無法確認當期成交率） with the existing zh-TW page string 資料暫時無法取得（無法計算成交率）. The shared replay and source fixture remain unchanged. No classifier relaxation.",
+    "exit_code": 0,
+    "result": {
+      "offlineOnly": true,
+      "producerConsumerCases": 8,
+      "falsePercentCases": 8
+    },
+    "log_sha256": "0867e2114b1b12aa47cebf501dc7ce567cdbacce3ccc7264e812dae08f6286a1",
+    "states": [
+      "known",
+      "stale",
+      "unavailable",
+      "no_orders"
+    ],
+    "locales": [
+      "zh-TW",
+      "en-US"
+    ]
+  },
+  "review": {
+    "status": "pending independent exact-head review by Claude2; canonical REVIEW_PR/REVIEW_HEAD_SHA/REVIEW_FILE handoff binds this manifest"
+  },
+  "hosted_acceptance": {
+    "claimed": false,
+    "dev_deployment_updated": false,
+    "owner_task": "TRADING-PULSE-HOSTED-ACCEPTANCE-20261122",
+    "companion_task": "TRADING-PULSE-BROWSER-QA-WITNESS-20261201",
+    "companion_pr": "https://github.com/ajoe734/pantheon/pull/8200",
+    "next": "After independent review and canonical merge to dev, original RC6 WP6.5 owner runs existing release browser QA (zh-TW 1440/390, en-US 1440) and API acceptance against the exact served FE/BFF pair after both FE and #8200 source delivery. Require integration gate/deploy success, deployment.json target commit and direct browser/BFF proof. Preserve viewer/read-only and existing evidence cap. Do not treat these local fixtures as hosted acceptance."
+  }
+}

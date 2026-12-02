@@ -6789,6 +6789,7 @@ export default {
       pnlDefCombined: "Combined realized & unrealized P&L",
       pnlDefRealized: "Realized P&L",
       pnlDefUnrealized: "Unrealized P&L",
+      pnlDefLedgerMarkToMarket: "Mark-to-market ledger P&L",
       pnlDefUnverified: "P&L definition not verified by source",
       pnlPeriodRangeFmt: "Period: {{start}} to {{end}}",
       pnlPeriodStartOnlyFmt: "Period start: {{start}}",

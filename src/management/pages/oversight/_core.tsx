@@ -2141,6 +2141,7 @@ const formatPulseExecutionStatus = (status: unknown, t: PulseTranslate): string 
 
 const formatPulsePnlDefinition = (def: unknown, t: PulseTranslate): string => {
   const d = String(def ?? "").trim().toLowerCase();
+  if (d === "fill_cash_ledger_mark_to_market") return t("mgmt.pulse.pnlDefLedgerMarkToMarket");
   if (["realized_plus_unrealized", "combined", "total", "realized_and_unrealized"].includes(d)) {
     return t("mgmt.pulse.pnlDefCombined");
   }
@@ -2694,13 +2695,6 @@ const TradingPulsePnlGroupsSection = ({
             const startAt = g.periodStartAt;
             const endAt = g.periodEndAt;
             const asOf = g.asOf;
-            const rawPeriodTokens = Array.from(
-              new Set(
-                [g.periodLabel, startAt, endAt]
-                  .filter((x): x is string => typeof x === "string" && Boolean(x.trim()) && !isPulseTechnicalId(x))
-                  .map((x) => x.trim()),
-              ),
-            );
 
             return (
               <div
@@ -2768,11 +2762,6 @@ const TradingPulsePnlGroupsSection = ({
                   </div>
                 )}
 
-                {rawPeriodTokens.length > 0 && (
-                  <div className="text-[11px] font-mono text-muted-foreground break-all">
-                    {rawPeriodTokens.join(" · ")}
-                  </div>
-                )}
               </div>
             );
           })}

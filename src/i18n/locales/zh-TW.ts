@@ -6766,6 +6766,7 @@ export default {
       pnlDefCombined: "已實現＋未實現合計損益",
       pnlDefRealized: "已實現損益",
       pnlDefUnrealized: "未實現損益",
+      pnlDefLedgerMarkToMarket: "按市價估值的帳本損益",
       pnlDefUnverified: "損益定義未由來源證實",
       pnlPeriodRangeFmt: "計算期間：{{start}} 至 {{end}}",
       pnlPeriodStartOnlyFmt: "計算起點：{{start}}",

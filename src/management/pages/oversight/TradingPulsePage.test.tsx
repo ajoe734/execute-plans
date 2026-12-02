@@ -131,6 +131,65 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     await i18n.changeLanguage("en-US");
   });
 
+  it("shows ledger mark-to-market scope in rows and distinct subtotal periods without raw ISO duplicates in both locales", async () => {
+    const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+    const starts = ["2026-11-18T07:00:04Z", "2026-11-19T08:15:00Z"];
+    const end = "2026-11-23T23:34:52Z";
+    const asOf = "2026-11-24T00:05:00Z";
+    const method = "fill_cash_ledger_mark_to_market";
+    Object.assign(raw.data.summary, { pnl_groups: starts.map((start, index) => ({
+      ...raw.data.summary.pnl_groups[0], period_start_at: start, period_end_at: end, as_of: asOf,
+      pnl_definition: method, value: [-168.0851249999978, -9.73402125001303][index],
+      covered_persona_count: 1, eligible_persona_count: 3, covered_runtime_count: 1, eligible_runtime_count: 3,
+    })) });
+    raw.data.runtime_rows.slice(0, 2).forEach((row, index) => {
+      Object.assign(row.performance_context, {
+        pnl_definition: method, pnl_period_start_at: starts[index], pnl_at: end,
+      });
+    });
+    // A future/unknown method must retain the current unverified fallback.
+    Object.assign(raw.data.runtime_rows[2].performance_context, { pnl_definition: "future_method" });
+    Object.assign(raw.data.runtime_rows[2].telemetry_summary.metrics, { pnl: -1 });
+
+    for (const language of ["zh-TW", "en-US"]) {
+      await i18n.changeLanguage(language);
+      mockTradingPulseLive(raw);
+      const view = renderPage(<TradingPulsePage />);
+      const label = language === "zh-TW" ? "按市價估值的帳本損益" : "Mark-to-market ledger P&L";
+      const section = screen.getByTestId("trading-pulse-pnl-groups");
+      const groups = within(section).getAllByRole("group");
+      expect(groups).toHaveLength(2);
+      groups.forEach((group, index) => {
+        expect(group).toHaveTextContent(label);
+        expect(group).toHaveTextContent(index === 0 ? "TWD -168.09" : "TWD -9.73");
+        expect(group).toHaveTextContent(i18n.t("mgmt.pulse.pnlCoveragePersonaFmt", { covered: "1", eligible: "3" }));
+        expect(group).toHaveTextContent(i18n.t("mgmt.pulse.pnlUncoveredHintFmt", { missing: "2" }));
+        expect(group).toHaveTextContent(i18n.t("mgmt.pulse.pnlPeriodRangeFmt", {
+          start: new Date(starts[index]).toLocaleString(), end: new Date(end).toLocaleString(),
+        }));
+        expect(group).toHaveTextContent(i18n.t("mgmt.pulse.pnlAsOfFmt", { asOf: new Date(asOf).toLocaleString() }));
+        expect(group).toHaveTextContent(i18n.t("mgmt.pulse.stagePaper"));
+        for (const timestamp of [...starts, end, asOf]) expect(group).not.toHaveTextContent(timestamp);
+        expect(group).not.toHaveTextContent(method);
+        expect(group).not.toHaveTextContent(i18n.t("mgmt.pulse.pnlDefUnverified"));
+      });
+      const rows = within(screen.getByTestId("trading-pulse-persona-details")).getAllByRole("row").slice(1);
+      rows.slice(0, 2).forEach((row) => {
+        expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(label);
+      });
+      expect(within(rows[2]).getAllByRole("cell")[3]).toHaveTextContent(i18n.t("mgmt.pulse.pnlDefUnverified"));
+      view.unmount();
+
+      const unknown = structuredClone(raw);
+      Object.assign(unknown.data.summary.pnl_groups[0], { pnl_definition: "future_method" });
+      mockTradingPulseLive(unknown);
+      const fallback = renderPage(<TradingPulsePage />);
+      const unknownGroup = within(screen.getByTestId("trading-pulse-pnl-groups")).getAllByRole("group")[0];
+      expect(unknownGroup).toHaveTextContent(i18n.t("mgmt.pulse.pnlDefUnverified"));
+      fallback.unmount();
+    }
+  });
+
   it("renders sections in required top-to-bottom order with verified names, symbols, comparable P&L subtotal, 澄川 2317 rejection case, and concise rankings in zh-TW and en-US", async () => {
     mockTradingPulseLive();
     const zhView = renderPage(<TradingPulsePage />);
@@ -959,7 +1018,8 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     expect(groups).toHaveLength(1);
     expect(groups[0]).toMatch(/模擬交易/);
     expect(groups[0]).toContain("TWD");
-    expect(groups[0]).toContain("2026-11-16T00:00:00Z");
+    expect(groups[0]).toContain(new Date("2026-11-16T00:00:00Z").toLocaleString());
+    expect(groups[0]).not.toContain("2026-11-16T00:00:00Z");
     expect(groups[0]).toContain("-177.82");
     expect(groups[0]).toMatch(/涵蓋 2 \/ 3 位 Persona/);
 
