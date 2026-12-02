@@ -1,10 +1,11 @@
 {
   "task": "FE-COCKPIT-DECISION-STATUS-LABELS-20261202",
   "screenshot": {
-    "path": "docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/screenshots/today-card-1600.png",
+    "path": "/var/tmp/pantheon-evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/today-card-1600.png",
     "viewport": "1600x900 real Chromium (Playwright), zh-TW, CockpitToday rendered by vite dev from the task fixtures",
-    "capture_command": "VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw node docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/capture.mjs",
-    "harness": "docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/"
+    "capture_command": "Copy harness/ to docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/ and screenshots/ dir in a checkout at this head, then from repo root: VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw node docs/deployment/evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/capture.mjs (real Chromium via Playwright, 1600px viewport)",
+    "harness": "/var/tmp/pantheon-evidence/FE-COCKPIT-DECISION-STATUS-LABELS-20261202/harness/ (today-card.html, today-card.tsx, capture.mjs)",
+    "note": "Stored outside the repo (non-scratchpad, durable /var/tmp) because the task artifact contract allows only evidence.json under docs/."
   },
   "enumeration_source": "Read via GitHub API from ajoe734/pantheon default branch: services/control-plane/bff/management_read_models/service.py _pulse_latest_outcome (decision_status = outcome.status or item.status or event.stage_status or 'available'; reason = outcome.reason_code) and cockpit builder (latest_decision; status 'unavailable'/'not_observed' pass through); services/trade_journey/materializer.py TERMINAL_STATUSES; services/control-plane/bff/trade_journeys.py _outcome/_rejection_evidence/_reconciliation_analysis. Reasons beyond the enumerated codes are arbitrary producer passthrough (reject_reason/risk_reason/no_order reason_code) and get the neutral label.",
   "reason_codes": {
