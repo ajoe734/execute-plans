@@ -59,7 +59,7 @@ const EMPTY_FORMULA: QuarterlyRankingFormula = {
 const fmtPct = (n: number | undefined | null) =>
   n !== undefined && n !== null && Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : "—";
 
-const fmtNum = (n: number | undefined | null, d = 2) =>
+export const fmtNum = (n: number | undefined | null, d = 2) =>
   n !== undefined && n !== null && Number.isFinite(n) ? new Intl.NumberFormat("en-US", { maximumFractionDigits: d }).format(n) : "—";
 
 const deltaArrow = (d?: number) =>
@@ -241,18 +241,13 @@ const isFormula = (v: unknown): v is QuarterlyRankingFormula =>
   typeof (v as { version?: unknown }).version === "string" && (v as { version: string }).version.length > 0;
 
 /**
- * Published formula (GET /quarterly-ranking/formula) shown on both tabs: version, effective date and
- * the links to the formula detail and to Governance Decisions → Policy. Shares the quarterly tab's
- * read (same cache key), so it adds no extra backend read.
+ * Published formula (GET /quarterly-ranking/formula) shown on the quarterly tab: version, effective
+ * date and the links to the formula detail and to Governance Decisions → Policy. Uses the formula
+ * already read by QuarterlyRankingPage so it issues no extra backend read.
  */
-export function RankingFormulaCard() {
+export function RankingFormulaCard({ formula: rawFormula }: { formula?: QuarterlyRankingFormula | null }) {
   const { t } = useTranslation();
-  const { data } = useV5Live(
-    (signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }),
-    [],
-    { cacheKey: "oversight.quarterlyRanking.formula" },
-  );
-  const formula = isFormula(data) ? data : null;
+  const formula = isFormula(rawFormula) ? rawFormula : null;
   const effective = fmtTaipeiDate(formula?.activeFrom);
   return (
     <Card className="p-3 bg-card/40 border-border/60" data-testid="ranking-formula-card">
@@ -551,7 +546,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         ))}
       </div>
 
-      <RankingFormulaCard />
+      <RankingFormulaCard formula={formula} />
 
       {/* Criteria Snapshot & Formula Details */}
       <div className="grid gap-3 lg:grid-cols-3">
@@ -872,11 +867,11 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
           </ManagementTableScroll>
           {unrankedPages > 1 && (
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3 bg-muted/20">
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={safeUnrankedPage === 1}>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage(Math.max(1, safeUnrankedPage - 1))} disabled={safeUnrankedPage === 1}>
                 {t("mgmt.rankingCenter.unrankedPrev")}
               </Button>
               <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: safeUnrankedPage, pages: unrankedPages })}</span>
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={safeUnrankedPage === unrankedPages}>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage(Math.min(unrankedPages, safeUnrankedPage + 1))} disabled={safeUnrankedPage === unrankedPages}>
                 {t("mgmt.rankingCenter.unrankedNext")}
               </Button>
             </div>

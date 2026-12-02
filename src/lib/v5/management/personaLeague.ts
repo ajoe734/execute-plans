@@ -109,6 +109,7 @@ export interface RollingRankingsMeta {
   period: string | null;
   snapshotId: string | null;
   formulaVersion: string | null;
+  weights: Record<string, number> | null;
   /** Backend-reported coverage fraction 0..1; never derived from the row count. */
   evidenceCoverage: number | null;
   asOf: string | null;

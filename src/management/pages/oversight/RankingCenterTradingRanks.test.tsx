@@ -51,11 +51,13 @@ const retired = (i: number) => ({
   metrics: { pnl: null, pnl_return: null, total_trades: 0, latest_telemetry_at: null },
 });
 
-const rollingWire = (items: object[]) => ({
+const ROLLING_WEIGHTS = { pnl: 0.35, risk: 0.25, execution: 0.25, activity: 0.15 };
+
+const rollingWire = (items: object[], groupExtra: Record<string, unknown> = {}) => ({
   data: {
     id: "management-persona-league-rankings", ranking_snapshot_id: SNAPSHOT,
     items: [{ id: "persona-league-overall", ranking_id: "persona-league-overall", criteria: "overall",
-      formula_version: "pm12-return-on-capital-v2", ranking_snapshot_id: SNAPSHOT, items }],
+      formula_version: "pm12-return-on-capital-v2", weights: ROLLING_WEIGHTS, ranking_snapshot_id: SNAPSHOT, items, ...groupExtra }],
     summary: { persona_count: items.length },
   },
   meta: { surfaces: { persona_league_rankings: { snapshot_at: "2026-12-01T07:02:35Z" } } },
@@ -135,19 +137,56 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
     expect(quarterlyRows.join(" ")).not.toContain("Source15");
   });
 
-  it("shows the served formula version, effective date and the policy link on both tabs", () => {
+  it("rolling tab renders formula_version and weights from the rankings fixture without a formula request; quarterly tab keeps the formula read with effective date", () => {
     mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
-    for (const page of [<PersonaLeaguePage key="r" />, <QuarterlyRankingPage key="q" />]) {
-      const view = renderPage(page);
-      const card = screen.getByTestId("ranking-formula-card");
-      expect(within(card).getByText("pm12-return-on-capital-v2")).toBeInTheDocument();
-      expect(card).toHaveTextContent("Effective 2026-11-12");
-      expect(within(card).getByRole("link", { name: "Governance Decisions → Policy" })).toHaveAttribute(
-        "href", "/management/governance-decisions?tab=policy");
-      expect(within(card).getByRole("link", { name: "View formula" })).toHaveAttribute(
-        "href", "/management/ranking/formulas/pm12-quarterly-ranking-formula");
-      view.unmount();
-    }
+
+    // Rolling tab: formula_version + weights from rankings response, NO formula request, NO effective date, policy link present.
+    mocks.useV5Live.mockClear();
+    const rollingView = renderPage(<PersonaLeaguePage />);
+    const calledKeys = mocks.useV5Live.mock.calls.map((c) => (c[2] as { cacheKey?: string } | undefined)?.cacheKey ?? "");
+    expect(calledKeys.some((k) => k.includes("formula"))).toBe(false);
+    const rollingCard = screen.getByTestId("ranking-formula-card");
+    expect(within(rollingCard).getByText("pm12-return-on-capital-v2")).toBeInTheDocument();
+    expect(rollingCard).toHaveTextContent("PnL");
+    expect(rollingCard).toHaveTextContent("0.35");
+    expect(rollingCard).toHaveTextContent("Risk");
+    expect(rollingCard).toHaveTextContent("0.25");
+    expect(rollingCard).toHaveTextContent("Activity");
+    expect(rollingCard).toHaveTextContent("0.15");
+    expect(rollingCard.textContent).not.toContain("2026-11-12");
+    expect(rollingCard.textContent).not.toContain("Effective 2026");
+    expect(within(rollingCard).getByRole("link", { name: "Governance Decisions → Policy" })).toHaveAttribute(
+      "href", "/management/governance-decisions?tab=policy");
+    rollingView.unmount();
+
+    // Quarterly tab: unchanged from AC3 (formula version, effective date, weights card, formula & policy links).
+    const quarterlyView = renderPage(<QuarterlyRankingPage />);
+    const quarterlyCard = screen.getByTestId("ranking-formula-card");
+    expect(within(quarterlyCard).getByText("pm12-return-on-capital-v2")).toBeInTheDocument();
+    expect(quarterlyCard).toHaveTextContent("Effective 2026-11-12");
+    expect(within(quarterlyCard).getByRole("link", { name: "Governance Decisions → Policy" })).toHaveAttribute(
+      "href", "/management/governance-decisions?tab=policy");
+    expect(within(quarterlyCard).getByRole("link", { name: "View formula" })).toHaveAttribute(
+      "href", "/management/ranking/formulas/pm12-quarterly-ranking-formula");
+    quarterlyView.unmount();
+  });
+
+  it("rolling tab renders 未提供 in zh-TW when rankings response omits formula_version and never falls back to another endpoint or hard-coded value", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const noVersionItems = SHIPPED.map((r) => ({ ...r, formula_version: null }));
+    const rollingRows = adaptRollingRankings(rollingWire(noVersionItems, { formula_version: null, weights: null }));
+    mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
+      const key = opts?.cacheKey ?? "";
+      if (key.includes("formula")) throw new Error("rolling tab must not request quarterly-ranking/formula");
+      return { data: key.includes("recommendations") ? [] : rollingRows, loading: false, error: null, refresh: vi.fn() };
+    });
+
+    renderPage(<PersonaLeaguePage />);
+    const card = screen.getByTestId("ranking-formula-card");
+    expect(within(card).getByText("未提供")).toBeInTheDocument();
+    expect(card.textContent).not.toMatch(/pm12-return-on-capital-v2|Multi-Factor v1\.2|起生效/);
+    expect(within(card).getByRole("link", { name: "治理決策 → 政策" })).toHaveAttribute(
+      "href", "/management/governance-decisions?tab=policy");
   });
 
   it("search after paging the unranked list shows the match instead of an empty page", () => {
@@ -183,7 +222,7 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
     }
   });
 
-  it("cold-route read budget: distinct backend reads each tab issues (evidence for AC9)", () => {
+  it("cold-route read budget: rolling returns to baseline 2 reads and quarterly stays at 3 (evidence for AC9)", () => {
     mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
     const keysFor = (el: ReactElement) => {
       mocks.useV5Live.mockClear();
@@ -194,7 +233,8 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
     };
     const rolling = keysFor(<PersonaLeaguePage />);
     const quarterly = keysFor(<QuarterlyRankingPage />);
-    expect(rolling).toHaveLength(3); // rankings + formula + recommendations (was inventory + recommendations)
+    expect(rolling).toEqual(["oversight.personaLeague.rankings", "oversight.quarterlyRanking.recommendations"]);
+    expect(rolling).toHaveLength(2); // baseline: rankings + recommendations (no formula read)
     expect(quarterly).toHaveLength(3); // rows (all pages on one useV5Live read) + formula + recommendations
   });
 
@@ -255,11 +295,20 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
 });
 
 describe("adapters keep unranked rows unranked", () => {
-  it("rolling adapter never assigns a position-based rank and keeps backend order", () => {
+  it("rolling adapter never assigns a position-based rank, keeps backend order, and captures formula_version + weights", () => {
     const rows = adaptRollingRankings(rollingWire([retired(1), trader("a", "A", 2, 10), trader("b", "B", 1, 20)]))!;
     expect(rows.map((r) => r.personaId)).toEqual(["persona-strat-probe-1", "a", "b"]);
     expect(rows.map((r) => Number.isFinite(r.currentRank))).toEqual([false, true, true]);
-    expect(rows.meta).toMatchObject({ period: "short_cycle", snapshotId: SNAPSHOT, formulaVersion: "pm12-return-on-capital-v2", evidenceCoverage: null });
+    expect(rows.meta).toMatchObject({
+      period: "short_cycle",
+      snapshotId: SNAPSHOT,
+      formulaVersion: "pm12-return-on-capital-v2",
+      weights: ROLLING_WEIGHTS,
+      evidenceCoverage: null,
+    });
+    const bare = adaptRollingRankings({ data: { items: [{ persona_id: "p1", rank: 1 }] } })!;
+    expect(bare.meta?.formulaVersion).toBeNull();
+    expect(bare.meta?.weights).toBeNull();
   });
 
   it("quarterly adapter no longer uses index + 1 as a rank", () => {

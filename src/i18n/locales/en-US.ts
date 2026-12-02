@@ -7705,6 +7705,8 @@ export default {
         effectiveDate: "effective date",
         heading: "Ranking formula",
         effectiveFrom: "Effective {{date}}",
+        notProvided: "Not provided",
+        rollingPolicyHint: "See the policy page for effective date and version history.",
         unavailable: "No data (the backend did not send the ranking formula)",
         viewFormula: "View formula",
         viewPolicy: "Governance Decisions → Policy",

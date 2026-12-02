@@ -12,15 +12,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
 import { mgmt } from "@/lib/bff-v1";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
-import type { PersonaLeagueRow } from "@/lib/v5/management/personaLeague";
+import type { PersonaLeagueRow, RollingRankingsMeta } from "@/lib/v5/management/personaLeague";
 import { currentPm12QuarterId } from "@/lib/v5/management/rankingGovernance";
 import {
   ProposalCell,
   useSavedProposals,
   NoData,
-  RankingFormulaCard,
   ReasonList,
   fmtCount,
+  fmtNum,
   fmtReturnPct,
   fmtTaipeiTime,
   fmtTwd,
@@ -56,7 +56,7 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
     [],
     { cacheKey: "oversight.personaLeague.rankings" },
   );
-  const meta = (apiData as { meta?: { period: string | null; snapshotId: string | null; formulaVersion: string | null; evidenceCoverage: number | null } } | undefined)?.meta;
+  const meta = (apiData as { meta?: RollingRankingsMeta } | undefined)?.meta;
 
   const savedProposal = useSavedProposals(currentPm12QuarterId());
 
@@ -97,8 +97,10 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
 
   const rankedPages = Math.ceil(ranked.length / PAGE_SIZE) || 1;
   const unrankedPages = Math.ceil(unranked.length / PAGE_SIZE) || 1;
-  const rankedSlice = ranked.slice((rankedPage - 1) * PAGE_SIZE, rankedPage * PAGE_SIZE);
-  const unrankedSlice = unranked.slice((unrankedPage - 1) * PAGE_SIZE, unrankedPage * PAGE_SIZE);
+  const safeRankedPage = Math.min(rankedPage, rankedPages);
+  const safeUnrankedPage = Math.min(unrankedPage, unrankedPages);
+  const rankedSlice = ranked.slice((safeRankedPage - 1) * PAGE_SIZE, safeRankedPage * PAGE_SIZE);
+  const unrankedSlice = unranked.slice((safeUnrankedPage - 1) * PAGE_SIZE, safeUnrankedPage * PAGE_SIZE);
 
   const loadedEmpty = !apiLoading && !!apiData && rows.length === 0;
   const readFailed = !apiLoading && !apiData && !!apiError;
@@ -210,7 +212,37 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
         ))}
       </div>
 
-      <RankingFormulaCard />
+      <Card className="p-3 bg-card/40 border-border/60" data-testid="ranking-formula-card">
+        <h2 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+          <Info className="h-4 w-4 text-primary" /> {t("mgmt.rankingCenter.formula.heading")}
+        </h2>
+        <div className="space-y-2 text-xs">
+          <div className="font-mono text-sm font-semibold text-foreground">
+            {meta?.formulaVersion?.trim() ? meta.formulaVersion : t("mgmt.rankingCenter.formula.notProvided")}
+          </div>
+          {meta?.weights && Object.keys(meta.weights).length > 0 ? (
+            <div>
+              <div className="text-muted-foreground mb-1">{t("mgmt.rankingCenter.formula.weights")}</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {Object.entries(meta.weights).map(([k, v]) => (
+                  <div key={k} className="flex justify-between bg-muted/25 p-1.5 rounded">
+                    <span className="text-muted-foreground">
+                      {t(`mgmt.quarterly.weightKeys.${k}`, { defaultValue: k })}
+                    </span>
+                    <span className="font-mono font-semibold">{fmtNum(v)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+            <span>{t("mgmt.rankingCenter.formula.rollingPolicyHint")}</span>
+            <Link to="/management/governance-decisions?tab=policy" className="text-primary hover:underline">
+              {t("mgmt.rankingCenter.formula.viewPolicy")}
+            </Link>
+          </div>
+        </div>
+      </Card>
 
       <header>
         <h1 className="text-2xl font-semibold text-foreground">{t("mgmt.league.title")}</h1>
@@ -348,8 +380,8 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
           <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/20">
             <div className="text-xs text-muted-foreground">
               {t("mgmt.rankingCenter.showing", {
-                from: ranked.length === 0 ? 0 : (rankedPage - 1) * PAGE_SIZE + 1,
-                to: Math.min(rankedPage * PAGE_SIZE, ranked.length),
+                from: ranked.length === 0 ? 0 : (safeRankedPage - 1) * PAGE_SIZE + 1,
+                to: Math.min(safeRankedPage * PAGE_SIZE, ranked.length),
                 total: ranked.length,
               })}
             </div>
@@ -360,20 +392,20 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
                 className="h-8 w-8 p-0"
                 aria-label={t("ui.pagination.prevAria")}
                 title={t("ui.pagination.prevAria")}
-                onClick={() => setRankedPage((p) => Math.max(1, p - 1))}
-                disabled={rankedPage === 1}
+                onClick={() => setRankedPage(Math.max(1, safeRankedPage - 1))}
+                disabled={safeRankedPage === 1}
               >
                 <ChevronLeft className="h-4 w-4" />
               </Button>
-              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.pageOf", { page: rankedPage, pages: rankedPages })}</span>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.pageOf", { page: safeRankedPage, pages: rankedPages })}</span>
               <Button
                 variant="outline"
                 size="sm"
                 className="h-8 w-8 p-0"
                 aria-label={t("ui.pagination.nextAria")}
                 title={t("ui.pagination.nextAria")}
-                onClick={() => setRankedPage((p) => Math.min(rankedPages, p + 1))}
-                disabled={rankedPage === rankedPages}
+                onClick={() => setRankedPage(Math.min(rankedPages, safeRankedPage + 1))}
+                disabled={safeRankedPage === rankedPages}
               >
                 <ChevronRight className="h-4 w-4" />
               </Button>
@@ -414,11 +446,11 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
           </ManagementTableScroll>
           {unrankedPages > 1 && (
             <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3 bg-muted/20">
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={unrankedPage === 1}>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage(Math.max(1, safeUnrankedPage - 1))} disabled={safeUnrankedPage === 1}>
                 {t("mgmt.rankingCenter.unrankedPrev")}
               </Button>
-              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: unrankedPage, pages: unrankedPages })}</span>
-              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={unrankedPage === unrankedPages}>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: safeUnrankedPage, pages: unrankedPages })}</span>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage(Math.min(unrankedPages, safeUnrankedPage + 1))} disabled={safeUnrankedPage === unrankedPages}>
                 {t("mgmt.rankingCenter.unrankedNext")}
               </Button>
             </div>

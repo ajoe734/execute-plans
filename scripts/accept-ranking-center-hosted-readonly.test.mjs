@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { assess, assessRenderedTab, readQuarterly, run, validateInput } from "./accept-ranking-center-hosted-readonly.mjs";
+import { assess, assessRenderedTab, checkFrontend, expectedFormulaForTab, readQuarterly, run, validateInput } from "./accept-ranking-center-hosted-readonly.mjs";
 
 const row = (id, rank, state = "paper_owner") => ({ persona_id: id, id, name: `N-${id}`, rank, state, stage: state === "retired" ? "retired" : "running" });
 const rolling = (items, fv = "pm12-return-on-capital-v2") => ({ data: { ranking_snapshot_id: "snap-1", items: [{ criteria: "overall", ranking_id: "persona-league-overall", formula_version: fv, items }] } });
@@ -135,5 +135,56 @@ test("assessRenderedTab: witness must be listed with its rank; retired must not 
   assert.match(assessRenderedTab("quarterly", "#1 衡岳\n#2 probe", w, ["probe"]).join(), /retired persona probe is rendered with a rank/);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳 No Live Rows Loaded", w).join(), /No Live Rows Loaded/);
   assert.deepEqual(assessRenderedTab("rolling", "#1 衡岳 pm12-return-on-capital-v2", w, [], "pm12-return-on-capital-v2"), []);
-  assert.match(assessRenderedTab("rolling", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the published formula version pm12-return-on-capital-v2/);
+  assert.match(assessRenderedTab("rolling", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the rankings formula_version pm12-return-on-capital-v2/);
+  assert.match(assessRenderedTab("quarterly", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the formula endpoint version pm12-return-on-capital-v2/);
+});
+
+test("checkFrontend checks rolling tab against rankings formula_version and quarterly tab against formula endpoint version", async () => {
+  const summary = {
+    rolling_formula_version: "rolling-v2",
+    formula_version: "quarterly-v3",
+    witness_personas: [{ persona_id: "h", name: "衡岳", rolling_rank: 1, quarterly_rank: 1 }],
+  };
+  assert.equal(expectedFormulaForTab("rolling", summary), "rolling-v2");
+  assert.equal(expectedFormulaForTab("quarterly", summary), "quarterly-v3");
+
+  const fakeChromium = (tabTexts) => ({
+    launch: async () => ({
+      newContext: async () => {
+        let currentTab = "";
+        return {
+          addInitScript: async () => {},
+          route: async () => {},
+          newPage: async () => ({
+            setDefaultTimeout: () => {},
+            goto: async (url) => { currentTab = new URL(url).searchParams.get("tab") ?? ""; },
+            getByText: () => ({ first: () => ({ waitFor: async () => {} }) }),
+            evaluate: async () => tabTexts[currentTab] ?? "",
+          }),
+          close: async () => {},
+        };
+      },
+      close: async () => {},
+    }),
+  });
+
+  // Matches each tab's own source version => passes.
+  assert.deepEqual(
+    await checkFrontend({
+      chromium: fakeChromium({ rolling: "#1 衡岳 rolling-v2", quarterly: "#1 衡岳 quarterly-v3" }),
+      token: "tok",
+      summary,
+    }),
+    [],
+  );
+
+  // Swapped versions => both tabs fail against their respective authoritative sources.
+  const swapped = await checkFrontend({
+    chromium: fakeChromium({ rolling: "#1 衡岳 quarterly-v3", quarterly: "#1 衡岳 rolling-v2" }),
+    token: "tok",
+    summary,
+  });
+  assert.equal(swapped.length, 2);
+  assert.match(swapped[0], /rolling:.*rankings formula_version rolling-v2/);
+  assert.match(swapped[1], /quarterly:.*formula endpoint version quarterly-v3/);
 });

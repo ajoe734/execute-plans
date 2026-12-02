@@ -7022,6 +7022,20 @@ export function adaptRollingRankings(raw: unknown): RollingRankingRows | null {
   };
   const first = (key: string): string | null =>
     nullableString(group?.[key] ?? dataRec[key] ?? summary[key]) ?? rowValue(key);
+  const extractWeights = (candidate: unknown): Record<string, number> | null => {
+    if (!isObject(candidate)) return null;
+    const entries = Object.entries(candidate).flatMap(([k, v]) => {
+      const n = nullableNumber(v);
+      return n !== null ? [[k, n] as const] : [];
+    });
+    return entries.length > 0 ? Object.fromEntries(entries) : null;
+  };
+  const weights =
+    extractWeights(group?.weights) ??
+    extractWeights(dataRec.weights) ??
+    extractWeights(summary.weights) ??
+    items.map((r) => (isObject(r) ? extractWeights(r.weights) : null)).find((w) => w !== null) ??
+    null;
   const rawMeta = isObject(raw) && isObject(raw.meta) ? raw.meta : {};
   const surfaces = isObject(rawMeta.surfaces) ? rawMeta.surfaces : {};
   const lead = isObject(surfaces.persona_league_rankings) ? surfaces.persona_league_rankings : {};
@@ -7029,6 +7043,7 @@ export function adaptRollingRankings(raw: unknown): RollingRankingRows | null {
     period: first("period"),
     snapshotId: first("ranking_snapshot_id"),
     formulaVersion: first("formula_version"),
+    weights,
     evidenceCoverage: nullableNumber(group?.evidence_coverage ?? summary.evidence_coverage),
     asOf: nullableString(lead.snapshot_at ?? lead.observed_time ?? dataRec.snapshot_at),
   };

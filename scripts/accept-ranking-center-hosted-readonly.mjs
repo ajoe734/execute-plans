@@ -11,14 +11,15 @@
  *
  * Login pattern of accept-trading-pulse-hosted-readonly.mjs (dev maintained pair, POST
  * /bff/auth/dev-login; the only write is that login). Everything else is GET:
- *   /bff/management/persona-league/rankings?criteria=overall   (rolling tab source)
+ *   /bff/management/persona-league/rankings?criteria=overall   (rolling tab source + rolling formula_version)
  *   /bff/management/quarterly-ranking?page_size=200[&page_token] (quarterly tab source, every page)
- *   /bff/management/quarterly-ranking/formula                   (formula both tabs show)
- * Checks the wire both tabs render from: trading personas carry backend ranks on both tabs with the
- * same rank, no retired persona has a rank, ranks are unique and in order, and the rolling formula
- * version equals the published one. Writes exactly one sanitized result file (--out); no raw bodies,
- * tokens or credentials. No recurring job, no persistent writer. Exit 0 accepted; 1 measured failure;
- * 2 invalid input/runtime.
+ *   /bff/management/quarterly-ranking/formula                   (formula the quarterly tab shows)
+ * Checks the wire both tabs render from and the rendered FE tabs: trading personas carry backend
+ * ranks on both tabs with the same rank, no retired persona has a rank, ranks are unique and in
+ * order, the rolling tab renders the rankings response formula_version, and the quarterly tab
+ * renders the formula endpoint version. Writes exactly one sanitized result file (--out); no raw
+ * bodies, tokens or credentials. No recurring job, no persistent writer. Exit 0 accepted; 1
+ * measured failure; 2 invalid input/runtime.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -110,8 +111,8 @@ export function assess({ rolling, quarterly, formula, expected = {} }) {
   const data = unwrap(formula);
   const published = isObject(data) ? (data.version ?? data.formula_version ?? null) : null;
   if (!published) failures.push("formula: the backend served no formula version");
-  else if (roll.formulaVersion && roll.formulaVersion !== published) failures.push(`formula: rolling uses ${roll.formulaVersion} but ${published} is published`);
-  else if (!roll.formulaVersion) failures.push("rolling: the backend served no formula_version");
+  if (!roll.formulaVersion) failures.push("rolling: the backend served no formula_version");
+  else if (published && roll.formulaVersion !== published) failures.push(`formula: rolling uses ${roll.formulaVersion} but ${published} is published`);
 
   return {
     accepted: failures.length === 0,
@@ -143,6 +144,13 @@ async function loadChromium() {
   throw new Error("playwright chromium is not installed");
 }
 
+/** Rolling tab checks rankings response formula_version; quarterly tab checks formula endpoint version. */
+export function expectedFormulaForTab(tab, summary) {
+  return tab === "rolling"
+    ? (summary?.rolling_formula_version ?? null)
+    : (summary?.formula_version ?? null);
+}
+
 /**
  * Pure assertion on one rendered tab's text: every witness persona has its display name on a line
  * with `#<rank>`, no retired persona is rendered with a rank, and the page does not claim nothing was returned.
@@ -160,7 +168,10 @@ export function assessRenderedTab(tab, text, witness, retiredNames = [], formula
     if (lines.some((l) => l.includes(name) && /#\d+/.test(l))) failures.push(`${tab}: retired persona ${name} is rendered with a rank`);
   }
   if (/No Live Rows Loaded/i.test(text)) failures.push(`${tab}: renders "No Live Rows Loaded"`);
-  if (formulaVersion && !String(text).includes(formulaVersion)) failures.push(`${tab}: rendered tab does not show the published formula version ${formulaVersion}`);
+  if (formulaVersion && !String(text).includes(formulaVersion)) {
+    const label = tab === "rolling" ? "rankings formula_version" : "formula endpoint version";
+    failures.push(`${tab}: rendered tab does not show the ${label} ${formulaVersion}`);
+  }
   return failures;
 }
 
@@ -180,7 +191,7 @@ export async function checkFrontend({ chromium, token, fe = FE, summary, retired
         const first = summary.witness_personas[0]?.name;
         if (first) await page.getByText(first).first().waitFor({ timeout: 15_000 }).catch(() => {});
         const text = await page.evaluate(() => document.body.innerText);
-        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames, summary.formula_version ?? null));
+        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames, expectedFormulaForTab(tab, summary)));
       } catch (error) {
         failures.push(`${tab}: FE render check error: ${error instanceof Error ? error.message : String(error)}`);
       } finally {

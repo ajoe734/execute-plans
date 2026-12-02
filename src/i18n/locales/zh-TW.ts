@@ -7682,6 +7682,8 @@ export default {
         effectiveDate: "生效日期",
         heading: "排名公式",
         effectiveFrom: "{{date}} 起生效",
+        notProvided: "未提供",
+        rollingPolicyHint: "生效日期與版本紀錄請見政策頁。",
         unavailable: "無資料（後端未提供排名公式）",
         viewFormula: "查看公式內容",
         viewPolicy: "治理決策 → 政策",
