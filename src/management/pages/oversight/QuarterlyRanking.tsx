@@ -20,6 +20,16 @@ import {
   isGovernedRankingRecommendationAction,
 } from "@/lib/v5/management/rankingGovernance";
 import {
+  NoData,
+  RankingFormulaCard,
+  ReasonList,
+  fmtTwd,
+  hasRank,
+  reasonLines,
+  tierText,
+  fmtTaipeiDate,
+} from "./rankingCenterShared";
+import {
   ShieldAlert,
   ShieldCheck,
   Search,
@@ -53,11 +63,6 @@ const EMPTY_FORMULA: QuarterlyRankingFormula = {
     minTrades: Number.NaN,
   },
 };
-
-const fmtUsd = (n: number | undefined | null) =>
-  n !== undefined && n !== null && Number.isFinite(n)
-    ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n)
-    : "—";
 
 const fmtPct = (n: number | undefined | null) =>
   n !== undefined && n !== null && Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : "—";
@@ -118,6 +123,7 @@ type SortField = "rank" | "prevRank" | "delta" | "score" | "pnl" | "sharpe";
 type SortOrder = "asc" | "desc";
 
 const FOCUSED_RANKING_PAGE_SIZE = 200;
+const UNRANKED_PAGE_SIZE = 10;
 
 export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean }) => {
   const { t } = useTranslation();
@@ -130,10 +136,11 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
   const currentQuarter = useMemo(() => currentPm12QuarterId(), []);
 
   // Fetch Live Data
-  const { data: rows, loading: rowsLoading } = useV5Live(
-    (signal) => mgmt.quarterlyRanking.listLiveOnly(
+  const { data: rows, loading: rowsLoading, error: rowsError = null } = useV5Live(
+    // Every page the backend serves (next_page_token) so no persona is missing from the ranking.
+    (signal) => mgmt.quarterlyRanking.listAllLiveOnly(
       personaFocus ? undefined : currentQuarter,
-      personaFocus ? { pageSize: FOCUSED_RANKING_PAGE_SIZE } : undefined,
+      { pageSize: FOCUSED_RANKING_PAGE_SIZE },
       ...(signal ? [{ signal }] : []),
     ),
     [currentQuarter, personaFocus],
@@ -161,7 +168,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
 
   // Normalize live rows
   const ranking = useMemo(() => {
-    return rawRanking.map((raw, i) => {
+    return rawRanking.map((raw) => {
       const r = raw as RawQuarterlyRankingRow;
       if (r.personaId && typeof r.eligibility === "string" && typeof r.score === "number") return r as QuarterlyRankingRow;
       const personaId = r.personaId ?? r.persona_id ?? r.persona ?? r.id ?? "";
@@ -169,7 +176,8 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         ...r,
         personaId,
         eligibility: r.eligibility ?? "eligible",
-        currentRank: r.currentRank ?? r.current_rank ?? r.rank ?? i + 1,
+        // Only a backend-sent finite rank is a rank; the position in the list never is.
+        currentRank: [r.currentRank, r.current_rank, r.rank].find(hasRank) ?? Number.NaN,
         previousQuarterRank: r.previousQuarterRank ?? r.previous_quarter_rank,
         rankDelta: r.rankDelta ?? r.rank_delta,
         personaName: r.personaName ?? r.persona_name ?? r.name ?? r.display_name ?? r.persona ?? personaId,
@@ -193,7 +201,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
 
   // Pagination States
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 5;
+  const pageSize = 10;
 
   // 1. Filter
   const filteredRanking = useMemo(() => {
@@ -257,14 +265,21 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
     return filteredRanking;
   }, [filteredRanking, sortField, sortOrder]);
 
-  // 3. Paginate
-  const totalPages = Math.ceil(sortedRanking.length / pageSize) || 1;
+  // 3. Partition (backend order kept) and paginate the ranked rows; rows without a backend rank are "unranked".
+  const rankedRanking = useMemo(() => sortedRanking.filter((r) => hasRank(r.currentRank)), [sortedRanking]);
+  const unrankedRanking = useMemo(() => sortedRanking.filter((r) => !hasRank(r.currentRank)), [sortedRanking]);
+  const totalPages = Math.ceil(rankedRanking.length / pageSize) || 1;
   const paginatedRanking = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
-    return sortedRanking.slice(start, start + pageSize);
-  }, [sortedRanking, currentPage]);
-
-  const disqualified = ranking.filter((r) => r.eligibility !== "eligible");
+    return rankedRanking.slice(start, start + pageSize);
+  }, [rankedRanking, currentPage]);
+  const [unrankedPage, setUnrankedPage] = useState(1);
+  const unrankedPages = Math.ceil(unrankedRanking.length / UNRANKED_PAGE_SIZE) || 1;
+  const unrankedSlice = unrankedRanking.slice((unrankedPage - 1) * UNRANKED_PAGE_SIZE, unrankedPage * UNRANKED_PAGE_SIZE);
+  const rankedTotal = ranking.filter((r) => hasRank(r.currentRank)).length;
+  const noneRanked = ranking.length > 0 && rankedTotal === 0;
+  const showRankedTable = rankedRanking.length > 0 || unrankedRanking.length === 0;
+  const readFailed = !rowsLoading && !rows && !!rowsError;
   const evidence = ranking.flatMap((r) => r.evidenceRefs ?? []);
   const cutoffDate = quarterCutoffDate(quarter);
   const servedSnapshotId = useMemo(() => {
@@ -290,6 +305,26 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
     setCurrentPage(1);
   };
 
+  const tierCell = (r: QuarterlyRankingRow) =>
+    !r.tier || r.tier === ("unknown" as string) ? (
+      <span className="text-xs text-muted-foreground">{tierText(t, "unknown")}</span>
+    ) : (
+      <Badge variant="outline" className={`text-[10px] font-bold py-0.5 ${r.tier === "disqualified" ? "border-rose-500/20 text-rose-500 bg-rose-500/5" : "border-border"}`}>
+        {tierText(t, r.tier)}
+      </Badge>
+    );
+
+  const eligibilityCell = (r: QuarterlyRankingRow, unranked: boolean) => (
+    <>
+      <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${r.eligibility === "eligible" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20" : r.eligibility === "insufficient_data" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" : "bg-rose-500/10 text-rose-500 border-rose-500/20"}`}>
+        {t(`mgmt.quarterly.eligibilityValues.${r.eligibility}`, { defaultValue: String(r.eligibility ?? "—") })}
+      </span>
+      <div className="mt-1">
+        <ReasonList lines={reasonLines(t, r, { unranked: unranked && r.eligibility !== "eligible" })} />
+      </div>
+    </>
+  );
+
   return (
     <section className={embedded ? "space-y-6" : "p-6 space-y-6"} aria-label={t("mgmt.quarterly.title")}>
       <header>
@@ -297,21 +332,30 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         <p className="text-sm text-muted-foreground">{t("mgmt.quarterly.subtitle")}</p>
       </header>
 
-      {/* Telemetry Status Indicator */}
-      <Alert className={`border-l-4 transition-all duration-300 ${isTelemetryDegraded ? "bg-amber-500/5 border-l-amber-500 border-amber-500/10 text-amber-600" : "bg-emerald-500/5 border-l-emerald-500 border-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
+      {/* Status: counts of what the backend returned; nothing here ranks */}
+      <Alert className={`border-l-4 transition-all duration-300 ${isTelemetryDegraded || noneRanked ? "bg-amber-500/5 border-l-amber-500 border-amber-500/10 text-amber-600" : "bg-emerald-500/5 border-l-emerald-500 border-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
         <div className="flex items-center gap-3">
-          {isTelemetryDegraded ? <ShieldAlert className="h-5 w-5 text-amber-500 animate-pulse" /> : <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300" />}
+          {isTelemetryDegraded || noneRanked ? <ShieldAlert className="h-5 w-5 text-amber-500" /> : <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300" />}
           <div className="flex-1">
-            <AlertTitle className="text-sm font-semibold flex items-center gap-2">
-              BFF Ranking Data: {useFallback ? "No Live Rows Loaded" : isTelemetryDegraded ? "Source Confidence Flagged (URL)" : "Live Rows Loaded"}
-              <Badge variant="outline" className={`ml-2 text-[10px] uppercase font-bold tracking-wider ${isTelemetryDegraded ? "border-amber-500/30 text-amber-500 bg-amber-500/10" : "border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"}`}>
-                {useFallback ? "empty" : isTelemetryDegraded ? "degraded" : "live"}
-              </Badge>
+            <AlertTitle className="text-sm font-semibold">
+              {rowsLoading && !rows
+                ? t("mgmt.rankingCenter.loading")
+                : readFailed
+                  ? t("mgmt.rankingCenter.readFailedTitle")
+                  : useFallback
+                    ? t("mgmt.rankingCenter.emptyBackendTitle")
+                    : noneRanked
+                      ? t("mgmt.rankingCenter.noRankedTitle")
+                      : t("mgmt.rankingCenter.rankedLoaded")}
             </AlertTitle>
             <AlertDescription className="text-xs text-muted-foreground mt-0.5">
-              {useFallback
-                ? "No BFF ranking rows are currently loaded. Strict live mode does not use local memory or seed fallback data."
-                : isTelemetryDegraded ? "BFF ranking rows are loaded with a degraded source_confidence URL parameter; row-level eligibility and evidence remain as reported by BFF." : "BFF ranking rows are loaded in strict live mode. Row-level eligibility and telemetry coverage are reported per persona below."}
+              {readFailed
+                ? t("mgmt.rankingCenter.readFailedBody")
+                : useFallback
+                  ? t("mgmt.rankingCenter.emptyBackendBody")
+                  : noneRanked
+                    ? t("mgmt.rankingCenter.noRankedBody", { count: ranking.length })
+                    : t("mgmt.rankingCenter.rankedLoadedBody", { count: rankedTotal })}
             </AlertDescription>
           </div>
         </div>
@@ -344,6 +388,8 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
           </Card>
         ))}
       </div>
+
+      <RankingFormulaCard />
 
       {/* Criteria Snapshot & Formula Details */}
       <div className="grid gap-3 lg:grid-cols-3">
@@ -397,7 +443,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Active From:</span>
-              <span className="font-mono text-foreground">{f.activeFrom}</span>
+              <span className="font-mono text-foreground">{f.activeFrom ? (fmtTaipeiDate(f.activeFrom) ?? f.activeFrom) : "—"}</span>
             </div>
           </div>
         </Card>
@@ -490,7 +536,20 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         </Card>
       )}
 
-      {/* Ranking table */}
+      {noneRanked ? (
+        <Card className="p-4" data-testid="quarterly-none-ranked">
+          <h2 className="text-sm font-semibold text-foreground">{t("mgmt.rankingCenter.noRankedTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("mgmt.rankingCenter.noRankedBody", { count: ranking.length })}</p>
+        </Card>
+      ) : null}
+
+      {ranking.length > 0 && ranking.every((r) => !savedProposal(r.personaId, r.quarter)) ? (
+        <p className="text-xs text-muted-foreground" data-testid="quarterly-proposal-empty">
+          {t("mgmt.rankingCenter.proposalEmptyNote")}
+        </p>
+      ) : null}
+
+      {showRankedTable && (
       <Card className="border-border/80 shadow-md">
         <ManagementTableScroll minScrollWidth={1120}>
           <table className="w-full min-w-[1120px] text-sm">
@@ -556,28 +615,15 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
                       </Link>
                     </div>
                   </td>
-                  <td className="px-3 py-3">
-                    <Badge variant="outline" className={`text-[10px] font-bold py-0.5 ${r.tier === "disqualified" ? "border-rose-500/20 text-rose-500 bg-rose-500/5" : "border-border"}`}>
-                      {r.tier}
-                    </Badge>
-                  </td>
+                  <td className="px-3 py-3">{tierCell(r)}</td>
                   <td className="px-3 py-3 font-mono font-semibold text-foreground">{fmtNum(r.score, 1)}</td>
                   <td className={`px-3 py-3 font-mono font-medium ${(r.pnlQuarter ?? 0) < 0 ? "text-rose-500" : "text-emerald-700 dark:text-emerald-300"}`}>
-                    {fmtUsd(r.pnlQuarter)}
+                    {fmtTwd(r.pnlQuarter, null) ?? <NoData field={t("mgmt.quarterly.pnlQ")} />}
                   </td>
                   <td className="px-3 py-3 font-mono">{fmtNum(r.sharpeQuarter)}</td>
-                  <td className="px-3 py-3 text-xs">
-                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${r.eligibility === "eligible" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20" : r.eligibility === "insufficient_data" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" : "bg-rose-500/10 text-rose-500 border-rose-500/20"}`}>
-                      {t(`mgmt.quarterly.eligibilityValues.${r.eligibility}`, { defaultValue: String(r.eligibility ?? "—") })}
-                    </span>
-                    {r.disqualificationReason && (
-                      <div className="text-[10px] text-muted-foreground mt-0.5 truncate max-w-[150px]" title={r.disqualificationReason}>
-                        {r.disqualificationReason}
-                      </div>
-                    )}
-                  </td>
+                  <td className="px-3 py-3 text-xs">{eligibilityCell(r, false)}</td>
                   <td className="px-3 py-3">
-                    <ProposalCell proposal={savedProposal(r.personaId, r.quarter)} />
+                    <ProposalCell proposal={savedProposal(r.personaId, r.quarter)} emptyText={t("mgmt.rankingCenter.noProposal")} />
                   </td>
                 </tr>
               ))}
@@ -595,9 +641,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
         {/* Pagination Panel */}
         <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/20">
           <div className="text-xs text-muted-foreground">
-            Showing <span className="font-semibold text-foreground">{sortedRanking.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}</span> to{" "}
-            <span className="font-semibold text-foreground">{Math.min(currentPage * pageSize, sortedRanking.length)}</span> of{" "}
-            <span className="font-semibold text-foreground">{sortedRanking.length}</span> personas
+            {t("mgmt.rankingCenter.showing", { from: rankedRanking.length === 0 ? 0 : (currentPage - 1) * pageSize + 1, to: Math.min(currentPage * pageSize, rankedRanking.length), total: rankedRanking.length })}
           </div>
           <div className="flex items-center gap-1.5">
             <Button
@@ -612,7 +656,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <span className="text-xs font-medium px-2">
-              Page {currentPage} of {totalPages}
+              {t("mgmt.rankingCenter.pageOf", { page: currentPage, pages: totalPages })}
             </span>
             <Button
               variant="outline"
@@ -628,30 +672,53 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
           </div>
         </div>
       </Card>
+      )}
 
-      {/* Disqualified list */}
-      {disqualified.length > 0 && (
-        <Card className="p-4 border-rose-500/20 bg-rose-500/5">
-          <h2 className="text-sm font-semibold text-rose-500 mb-2 flex items-center gap-1.5">
-            <ShieldAlert className="h-4 w-4" /> {t("mgmt.quarterly.disqualified")}
-          </h2>
-          <ul className="text-sm space-y-1.5">
-            {disqualified.map((d) => (
-              <li key={d.personaId} className="flex flex-wrap items-center justify-between py-0.5 border-b border-rose-500/10 last:border-0 pb-1">
-                <div>
-                  <Link to={personaManageHref(d)} className="text-primary hover:underline font-mono font-medium">
-                    {d.personaName}
-                  </Link>
-                  <span className="text-xs text-muted-foreground ml-2">
-                    ({d.disqualificationReason ?? t(`mgmt.quarterly.eligibilityValues.${d.eligibility}`, { defaultValue: String(d.eligibility ?? "—") })})
-                  </span>
-                </div>
-                <Badge variant="outline" className="border-rose-500/30 text-rose-500 text-[10px]">
-                  {d.eligibility}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+      {unrankedRanking.length > 0 && (
+        <Card className="border-border/80" data-testid="quarterly-unranked">
+          <div className="px-4 pt-4">
+            <h2 className="text-sm font-semibold text-foreground">{t("mgmt.rankingCenter.unrankedHeading")}</h2>
+            <p className="text-xs text-muted-foreground">
+              {t("mgmt.rankingCenter.unrankedCount", { count: unrankedRanking.length })} · {t("mgmt.rankingCenter.unrankedHint")}
+            </p>
+          </div>
+          <ManagementTableScroll minScrollWidth={900}>
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="text-left text-xs tracking-wider text-muted-foreground border-b border-border bg-muted/40">
+                <tr>
+                  <th className="px-3 py-2">{t("mgmt.rankingCenter.columns.persona")}</th>
+                  <th className="px-3 py-2">{t("mgmt.league.score")}</th>
+                  <th className="px-3 py-2">{t("mgmt.quarterly.eligibility")}</th>
+                  <th className="px-3 py-2">{t("mgmt.rankingCenter.columns.proposal")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unrankedSlice.map((r) => (
+                  <tr key={r.personaId} className="border-b border-border/50 align-top">
+                    <td className="px-3 py-3">
+                      <Link to={personaManageHref(r)} className="text-primary font-semibold hover:underline">{r.personaName}</Link>
+                    </td>
+                    <td className="px-3 py-3 font-mono">{Number.isFinite(r.score) ? fmtNum(r.score, 1) : <NoData field={t("mgmt.league.score")} />}</td>
+                    <td className="px-3 py-3 text-xs">{eligibilityCell(r, true)}</td>
+                    <td className="px-3 py-3">
+                      <ProposalCell proposal={savedProposal(r.personaId, r.quarter)} emptyText={t("mgmt.rankingCenter.noProposal")} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ManagementTableScroll>
+          {unrankedPages > 1 && (
+            <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3 bg-muted/20">
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={unrankedPage === 1}>
+                {t("mgmt.rankingCenter.unrankedPrev")}
+              </Button>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: unrankedPage, pages: unrankedPages })}</span>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={unrankedPage === unrankedPages}>
+                {t("mgmt.rankingCenter.unrankedNext")}
+              </Button>
+            </div>
+          )}
         </Card>
       )}
 
@@ -718,10 +785,10 @@ export function useSavedProposals(quarter: string): (personaId: string, rowQuart
 }
 
 /** Read-only view of the saved Evaluator recommendation and single Governance proposal; advisory rows have no action. */
-export function ProposalCell({ proposal }: { proposal?: SavedProposal | null }) {
+export function ProposalCell({ proposal, emptyText }: { proposal?: SavedProposal | null; emptyText?: string }) {
   const { t } = useTranslation();
   const action = proposal?.action_id ?? proposal?.actionId ?? proposal?.recommendation;
-  if (!action) return <span className="text-xs text-muted-foreground">—</span>;
+  if (!action) return <span className="text-xs text-muted-foreground">{emptyText ?? "—"}</span>;
   const label = t(`mgmt.league.recommendations.${action}`, { defaultValue: action });
   const review = proposal?.human_review_state;
   const id = isGovernedRankingRecommendationAction(action as QuarterlyRankingRow["recommendation"])

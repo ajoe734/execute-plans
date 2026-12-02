@@ -69,7 +69,13 @@ import type {
   PortfolioHoldingFilters, PortfolioHoldingsMonitor, PortfolioHoldingMonitorRow,
   PortfolioIncident, PortfolioSourceIssue, PortfolioCapitalScopeKind,
 } from "@/lib/v5/management/portfolio";
-import type { PersonaLeagueRow, PersonaLeagueInventoryRow } from "@/lib/v5/management/personaLeague";
+import type {
+  PersonaLeagueRow,
+  PersonaLeagueInventoryRow,
+  RankingExclusionDetail,
+  RollingRankingRows,
+  RollingRankingsMeta,
+} from "@/lib/v5/management/personaLeague";
 import { buildLinkSet, resolveManagementHref } from "@/lib/v5/management/links";
 import type {
   QuarterlyRankingRow, QuarterlyRankingFormula,
@@ -6925,6 +6931,110 @@ export function adaptPersonaLeagueRankedRows(raw: unknown): PersonaLeagueRow[] |
   });
 }
 
+/** Backend exclusion codes + numbers + partial-period marker, kept as data for the page to localise. */
+function adaptRankingExclusion(record: Record<string, unknown>): {
+  exclusionCodes: string[];
+  exclusionDetails: RankingExclusionDetail[];
+  partialPeriod?: boolean;
+  partialPeriodStart: string | null;
+} {
+  const codes = asStringArray(record.exclusion_codes ?? record.exclusionCodes);
+  const rawDetails = record.exclusion_details ?? record.exclusionDetails;
+  const details = (Array.isArray(rawDetails) ? rawDetails : []).flatMap((d): RankingExclusionDetail[] => {
+    if (!isObject(d)) return [];
+    const code = asString(d.code ?? d.reason_code);
+    if (!code) return [];
+    return [{
+      code,
+      actual: nullableNumber(d.actual ?? d.value ?? d.observed),
+      required: nullableNumber(d.required ?? d.minimum ?? d.min ?? d.threshold),
+    }];
+  });
+  const partial = record.partial_period ?? record.partialPeriod;
+  const partialObj = isObject(partial) ? partial : null;
+  const start = nullableString(
+    record.partial_period_start ?? record.partialPeriodStart ?? partialObj?.start_at ?? partialObj?.start ?? partialObj?.period_start,
+  );
+  return {
+    exclusionCodes: codes,
+    exclusionDetails: details,
+    partialPeriod: typeof partial === "boolean" ? partial : partialObj ? true : start ? true : undefined,
+    partialPeriodStart: start,
+  };
+}
+
+/**
+ * Rolling rank rows of GET /persona-league/rankings (overall group), keeping rows the backend did NOT
+ * rank (currentRank = NaN) so the page can list them under "unranked". Order is the backend order;
+ * nothing here ranks, sorts or assigns a position.
+ */
+export function adaptRollingRankings(raw: unknown): RollingRankingRows | null {
+  const top = adaptArrayPassthrough<Record<string, unknown>>(raw);
+  if (!top) return null;
+  const isGroup = (r: unknown): r is Record<string, unknown> => isObject(r) && Array.isArray(r.items);
+  const group = top.filter(isGroup).find(
+    (g) => asString(g.criteria) === "overall" || asString(g.ranking_id) === "persona-league-overall",
+  );
+  const items = top.some(isGroup) ? ((group?.items as Record<string, unknown>[] | undefined) ?? []) : top;
+  const data = unwrap(raw);
+  const dataRec = isObject(data) ? data : {};
+  const summary = isObject(dataRec.summary) ? dataRec.summary : {};
+  const rows = items.flatMap((record): PersonaLeagueRow[] => {
+    if (!isObject(record)) return [];
+    const personaId = asString(record.personaId ?? record.persona_id ?? record.id);
+    if (!personaId) return [];
+    const metrics = isObject(record.metrics) ? record.metrics : {};
+    const rank = nullableNumber(record.currentRank ?? record.current_rank ?? record.rank);
+    const links = isObject(record.links) && asString(record.links.manageHref)
+      ? (record.links as unknown as PersonaLeagueRow["links"])
+      : buildLinkSet({ primary: { kind: "persona", id: personaId } });
+    const tierRaw = asString(record.tier ?? record.tier_id, "unknown");
+    return [{
+      ...(record as object),
+      personaId,
+      personaName: asString(record.personaName ?? record.persona_name ?? record.name, personaId),
+      currentRank: rank ?? Number.NaN,
+      previousRank: nullableNumber(record.previousRank ?? record.previous_rank) ?? undefined,
+      rankDelta: nullableNumber(record.rankDelta ?? record.rank_delta) ?? undefined,
+      tier: tierRaw as PersonaLeagueRow["tier"],
+      tierLabel: asString(record.tier_label ?? record.tierLabel) || undefined,
+      score: nullableNumber(record.score ?? record.overall_score) as number,
+      pnl30d: nullableNumber(record.pnl30d ?? record.pnl_30d ?? metrics.pnl30d ?? metrics.pnl_30d),
+      sharpe: nullableNumber(record.sharpe ?? metrics.sharpe),
+      maxDrawdown: nullableNumber(record.maxDrawdown ?? record.max_drawdown ?? metrics.drawdown),
+      returnFraction: nullableNumber(record.return ?? record.return_on_capital ?? metrics.pnl_return),
+      pnl: nullableNumber(record.pnl ?? metrics.pnl),
+      fillCount: nullableNumber(record.fill_count ?? metrics.total_trades),
+      currency: nullableString(record.currency ?? metrics.currency ?? metrics.pnl_currency),
+      asOf: nullableString(record.as_of ?? metrics.latest_telemetry_at),
+      eligible: typeof record.eligible === "boolean" ? record.eligible : undefined,
+      exclusionReason: asString(record.exclusionReason ?? record.exclusion_reason) || undefined,
+      ...adaptRankingExclusion(record),
+      links,
+    } as PersonaLeagueRow];
+  });
+  const rowValue = (key: string): string | null => {
+    for (const r of items) {
+      const v = isObject(r) ? nullableString(r[key]) : null;
+      if (v !== null) return v;
+    }
+    return null;
+  };
+  const first = (key: string): string | null =>
+    nullableString(group?.[key] ?? dataRec[key] ?? summary[key]) ?? rowValue(key);
+  const rawMeta = isObject(raw) && isObject(raw.meta) ? raw.meta : {};
+  const surfaces = isObject(rawMeta.surfaces) ? rawMeta.surfaces : {};
+  const lead = isObject(surfaces.persona_league_rankings) ? surfaces.persona_league_rankings : {};
+  const meta: RollingRankingsMeta = {
+    period: first("period"),
+    snapshotId: first("ranking_snapshot_id"),
+    formulaVersion: first("formula_version"),
+    evidenceCoverage: nullableNumber(group?.evidence_coverage ?? summary.evidence_coverage),
+    asOf: nullableString(lead.snapshot_at ?? lead.observed_time ?? dataRec.snapshot_at),
+  };
+  return Object.assign(rows, { meta });
+}
+
 /** Owner-reported full persona population (summary.persona_count / page_info.total); null when not stated. */
 function personaLeagueOwnerTotal(raw: unknown): number | null {
   const data = unwrap(raw);
@@ -6955,11 +7065,27 @@ export function adaptPersonaLeagueInventory(raw: unknown): PersonaLeagueInventor
   });
 }
 
+/** Served formula: keeps the wire fields and adds the effective date of the served version from its history. */
+export function adaptQuarterlyRankingFormula(raw: unknown): QuarterlyRankingFormula | null {
+  const data = unwrap(raw);
+  if (!isObject(data) || !("weights" in data)) return null;
+  const version = asString(data.version ?? data.formula_version);
+  const history = Array.isArray(data.version_history) ? data.version_history.filter(isObject) : [];
+  const current = history.find((h) => asString(h.version ?? h.formula_version) === version);
+  const effective = nullableString(current?.effective_at ?? data.effective_at ?? data.activeFrom);
+  return {
+    ...(data as object),
+    formulaId: asString(data.formulaId ?? data.formula_id ?? data.id),
+    version,
+    activeFrom: effective ?? "",
+  } as unknown as QuarterlyRankingFormula;
+}
+
 export function adaptQuarterlyRankingRows(raw: unknown): QuarterlyRankingRow[] | null {
   const items = adaptArrayPassthrough<Record<string, unknown>>(raw);
   if (!items) return null;
 
-  return items.flatMap((record, index) => {
+  return items.flatMap((record) => {
     const personaId = asString(record.personaId ?? record.persona_id ?? record.persona ?? record.id);
     if (!personaId) return [];
 
@@ -6984,7 +7110,7 @@ export function adaptQuarterlyRankingRows(raw: unknown): QuarterlyRankingRow[] |
       quarter: asString(record.quarter),
       personaId,
       personaName: asString(record.personaName ?? record.persona_name ?? record.name ?? record.display_name ?? record.persona, personaId),
-      currentRank: numeric(record.currentRank ?? record.current_rank ?? record.rank ?? index + 1),
+      currentRank: numeric(record.currentRank ?? record.current_rank ?? record.rank),
       previousQuarterRank: optionalFiniteNumber(record.previousQuarterRank ?? record.previous_quarter_rank),
       rankDelta: optionalFiniteNumber(record.rankDelta ?? record.rank_delta),
       tier: asString(record.tier ?? record.tierLabel ?? record.tier_label, "disqualified") as QuarterlyRankingRow["tier"],
@@ -7008,6 +7134,8 @@ export function adaptQuarterlyRankingRows(raw: unknown): QuarterlyRankingRow[] |
       humanInterventionPenalty: numeric(record.humanInterventionPenalty ?? record.human_intervention_penalty),
       eligibility: eligibility as QuarterlyRankingRow["eligibility"],
       disqualificationReason: exclusionReason,
+      ...adaptRankingExclusion(record),
+      tierLabel: optionalString(record.tier_label ?? record.tierLabel),
       recommendation: optionalString(record.recommendation) as QuarterlyRankingRow["recommendation"],
       evidenceRefs: asStringArray(record.evidenceRefs ?? record.evidence_refs),
       links: {
@@ -8451,6 +8579,17 @@ export const mgmt = {
         { method: "GET", path: paths.mgmtPersonaLeague(), signal: opts?.signal },
         adaptPersonaLeagueRankedRows,
       ),
+    /** Rolling tab: GET /persona-league/rankings?criteria=overall, unranked rows kept (rank NaN). */
+    rollingRankingsLiveOnly: (opts?: { signal?: AbortSignal }): Promise<RollingRankingRows> =>
+      liveOnlyList<PersonaLeagueRow>(
+        {
+          method: "GET",
+          path: paths.mgmtPersonaLeagueRankings(),
+          query: { criteria: "overall" },
+          signal: opts?.signal,
+        },
+        adaptRollingRankings,
+      ) as Promise<RollingRankingRows>,
     inventoryLiveOnly: (opts?: { signal?: AbortSignal }): Promise<PersonaLeagueInventoryRow[]> =>
       liveOnlyList<PersonaLeagueInventoryRow>(
         { method: "GET", path: paths.mgmtPersonaLeague(), signal: opts?.signal },
@@ -8502,6 +8641,32 @@ export const mgmt = {
         { method: "GET", path: paths.mgmtQuarterlyRanking(quarter, filters), signal: opts?.signal },
         adaptQuarterlyRankingRows,
       ),
+    /** Every page the backend serves (follows page_info.next_page_token); same rows as listLiveOnly, no re-ranking. */
+    listAllLiveOnly: async (
+      quarter?: string,
+      filters?: { pageSize?: number; persona?: string },
+      opts?: { signal?: AbortSignal },
+    ): Promise<QuarterlyRankingRow[]> => {
+      if (detectMode() === "mock") return [];
+      const rows: QuarterlyRankingRow[] = [];
+      const seen = new Set<string>();
+      let token: string | undefined;
+      do {
+        const page = await strictLiveRead<{ rows: QuarterlyRankingRow[]; next?: string }>(
+          "mgmt.quarterlyRanking.listAll",
+          { method: "GET", path: paths.mgmtQuarterlyRanking(quarter, { ...filters, pageToken: token }), signal: opts?.signal },
+          (raw) => {
+            const info = (isObject(raw) ? raw.page_info : undefined) as { next_page_token?: string | null } | undefined;
+            const parsed = adaptQuarterlyRankingRows(raw);
+            return parsed ? { rows: parsed, next: info?.next_page_token || undefined } : null;
+          },
+        );
+        rows.push(...(page?.rows ?? []));
+        token = page?.next && !seen.has(page.next) ? page.next : undefined;
+        if (token) seen.add(token);
+      } while (token);
+      return rows;
+    },
     list: (
       quarter: string | undefined,
       seedFn: () => QuarterlyRankingRow[],
@@ -8511,11 +8676,7 @@ export const mgmt = {
     formulaLiveOnly: (opts?: { signal?: AbortSignal }): Promise<QuarterlyRankingFormula | undefined> =>
       liveOnlyRead<QuarterlyRankingFormula>(
         { method: "GET", path: paths.mgmtQuarterlyRankingFormula(), signal: opts?.signal },
-        (raw) => {
-          const data = unwrap(raw);
-          return isObject(data) && "weights" in data
-            ? (data as unknown as QuarterlyRankingFormula) : null;
-        },
+        adaptQuarterlyRankingFormula,
       ),
     formula: (seedFn: () => QuarterlyRankingFormula): Promise<QuarterlyRankingFormula> =>
       mgmtRead(

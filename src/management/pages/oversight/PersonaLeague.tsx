@@ -1,5 +1,7 @@
 // 2026-07-11 MGMT-PERF-IA-004 - Consolidated Rankings Center - Rolling tab (Persona League)
-import { useMemo, useState } from "react";
+// FE-RANKING-CENTER-TRADING-RANKS-20261201: reads GET /persona-league/rankings (overall); ranks, order,
+// period, snapshot and formula are the backend's. A row without a backend rank is listed as unranked.
+import { Fragment, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
@@ -10,61 +12,36 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
 import { mgmt } from "@/lib/bff-v1";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
-import {
-  sortByPreset,
-  tierDistribution,
-  computeTopMovers,
-  PERSONA_LEAGUE_PRESETS,
-  type PersonaLeaguePreset,
-  type PersonaLeagueRow,
-} from "@/lib/v5/management/personaLeague";
+import type { PersonaLeagueRow } from "@/lib/v5/management/personaLeague";
 import { currentPm12QuarterId } from "@/lib/v5/management/rankingGovernance";
 import { ProposalCell, useSavedProposals } from "./QuarterlyRanking";
+import {
+  NoData,
+  RankingFormulaCard,
+  ReasonList,
+  fmtCount,
+  fmtReturnPct,
+  fmtTaipeiTime,
+  fmtTwd,
+  hasRank,
+  reasonLines,
+  tierText,
+} from "./rankingCenterShared";
 import {
   ShieldAlert,
   ShieldCheck,
   Search,
-  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
-  TrendingDown,
   Info,
 } from "lucide-react";
 
-// Safe Formatter Functions to handle null metrics and degraded telemetry
-const fmtUsd = (n: number | undefined | null) =>
-  n !== undefined && n !== null && Number.isFinite(n)
-    ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n)
-    : "—";
-
-const fmtPct = (n: number | undefined | null) =>
-  n !== undefined && n !== null && Number.isFinite(n) ? `${(n * 100).toFixed(2)}%` : "—";
-
-const fmtNum = (n: number | undefined | null, d = 2) =>
-  n !== undefined && n !== null && Number.isFinite(n) ? new Intl.NumberFormat("en-US", { maximumFractionDigits: d }).format(n) : "—";
-
-const tierTone = (tier: string) =>
-  tier === "S" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20" :
-  tier === "A" ? "bg-blue-500/10 text-blue-500 border-blue-500/20" :
-  tier === "B" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" :
-  tier === "C" ? "bg-orange-500/10 text-orange-500 border-orange-500/20" :
-  tier === "suspended" ? "bg-rose-500/10 text-rose-500 border-rose-500/20" :
-                         "bg-muted text-muted-foreground border-border";
-
-const deltaArrow = (d?: number) =>
-  d === undefined ? "·" : d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${Math.abs(d)}` : "—";
+const PAGE_SIZE = 10;
 
 const personaManageHref = (row: PersonaLeagueRow): string =>
   row.links?.manageHref ?? `/management/personas/${encodeURIComponent(row.personaId)}`;
 
-
-
-const evidenceRefsFromRow = (row: PersonaLeagueRow & { evidenceRefs?: string[]; evidence_refs?: string[] }): string[] =>
-  row.evidenceRefs ?? row.evidence_refs ?? [];
-
-type SortField = "rank" | "score" | "pnl" | "sharpe" | "drawdown" | "interventions";
-type SortOrder = "asc" | "desc";
+type RollingRow = PersonaLeagueRow & { components?: Record<string, number | null> };
 
 export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) => {
   const { t } = useTranslation();
@@ -73,275 +50,192 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
   const personaFocus = searchParams.get("persona")?.trim() ?? "";
   const paramSourceConfidence = searchParams.get("source_confidence")?.trim();
 
-  // Load from Live API
-  const { data: apiData, loading: apiLoading } = useV5Live((signal) => mgmt.personaLeague.listLiveOnly({ signal }), [], {
-    cacheKey: "oversight.personaLeague.list",
-  });
+  const { data: apiData, loading: apiLoading, error: apiError = null } = useV5Live(
+    (signal) => mgmt.personaLeague.rollingRankingsLiveOnly({ signal }),
+    [],
+    { cacheKey: "oversight.personaLeague.rankings" },
+  );
+  const meta = (apiData as { meta?: { period: string | null; snapshotId: string | null; formulaVersion: string | null; evidenceCoverage: number | null } } | undefined)?.meta;
 
   const savedProposal = useSavedProposals(currentPm12QuarterId());
 
-  // Determine fallback & telemetry health
-  const useFallback = !apiData || apiData.length === 0;
-  const isTelemetryDegraded = useFallback || paramSourceConfidence === "degraded";
+  const rows = useMemo(
+    () =>
+      (apiData ?? []).map((raw) => {
+        const r = raw as RollingRow & { persona_id?: string; persona?: string; id?: string; persona_name?: string; name?: string; display_name?: string; current_rank?: number; rank?: number };
+        const personaId = r.personaId ?? r.persona_id ?? r.persona ?? r.id ?? "";
+        return {
+          ...r,
+          personaId,
+          personaName: r.personaName ?? r.persona_name ?? r.name ?? r.display_name ?? (personaId || "—"),
+          // Only a backend-sent finite rank is a rank; the position in the list never is.
+          currentRank: [r.currentRank, r.current_rank, r.rank].find(hasRank) ?? Number.NaN,
+        } as RollingRow;
+      }),
+    [apiData],
+  );
 
-  const rows = useMemo(() => {
-    return (apiData ?? []).map((raw, i) => {
-      const r = raw as PersonaLeagueRow & { persona_id?: string; persona?: string; id?: string; persona_name?: string; name?: string; display_name?: string; current_rank?: number; rank?: number };
-      const personaId = r.personaId ?? r.persona_id ?? r.persona ?? r.id ?? "";
-      return {
-        ...r,
-        personaId,
-        personaName: r.personaName ?? r.persona_name ?? r.name ?? r.display_name ?? (personaId || "—"),
-        currentRank: r.currentRank ?? r.current_rank ?? r.rank ?? i + 1,
-      } as PersonaLeagueRow;
-    });
-  }, [apiData]);
-
-  const [preset, setPreset] = useState<PersonaLeaguePreset>("overall");
   const [expanded, setExpanded] = useState<string | null>(null);
-
-  // Filtering States
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTier, setSelectedTier] = useState<string>("all");
-  const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [rankedPage, setRankedPage] = useState(1);
+  const [unrankedPage, setUnrankedPage] = useState(1);
 
-  // Custom Sorting States
-  const [sortField, setSortField] = useState<SortField | null>(null);
-  const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
-
-  // Pagination States
-  const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 5;
-
-  // 1. Filter Rows
   const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return rows.filter((row) => {
-      // Focus filter (from URL)
-      if (personaFocus && row.personaId !== personaFocus && row.personaName !== personaFocus) {
-        return false;
-      }
-      // Search query filter
-      if (searchQuery && !row.personaName.toLowerCase().includes(searchQuery.toLowerCase()) && !row.personaId.toLowerCase().includes(searchQuery.toLowerCase())) {
-        return false;
-      }
-      // Tier filter
-      if (selectedTier !== "all" && row.tier !== selectedTier) {
-        return false;
-      }
-      // Status filter
-      if (selectedStatus !== "all" && row.status !== selectedStatus) {
-        return false;
-      }
+      if (personaFocus && row.personaId !== personaFocus && row.personaName !== personaFocus) return false;
+      if (q && !row.personaName.toLowerCase().includes(q) && !row.personaId.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [rows, personaFocus, searchQuery, selectedTier, selectedStatus]);
+  }, [rows, personaFocus, searchQuery]);
 
-  // 2. Sort Rows
-  const sortedRows = useMemo(() => {
-    if (sortField) {
-      const finiteOrNull = (v: number | null | undefined): number | null =>
-        typeof v === "number" && Number.isFinite(v) ? v : null;
-      return [...filteredRows].sort((a, b) => {
-        if (sortField === "rank") {
-          return sortOrder === "asc" ? a.currentRank - b.currentRank : b.currentRank - a.currentRank;
-        }
-        const pick = (r: PersonaLeagueRow): number | null => {
-          switch (sortField) {
-            case "score": return finiteOrNull(r.score);
-            case "pnl": return finiteOrNull(r.pnl30d);
-            case "sharpe": return finiteOrNull(r.sharpe);
-            case "drawdown": return finiteOrNull(r.maxDrawdown);
-            case "interventions": return finiteOrNull(r.humanInterventions ?? 0);
-            default: return null;
-          }
-        };
-        const valA = pick(a);
-        const valB = pick(b);
-        if (valA === null && valB === null) return a.currentRank - b.currentRank;
-        if (valA === null) return 1;
-        if (valB === null) return -1;
-        return sortOrder === "asc" ? valA - valB : valB - valA;
-      });
-    }
+  // Partition only: the backend order is kept inside each group.
+  const ranked = useMemo(() => filteredRows.filter((r) => hasRank(r.currentRank)), [filteredRows]);
+  const unranked = useMemo(() => filteredRows.filter((r) => !hasRank(r.currentRank)), [filteredRows]);
+  const rankedTotal = rows.filter((r) => hasRank(r.currentRank)).length;
 
-    // Default to preset sorting
-    return sortByPreset(filteredRows, preset);
-  }, [filteredRows, preset, sortField, sortOrder]);
+  const rankedPages = Math.ceil(ranked.length / PAGE_SIZE) || 1;
+  const unrankedPages = Math.ceil(unranked.length / PAGE_SIZE) || 1;
+  const rankedSlice = ranked.slice((rankedPage - 1) * PAGE_SIZE, rankedPage * PAGE_SIZE);
+  const unrankedSlice = unranked.slice((unrankedPage - 1) * PAGE_SIZE, unrankedPage * PAGE_SIZE);
 
-  // 3. Paginate Rows
-  const totalPages = Math.ceil(sortedRows.length / pageSize) || 1;
-  const paginatedRows = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return sortedRows.slice(start, start + pageSize);
-  }, [sortedRows, currentPage]);
+  const loadedEmpty = !apiLoading && !!apiData && rows.length === 0;
+  const readFailed = !apiLoading && !apiData && !!apiError;
+  const noneRanked = rows.length > 0 && rankedTotal === 0;
+  const isTelemetryDegraded = readFailed || loadedEmpty || paramSourceConfidence === "degraded";
+  const showRankedTable = ranked.length > 0 || unranked.length === 0;
 
-  const tiers = useMemo(() => tierDistribution(rows), [rows]);
-  const movers = useMemo(() => computeTopMovers(rows), [rows]);
-  const suspended = rows.filter((r) => r.status === "suspended" || r.tier === "suspended");
+  const statusTitle = apiLoading && !apiData
+    ? t("mgmt.rankingCenter.loading")
+    : readFailed
+      ? t("mgmt.rankingCenter.readFailedTitle")
+      : loadedEmpty
+        ? t("mgmt.rankingCenter.emptyBackendTitle")
+        : noneRanked
+          ? t("mgmt.rankingCenter.noRankedTitle")
+          : t("mgmt.rankingCenter.rankedLoaded");
+  const statusBody = readFailed
+    ? t("mgmt.rankingCenter.readFailedBody")
+    : loadedEmpty
+      ? t("mgmt.rankingCenter.emptyBackendBody")
+      : noneRanked
+        ? t("mgmt.rankingCenter.noRankedBody", { count: rows.length })
+        : t("mgmt.rankingCenter.rankedLoadedBody", { count: rankedTotal });
+  const degraded = isTelemetryDegraded || noneRanked;
 
-  const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
-    } else {
-      setSortField(field);
-      setSortOrder("desc");
-    }
-    setCurrentPage(1);
+  const periodText = meta?.period
+    ? t(`mgmt.rankingCenter.periodValues.${meta.period}`, { defaultValue: meta.period })
+    : null;
+  const coverageText = typeof meta?.evidenceCoverage === "number" && Number.isFinite(meta.evidenceCoverage)
+    ? `${Math.round(meta.evidenceCoverage * 100)}%`
+    : null;
+  const summaryCards: { key: string; label: string; value: string | null; mono?: boolean }[] = [
+    { key: "period", label: t("mgmt.rankingCenter.period"), value: periodText },
+    { key: "snapshot", label: t("mgmt.rankingCenter.snapshotId"), value: meta?.snapshotId ?? null, mono: true },
+    { key: "formula", label: t("mgmt.rankingCenter.formulaVersion"), value: meta?.formulaVersion ?? null, mono: true },
+    { key: "coverage", label: t("mgmt.rankingCenter.evidenceCoverage"), value: coverageText },
+  ];
+
+  const resetFilters = () => {
+    setSearchQuery("");
+    setRankedPage(1);
+    setUnrankedPage(1);
+    if (personaFocus) navigate(window.location.pathname);
+  };
+
+  const proposalCell = (personaId: string) => (
+    <ProposalCell proposal={savedProposal(personaId)} emptyText={t("mgmt.rankingCenter.noProposal")} />
+  );
+
+  const personaCell = (r: RollingRow, reasons: string[]) => (
+    <>
+      <Link to={personaManageHref(r)} className="text-primary font-semibold hover:underline">
+        {r.personaName}
+      </Link>
+      <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
+        <Link to={`/management/persona-fleet?persona=${encodeURIComponent(r.personaId)}`} className="text-muted-foreground hover:text-primary transition-colors">
+          • {t("nav.personaFleet")}
+        </Link>
+        <Link to={`/management/performance?tab=attribution&persona=${encodeURIComponent(r.personaId)}`} className="text-muted-foreground hover:text-primary transition-colors">
+          • {t("nav.performance", { defaultValue: "Performance Center" })}
+        </Link>
+      </div>
+      <ReasonList lines={reasons} />
+    </>
+  );
+
+  const tierCell = (r: RollingRow) =>
+    !r.tier || (r.tier as string) === "unknown" ? (
+      <span className="text-xs text-muted-foreground">{tierText(t, "unknown")}</span>
+    ) : (
+      <Badge variant="outline" className="text-[10px] font-bold py-0.5">{tierText(t, r.tier)}</Badge>
+    );
+
+  const noData = (field: string) => <NoData field={field} />;
+  const columns = {
+    rank: t("mgmt.rankingCenter.columns.rank"),
+    persona: t("mgmt.rankingCenter.columns.persona"),
+    tier: t("mgmt.rankingCenter.columns.tier"),
+    ret: t("mgmt.rankingCenter.columns.return"),
+    pnl: t("mgmt.rankingCenter.columns.pnl"),
+    fills: t("mgmt.rankingCenter.columns.fills"),
+    asOf: t("mgmt.rankingCenter.columns.asOf"),
+    proposal: t("mgmt.rankingCenter.columns.proposal"),
+    reason: t("mgmt.rankingCenter.columns.reason"),
   };
 
   return (
     <section className={embedded ? "space-y-6" : "p-6 space-y-6"} aria-label={t("mgmt.league.title")}>
-      {/* Telemetry Status Indicator */}
-      <Alert className={`border-l-4 transition-all duration-300 ${isTelemetryDegraded ? "bg-amber-500/5 border-l-amber-500 border-amber-500/10 text-amber-600" : "bg-emerald-500/5 border-l-emerald-500 border-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
+      <Alert className={`border-l-4 transition-all duration-300 ${degraded ? "bg-amber-500/5 border-l-amber-500 border-amber-500/10 text-amber-600" : "bg-emerald-500/5 border-l-emerald-500 border-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
         <div className="flex items-center gap-3">
-          {isTelemetryDegraded ? <ShieldAlert className="h-5 w-5 text-amber-500 animate-pulse" /> : <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300" />}
+          {degraded ? <ShieldAlert className="h-5 w-5 text-amber-500" /> : <ShieldCheck className="h-5 w-5 text-emerald-700 dark:text-emerald-300" />}
           <div className="flex-1">
-            <AlertTitle className="text-sm font-semibold flex items-center gap-2">
-              BFF Ranking Data: {useFallback ? "No Live Rows Loaded" : isTelemetryDegraded ? "Source Confidence Flagged (URL)" : "Live Rows Loaded"}
-              <Badge variant="outline" className={`ml-2 text-[10px] uppercase font-bold tracking-wider ${isTelemetryDegraded ? "border-amber-500/30 text-amber-500 bg-amber-500/10" : "border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"}`}>
-                {useFallback ? "empty" : isTelemetryDegraded ? "degraded" : "live"}
-              </Badge>
-            </AlertTitle>
-            <AlertDescription className="text-xs text-muted-foreground mt-0.5">
-              {useFallback
-                ? "No BFF ranking rows are currently loaded. Strict live mode does not use local memory or seed fallback data."
-                : isTelemetryDegraded ? "BFF ranking rows are loaded with a degraded source_confidence URL parameter; row-level eligibility and evidence remain as reported by BFF." : "BFF ranking rows are loaded in strict live mode. Row-level eligibility and telemetry coverage are reported per persona below."}
-            </AlertDescription>
+            <AlertTitle className="text-sm font-semibold">{statusTitle}</AlertTitle>
+            <AlertDescription className="text-xs text-muted-foreground mt-0.5">{statusBody}</AlertDescription>
           </div>
         </div>
       </Alert>
 
-      {useFallback && !apiLoading ? (
-        <Card className="p-4">
-          <h2 className="text-sm font-semibold text-foreground">
-            {t("mgmt.liveOnly.unavailableTitle", { defaultValue: "Live data unavailable" })}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("mgmt.liveOnly.unavailableBody", { defaultValue: "This page does not render seed, demo, or non-production fallback data." })}
-          </p>
-        </Card>
-      ) : null}
-
-      {/* Telemetry & Evidence Dashboard */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-3 bg-card/60 backdrop-blur-sm border-border/80 hover:border-border transition-colors">
-          <div className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5">
-            <Info className="h-3 w-3 text-primary" /> Period
-          </div>
-          <div className="text-lg font-mono font-semibold text-foreground">30-Day Rolling</div>
-        </Card>
-        <Card className="p-3 bg-card/60 backdrop-blur-sm border-border/80 hover:border-border transition-colors">
-          <div className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5">
-            <Info className="h-3 w-3 text-primary" /> Snapshot ID
-          </div>
-          <div className="text-lg font-mono font-semibold text-foreground">rolling-live</div>
-        </Card>
-        <Card className="p-3 bg-card/60 backdrop-blur-sm border-border/80 hover:border-border transition-colors">
-          <div className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5">
-            <Info className="h-3 w-3 text-primary" /> Formula Criteria
-          </div>
-          <div className="text-sm font-medium text-foreground truncate mt-1">Multi-Factor v1.2</div>
-        </Card>
-        <Card className="p-3 bg-card/60 backdrop-blur-sm border-border/80 hover:border-border transition-colors">
-          <div className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5">
-            <Info className="h-3 w-3 text-primary" /> Evidence Coverage
-          </div>
-          <div className="text-sm font-medium text-foreground mt-1">
-            {rows.length > 0 ? `100% (${rows.length}/${rows.length} Verified)` : "—"}
-          </div>
-        </Card>
+        {summaryCards.map((c) => (
+          <Card key={c.key} className="p-3 bg-card/60 backdrop-blur-sm border-border/80 hover:border-border transition-colors">
+            <div className="text-xs text-muted-foreground mb-1 flex items-center gap-1.5">
+              <Info className="h-3 w-3 text-primary" /> {c.label}
+            </div>
+            <div className={`text-sm font-semibold text-foreground break-all ${c.mono ? "font-mono" : ""}`}>
+              {c.value ?? noData(c.label)}
+            </div>
+          </Card>
+        ))}
       </div>
 
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{t("mgmt.league.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("mgmt.league.subtitle")}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-muted-foreground">{t("mgmt.league.preset")}</label>
-          <select
-            className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-            value={preset}
-            onChange={(e) => {
-              setPreset(e.target.value as PersonaLeaguePreset);
-              setSortField(null); // Reset header sort when preset changes
-              setCurrentPage(1);
-            }}
-            aria-label={t("mgmt.league.preset")}
-          >
-            {PERSONA_LEAGUE_PRESETS.map((p) => (
-              <option key={p} value={p}>{t(`mgmt.league.presets.${p}`)}</option>
-            ))}
-          </select>
-        </div>
+      <RankingFormulaCard />
+
+      <header>
+        <h1 className="text-2xl font-semibold text-foreground">{t("mgmt.league.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("mgmt.league.subtitle")}</p>
       </header>
 
-      {/* Advanced Filtering Block */}
-      <Card className="p-4 bg-muted/20 border-border/50 space-y-3">
-        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Search & Filters</div>
+      <Card className="p-4 bg-muted/20 border-border/50">
         <div className="flex flex-col sm:flex-row flex-wrap gap-3">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               type="text"
-              placeholder="Search persona name or ID..."
+              aria-label={t("mgmt.rankingCenter.searchLabel")}
+              placeholder={t("mgmt.rankingCenter.searchPlaceholder")}
               className="pl-8 h-9"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                setCurrentPage(1);
+                setRankedPage(1);
+                setUnrankedPage(1);
               }}
             />
           </div>
-          <div className="w-[150px]">
-            <select
-              className="w-full h-9 rounded-md border border-border bg-background px-2 text-sm"
-              value={selectedTier}
-              onChange={(e) => {
-                setSelectedTier(e.target.value);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter by Tier"
-            >
-              <option value="all">All Tiers</option>
-              <option value="S">Tier S</option>
-              <option value="A">Tier A</option>
-              <option value="B">Tier B</option>
-              <option value="C">Tier C</option>
-              <option value="suspended">Suspended</option>
-            </select>
-          </div>
-          <div className="w-[150px]">
-            <select
-              className="w-full h-9 rounded-md border border-border bg-background px-2 text-sm"
-              value={selectedStatus}
-              onChange={(e) => {
-                setSelectedStatus(e.target.value);
-                setCurrentPage(1);
-              }}
-              aria-label="Filter by Status"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="watch">Watch</option>
-              <option value="suspended">Suspended</option>
-            </select>
-          </div>
-          {(searchQuery || selectedTier !== "all" || selectedStatus !== "all" || personaFocus) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedTier("all");
-                setSelectedStatus("all");
-                setCurrentPage(1);
-                if (personaFocus) {
-                  navigate(window.location.pathname);
-                }
-              }}
-            >
-              Reset Filters
+          {(searchQuery || personaFocus) && (
+            <Button size="sm" variant="ghost" onClick={resetFilters}>
+              {t("mgmt.rankingCenter.resetFilters")}
             </Button>
           )}
         </div>
@@ -363,257 +257,181 @@ export const PersonaLeaguePage = ({ embedded = false }: { embedded?: boolean }) 
         </Card>
       )}
 
-      {/* KPI + Tier distribution + Top movers */}
-      <div className="grid gap-3 lg:grid-cols-3">
-        <Card className="p-3 bg-card/40 border-border/60">
-          <div className="text-xs text-muted-foreground mb-2 font-medium">{t("mgmt.league.tierDistribution")}</div>
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(tiers)
-              .filter(([tier, count]) => tier && tier !== "undefined" && Number.isFinite(count as number))
-              .map(([tier, count]) => (
-                <Badge key={tier} variant="outline" className={`${tierTone(tier)} transition-all hover:scale-105`}>
-                  {tier}: {count}
-                </Badge>
-              ))}
-          </div>
+      {rankedTotal === 0 && rows.length > 0 ? (
+        <Card className="p-4" data-testid="rolling-none-ranked">
+          <h2 className="text-sm font-semibold text-foreground">{t("mgmt.rankingCenter.noRankedTitle")}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t("mgmt.rankingCenter.noRankedBody", { count: rows.length })}</p>
         </Card>
-        <Card className="p-3 bg-card/40 border-border/60">
-          <div className="text-xs text-muted-foreground mb-2 font-medium flex items-center gap-1">
-            <TrendingUp className="h-3 w-3 text-emerald-700 dark:text-emerald-300" /> {t("mgmt.league.topUp")}
-          </div>
-          <ul className="text-sm space-y-1">
-            {movers.topUp.map((m) => (
-              <li key={m.personaId} className="flex justify-between items-center py-0.5 border-b border-border/30 last:border-0">
-                <Link to={personaManageHref(m)} className="text-primary hover:underline font-medium">{m.personaName}</Link>
-                <span className="text-emerald-700 dark:text-emerald-300 font-mono text-xs flex items-center gap-0.5">
-                  {deltaArrow(m.rankDelta)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <Card className="p-3 bg-card/40 border-border/60">
-          <div className="text-xs text-muted-foreground mb-2 font-medium flex items-center gap-1">
-            <TrendingDown className="h-3 w-3 text-rose-500" /> {t("mgmt.league.topDown")}
-          </div>
-          <ul className="text-sm space-y-1">
-            {movers.topDown.map((m) => (
-              <li key={m.personaId} className="flex justify-between items-center py-0.5 border-b border-border/30 last:border-0">
-                <Link to={personaManageHref(m)} className="text-primary hover:underline font-medium">{m.personaName}</Link>
-                <span className="text-rose-500 font-mono text-xs flex items-center gap-0.5">
-                  {deltaArrow(m.rankDelta)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </div>
+      ) : null}
 
-      {/* Ranking table */}
-      <Card className="border-border/80 shadow-md">
-        <ManagementTableScroll minScrollWidth={1280}>
-          <table className="w-full min-w-[1280px] text-sm">
-            <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground border-b border-border bg-muted/40">
-              <tr>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("rank")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.rank")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2">Δ</th>
-                <th className="px-3 py-2">{t("mgmt.league.persona")}</th>
-                <th className="px-3 py-2">{t("mgmt.league.tier")}</th>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("score")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.score")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("pnl")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.pnl30d")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("sharpe")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.sharpe")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("drawdown")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.maxDd")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2 cursor-pointer hover:bg-muted transition-colors" onClick={() => handleSort("interventions")}>
-                  <div className="flex items-center gap-1.5">
-                    {t("mgmt.league.interventions")} <ArrowUpDown className="h-3 w-3" />
-                  </div>
-                </th>
-                <th className="px-3 py-2">{t("mgmt.league.recommendation")}</th>
-                <th className="px-3 py-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedRows.map((r) => (
-                <RowFragment
-                  key={r.personaId}
-                  r={r}
-                  expanded={expanded === r.personaId}
-                  onToggle={() => setExpanded(expanded === r.personaId ? null : r.personaId)}
-                />
-              ))}
-              {paginatedRows.length === 0 && (
+      {rows.length > 0 && savedProposalEmpty(savedProposal, rows) ? (
+        <p className="text-xs text-muted-foreground" data-testid="rolling-proposal-empty">
+          {t("mgmt.rankingCenter.proposalEmptyNote")}
+        </p>
+      ) : null}
+
+      {showRankedTable && (
+        <Card className="border-border/80 shadow-md">
+          <ManagementTableScroll minScrollWidth={1100}>
+            <table className="w-full min-w-[1100px] text-sm">
+              <thead className="text-left text-xs tracking-wider text-muted-foreground border-b border-border bg-muted/40">
                 <tr>
-                  <td className="px-3 py-8 text-center text-muted-foreground" colSpan={11}>
-                    {t("mgmt.pulse.noRows")}
-                  </td>
+                  <th className="px-3 py-2">{columns.rank}</th>
+                  <th className="px-3 py-2">{columns.persona}</th>
+                  <th className="px-3 py-2">{columns.tier}</th>
+                  <th className="px-3 py-2">{columns.ret}</th>
+                  <th className="px-3 py-2">{columns.pnl}</th>
+                  <th className="px-3 py-2">{columns.fills}</th>
+                  <th className="px-3 py-2">{columns.asOf}</th>
+                  <th className="px-3 py-2">{columns.proposal}</th>
+                  <th className="px-3 py-2"></th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </ManagementTableScroll>
+              </thead>
+              <tbody>
+                {rankedSlice.map((r) => {
+                  const pnl = fmtTwd(r.pnl, r.currency);
+                  const components = r.components && typeof r.components === "object" ? Object.entries(r.components) : [];
+                  const isOpen = expanded === r.personaId;
+                  return (
+                    <Fragment key={r.personaId}>
+                      <tr className="border-b border-border/50 hover:bg-muted/10 transition-colors">
+                        <td className="px-3 py-3 font-mono font-semibold">#{r.currentRank}</td>
+                        <td className="px-3 py-3">{personaCell(r, reasonLines(t, r, { unranked: false }))}</td>
+                        <td className="px-3 py-3">{tierCell(r)}</td>
+                        <td className="px-3 py-3 font-mono">{fmtReturnPct(r.returnFraction) ?? noData(columns.ret)}</td>
+                        <td className={`px-3 py-3 font-mono font-medium ${typeof r.pnl === "number" && r.pnl < 0 ? "text-rose-500" : ""}`}>{pnl ?? noData(columns.pnl)}</td>
+                        <td className="px-3 py-3 font-mono">{fmtCount(r.fillCount) ?? noData(columns.fills)}</td>
+                        <td className="px-3 py-3 text-xs">{fmtTaipeiTime(r.asOf) ?? noData(columns.asOf)}</td>
+                        <td className="px-3 py-3">{proposalCell(r.personaId)}</td>
+                        <td className="px-3 py-3">
+                          {components.length > 0 && (
+                            <Button size="sm" variant="ghost" onClick={() => setExpanded(isOpen ? null : r.personaId)} aria-expanded={isOpen} className="text-xs">
+                              {isOpen ? t("mgmt.rankingCenter.hide") : t("mgmt.rankingCenter.breakdown")}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="bg-muted/20 border-b border-border/40">
+                          <td colSpan={9} className="px-4 py-3">
+                            <div className="text-xs font-semibold text-muted-foreground border-b border-border/30 pb-1 mb-2">
+                              {meta?.formulaVersion
+                                ? t("mgmt.rankingCenter.breakdownHeading", { version: meta.formulaVersion })
+                                : t("mgmt.rankingCenter.breakdownNoVersion")}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                              {components.filter(([k]) => k !== "overall_score").map(([k, v]) => (
+                                <div key={k} className="flex justify-between bg-muted/10 p-1.5 rounded">
+                                  <span className="text-muted-foreground">{t(`mgmt.quarterly.weightKeys.${k.replace(/_score$/, "")}`, { defaultValue: k.replace(/_score$/, "") })}</span>
+                                  <span className="font-mono font-semibold">{typeof v === "number" && Number.isFinite(v) ? v.toFixed(1) : noData(k)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+                {rankedSlice.length === 0 && (
+                  <tr>
+                    <td className="px-3 py-8 text-center text-muted-foreground" colSpan={9}>
+                      {t("mgmt.pulse.noRows")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </ManagementTableScroll>
 
-        {/* Pagination Panel */}
-        <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/20">
-          <div className="text-xs text-muted-foreground">
-            Showing <span className="font-semibold text-foreground">{sortedRows.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}</span> to{" "}
-            <span className="font-semibold text-foreground">{Math.min(currentPage * pageSize, sortedRows.length)}</span> of{" "}
-            <span className="font-semibold text-foreground">{sortedRows.length}</span> personas
+          <div className="flex items-center justify-between border-t border-border px-4 py-3 bg-muted/20">
+            <div className="text-xs text-muted-foreground">
+              {t("mgmt.rankingCenter.showing", {
+                from: ranked.length === 0 ? 0 : (rankedPage - 1) * PAGE_SIZE + 1,
+                to: Math.min(rankedPage * PAGE_SIZE, ranked.length),
+                total: ranked.length,
+              })}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 p-0"
+                aria-label={t("ui.pagination.prevAria")}
+                title={t("ui.pagination.prevAria")}
+                onClick={() => setRankedPage((p) => Math.max(1, p - 1))}
+                disabled={rankedPage === 1}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.pageOf", { page: rankedPage, pages: rankedPages })}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 w-8 p-0"
+                aria-label={t("ui.pagination.nextAria")}
+                title={t("ui.pagination.nextAria")}
+                onClick={() => setRankedPage((p) => Math.min(rankedPages, p + 1))}
+                disabled={rankedPage === rankedPages}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 w-8 p-0"
-              aria-label={t("ui.pagination.prevAria")}
-              title={t("ui.pagination.prevAria")}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="text-xs font-medium px-2">
-              Page {currentPage} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 w-8 p-0"
-              aria-label={t("ui.pagination.nextAria")}
-              title={t("ui.pagination.nextAria")}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      )}
 
-      {/* Suspended */}
-      {suspended.length > 0 && (
-        <Card className="p-4 border-rose-500/20 bg-rose-500/5">
-          <h2 className="text-sm font-semibold text-rose-500 mb-2 flex items-center gap-1.5">
-            <ShieldAlert className="h-4 w-4" /> {t("mgmt.league.suspended")}
-          </h2>
-          <ul className="text-sm space-y-1">
-            {suspended.map((s) => (
-              <li key={s.personaId}>
-                <Link to={personaManageHref(s)} className="text-primary hover:underline font-mono font-medium">
-                  {s.personaName}
-                </Link>
-                <span className="text-xs text-rose-400 ml-2 font-mono">({s.personaId})</span>
-              </li>
-            ))}
-          </ul>
+      {unranked.length > 0 && (
+        <Card className="border-border/80" data-testid="rolling-unranked">
+          <div className="px-4 pt-4">
+            <h2 className="text-sm font-semibold text-foreground">{t("mgmt.rankingCenter.unrankedHeading")}</h2>
+            <p className="text-xs text-muted-foreground">
+              {t("mgmt.rankingCenter.unrankedCount", { count: unranked.length })} · {t("mgmt.rankingCenter.unrankedHint")}
+            </p>
+          </div>
+          <ManagementTableScroll minScrollWidth={900}>
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="text-left text-xs tracking-wider text-muted-foreground border-b border-border bg-muted/40">
+                <tr>
+                  <th className="px-3 py-2">{columns.persona}</th>
+                  <th className="px-3 py-2">{columns.tier}</th>
+                  <th className="px-3 py-2">{columns.reason}</th>
+                  <th className="px-3 py-2">{columns.proposal}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {unrankedSlice.map((r) => (
+                  <tr key={r.personaId} className="border-b border-border/50 align-top">
+                    <td className="px-3 py-3">{personaCell(r, [])}</td>
+                    <td className="px-3 py-3">{tierCell(r)}</td>
+                    <td className="px-3 py-3"><ReasonList lines={reasonLines(t, r, { unranked: true })} /></td>
+                    <td className="px-3 py-3">{proposalCell(r.personaId)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ManagementTableScroll>
+          {unrankedPages > 1 && (
+            <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3 bg-muted/20">
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.max(1, p - 1))} disabled={unrankedPage === 1}>
+                {t("mgmt.rankingCenter.unrankedPrev")}
+              </Button>
+              <span className="text-xs font-medium px-2">{t("mgmt.rankingCenter.unrankedPage", { page: unrankedPage, pages: unrankedPages })}</span>
+              <Button variant="outline" size="sm" onClick={() => setUnrankedPage((p) => Math.min(unrankedPages, p + 1))} disabled={unrankedPage === unrankedPages}>
+                {t("mgmt.rankingCenter.unrankedNext")}
+              </Button>
+            </div>
+          )}
         </Card>
       )}
     </section>
   );
-
-  function RowFragment({ r, expanded, onToggle }: { r: PersonaLeagueRow; expanded: boolean; onToggle: () => void }) {
-    const hasPnl30d = typeof r.pnl30d === "number" && Number.isFinite(r.pnl30d);
-    const hasDrawdown = typeof r.maxDrawdown === "number" && Number.isFinite(r.maxDrawdown);
-    const pnlClass = !hasPnl30d
-      ? "text-muted-foreground"
-      : r.pnl30d < 0
-      ? "text-rose-500"
-      : "text-emerald-700 dark:text-emerald-300";
-
-    return (
-      <>
-        <tr className="border-b border-border/50 hover:bg-muted/10 transition-colors">
-          <td className="px-3 py-3 font-mono font-semibold">#{r.currentRank}</td>
-          <td className={`px-3 py-3 font-mono text-xs ${(r.rankDelta ?? 0) > 0 ? "text-emerald-700 dark:text-emerald-300" : (r.rankDelta ?? 0) < 0 ? "text-rose-500" : "text-muted-foreground"}`}>
-            {deltaArrow(r.rankDelta)}
-          </td>
-          <td className="px-3 py-3">
-            <Link to={personaManageHref(r)} className="text-primary font-semibold hover:underline">
-              {r.personaName}
-            </Link>
-            <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
-              <Link to={`/management/persona-fleet?persona=${encodeURIComponent(r.personaId)}`} className="text-muted-foreground hover:text-primary transition-colors flex items-center gap-0.5">
-                • {t("nav.personaFleet")}
-              </Link>
-              <Link to={`/management/performance?tab=attribution&persona=${encodeURIComponent(r.personaId)}`} className="text-muted-foreground hover:text-primary transition-colors flex items-center gap-0.5">
-                • Performance Center
-              </Link>
-            </div>
-          </td>
-          <td className="px-3 py-3">
-            <Badge variant="outline" className={`text-[10px] font-bold py-0.5 ${tierTone(r.tier)}`}>
-              {r.tier}
-            </Badge>
-          </td>
-          <td className="px-3 py-3 font-mono text-foreground font-semibold">{fmtNum(r.score, 1)}</td>
-          <td className={`px-3 py-3 font-mono font-medium ${pnlClass}`}>
-            {fmtUsd(r.pnl30d)}
-          </td>
-          <td className="px-3 py-3 font-mono">{fmtNum(r.sharpe)}</td>
-          <td className={`px-3 py-3 font-mono ${hasDrawdown ? "text-rose-500" : "text-muted-foreground"}`}>{fmtPct(r.maxDrawdown)}</td>
-          <td className="px-3 py-3 font-mono">{fmtNum(r.humanInterventions, 0)}</td>
-          <td className="px-3 py-3">
-            <ProposalCell proposal={savedProposal(r.personaId)} />
-          </td>
-          <td className="px-3 py-3">
-            <Button size="sm" variant="ghost" onClick={onToggle} aria-expanded={expanded} className="text-xs">
-              {expanded ? t("mgmt.league.hide") : t("mgmt.league.breakdown")}
-            </Button>
-          </td>
-        </tr>
-        {expanded && (
-          <tr className="bg-muted/20 border-b border-border/40">
-            <td colSpan={11} className="px-4 py-3">
-              <div className="bg-card/50 border border-border/45 rounded-lg p-3 space-y-3">
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider border-b border-border/30 pb-1">
-                  Multi-Factor Score Weights Breakdown
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                  {Object.entries(r.scoreBreakdown ?? {}).map(([k, v]) => (
-                    <div key={k} className="flex justify-between items-center bg-muted/10 p-1.5 rounded">
-                      <span className="text-muted-foreground">{t(`mgmt.league.breakdownKeys.${k}`, { defaultValue: k })}</span>
-                      <span className="font-mono font-semibold text-foreground">{fmtNum(v as number, 1)}</span>
-                    </div>
-                  ))}
-                </div>
-                {evidenceRefsFromRow(r).length > 0 ? (
-                  <div className="pt-2 border-t border-border/30 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground font-medium">Evidence Coverage:</span>
-                    {evidenceRefsFromRow(r).map((evidenceRef) => (
-                      <Link
-                        key={evidenceRef}
-                        to={`/management/evidence?query=${encodeURIComponent(evidenceRef)}`}
-                        className="font-mono text-xs text-primary hover:underline bg-primary/10 border border-primary/20 px-1.5 py-0.5 rounded transition-colors"
-                      >
-                        {evidenceRef}
-                      </Link>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </td>
-          </tr>
-        )}
-      </>
-    );
-  }
 };
+
+/** True when no visible row has a saved recommendation, so the empty proposal column is explained. */
+function savedProposalEmpty(
+  savedProposal: ReturnType<typeof useSavedProposals>,
+  rows: { personaId: string }[],
+): boolean {
+  return rows.every((r) => !savedProposal(r.personaId));
+}
