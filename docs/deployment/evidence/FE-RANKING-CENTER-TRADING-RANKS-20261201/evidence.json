@@ -1,0 +1,72 @@
+{
+  "task_id": "FE-RANKING-CENTER-TRADING-RANKS-20261201",
+  "owner": "Claude",
+  "reviewer": "Codex",
+  "addendum_quoted": "ADDENDUM 2026-12-01 (coordinator 8ec3dea7; requested by the governance-decisions coordinator c27af997 after an operator decision): the operator removed the Governance Decisions recommendations tab (FE-GOV-DECISIONS-DROP-RECS-20261201; it keeps capital and policy, redirects ?tab=recommendations to /management/rankings?tab=quarterly with the persona filter kept, and sends ?tab=recommendations&item=<id> to /management/human-inbox/approval%3A<id>). The Ranking Center is now the only page that shows ranking recommendations. Treat this as part of acceptance: keep ProposalCell and useSavedProposals (QuarterlyRanking.tsx:706-742; reads GET /bff/management/quarterly-ranking/recommendations; a pending item links to /management/human-inbox/approval%3A<id>) working on both tabs; keep the proposal column next to each ranked row; keep RankingRecommendationPages.test.tsx green and add a case that a saved recommendation renders on a ranked trading persona row with the Human Inbox link. Do not rename or move ProposalCell.",
+  "addendum_handling": "ProposalCell/useSavedProposals stay in QuarterlyRanking.tsx (not renamed/moved); ProposalCell gained an optional emptyText prop (default still '—', so the existing ProposalCell test is unchanged) and both tabs pass a Chinese '尚無建議' plus a column note saying recommendations are written by the evaluator after ranking. New test case 'renders a saved recommendation on a ranked trading persona row with the Human Inbox link' runs on both tabs (RankingRecommendationPages.test.tsx).",
+  "changes": {
+    "rolling_tab": "PersonaLeague.tsx reads mgmt.personaLeague.rollingRankingsLiveOnly = GET /bff/management/persona-league/rankings?criteria=overall (adaptRollingRankings keeps unranked rows; the old inventory route read is gone from this page). Ranked rows keep backend order and show rank, name, tier (Chinese), return %, PnL (NT$), fills, as-of (Asia/Taipei), proposal; presets/sorting/movers/tier-distribution (client-side ranking math) and the hard-coded 30-Day Rolling / rolling-live / Multi-Factor v1.2 / 100% Verified cards were removed. Cards show backend period, ranking_snapshot_id, formula_version, evidence_coverage (group/summary level; 無資料 + reason when not sent). Row breakdown heading now names the served formula version.",
+    "quarterly_tab": "QuarterlyRanking.tsx reads every page (mgmt.quarterlyRanking.listAllLiveOnly follows page_info.next_page_token, page_size 200, loop-guarded). Ranked rows in the table; rows without a backend rank go to an 未排名 section with reasons; the English exclusion_reason card was replaced by the unranked section. Evaluation Context card unchanged (existing tests pin it).",
+    "formula": "RankingFormulaCard (both tabs) shows version + effective date (from version_history of GET /quarterly-ranking/formula, new adaptQuarterlyRankingFormula) and links to /management/ranking/formulas/<formula_id> and /management/governance-decisions?tab=policy. Shares cache key oversight.quarterlyRanking.formula with the cockpit and the quarterly tab => no additional read.",
+    "ranks": "adaptQuarterlyRankingRows no longer uses index + 1; page normalizers no longer use ?? i + 1. A rank counts only when backend sends a finite number; NaN = unranked. adaptPersonaLeagueRankedRows (cockpit) is unchanged.",
+    "reasons": "rankingCenterShared.reasonLines maps exclusion_codes (+ optional exclusion_details actual/required numbers and partial_period start) to Chinese text; unknown codes -> a generic Chinese line, never the raw code or the English exclusion_reason. The backend's number/partial-period field names are not yet shipped by the backend task, so the adapter accepts exclusion_details[{code,actual|value,required|minimum|threshold}] and partial_period / partial_period_start (assumption recorded; the code path is covered by a unit test with that shape).",
+    "i18n": "mgmt.rankingCenter.* in zh-TW and en-US; TWD as NT$; Asia/Taipei."
+  },
+  "reads_on_page": {
+    "rolling": [
+      "persona-league/rankings?criteria=overall",
+      "quarterly-ranking/formula (shared cache)",
+      "quarterly-ranking/recommendations"
+    ],
+    "quarterly": [
+      "quarterly-ranking (all pages, 1 page at 173 rows with page_size=200)",
+      "quarterly-ranking/formula",
+      "quarterly-ranking/recommendations"
+    ],
+    "note": "no new endpoints; the rolling tab swaps the inventory read for the rankings read; the formula read is the quarterly tab's existing read."
+  },
+  "untouched_files": [
+    "src/management/pages/oversight/_core.tsx",
+    "src/management/components/cockpit/*",
+    "adaptPersonaLeagueRankedRows / adaptTradingCompetitionRows / quarterlyRanking.listLiveOnly (cockpit callers)"
+  ],
+  "shared_adapter_effect_on_cockpit": "adaptQuarterlyRankingRows changed (no index+1). The cockpit consumes quarterlyRanking.listLiveOnly (same adapter): unranked rows now have currentRank NaN instead of a position number; CockpitOverview.test.tsx and all cockpit tests still pass. The formula adapter now adds formulaId/activeFrom to the object the cockpit already reads (version unchanged).",
+  "existing_test_changes": [
+    {
+      "file": "src/management/pages/oversight/RankingRecommendationPages.test.tsx",
+      "change": "focused-route test spies mgmt.quarterlyRanking.listAllLiveOnly instead of listLiveOnly (the page now reads all pages); the asserted arguments (undefined, {pageSize:200}) and the no-persona-filter assertion are unchanged. No test deleted or weakened; one test added (saved recommendation on a ranked trading persona row on both tabs)."
+    }
+  ],
+  "tests": {
+    "new": "src/management/pages/oversight/RankingCenterTradingRanks.test.tsx (9 tests): shipped shape 衡岳 843.08 / 澄川 436.05 / 青禾 124.09 on 100000 => #1/#2/#3 on both tabs, no retired name ranked; 2026-12-01 hosted shape (173 rows, 169 retired, all rank null) => no '#n', 'none ranked' text, never 'No Live Rows Loaded'; formula card both tabs; reason codes + numbers + partial period; zh-TW labels; 無資料 + reason; adapter unit tests.",
+    "ran": [
+      "npm run typecheck (clean)",
+      "npx vitest run src/management/pages/oversight src/lib/bff-v1 src/management/pages/centers src/i18n: 90 files / 1220 tests passed",
+      "node --test scripts/accept-ranking-center-hosted-readonly.test.mjs: 10/10",
+      "eslint on changed files: 0 errors (react-refresh warnings only)"
+    ],
+    "fixture_note": "Fixtures are built from the real 2026-12-01 hosted wire (field names verified against ~/claude-evidence/ranking-center-20261201/*.json: name, rank, metrics.pnl/pnl_return/total_trades/latest_telemetry_at, components, exclusion_codes, tier_label, period, formula_version, ranking_snapshot_id, evidence_coverage). The post-backend-fix ranked shape is a synthetic extrapolation of that wire (rank set); not yet verified against hosted."
+  },
+  "probe": {
+    "script": "scripts/accept-ranking-center-hosted-readonly.mjs",
+    "test": "scripts/accept-ranking-center-hosted-readonly.test.mjs (10 tests)",
+    "scope": "wire-level: logs in (dev-login, the only write) and GETs the three sources both tabs render from; asserts trading personas carry backend ranks on both tabs with equal ranks, no retired persona ranked, rank order/uniqueness, rolling formula_version == published version. Writes one sanitized result file (--out). NOT run against hosted: it needs the dev credential pair on stdin and the backend task's ranks; expected to fail today (all ranks null) by design.",
+    "hosted_run": "not executed in this task (no credentials in the worker; no hosted proof claimed)"
+  },
+  "screenshots": {
+    "method": "real Chromium via Playwright against the production build (vite build + preview), /bff routes served from the fixture (3 ranked traders + 12 retired probes, zh-TW)",
+    "files": [
+      "ranking-center-rolling-1600.png",
+      "ranking-center-quarterly-1600.png",
+      "ranking-center-rolling-1280.png",
+      "ranking-center-quarterly-1280.png"
+    ],
+    "note": "temporary spec used for capture was deleted; quarterly table keeps its existing horizontal scroll at 1280 (min-width 1120 table + sidebar)."
+  },
+  "runtime_budget": "no recurring job, no persistent writer; the probe writes one result file per manual run.",
+  "known_gaps": [
+    "Hosted acceptance run not performed (credentials/backend ranks).",
+    "Search & Filters block on the quarterly tab and the 'Evaluation Context' card keep their English labels because existing tests pin them; the rolling tab's filter block was replaced by a zh-TW search.",
+    "Evidence-coverage card shows 無資料 until the backend sends evidence_coverage on the ranking group/summary (per-row coverage is not aggregated by the page)."
+  ]
+}
