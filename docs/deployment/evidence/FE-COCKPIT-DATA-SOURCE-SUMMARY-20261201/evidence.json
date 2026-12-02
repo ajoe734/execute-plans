@@ -36,7 +36,7 @@
   "cache_key_rework": {
     "fix": "_core.tsx cockpit summary read now uses cacheKey oversight.dataSources.cockpitSummary; full-list callers keep oversight.dataSources",
     "tests_added": [
-      "CockpitDataSourceCache.test.tsx: real useV5Live + real adapters, both navigation directions on a shared cache"
+      "managementDataSources.test.ts: 'cockpit summary vs full-list shared v5 cache' (real useV5Live + real adapters, both navigation directions); moved from CockpitDataSourceCache.test.tsx, which was outside the artifact contract; no assertion weakened"
     ],
     "changed_assertions": "CockpitOverview.test.tsx/LiveOnlyFallbacks.test.tsx: cache-key expectation/mocks updated to the new key; no assertion weakened",
     "open": null

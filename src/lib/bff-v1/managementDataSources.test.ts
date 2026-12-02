@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { useV5Live, __resetV5LiveCacheForTests } from "@/management/pages/v5/useV5Live";
+import { managementConsoleReads } from "./managementConsoleReads";
 import { liveStatus } from "./liveStatus";
 import {
   assertNoRawSecrets,
@@ -1025,5 +1029,43 @@ describe("readCockpitDataSources (FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201)", () 
         : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1" }, observed: { health_state: "degraded", reasons: ["upstream_timeout", "x"] } }] }));
     const card = await readCockpitDataSources();
     expect(card.items[0].reason).toBe("upstream_timeout");
+  });
+});
+
+describe("cockpit summary vs full-list shared v5 cache", () => {
+  const cockpitKey = readFileSync("src/management/pages/oversight/_core.tsx", "utf8").match(/readCockpitDataSources\(\{ signal \}\).*cacheKey: "([^"]+)"/)![1];
+  const fullKey = readFileSync("src/management/pages/oversight/dataSources/DataSourceControlCenter.tsx", "utf8").match(/managementConsoleReads.dataSources\(\{ signal \}\).*cacheKey: "([^"]+)"/)![1];
+  const source = { schema_version: "management_data_source.v2", source_instance_id: "s1", instance: { data_source_id: "s1", display_name: "S1" }, definition: {}, observed: { health_state: "healthy" } };
+  const useProbe = (summary: boolean) => useV5Live<unknown>(
+    (signal) => (summary ? readCockpitDataSources({ signal }) : managementConsoleReads.dataSources({ signal })),
+    [],
+    { cacheKey: summary ? cockpitKey : fullKey },
+  );
+  beforeEach(() => __resetV5LiveCacheForTests());
+  afterEach(() => __resetV5LiveCacheForTests());
+  function mockFetch() {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => new Response(JSON.stringify(
+      String(input).includes("/data-sources/summary")
+        ? { data: { items: [{ id: "s1", name: "S1", status: "healthy", observed_at: null, freshness: null, reason: null }], summary: { total_items: 1, degraded_items: 0, status: "ok" }, status: "ok" } }
+        : { data: { items: [source], status: "ok" } },
+    ), { status: 200, headers: { "content-type": "application/json" } }));
+  }
+  it("navigating from the cockpit to the source page issues the full read and keeps v2 DTOs", async () => {
+    const fetchSpy = mockFetch();
+    const first = renderHook(() => useProbe(true));
+    await waitFor(() => expect(JSON.stringify(first.result.current.data)).toContain('"via":"summary"'));
+    first.unmount();
+    const second = renderHook(() => useProbe(false));
+    await waitFor(() => expect(fetchSpy.mock.calls.some((c) => /\/data-sources$/.test(String(c[0])))).toBe(true));
+    await waitFor(() => expect(JSON.stringify(second.result.current.data)).toContain("management_data_source.v2"));
+  });
+  it("navigating from the source page to the cockpit yields summary totals", async () => {
+    const fetchSpy = mockFetch();
+    const first = renderHook(() => useProbe(false));
+    await waitFor(() => expect(JSON.stringify(first.result.current.data)).toContain("management_data_source.v2"));
+    first.unmount();
+    const second = renderHook(() => useProbe(true));
+    await waitFor(() => expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes("/data-sources/summary"))).toBe(true));
+    await waitFor(() => expect(JSON.stringify(second.result.current.data)).toContain('"total":1'));
   });
 });
