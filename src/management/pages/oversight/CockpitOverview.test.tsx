@@ -13,6 +13,7 @@ import {
 } from "@/lib/bff-v1/management";
 import { liveStatus } from "@/lib/bff-v1/liveStatus";
 import { adaptDataSourceV2OrLegacy } from "@/lib/bff-v1/managementConsoleReads";
+import { adaptCockpitSummaryRead } from "@/lib/bff-v1/managementDataSources";
 import { OneRingCockpitPage } from "./_core";
 
 const mocks = vi.hoisted(() => ({ useV5Live: vi.fn() }));
@@ -88,18 +89,33 @@ const cockpitRaw = {
 const sourceItem = (health: string) => ({ schema_version: "management_data_source.v2", source_instance_id: "s", definition: {}, instance: {}, observed: { health_state: health, observed_at: "2026-11-20T08:14:00Z" } });
 const sourcesRaw = { items: [...Array.from({ length: 17 }, () => sourceItem("healthy")), ...Array.from({ length: 22 }, () => sourceItem("degraded"))] };
 
+// GET /bff/management/data-sources/summary in the shape recorded by BFF-COCKPIT-HOSTED-SCALE-ROUTES-20261201 (39 hosted sources).
+const summaryBody = {
+  data: {
+    id: "management-data-sources-summary",
+    items: sourcesRaw.items.map((_, i) => ({
+      id: `src-${i}`, name: `source-${i}`, status: i < 17 ? "healthy" : "degraded",
+      observed_at: "2026-11-20T08:14:00Z", freshness: i < 17 ? "fresh" : "stale", reason: i < 17 ? null : "upstream_timeout",
+    })),
+    summary: { total_items: 39, returned_items: 39, degraded_items: 22, observed_at: "2026-11-20T08:14:00Z", status: "ok", source: "v2" },
+    status: "ok", source: "v2",
+  },
+  page_info: { next_page_token: null, total: 39, page_size: 200, returned: 39, has_more: false },
+  meta: { view: "summary", status: "ok" },
+};
+
 const quarterlyRows = TRADERS.map((t, i) => ({ personaId: t.id, quarter: "2026-Q4", eligibility: i < 2 ? "eligible" : "disqualified", evidenceRefs: [] }));
 
 function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
   void i18n.changeLanguage(lang);
   mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
-    const key = (opts?.cacheKey ?? "").replace("oversight.", "");
+    const key = (opts?.cacheKey ?? "").replace("oversight.", "").replace("dataSources.cockpitSummary", "dataSources");
     const data: Record<string, unknown> = {
       cockpit: adaptCockpitSnapshot(raw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
       "quarterlyRanking.list": quarterlyRows,
       "quarterlyRanking.formula": { version: "pm12-return-on-capital-v2" },
-      dataSources: { items: sourcesRaw.items.map((r, i) => adaptDataSourceV2OrLegacy(r, i)) },
+      dataSources: adaptCockpitSummaryRead(summaryBody),
     };
     return { data: data[key], loading: false, error: null, refresh: vi.fn() };
   });
@@ -116,7 +132,7 @@ describe("cockpit from hosted-shape payloads", () => {
     const keys = new Set(mocks.useV5Live.mock.calls.map((c) => c[2]?.cacheKey));
     expect(keys).toEqual(new Set([
       "oversight.cockpit", "oversight.portfolioBook.summary",
-      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources",
+      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
     ]));
     const loaders = new Map<string, (signal: AbortSignal) => Promise<unknown>>();
     for (const c of mocks.useV5Live.mock.calls) loaders.set(c[2]?.cacheKey, c[0]);
@@ -125,7 +141,9 @@ describe("cockpit from hosted-shape payloads", () => {
     expect(urls.length).toBeGreaterThanOrEqual(5);
     expect(urls.some((u) => /persona-league|persona-fleet/.test(u))).toBe(false);
     expect(urls.some((u) => /management\/cockpit/.test(u))).toBe(true);
-    expect(urls.some((u) => /data-sources/.test(u))).toBe(true);
+    expect(urls.some((u) => /management\/data-sources\/summary/.test(u))).toBe(true);
+    // the control room never reads the full registry list
+    expect(urls.some((u) => /management\/data-sources(\?|$)/.test(u))).toBe(false);
     fetchSpy.mockRestore();
   });
 

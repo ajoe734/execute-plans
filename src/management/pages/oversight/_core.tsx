@@ -27,9 +27,7 @@ import { CockpitAttention } from "@/management/components/cockpit/CockpitAttenti
 import { SystemStateStrip } from "@/management/components/cockpit/SystemStateStrip";
 import { QuarterlyRankingCountdown } from "@/management/components/cockpit/QuarterlyRankingCountdown";
 import { DataSourceHealthSnapshot } from "@/management/components/cockpit/DataSourceHealthSnapshot";
-import { managementConsoleReads } from "@/lib/bff-v1/managementConsoleReads";
-import { extractDataSourceEnvelopeItems } from "@/lib/bff-v1/managementDataSources";
-import { summarizeCockpitDataSources } from "@/lib/bff-v1/management";
+import { readCockpitDataSources } from "@/lib/bff-v1/managementDataSources";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
@@ -205,15 +203,13 @@ export const OneRingCockpitPage = () => {
   const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
   const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
-  const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => managementConsoleReads.dataSources({ signal }), [], { cacheKey: "oversight.dataSources" });
+  const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => readCockpitDataSources({ signal }), [], { cacheKey: "oversight.dataSources.cockpitSummary" });
   const quarterlySnapshot = useMemo(
     () => quarterlySnapshotFromLive(quarterlyRows, quarterlyFormula),
     [quarterlyFormula, quarterlyRows],
   );
-  const sourceSummary = useMemo(
-    () => (sourcesRes ? summarizeCockpitDataSources(extractDataSourceEnvelopeItems(sourcesRes)) : undefined),
-    [sourcesRes],
-  );
+  const sourceSummary = sourcesRes && !sourcesRes.unavailableReason ? sourcesRes : undefined;
+  const sourceUnavailableReason = sourcesRes?.unavailableReason ?? (sourcesError ? (sourcesError instanceof Error ? sourcesError.message : String(sourcesError)) : undefined);
   const trading = model?.trading;
   const incomplete = trading?.incompleteSections ?? [];
 
@@ -294,7 +290,8 @@ export const OneRingCockpitPage = () => {
             action={<Link to={canonicalCenterUrl("rankings", "quarterly")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
           />
         )}
-        <DataSourceHealthSnapshot summary={sourceSummary} loading={sourcesLoading} failed={!sourceSummary && !!sourcesError} stale={!!sourceSummary && !!sourcesError} />
+        <DataSourceHealthSnapshot summary={sourceSummary} loading={sourcesLoading} failed={!sourceSummary && !!sourceUnavailableReason}
+          reason={!sourceSummary ? sourceUnavailableReason : undefined} stale={!!sourceSummary && !!sourcesError} />
       </div>
     </section>
   );

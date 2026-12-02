@@ -1,0 +1,58 @@
+{
+  "task_id": "FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201",
+  "summary_route_source": "ajoe734/pantheon docs/deployment/evidence/BFF-COCKPIT-HOSTED-SCALE-ROUTES-20261201/evidence.json ac3_data_sources_summary_read_and_cache (GET /bff/management/data-sources/summary; item fields id,name,status,observed_at,freshness,reason; data.summary total_items,degraded_items,observed_at,status)",
+  "changes": {
+    "paths.ts": "mgmtDataSourcesSummary(pageSize=200)",
+    "managementDataSources.ts": "readCockpitDataSources: summary read, single 404 fallback to full list, other failures rethrown; adaptCockpitSummaryRead names unavailable surface via unavailableReason",
+    "oversight/_core.tsx": "control room data-source read now readCockpitDataSources; passes named reason to the card",
+    "DataSourceHealthSnapshot.tsx": "per-source rows (name,status,observed time,freshness,reason; unhealthy first, cap 8) and named unavailable reason",
+    "i18n": "zh-TW and en-US: unavailableReason, freshness, reason, more"
+  },
+  "unchanged": "DataSourcesPage and all other callers keep GET /bff/management/data-sources",
+  "tests": {
+    "adapter": "managementDataSources.test.ts: summary path, 404 single fallback, 503 no fallback, 200-unavailable reason",
+    "component": "DataSourceHealthSnapshot.test.tsx: rendered facts, unavailable reason, zh-TW labels",
+    "page": "CockpitOverview.test.tsx: real loaders request data-sources/summary and never the full path",
+    "full_run": "vitest src/management src/lib/bff-v1: 171 files, 2163 passed; tsc -p tsconfig.app.json clean; npm run lint 0 errors (155 pre-existing warnings)"
+  },
+  "changed_assertions": [
+    "CockpitOverview.test.tsx: url assertion /data-sources/ -> summary present and full path absent (task AC1 requires it)",
+    "CockpitOverview.test.tsx and LiveOnlyFallbacks.test.tsx: mocked dataSources hook data changed from full-list envelope to the card shape the new loader returns; the asserted card text (39/22, 3, old-registry warning, observed time, stale note) is unchanged"
+  ],
+  "residual_findings": [
+    "Hosted verification and BFF CPU/latency acceptance remain with the operator acceptance task (no VM/SSH used)."
+  ],
+  "review_rework": {
+    "fixes": [
+      "managementDataSources.ts: plain envelope-less HTTP 404 (bffFetch maps to UNKNOWN_ERROR/500, message 'HTTP 404') is recognised as not-found so the single full fallback fires; client.ts untouched (outside task contract)",
+      "managementDataSources.ts: unavailable reason read via resolveDataSourceSurfaceState (meta.surfaces.data_sources.reason, meta.degradation.reason, data/summary) for both summary and full fallback",
+      "managementDataSources.ts: full fallback per-source reason also reads observed/instance reasons arrays"
+    ],
+    "tests_added": [
+      "adapter: meta.surfaces reason; plain 404 single fallback; fallback 200 unavailable named reason; reasons array",
+      "component: fallback-full card renders per-source facts"
+    ]
+  },
+  "cache_key_rework": {
+    "fix": "_core.tsx cockpit summary read now uses cacheKey oversight.dataSources.cockpitSummary; full-list callers keep oversight.dataSources",
+    "tests_added": [
+      "managementDataSources.test.ts: 'cockpit summary vs full-list shared v5 cache' (real useV5Live + real adapters, both navigation directions); moved from CockpitDataSourceCache.test.tsx, which was outside the artifact contract; no assertion weakened"
+    ],
+    "changed_assertions": "CockpitOverview.test.tsx/LiveOnlyFallbacks.test.tsx: cache-key expectation/mocks updated to the new key; no assertion weakened",
+    "open": null
+  },
+  "e2e_fixture": {
+    "file": "e2e/18-perf.spec.ts",
+    "change": "installPerfRoutes adds GET /bff/management/data-sources/summary fixture (merged #8264 shape: data.items[], data.summary{total_items,degraded_items,observed_at,status}); existing full-list route and all assertions unchanged",
+    "verification": "fixture-only change; browser run left to PR #1171 CI (local worktree has no node_modules)"
+  },
+  "review_rework_2": {
+    "fix": "adaptFullListItemForCockpit now preserves legacy raw.state/inst.state as status and instance.observed_at as observedAt (parity with adaptDataSourceV2OrLegacy and BFF summary projector)",
+    "tests_added": [
+      "managementDataSources.test.ts: legacy state 404 fallback -> status down, degraded=1",
+      "managementDataSources.test.ts: instance.observed_at preserved",
+      "DataSourceHealthSnapshot.test.tsx: 404 fallback legacy source renders down + reason + degraded count"
+    ],
+    "validation": "focused vitest pass; lint 0 errors; typecheck pass; git diff --check clean"
+  }
+}

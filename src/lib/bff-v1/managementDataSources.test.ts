@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderHook, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { useV5Live, __resetV5LiveCacheForTests } from "@/management/pages/v5/useV5Live";
+import { managementConsoleReads } from "./managementConsoleReads";
+import { liveStatus } from "./liveStatus";
 import {
   assertNoRawSecrets,
   extractDataSourceEnvelopeItems,
+  readCockpitDataSources,
   isValidSecretRefId,
   managementDataSourceReads,
   managementDataSourceWrites,
@@ -929,5 +935,157 @@ describe("managementDataSources client", () => {
       expect(resolved.isUnavailable).toBe(false);
       expect(resolved.isDegraded).toBe(false);
     });
+  });
+});
+
+describe("readCockpitDataSources (FE-COCKPIT-DATA-SOURCE-SUMMARY-20261201)", () => {
+  const summaryBody = {
+    data: {
+      id: "management-data-sources-summary",
+      items: [
+        { id: "src-a", name: "TWSE quotes", status: "healthy", observed_at: "2026-12-01T07:50:00Z", freshness: "fresh", reason: null },
+        { id: "src-b", name: "News feed", status: "degraded", observed_at: "2026-11-30T01:00:00Z", freshness: "stale", reason: "upstream_timeout" },
+      ],
+      summary: { total_items: 39, returned_items: 2, degraded_items: 22, observed_at: "2026-12-01T07:50:00Z", status: "ok", source: "v2" },
+      status: "ok",
+      source: "v2",
+    },
+    page_info: { next_page_token: null, total: 39, page_size: 200, returned: 2, has_more: false },
+    meta: { view: "summary" },
+  };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  beforeEach(() => liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" }));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("reads GET /bff/management/data-sources/summary and maps the per-source facts", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(summaryBody));
+    const card = await readCockpitDataSources();
+    const urls = spy.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toMatch(/\/management\/data-sources\/summary\?page_size=200$/);
+    expect(card).toMatchObject({ total: 39, degraded: 22, observedAt: "2026-12-01T07:50:00Z", via: "summary" });
+    expect(card.items[1]).toEqual({
+      id: "src-b", name: "News feed", status: "degraded", observedAt: "2026-11-30T01:00:00Z", freshness: "stale", reason: "upstream_timeout",
+    });
+  });
+
+  it("falls back to the full list exactly once when the summary route answers 404", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (/data-sources\/summary/.test(url)) return json({ error: { code: "NOT_FOUND", message: "no route" } }, 404);
+      return json({ items: [{ instance: { data_source_id: "s1", display_name: "Old BFF source" }, observed: { health_state: "degraded", observed_at: "2026-12-01T01:00:00Z", freshness: { label: "stale" }, reason: "x" } }] });
+    });
+    const card = await readCockpitDataSources();
+    const urls = spy.mock.calls.map((c) => String(c[0]));
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toMatch(/\/management\/data-sources$/);
+    expect(card).toMatchObject({ total: 1, degraded: 1, via: "full" });
+    expect(card.items[0]).toMatchObject({ name: "Old BFF source", status: "degraded", freshness: "stale", reason: "x" });
+  });
+
+  it("does not fall back for a non-404 failure", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ error: { code: "UNAVAILABLE", message: "down" } }, 503));
+    await expect(readCockpitDataSources()).rejects.toBeTruthy();
+    expect(spy.mock.calls.every((c) => /data-sources\/summary/.test(String(c[0])))).toBe(true);
+  });
+
+  it("surfaces a 200 whose registry surface is unavailable as a named reason", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { items: [], summary: { total_items: 0, status: "unavailable", reason: "owner_unreachable" }, status: "unavailable" } }));
+    const card = await readCockpitDataSources();
+    expect(card.unavailableReason).toBe("owner_unreachable");
+  });
+
+  it("reads the owner reason from meta.surfaces.data_sources.reason on the summary envelope", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      json({ data: { items: [], summary: { status: "unavailable" }, status: "unavailable" }, meta: { surfaces: { data_sources: { status: "unavailable", reason: "owner_unreachable" } }, degradation: { reason: "owner_unreachable" } } }));
+    const card = await readCockpitDataSources();
+    expect(card.unavailableReason).toBe("owner_unreachable");
+  });
+
+  it("falls back exactly once on a plain HTTP 404 {detail:Not Found} from an older BFF", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input)) ? json({ detail: "Not Found" }, 404) : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1" }, observed: { health_state: "healthy" } }] }));
+    const card = await readCockpitDataSources();
+    expect(spy.mock.calls).toHaveLength(2);
+    expect(card.via).toBe("full");
+  });
+
+  it("keeps the named unavailable reason when the full-list fallback answers 200 unavailable", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ data: { items: [], status: "unavailable", summary: { status: "unavailable" } }, meta: { surfaces: { data_sources: { status: "unavailable", reason: "owner_unreachable" } } } }));
+    const card = await readCockpitDataSources();
+    expect(card).toMatchObject({ via: "full", unavailableReason: "owner_unreachable" });
+  });
+
+  it("keeps per-source reason from observed.reasons arrays in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1" }, observed: { health_state: "degraded", reasons: ["upstream_timeout", "x"] } }] }));
+    const card = await readCockpitDataSources();
+    expect(card.items[0].reason).toBe("upstream_timeout");
+  });
+
+  it("keeps legacy raw.state as status and counts it degraded in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ connector_id: "legacy-a", name: "Legacy source", state: "down", observed_at: "2026-12-01T07:50:00Z", freshness: "stale", reason: "upstream_timeout" }] }));
+    const card = await readCockpitDataSources();
+    expect(card.via).toBe("full");
+    expect(card.degraded).toBe(1);
+    expect(card.items[0]).toMatchObject({ status: "down", observedAt: "2026-12-01T07:50:00Z", reason: "upstream_timeout" });
+  });
+
+  it("keeps instance.observed_at in the full fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      /data-sources\/summary/.test(String(input))
+        ? json({ detail: "Not Found" }, 404)
+        : json({ items: [{ instance: { data_source_id: "s1", display_name: "S1", observed_at: "2026-12-01T07:51:00Z" }, observed: { health_state: "healthy" } }] }));
+    const card = await readCockpitDataSources();
+    expect(card.items[0].observedAt).toBe("2026-12-01T07:51:00Z");
+  });
+});
+
+describe("cockpit summary vs full-list shared v5 cache", () => {
+  const cockpitKey = readFileSync("src/management/pages/oversight/_core.tsx", "utf8").match(/readCockpitDataSources\(\{ signal \}\).*cacheKey: "([^"]+)"/)![1];
+  const fullKey = readFileSync("src/management/pages/oversight/dataSources/DataSourceControlCenter.tsx", "utf8").match(/managementConsoleReads.dataSources\(\{ signal \}\).*cacheKey: "([^"]+)"/)![1];
+  const source = { schema_version: "management_data_source.v2", source_instance_id: "s1", instance: { data_source_id: "s1", display_name: "S1" }, definition: {}, observed: { health_state: "healthy" } };
+  const useProbe = (summary: boolean) => useV5Live<unknown>(
+    (signal) => (summary ? readCockpitDataSources({ signal }) : managementConsoleReads.dataSources({ signal })),
+    [],
+    { cacheKey: summary ? cockpitKey : fullKey },
+  );
+  beforeEach(() => __resetV5LiveCacheForTests());
+  afterEach(() => __resetV5LiveCacheForTests());
+  function mockFetch() {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => new Response(JSON.stringify(
+      String(input).includes("/data-sources/summary")
+        ? { data: { items: [{ id: "s1", name: "S1", status: "healthy", observed_at: null, freshness: null, reason: null }], summary: { total_items: 1, degraded_items: 0, status: "ok" }, status: "ok" } }
+        : { data: { items: [source], status: "ok" } },
+    ), { status: 200, headers: { "content-type": "application/json" } }));
+  }
+  it("navigating from the cockpit to the source page issues the full read and keeps v2 DTOs", async () => {
+    const fetchSpy = mockFetch();
+    const first = renderHook(() => useProbe(true));
+    await waitFor(() => expect(JSON.stringify(first.result.current.data)).toContain('"via":"summary"'));
+    first.unmount();
+    const second = renderHook(() => useProbe(false));
+    await waitFor(() => expect(fetchSpy.mock.calls.some((c) => /\/data-sources$/.test(String(c[0])))).toBe(true));
+    await waitFor(() => expect(JSON.stringify(second.result.current.data)).toContain("management_data_source.v2"));
+  });
+  it("navigating from the source page to the cockpit yields summary totals", async () => {
+    const fetchSpy = mockFetch();
+    const first = renderHook(() => useProbe(false));
+    await waitFor(() => expect(JSON.stringify(first.result.current.data)).toContain("management_data_source.v2"));
+    first.unmount();
+    const second = renderHook(() => useProbe(true));
+    await waitFor(() => expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes("/data-sources/summary"))).toBe(true));
+    await waitFor(() => expect(JSON.stringify(second.result.current.data)).toContain('"total":1'));
   });
 });
