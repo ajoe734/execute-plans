@@ -1,0 +1,129 @@
+{
+  "task_id": "FE-MEETING-DETAIL-NO-PERSONA-ID-20261202",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "544348370b8f0d9aa82fc20fa0a40958a7e5c46d"
+  },
+  "register_class": "RC6 WP6.1 (Meeting Center history cards)",
+  "operator_decision": {
+    "recorded_at": "2026-12-02T08:3xZ",
+    "coordinator_conversation": "e181450a",
+    "observed_hosted_fe": "054b38313",
+    "follows": "FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202 (execute-plans PR #1168 at ef2ef005a)",
+    "observed_artifacts": [
+      "~/claude-evidence/meetings-center-20261201/browser_detail_20261202/detail_mtg-c7bc36c4e4522551_alltabs.txt",
+      "~/claude-evidence/meetings-center-20261201/browser_detail_20261202/detail_mtg-b6daec0bc86b1651_alltabs.txt",
+      "~/claude-evidence/meetings-center-20261201/mtg-c7bc_detail_2086a3aa7.json",
+      "~/claude-evidence/meetings-center-20261201/mtg-b6da_detail_2086a3aa7.json"
+    ],
+    "summary": "Remove raw persona IDs from /management/meetings/<id> for named personas across default view, record details disclosure, and operator speaker reveal by substituting roster persona display names at render time; render operator conveners with localized operator wording; keep the three raw disclosures (technical details raw values, case-file item source details, original topic), raw JSON case-file excerpts, missing-name fallbacks (id + name-missing badge), strategy/artifact IDs, REVIEW outcome code, Meeting Center cards, and Human Gate detail reuse unchanged."
+  },
+  "defects_fixed": [
+    "1. Added resolveMeetingPersonaSubject, buildMeetingPersonaNameMap, and replaceMeetingPersonaIds in src/management/pages/meetings/meetingDisplay.ts. Roster lookup resolves only personas on the current meeting (chair, participants, reviewers, proposals, pre-read, writebacks, capabilities, revealed positions/labels), normalizes system personas via formatMeetingSystemPersonaName (e.g. persona-risk-officer -> 風控官 in zh-TW / Risk Officer in en-US), preserves name_missing fallbacks, returns an empty map when anonymised_labels_revealed is false, and replaces exact bounded persona IDs at render time without mutating stored data or touching artifact-/strategy- IDs or outside-roster persona IDs.",
+    "2. Updated formatMeetingActionWhen and formatMeetingActor in meetingDisplay.ts so period-less relative review strings (such as 'Next MT-2 optimisation review for persona-6507750312870d03a241') localize cleanly with the persona display name instead of falling through to raw English + persona ID, and updated MeetingActionCards.tsx (MeetingActionRow, PriorActionsSection, AdoptedActionsSection, ParticipantCapabilities) to accept an optional personaNameMap prop for render-time replacement while keeping Technical details / original values raw and keeping HumanGateDetail reuse unchanged when no personaNameMap is passed.",
+    "3. Updated MeetingDetailPage.tsx to add showSecondaryId?: boolean (default true) on page-local BffSubjectInline and pass showSecondaryId={false} for all persona surfaces (chair, participants, convened-by, writebacks, proposal sponsor, pre-read, round revealed speaker, and operator speaker reveal), render operator conveners via new i18n key meetingsCenter.detail.convenedByOperator (操作員 / Operator), hide parenthesized IDs on named gate-panel reviewers, and run renderPersonaText across position/synthesis/risk-review/rationale/stance/accepted/disputed/memo/pre-read/agenda prose while leaving the three raw disclosures (技術明細／原始值, 來源細節, 原始議題), raw JSON case-file excerpts, strategy/artifact IDs, and REVIEW outcome code unchanged."
+  ],
+  "scoped_files": [
+    "src/management/pages/meetings/MeetingDetailPage.tsx",
+    "src/management/pages/meetings/MeetingActionCards.tsx",
+    "src/management/pages/meetings/MeetingActionCards.test.tsx",
+    "src/management/pages/meetings/meetingDisplay.ts",
+    "src/management/pages/meetings/meetings.test.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-MEETING-DETAIL-NO-PERSONA-ID-20261202/evidence.json"
+  ],
+  "hosted_shapes_used": [
+    {
+      "meeting_id": "mtg-c7bc36c4e4522551",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "REVIEW",
+      "chair_persona_id": "persona-6507750312870d03a241",
+      "chair_persona_display_name": "澄川｜2317 台股 Paper 學習 R2",
+      "convened_by": {
+        "kind": "persona",
+        "id": "persona-6507750312870d03a241"
+      },
+      "prior_action_next_review": "Next MT-2 optimisation review for persona-6507750312870d03a241",
+      "participants": [
+        {
+          "persona_id": "persona-6507750312870d03a241",
+          "persona_display_name": "澄川｜2317 台股 Paper 學習 R2",
+          "role": "chair"
+        },
+        {
+          "persona_id": "persona-risk-officer",
+          "persona_display_name": "Risk Officer",
+          "role": "risk_reviewer"
+        }
+      ]
+    },
+    {
+      "meeting_id": "mtg-b6daec0bc86b1651",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "completed_no_proposal",
+      "chair_persona_id": "persona-2448c7053e33ea48da47",
+      "chair_persona_display_name": "青禾｜2330 台股 Paper 學習 R3",
+      "convened_by": {
+        "kind": "operator",
+        "id": "pantheon-dev-admin-test"
+      },
+      "participants": [
+        {
+          "persona_id": "persona-2448c7053e33ea48da47",
+          "persona_display_name": "青禾｜2330 台股 Paper 學習 R3",
+          "role": "chair"
+        },
+        {
+          "persona_id": "persona-risk-officer",
+          "persona_display_name": "Risk Officer",
+          "role": "risk_reviewer"
+        }
+      ]
+    }
+  ],
+  "tests": {
+    "added": [
+      "src/management/pages/meetings/meetings.test.tsx › FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona names (2 tests): (1) renders recorded mtg-c7bc36c4e4522551 and mtg-b6daec0bc86b1651 detail responses in both zh-TW and en-US with speaker reveal toggled and every disclosure open, asserting zero bare persona- IDs of named personas outside the three raw disclosures (and out-of-scope raw JSON case-file excerpts), localized operator convener wording, persona-convened display name, localized next_review, prose substitution, preserved REVIEW code and artifact/strategy IDs, preserved raw disclosures, zero BFF payload mutation, and zero non-GET requests; (2) verifies outside-roster persona IDs remain as written, unnamed personas keep id + name-missing badge across convened-by/participants/speaker-reveal, proposal sponsor & pre-read hide named persona IDs, and strategy IDs remain unchanged.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › replaces roster persona ids in action cards and capabilities when a name map is passed while keeping technical details raw and Human Gate reuse unchanged (2 tests: zh-TW and en-US)."
+    ],
+    "changed_assertions": [
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "MeetingDetailPage (AC2, AC6, AC7) > renders BFF persona and strategy display names, secondary raw IDs, and name_missing flags on MeetingsCenterPage and MeetingDetailPage without resolving names client-side (AC1/AC4)",
+        "before": "expect(screen.getByTestId(\"meeting-detail-chair-id\")).toHaveTextContent(\"(persona-alpha)\")",
+        "after": "Asserts meeting-detail-chair-primary reads Alpha Macro Strategist, meeting-detail-chair-id and writeback-persona-persona-alpha-wb-display-01-id are absent, meeting-detail-strategy-id still reads (strategy-alpha-2330), and unnamed participant/proposal sponsor still render primary id + Name missing",
+        "justification": "Operator decision 2026-12-02 08:3xZ (FE-MEETING-DETAIL-NO-PERSONA-ID-20261202) removed parenthesized raw persona IDs for named personas on MeetingDetailPage while keeping strategy IDs and missing-name fallbacks unchanged."
+      },
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "Meeting Center cards show no raw outcome code or persona id (FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202) > hides persona ids across all four Meeting Center tabs while keeping missing-name fallbacks, strategy ids, and MeetingDetailPage unchanged",
+        "before": "expect(screen.getByTestId(\"meeting-detail-chair-id\")).toHaveTextContent(\"(persona-6507750312870d03a241)\")",
+        "after": "Asserts meeting-detail-outcome-code still reads REVIEW, meeting-detail-chair-primary reads 澄川｜2317 台股 Paper 學習 R2, and meeting-detail-chair-id is absent",
+        "justification": "Operator decision 2026-12-02 08:3xZ (FE-MEETING-DETAIL-NO-PERSONA-ID-20261202) followed PR #1168 and removed persona IDs for named personas on MeetingDetailPage as well while keeping the REVIEW outcome code unchanged."
+      }
+    ],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "npm run typecheck": "exit 0 (tsc -p tsconfig.app.json --noEmit)",
+    "npm run typecheck:agora": "exit 0 (tsc -p tsconfig.agora.json --noEmit)",
+    "npx eslint (7 touched files)": "exit 0 (0 errors, 0 warnings)",
+    "vitest MeetingActionCards.test.tsx": "29 passed (27 existing + 2 added)",
+    "vitest meetings.test.tsx": "33 passed (31 existing + 2 added)",
+    "vitest HumanGateDetail.test.tsx": "passed (part of 101/101 combined run)",
+    "vitest HumanInboxPage.test.tsx": "passed (part of 101/101 combined run)",
+    "vitest i18nParity.test.ts": "17 passed",
+    "vitest enumLabels.test.ts": "25 passed",
+    "vitest i18n.guard.test.ts": "8 passed",
+    "git diff --check": "exit 0"
+  },
+  "runtime_budget": "Presentation only; no new request, polling, background job, or persistent writer. Reads only fields already returned by GET /bff/management/meetings/:id. Tests assert zero non-GET calls and zero mutation of stored BFF payloads.",
+  "hosted_verification": "Pending post-release read-only check by coordinator as operator in a real browser on hosted dev (/management/meetings/mtg-c7bc36c4e4522551 and /management/meetings/mtg-b6daec0bc86b1651 with every disclosure open). Worker has no VM/SSH access; dev deployment is not claimed.",
+  "residual_findings": []
+}

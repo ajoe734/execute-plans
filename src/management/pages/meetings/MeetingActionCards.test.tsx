@@ -31,6 +31,7 @@ import {
   ParticipantCapabilities,
   PriorActionsSection,
 } from "./MeetingActionCards";
+import { buildMeetingPersonaNameMap } from "./meetingDisplay";
 
 const work = (over: Partial<HumanInboxMeetingAction> = {}): HumanInboxMeetingAction => ({
   ticketId: "rt-action-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -678,4 +679,154 @@ describe("meeting action follow-through", () => {
       "/management/evidence?ref_id=evi-1217cd1c8ccc7274",
     );
   });
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`replaces roster persona ids in action cards and capabilities when a name map is passed while keeping technical details raw and Human Gate reuse unchanged (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const riskLabel = locale === "zh-TW" ? "風控官" : "Risk Officer";
+      const meeting = {
+        id: "mtg-c7bc36c4e4522551",
+        meeting_id: "mtg-c7bc36c4e4522551",
+        meeting_type: "MT-2",
+        status: "closed",
+        outcome: "REVIEW",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-6507750312870d03a241",
+        chair_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+        participants: [
+          {
+            persona_id: "persona-6507750312870d03a241",
+            persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            role: "chair",
+          },
+          {
+            persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+          },
+        ],
+        rounds: [],
+        case_file_items: [],
+        proposals: [],
+        writebacks: [],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(meeting, i18n.t.bind(i18n));
+
+      const recordedAction = normalizeMeetingAction({
+        action_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        ticket_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        owner: "persona-6507750312870d03a241",
+        assignee: "persona-6507750312870d03a241",
+        assignee_kind: "persona",
+        required_actor: "persona-6507750312870d03a241",
+        deliverable:
+          "Read-only research_note for persona-6507750312870d03a241 on artifact-persona-paper-039ad01f8bcd2b4aa466 (peer persona-outside-roster-999 excluded).",
+        acceptance_criterion:
+          "Verify baseline for persona-6507750312870d03a241 and persona-risk-officer.",
+        next_review: "Next MT-2 optimisation review for persona-6507750312870d03a241",
+        state: "open",
+        revision: 0,
+      })!;
+
+      const capabilities = [
+        {
+          label: "role:chair|style:daily_learning_paper_momentum#1",
+          persona_id: "persona-6507750312870d03a241",
+          persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+          status: "allowed",
+          reason: "owner_access_and_daily_workflow_verified",
+          can_receive_persona_action: true,
+          allowed_deliverables: ["research_note"],
+          limits: [],
+        },
+        {
+          label: "role:risk_reviewer|style:risk_governance#2",
+          persona_id: "persona-risk-officer",
+          persona_display_name: "Risk Officer",
+          status: "advisory_only",
+          reason: "persona_not_enrolled_for_daily_execution",
+          can_receive_persona_action: false,
+          allowed_deliverables: [],
+          limits: [],
+        },
+      ];
+
+      const { container } = wrap(
+        <div>
+          <PriorActionsSection
+            meeting={meeting}
+            read={{ state: "ok", items: [recordedAction] }}
+            personaNameMap={personaNameMap}
+          />
+          <AdoptedActionsSection
+            meeting={meeting}
+            actions={[]}
+            noActionReason="Deferred for persona-6507750312870d03a241 while waiting on persona-outside-roster-999."
+            personaNameMap={personaNameMap}
+          />
+          <ParticipantCapabilities
+            meeting={meeting}
+            items={capabilities}
+            revealed
+            personaNameMap={personaNameMap}
+          />
+        </div>,
+      );
+
+      for (const el of container.querySelectorAll("details")) el.open = true;
+
+      const actionCard = screen.getByTestId("meeting-action-rt-action-ac71eba28b4007b1941a4c4adceab910");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(actionCard).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified)",
+      );
+      expect(actionCard).toHaveTextContent("artifact-persona-paper-039ad01f8bcd2b4aa466");
+      expect(actionCard).toHaveTextContent("persona-outside-roster-999");
+      expect(screen.getByTestId("meeting-action-criterion")).toHaveTextContent(
+        `Verify baseline for 澄川｜2317 台股 Paper 學習 R2 and ${riskLabel}.`,
+      );
+      expect(screen.getByTestId("meeting-adopted-actions-empty")).toHaveTextContent(
+        "Deferred for 澄川｜2317 台股 Paper 學習 R2 while waiting on persona-outside-roster-999.",
+      );
+      expect(screen.getByTestId("meeting-capability-1")).toHaveTextContent(riskLabel);
+
+      // Technical details raw disclosures retain stored persona IDs verbatim
+      const techAction = screen.getByTestId("meeting-action-technical");
+      expect(techAction).toHaveTextContent("owner_id: persona-6507750312870d03a241");
+      expect(techAction).toHaveTextContent(
+        "next_review: Next MT-2 optimisation review for persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-0")).toHaveTextContent(
+        "persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-1")).toHaveTextContent(
+        "persona-risk-officer",
+      );
+
+      // Without a name map (Human Gate detail reuse), prose stays verbatim
+      cleanup();
+      wrap(
+        <MeetingActionResponseCard
+          work={work({
+            deliverable: "Read-only research_note for persona-6507750312870d03a241",
+            requestedMaterial: "Read-only research_note for persona-6507750312870d03a241",
+            acceptanceCriterion: "Check persona-6507750312870d03a241 baseline.",
+          })}
+        />,
+      );
+      expect(screen.getByTestId("inbox-meeting-action-deliverable")).toHaveTextContent(
+        "Read-only research_note for persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("inbox-meeting-action-criterion")).toHaveTextContent(
+        "Check persona-6507750312870d03a241 baseline.",
+      );
+    });
+  }
 });
