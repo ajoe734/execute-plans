@@ -430,6 +430,11 @@ const COCKPIT_RESPONSE = {
     session_state: "in_session", active_attention_count: 1, stale_attention_count: 0,
   },
   incomplete_sections: [],
+  trading_pulse: {
+    rankings: [
+      { persona_id: "f18-persona-1", persona_name: "F18 Persona 1", rank: 1, return: 0.0084, pnl: 843.08, fill_count: 3, currency: "TWD", as_of: nowIso() },
+    ],
+  },
   today: { items: [], meta: { surfaces: { today: { status: "ok" } } } },
   attention: { items: [] },
 };
@@ -1118,7 +1123,9 @@ test.describe("F18 perf and stability soft-fail budgets", () => {
 
       expect(await bodyText(page)).not.toMatch(SERVING_MOCK_BANNER);
       expect(failures, "Cockpit should not emit console/page errors").toEqual([]);
-      expect(counters.personaRankings, "Cockpit should consume authoritative rankings").toBeGreaterThan(0);
+      // The cockpit no longer reads persona-league rankings; the competition rows ride the cockpit aggregate.
+      expect(counters.personaRankings, "Cockpit must not read persona-league rankings").toBe(0);
+      await expect(page.getByTestId("cockpit-competition-row")).toHaveCount(1);
       await expect(page.getByText("F18 Persona 1").first()).toBeVisible();
 
       await startMutationCounter(page);
