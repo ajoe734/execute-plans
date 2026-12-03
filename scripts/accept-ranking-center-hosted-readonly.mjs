@@ -180,25 +180,117 @@ export function expectedFormulaForTab(tab, summary) {
     : (summary?.formula_version ?? null);
 }
 
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const RANK_TOKEN_BEFORE = `(?:^|[\\s(\\[（【|])`;
+const RANK_TOKEN_AFTER = `(?=$|[\\s)\\]）】|,.;:：\\t]|[^\\dA-Za-z_./-])`;
+const ANY_RANK_TOKEN_GLOBAL_RE = new RegExp(`${RANK_TOKEN_BEFORE}#(\\d+)${RANK_TOKEN_AFTER}`, "g");
+const NAME_BEFORE = `(?:^|[\\s(\\[（【|·•,;:：])`;
+const NAME_AFTER = `(?=$|[\\s)\\]）】|·•,.;:：])`;
+// Intermediate cells that may sit between #rank and persona name on the quarterly tab (prevRank, delta).
+const INTERMEDIATE_CELL = `(?:·|—|-|–|0|[1-9]\\d*|[▲▼+\\-]\\s*\\d+)`;
+
+function extractExactRankCell(cellText) {
+  const m = /^#(\d+)$/.exec(String(cellText ?? "").trim());
+  return m ? Number(m[1]) : null;
+}
+
+function findRankTokens(text) {
+  const tokens = [];
+  for (const match of String(text ?? "").matchAll(ANY_RANK_TOKEN_GLOBAL_RE)) {
+    tokens.push({ rank: Number(match[1]), index: match.index });
+  }
+  return tokens;
+}
+
+function hasExactPersonaName(text, name) {
+  const clean = String(name ?? "").trim();
+  if (!clean) return false;
+  return new RegExp(`${NAME_BEFORE}${escapeRegExp(clean)}${NAME_AFTER}`).test(String(text ?? ""));
+}
+
+function lineMatchesRankAndPersona(line, rank, name) {
+  const tokens = findRankTokens(line);
+  if (tokens.length === 0) return false;
+  if (tokens.length === 1) return tokens[0].rank === rank && hasExactPersonaName(line, name);
+  return tokens.some((t, i) => {
+    if (t.rank !== rank) return false;
+    const segment = line.slice(t.index, tokens[i + 1]?.index ?? line.length);
+    return hasExactPersonaName(segment, name);
+  });
+}
+
+function lineHasAnyRankForPersona(line, name) {
+  const tokens = findRankTokens(line);
+  if (tokens.length === 0) return false;
+  if (tokens.length === 1) return hasExactPersonaName(line, name);
+  return tokens.some((t, i) => {
+    const segment = line.slice(t.index, tokens[i + 1]?.index ?? line.length);
+    return hasExactPersonaName(segment, name);
+  });
+}
+
+function matchesMultilineRankAndPersona(text, rank, name) {
+  const clean = String(name ?? "").trim();
+  if (!clean) return false;
+  const re = new RegExp(
+    `${RANK_TOKEN_BEFORE}#${escapeRegExp(String(rank))}(?:\\s+(?:${INTERMEDIATE_CELL}\\s+){0,2}|\\s+)${escapeRegExp(clean)}${NAME_AFTER}`,
+  );
+  return re.test(text);
+}
+
+function matchesAnyRankMultilineForPersona(text, name) {
+  const clean = String(name ?? "").trim();
+  if (!clean) return false;
+  const re = new RegExp(
+    `${RANK_TOKEN_BEFORE}#\\d+(?:\\s+(?:${INTERMEDIATE_CELL}\\s+){0,2}|\\s+)${escapeRegExp(clean)}${NAME_AFTER}`,
+  );
+  return re.test(text);
+}
+
+function tableRowMatchesRankAndPersona(cells, rank, name) {
+  if (!Array.isArray(cells) || cells.length === 0) return false;
+  if (cells.length === 1) {
+    const cell = String(cells[0] ?? "").replace(/\r\n?/g, "\n");
+    return cell.split("\n").some((l) => lineMatchesRankAndPersona(l, rank, name)) || matchesMultilineRankAndPersona(cell, rank, name);
+  }
+  return extractExactRankCell(cells[0]) === rank && cells.slice(1, 4).some((c) => hasExactPersonaName(c, name));
+}
+
+function tableRowHasAnyRankForPersona(cells, name) {
+  if (!Array.isArray(cells) || cells.length === 0) return false;
+  return cells.some((c) => findRankTokens(c).length > 0) && cells.some((c) => hasExactPersonaName(c, name));
+}
+
 /**
- * Pure assertion on one rendered tab's text: every witness persona has its display name on a line
- * with `#<rank>`, no retired persona is rendered with a rank, and the page does not claim nothing was returned.
+ * Pure assertion on one rendered tab's text (and optional DOM table rows): every witness persona
+ * carries its complete `#<rank>` token on its own row (preventing prefix collisions such as #1 vs
+ * #10 and cross-row matches while preserving table whitespace/multiline handling), no retired
+ * persona is rendered with a rank, and the page does not claim nothing was returned.
  */
-export function assessRenderedTab(tab, text, witness, retiredNames = [], formulaVersion = null) {
+export function assessRenderedTab(tab, text, witness, retiredNames = [], formulaVersion = null, { tableRows = null } = {}) {
   const failures = [];
-  const lines = String(text).split("\n");
+  const normalized = String(text ?? "").replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const structuredRows = Array.isArray(tableRows) ? tableRows.filter((r) => Array.isArray(r) && r.length > 0) : [];
+  const useTableRows = structuredRows.length > 0;
+
   for (const w of witness) {
     if (!w.name) { failures.push(`${tab}: witness ${w.persona_id} has no display name on the wire`); continue; }
     const rank = tab === "rolling" ? w.rolling_rank : w.quarterly_rank;
     if (!finite(rank)) { failures.push(`${tab}: witness ${w.persona_id} has no backend rank`); continue; }
-    const hit = lines.some((l) => l.includes(w.name) && l.includes(`#${rank}`)) || String(text).replace(/\s+/g, " ").includes(`#${rank} ${w.name}`);
+    const hit = useTableRows
+      ? structuredRows.some((cells) => tableRowMatchesRankAndPersona(cells, rank, w.name))
+      : lines.some((l) => lineMatchesRankAndPersona(l, rank, w.name)) || matchesMultilineRankAndPersona(normalized, rank, w.name);
     if (!hit) failures.push(`${tab}: rendered tab does not list ${w.name} with #${rank}`);
   }
   for (const name of retiredNames) {
-    if (lines.some((l) => l.includes(name) && /#\d+/.test(l))) failures.push(`${tab}: retired persona ${name} is rendered with a rank`);
+    const retiredRanked = useTableRows
+      ? structuredRows.some((cells) => tableRowHasAnyRankForPersona(cells, name))
+      : lines.some((l) => lineHasAnyRankForPersona(l, name)) || matchesAnyRankMultilineForPersona(normalized, name);
+    if (retiredRanked) failures.push(`${tab}: retired persona ${name} is rendered with a rank`);
   }
-  if (/No Live Rows Loaded/i.test(text)) failures.push(`${tab}: renders "No Live Rows Loaded"`);
-  if (formulaVersion && !String(text).includes(formulaVersion)) {
+  if (/No Live Rows Loaded/i.test(normalized)) failures.push(`${tab}: renders "No Live Rows Loaded"`);
+  if (formulaVersion && !normalized.includes(formulaVersion)) {
     const label = tab === "rolling" ? "rankings formula_version" : "formula endpoint version";
     failures.push(`${tab}: rendered tab does not show the ${label} ${formulaVersion}`);
   }
@@ -283,6 +375,14 @@ export async function checkFrontend({ chromium, profile, fe = FE, bff = BFF, sum
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     };
 
+    const captureRenderedTab = () =>
+      page.evaluate(() => ({
+        text: document.body.innerText,
+        tableRows: Array.from(document.querySelectorAll("table tbody tr")).map((tr) =>
+          Array.from(tr.querySelectorAll("td")).map((td) => (td.innerText || "").trim()),
+        ),
+      }));
+
     // 1. Enter rolling tab unauthenticated -> sign in via maintained dev GUI cookie login.
     await page.goto(`${fe}/management/rankings?tab=rolling`, { waitUntil: "domcontentloaded" });
     await page.locator("#dev-account").fill(profile.client_id, { timeout: TIMEOUT_MS });
@@ -313,8 +413,8 @@ export async function checkFrontend({ chromium, profile, fe = FE, bff = BFF, sum
         failures.push(`rolling: browser rankings read HTTP ${rollingApiRes.status()}`);
       }
       await waitForTabContent("rolling");
-      const rollingText = await page.evaluate(() => document.body.innerText);
-      failures.push(...assessRenderedTab("rolling", rollingText, summary.witness_personas, retiredNames, expectedFormulaForTab("rolling", summary)));
+      const rollingCaptured = await captureRenderedTab();
+      failures.push(...assessRenderedTab("rolling", rollingCaptured.text, summary.witness_personas, retiredNames, expectedFormulaForTab("rolling", summary), { tableRows: rollingCaptured.tableRows }));
 
       // 2. Navigate to quarterly tab in the same authenticated cookie session.
       const quarterlyApiWait = page.waitForResponse(
@@ -342,8 +442,8 @@ export async function checkFrontend({ chromium, profile, fe = FE, bff = BFF, sum
         failures.push(`quarterly: browser formula read HTTP ${formulaApiRes.status()}`);
       }
       await waitForTabContent("quarterly");
-      const quarterlyText = await page.evaluate(() => document.body.innerText);
-      failures.push(...assessRenderedTab("quarterly", quarterlyText, summary.witness_personas, retiredNames, expectedFormulaForTab("quarterly", summary)));
+      const quarterlyCaptured = await captureRenderedTab();
+      failures.push(...assessRenderedTab("quarterly", quarterlyCaptured.text, summary.witness_personas, retiredNames, expectedFormulaForTab("quarterly", summary), { tableRows: quarterlyCaptured.tableRows }));
     }
 
     if (blockedWrites.length) {

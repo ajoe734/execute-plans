@@ -178,10 +178,117 @@ test("assessRenderedTab: witness must be listed with its rank; retired must not 
   assert.deepEqual(assessRenderedTab("rolling", "#1 衡岳 NT$843.08", w, ["probe"]), []);
   assert.match(assessRenderedTab("rolling", "衡岳 NT$843.08", w).join(), /does not list 衡岳 with #1/);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳\n#2 probe", w, ["probe"]).join(), /retired persona probe is rendered with a rank/);
+  assert.match(assessRenderedTab("quarterly", "#1 衡岳\n#2\nprobe", w, ["probe"]).join(), /retired persona probe is rendered with a rank/);
+  assert.deepEqual(assessRenderedTab("quarterly", "#1 衡岳\n未排名\nprobe", w, ["probe"]), []);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳 No Live Rows Loaded", w).join(), /No Live Rows Loaded/);
   assert.deepEqual(assessRenderedTab("rolling", "#1 衡岳 pm12-return-on-capital-v2", w, [], "pm12-return-on-capital-v2"), []);
   assert.match(assessRenderedTab("rolling", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the rankings formula_version pm12-return-on-capital-v2/);
   assert.match(assessRenderedTab("quarterly", "#1 衡岳", w, [], "pm12-return-on-capital-v2").join(), /does not show the formula endpoint version pm12-return-on-capital-v2/);
+});
+
+test("assessRenderedTab: rejects rank prefix collisions (#10/#20/#30 for ranks 1/2/3) and cross-row mismatches on both tabs", () => {
+  const three = [
+    { persona_id: "hengyue", name: "衡岳", rolling_rank: 1, quarterly_rank: 1 },
+    { persona_id: "chengchuan", name: "澄川", rolling_rank: 2, quarterly_rank: 2 },
+    { persona_id: "qinghe", name: "青禾", rolling_rank: 3, quarterly_rank: 3 },
+  ];
+  for (const tab of ["rolling", "quarterly"]) {
+    // Direct reproduction: #10 / #20 / #30 must NOT pass for ranks 1 / 2 / 3.
+    const singleLine = assessRenderedTab(tab, "#10 衡岳 NT$843.08\n#20 澄川 NT$436.05\n#30 青禾 NT$124.09", three);
+    assert.equal(singleLine.length, 3, `${tab}: single-line prefix collision must fail all 3`);
+    assert.match(singleLine.join("\n"), /衡岳 with #1/);
+    assert.match(singleLine.join("\n"), /澄川 with #2/);
+    assert.match(singleLine.join("\n"), /青禾 with #3/);
+
+    // Tab-separated table text (rolling and quarterly column layouts) with prefix collisions.
+    const tabText = tab === "rolling"
+      ? "#10\t衡岳\tA 級\n#20\t澄川\tA 級\n#30\t青禾\tB 級"
+      : "#10\t·\t—\t衡岳\tA 級\n#20\t1\t▼ 1\t澄川\tA 級\n#30\t3\t—\t青禾\tB 級";
+    assert.equal(assessRenderedTab(tab, tabText, three).length, 3, `${tab}: table-text prefix collision must fail all 3`);
+
+    // Multiline prefix collision (#10\n衡岳, #20\n澄川, #30\n青禾).
+    const multiline = "#10\n衡岳\n#20\n澄川\n#30\n青禾";
+    assert.equal(assessRenderedTab(tab, multiline, three).length, 3, `${tab}: multiline prefix collision must fail all 3`);
+
+    // Structured DOM tableRows with prefix collisions.
+    const tableRows = tab === "rolling"
+      ? [["#10", "衡岳\n• 角色艦隊"], ["#20", "澄川\n• 角色艦隊"], ["#30", "青禾\n• 角色艦隊"]]
+      : [["#10", "·", "—", "衡岳\n• 角色艦隊"], ["#20", "1", "▼ 1", "澄川\n• 角色艦隊"], ["#30", "3", "—", "青禾\n• 角色艦隊"]];
+    assert.equal(assessRenderedTab(tab, tabText, three, [], null, { tableRows }).length, 3, `${tab}: DOM tableRows prefix collision must fail all 3`);
+  }
+
+  // Swapped rows, same-line multi-row, unranked leak, secondary rank token, and persona name prefix collision all fail.
+  const pair = three.slice(0, 2);
+  assert.equal(assessRenderedTab("rolling", "#1 澄川\n#2 衡岳", pair).length, 2);
+  assert.equal(assessRenderedTab("rolling", "#1 澄川 #2 衡岳", pair).length, 2);
+  assert.equal(assessRenderedTab("quarterly", "#1\n澄川\n#2\n衡岳", pair).length, 2);
+  assert.match(assessRenderedTab("rolling", "#1 澄川\n未排名\n衡岳", [pair[0]]).join("\n"), /衡岳 with #1/);
+  assert.match(assessRenderedTab("rolling", "#10 衡岳 (vs #1)", [pair[0]]).join("\n"), /衡岳 with #1/);
+  assert.match(assessRenderedTab("rolling", "#1 衡岳2 NT$843.08", [pair[0]]).join("\n"), /衡岳 with #1/);
+
+  // Exact multi-digit rank #10 passes for rank 10, while #100 fails for rank 10.
+  const rankTen = [{ persona_id: "hengyue", name: "衡岳", rolling_rank: 10, quarterly_rank: 10 }];
+  assert.deepEqual(assessRenderedTab("rolling", "#10 衡岳 NT$843.08", rankTen), []);
+  assert.match(assessRenderedTab("rolling", "#100 衡岳 NT$843.08", rankTen).join("\n"), /衡岳 with #10/);
+});
+
+test("assessRenderedTab: retains valid table whitespace and multiline row handling on both tabs", () => {
+  const three = [
+    { persona_id: "hengyue", name: "衡岳", rolling_rank: 1, quarterly_rank: 1 },
+    { persona_id: "chengchuan", name: "澄川", rolling_rank: 2, quarterly_rank: 2 },
+    { persona_id: "qinghe", name: "青禾", rolling_rank: 3, quarterly_rank: 3 },
+  ];
+
+  // Rolling tab innerText with tabs and wrapped persona sub-links.
+  const rollingInnerText = [
+    "公式版本 rolling-v2",
+    "#1\t衡岳",
+    "• 角色艦隊 • 績效中心\tA 級\t+0.84%\tNT$843.08",
+    "#2\t澄川",
+    "• 角色艦隊 • 績效中心\tA 級\t+0.44%\tNT$436.05",
+    "#3\t青禾",
+    "• 角色艦隊 • 績效中心\tB 級\t+0.12%\tNT$124.09",
+    "未排名",
+    "退役探針1\t未分級\t已退役",
+  ].join("\n");
+  assert.deepEqual(assessRenderedTab("rolling", rollingInnerText, three, ["退役探針1"], "rolling-v2"), []);
+
+  // Quarterly tab innerText with intermediate prevRank and delta columns.
+  const quarterlyInnerText = [
+    "公式版本 quarterly-v3",
+    "#1\t·\t—\t衡岳",
+    "• 角色艦隊 • 績效中心 • 交易旅程\tA 級\t92.5\tNT$843.08",
+    "#2\t1\t▼ 1\t澄川",
+    "• 角色艦隊 • 績效中心 • 交易旅程\tA 級\t84.0\tNT$436.05",
+    "#3\t4\t▲ 1\t青禾",
+    "• 角色艦隊 • 績效中心 • 交易旅程\tB 級\t76.2\tNT$124.09",
+    "未排名",
+    "退役探針1\t無資料\t已退役",
+  ].join("\n");
+  assert.deepEqual(assessRenderedTab("quarterly", quarterlyInnerText, three, ["退役探針1"], "quarterly-v3"), []);
+
+  // Multiline cells (rank and persona on consecutive lines with indentation/whitespace).
+  assert.deepEqual(
+    assessRenderedTab("rolling", "#1 \n  衡岳  \nNT$843.08\n#2\n  澄川\nNT$436.05\n#3\n  青禾\nNT$124.09", three),
+    [],
+  );
+  assert.deepEqual(
+    assessRenderedTab("quarterly", "#1\n·\n—\n衡岳\n#2\n1\n▼ 1\n澄川\n#3\n4\n▲ 1\n青禾", three),
+    [],
+  );
+
+  // Structured DOM tableRows with leading/trailing whitespace and multiline persona cells.
+  assert.deepEqual(
+    assessRenderedTab("quarterly", "公式版本 quarterly-v3", three, ["退役探針1"], "quarterly-v3", {
+      tableRows: [
+        ["  #1 \n", "·", "—", "衡岳\n• 角色艦隊 • 績效中心"],
+        ["\n#2  ", "1", "▼ 1", "澄川\n• 角色艦隊 • 績效中心"],
+        [" #3 ", "4", "▲ 1", "青禾\n• 角色艦隊 • 績效中心"],
+        ["退役探針1", "無資料", "已退役", "尚無建議"],
+      ],
+    }),
+    [],
+  );
 });
 
 test("run accepts differing rolling vs quarterly formula versions when each tab renders its own source", async () => {
@@ -223,6 +330,8 @@ async function startCookieAuthPair({
   quarterlyFormula = "quarterly-v3",
   swapRenderedFormulas = false,
   triggerRogueWrite = false,
+  renderRankMultiplier = 1,
+  renderMode = "table",
 } = {}) {
   const COOKIE_VALUE = "pantheon_dev_session=cookie-sess-ok";
   const NODE_TOKEN = "node-wire-token-secret";
@@ -322,6 +431,8 @@ async function startCookieAuthPair({
     const BFF = ${JSON.stringify(bffOrigin)};
     const SWAP = ${JSON.stringify(swapRenderedFormulas)};
     const ROGUE_WRITE = ${JSON.stringify(triggerRogueWrite)};
+    const RANK_MULT = ${JSON.stringify(renderRankMultiplier)};
+    const RENDER_MODE = ${JSON.stringify(renderMode)};
     const app = document.getElementById("app");
 
     // Strict browser auth contract: persistent bearer storage is deliberately ignored and must stay empty.
@@ -337,6 +448,31 @@ async function startCookieAuthPair({
       return me.ok && ready.ok;
     }
 
+    function renderRows(title, fv, items, tab) {
+      const displayRank = (r) => "#" + String(r.rank * RANK_MULT);
+      if (RENDER_MODE === "text") {
+        const lines = items.map((r) => (r.rank != null ? displayRank(r) + " " + r.name : "未排名 " + r.name));
+        app.innerText = [title, "公式版本 " + fv, ...lines].join("\\n");
+        return;
+      }
+      const ranked = items.filter((r) => r.rank != null);
+      const unranked = items.filter((r) => r.rank == null);
+      const rankedRowsHtml = ranked.map((r) => {
+        if (tab === "quarterly") {
+          return "<tr><td>\\n  " + displayRank(r) + " \\n</td><td>·</td><td>—</td><td><a href='#'>" + r.name + "</a><div>• 角色艦隊 • 績效中心 • 交易旅程</div></td><td>NT$843.08</td></tr>";
+        }
+        return "<tr><td>\\n  " + displayRank(r) + " \\n</td><td><a href='#'>" + r.name + "</a><div>• 角色艦隊 • 績效中心</div></td><td>NT$843.08</td></tr>";
+      }).join("");
+      const unrankedRowsHtml = unranked.map((r) =>
+        "<tr><td><a href='#'>" + r.name + "</a><div>• 角色艦隊</div></td><td>已退役</td></tr>"
+      ).join("");
+      app.innerHTML =
+        "<h1>" + title + "</h1>" +
+        "<p>公式版本 " + fv + "</p>" +
+        "<table><tbody>" + rankedRowsHtml + "</tbody></table>" +
+        "<h2>未排名</h2><table><tbody>" + unrankedRowsHtml + "</tbody></table>";
+    }
+
     async function renderTab() {
       const tab = new URLSearchParams(location.search).get("tab") || "rolling";
       if (tab === "rolling") {
@@ -344,9 +480,8 @@ async function startCookieAuthPair({
         if (!res.ok) { app.innerText = "Rolling HTTP " + res.status; return; }
         const body = await res.json();
         const group = body.data.items[0];
-        const rows = group.items.map((r) => (r.rank != null ? "#" + r.rank + " " + r.name : "未排名 " + r.name));
         const fv = SWAP ? ${JSON.stringify(quarterlyFormula)} : group.formula_version;
-        app.innerText = ["滾動排名", "公式版本 " + fv, ...rows].join("\\n");
+        renderRows("滾動排名", fv, group.items, "rolling");
         if (ROGUE_WRITE) {
           fetch(BFF + "/bff/management/quarterly-ranking/recommendations", {
             method: "POST",
@@ -371,9 +506,8 @@ async function startCookieAuthPair({
       const fRes = await fetch(BFF + "/bff/management/quarterly-ranking/formula", { credentials: "include" });
       if (!fRes.ok) { app.innerText = "Formula HTTP " + fRes.status; return; }
       const fBody = await fRes.json();
-      const rows = all.map((r) => (r.rank != null ? "#" + r.rank + " " + r.name : "未排名 " + r.name));
       const fv = SWAP ? ${JSON.stringify(rollingFormula)} : fBody.data.version;
-      app.innerText = ["季度排名", "公式版本 " + fv, ...rows].join("\\n");
+      renderRows("季度排名", fv, all, "quarterly");
     }
 
     function renderLogin() {
@@ -480,6 +614,50 @@ test("real Chromium: swapped rendered formula versions fail against each tab's a
     const joined = out.result.failures.join("\n");
     assert.match(joined, /rolling:.*rankings formula_version rolling-v2/);
     assert.match(joined, /quarterly:.*formula endpoint version quarterly-v3/);
+  } finally {
+    await pair.close();
+  }
+});
+
+test("real Chromium: rank prefix collisions (#10/#20/#30 rendered for backend ranks 1/2/3) fail on both tabs in HTML tables", async () => {
+  const pair = await startCookieAuthPair({ renderRankMultiplier: 10, renderMode: "table" });
+  try {
+    const out = await run({
+      input: { profile: { client_id: "viewer-id", client_secret: "viewer-s3cret" }, expected },
+      base: pair.bffOrigin,
+      fe: pair.feOrigin,
+      frontend: (args) => checkFrontend({ chromium, ...args }),
+    });
+    assert.equal(out.exitCode, 1);
+    assert.equal(out.result.accepted, false);
+    const joined = out.result.failures.join("\n");
+    assert.match(joined, /rolling: rendered tab does not list 衡岳 with #1/);
+    assert.match(joined, /rolling: rendered tab does not list 澄川 with #2/);
+    assert.match(joined, /rolling: rendered tab does not list 青禾 with #3/);
+    assert.match(joined, /quarterly: rendered tab does not list 衡岳 with #1/);
+    assert.match(joined, /quarterly: rendered tab does not list 澄川 with #2/);
+    assert.match(joined, /quarterly: rendered tab does not list 青禾 with #3/);
+  } finally {
+    await pair.close();
+  }
+});
+
+test("real Chromium: rank prefix collisions (#10/#20/#30 rendered for backend ranks 1/2/3) fail on both tabs in plain-text layout", async () => {
+  const pair = await startCookieAuthPair({ renderRankMultiplier: 10, renderMode: "text" });
+  try {
+    const out = await run({
+      input: { profile: { client_id: "viewer-id", client_secret: "viewer-s3cret" }, expected },
+      base: pair.bffOrigin,
+      fe: pair.feOrigin,
+      frontend: (args) => checkFrontend({ chromium, ...args }),
+    });
+    assert.equal(out.exitCode, 1);
+    assert.equal(out.result.accepted, false);
+    const joined = out.result.failures.join("\n");
+    assert.match(joined, /rolling: rendered tab does not list 衡岳 with #1/);
+    assert.match(joined, /rolling: rendered tab does not list 澄川 with #2/);
+    assert.match(joined, /quarterly: rendered tab does not list 衡岳 with #1/);
+    assert.match(joined, /quarterly: rendered tab does not list 澄川 with #2/);
   } finally {
     await pair.close();
   }
