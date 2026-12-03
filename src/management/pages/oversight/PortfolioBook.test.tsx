@@ -100,12 +100,13 @@ describe("PortfolioBookPage monitor", () => {
       data: {
         items: [], incidents: [], surfaceStatus,
         surfaceMessage: `${surfaceStatus} source`,
-        coverage: { ...coverage, holdingCount: 0, incidentCount: 0 },
+        coverage: { ...coverage, holdingCount: 0, incidentCount: 0, degradedSourceCount: 0, missingBindingCount: 0 },
       },
     });
     renderPage();
 
-    expect(screen.getByText(`Source: ${surfaceStatus}`)).toBeInTheDocument();
+    const words = surfaceStatus === "ok" ? "OK" : surfaceStatus[0].toUpperCase() + surfaceStatus.slice(1);
+    expect(screen.getByText(`Source: ${words}`)).toBeInTheDocument();
     expect(screen.getByText(`${surfaceStatus} source`)).toBeInTheDocument();
     expect(screen.getByText(emptyMessage)).toBeInTheDocument();
     expect(screen.queryByTestId("portfolio-holding")).not.toBeInTheDocument();
@@ -383,7 +384,7 @@ describe("PortfolioBookPage monitor", () => {
     // FE-PORTFOLIO-MARK-STATE-LABEL-20261201: the badge shows the BFF
     // source_status as sent (ok); the stale quote no longer rewrites it to
     // "stale". telemetry_stale is true here, so the telemetry line stays.
-    expect(within(staleCells[13]).getByText("ok")).toHaveClass("text-status-success");
+    expect(within(staleCells[13]).getByText("OK")).toHaveClass("text-status-success");
     expect(staleCells[13]).toHaveTextContent("Stale telemetry");
     expect(staleCells[13]).not.toHaveTextContent("No reported source issue");
 
@@ -403,7 +404,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(healthyCells[8]).toHaveTextContent("—");
     expect(healthyCells[9]).toHaveTextContent("—");
     expect(healthyCells[10]).toHaveTextContent("—");
-    expect(within(healthyCells[13]).getByText("ok")).toHaveClass("text-status-success");
+    expect(within(healthyCells[13]).getByText("OK")).toHaveClass("text-status-success");
     expect(healthyCells[13]).toHaveTextContent("No reported source issue");
 
     // Row 2: unavailable mark and missing quantity
@@ -424,7 +425,7 @@ describe("PortfolioBookPage monitor", () => {
     expect(telStaleCells[4]).toHaveTextContent("NT$190");
     // FE-PORTFOLIO-MARK-STATE-LABEL-20261201: badge keeps BFF source_status ok;
     // telemetry_stale true still prints the Stale telemetry line.
-    expect(within(telStaleCells[13]).getByText("ok")).toHaveClass("text-status-success");
+    expect(within(telStaleCells[13]).getByText("OK")).toHaveClass("text-status-success");
     expect(telStaleCells[13]).toHaveTextContent("Stale telemetry");
     expect(telStaleCells[13]).not.toHaveTextContent("No reported source issue");
 
@@ -854,7 +855,7 @@ describe("PortfolioBookPage monitor", () => {
     renderPage();
 
     const coverageCard = screen.getByTestId("portfolio-book-coverage");
-    expect(within(coverageCard).getByText("Source: partial")).toBeInTheDocument();
+    expect(within(coverageCard).getByText("Source: Partial")).toBeInTheDocument();
     expect(within(coverageCard).getByText("2 runtimes have delayed telemetry")).toBeInTheDocument();
     expect(within(coverageCard).getByText("Holdings").parentElement).toHaveTextContent("14");
     expect(within(coverageCard).getByText("Source rows").parentElement).toHaveTextContent("11");
@@ -878,7 +879,7 @@ describe("PortfolioBookPage monitor", () => {
 
     const view = renderPage();
     expect(screen.getAllByTestId("portfolio-holding")).toHaveLength(14);
-    expect(within(screen.getByTestId("portfolio-book-coverage")).getByText("Source: degraded")).toBeInTheDocument();
+    expect(within(screen.getByTestId("portfolio-book-coverage")).getByText("Source: Degraded")).toBeInTheDocument();
     expect(screen.queryByTestId("portfolio-book-refreshing")).not.toBeInTheDocument();
 
     // Background or manual refresh where useV5Live sets refreshing=true with previous data retained
@@ -904,7 +905,7 @@ describe("PortfolioBookPage monitor", () => {
       "Refreshing live holdings; showing last loaded values.",
     );
     const coverageCard = screen.getByTestId("portfolio-book-coverage");
-    expect(within(coverageCard).getByText("Source: degraded")).toBeInTheDocument();
+    expect(within(coverageCard).getByText("Source: Degraded")).toBeInTheDocument();
     expect(within(coverageCard).getByText("Holdings").parentElement).toHaveTextContent("14");
     expect(within(coverageCard).getByText("Telemetry runtimes").parentElement).toHaveTextContent("4/14");
     expect(within(coverageCard).getByText("Missing bindings").parentElement).toHaveTextContent("10");
@@ -1577,8 +1578,8 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
       expect(within(cells[5]).getByLabelText("No price available")).toHaveTextContent("—");
       expect(cells[5]).toHaveTextContent("Realized");
       // Source confidence: BFF source_status ok as sent, no telemetry line.
-      expect(within(cells[13]).getByText("ok")).toHaveClass("text-status-success");
-      expect(within(cells[13]).queryByText("stale")).not.toBeInTheDocument();
+      expect(within(cells[13]).getByText("OK")).toHaveClass("text-status-success");
+      expect(within(cells[13]).queryByText("Stale")).not.toBeInTheDocument();
       expect(cells[13]).not.toHaveTextContent("Stale telemetry");
       expect(cells[13]).toHaveTextContent("No reported source issue");
       expect(row.textContent).not.toMatch(RAW_REASON_CODE);
@@ -1603,7 +1604,7 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
       expect(cells[3]).toHaveTextContent(`最後報價 ${expectedQuotes[index][1]}`);
       expect(cells[3]).toHaveTextContent("最新一筆官方收盤價還沒進來，收到後會自動恢復估值。");
       expect(cells[4]).toHaveTextContent("無可用報價");
-      expect(within(cells[13]).getByText("ok")).toBeInTheDocument();
+      expect(within(cells[13]).getByText("正常")).toBeInTheDocument();
       expect(cells[13]).not.toHaveTextContent("Telemetry 過期");
       expect(cells[13]).toHaveTextContent("無回報來源問題");
       expect(row.textContent).not.toMatch(RAW_REASON_CODE);
@@ -1633,8 +1634,8 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
       expect(cells[4]).toHaveTextContent("無可用報價");
       // The recorded BFF still sends telemetry_stale true, so the line follows it,
       // but the badge is no longer rewritten from ok to stale.
-      expect(within(cells[13]).getByText("ok")).toBeInTheDocument();
-      expect(within(cells[13]).queryByText("stale")).not.toBeInTheDocument();
+      expect(within(cells[13]).getByText("正常")).toBeInTheDocument();
+      expect(within(cells[13]).queryByText("Stale")).not.toBeInTheDocument();
       expect(cells[13]).toHaveTextContent("Telemetry 過期");
     }
     await act(async () => {
@@ -1656,9 +1657,9 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
       },
     ]);
     const cells = within(screen.getByTestId("portfolio-holding")).getAllByRole("cell");
-    expect(within(cells[13]).getByText("stale")).toBeInTheDocument();
+    expect(within(cells[13]).getByText("資料過期")).toBeInTheDocument();
     expect(cells[13]).toHaveTextContent("Telemetry 過期");
-    expect(cells[13]).toHaveTextContent("STALE_TELEMETRY");
+    expect(cells[13]).toHaveTextContent("遙測過期");
     expect(cells[3]).toHaveTextContent("最後報價 NT$227.50");
     await act(async () => {
       await i18n.changeLanguage("en-US");
@@ -1748,6 +1749,88 @@ describe("PortfolioBookPage order expressions", () => {
       expect(cells[10]).toHaveTextContent(expression);
       expect(row).not.toHaveTextContent("long_cash");
     });
+    await act(async () => { await i18n.changeLanguage("en-US"); });
+  });
+});
+
+// FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203 — three placeholder rows and
+// incidents shaped like the 2026-12-03 08:33Z ledger-rebuild failure. The
+// recorded payload itself is not in the repo; this mirrors its shape.
+function withheldPayload(withNewFields: boolean) {
+  const reasons = [
+    "paper_account_fill_costs_missing",
+    "paper_account_history_deadline",
+    "paper_account_fill_account_mismatch",
+  ];
+  const items = reasons.map((reason, index) => ({
+    holding_id: `rt-${index}:placeholder`,
+    runtime_id: `rt-${index}`,
+    symbol: "",
+    deployment_stage: "paper",
+    source_status: "degraded",
+    risk_state: "degraded_source",
+    telemetry_stale: false,
+    ...(withNewFields ? { positions_status: "unavailable", positions_unavailable_reason: reason } : {}),
+    source_issues: [
+      { code: "MISSING_HOLDING_ROW", message: "Runtime did not include a holding or position row" },
+      ...(withNewFields
+        ? [{ code: "POSITIONS_UNAVAILABLE", message: "Positions unavailable", reason, detail: reason }]
+        : [{ code: "POSITIONS_UNAVAILABLE", message: `Positions unavailable: ${reason}` }]),
+    ],
+    capital_scope: { scope_kind: "paper_ledger", scope_id: "paper" },
+    links: {},
+  }));
+  const incidents = items.map((item) => ({
+    id: `incident-${item.holding_id}`,
+    severity: "high",
+    message: "Runtime did not include a holding or position row",
+    risk_state: "degraded_source",
+    source_status: "degraded",
+    source_issues: item.source_issues,
+    identity: { portfolio_id: item.holding_id },
+    links: {},
+  }));
+  const monitor = adaptPortfolioHoldingsMonitor({
+    data: {
+      summary: {
+        holding_count: 3, incident_count: 3,
+        source_coverage: { source_row_count: 3, runtime_count: 3, telemetry_runtime_count: 3, stale_row_count: 0, missing_binding_count: 0, degraded_source_count: 3 },
+      },
+      items,
+    },
+    meta: { incidents, surfaces: { portfolio_book_holdings: { status: "ok" } } },
+  });
+  mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: monitor });
+}
+
+describe("PortfolioBookPage withheld positions (FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203)", () => {
+  beforeEach(() => mocks.useV5Live.mockReset());
+
+  it.each([true, false])("explains withheld positions in words with new BFF fields=%s", async (withNewFields) => {
+    for (const locale of ["en-US", "zh-TW"]) {
+      await act(async () => { await i18n.changeLanguage(locale); });
+      withheldPayload(withNewFields);
+      const { unmount, container } = renderPage();
+      const text = container.textContent ?? "";
+      expect(text).not.toMatch(/MISSING_HOLDING_ROW|POSITIONS_UNAVAILABLE|paper_account_|did not include a holding/);
+      expect(text).not.toContain("無可用報價");
+      expect(text).not.toMatch(/Source: ok|來源狀態：正常/);
+      expect(screen.getAllByTestId("portfolio-positions-withheld")).toHaveLength(3);
+      expect(screen.queryAllByTestId("portfolio-holding")).toHaveLength(0);
+      expect(screen.getAllByTestId("portfolio-incident")).toHaveLength(3);
+      if (locale === "en-US") {
+        expect(text).toContain("Source: Degraded");
+        expect(text).toContain("older fills lack required data");
+        if (withNewFields) {
+          expect(text).toContain("still loading or exceeded a read limit");
+          expect(text).toContain("Account identity mismatch");
+        }
+      } else {
+        expect(text).toContain("來源狀態：降級");
+        expect(text).toContain("紙上帳本重建未完成");
+      }
+      unmount();
+    }
     await act(async () => { await i18n.changeLanguage("en-US"); });
   });
 });

@@ -1,0 +1,46 @@
+{
+  "task_id": "FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203",
+  "owner": "Claude",
+  "reviewer": "Codex2",
+  "register_class": "RC6 WP6.3",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent review pending; hosted acceptance (acceptance 9) pending a release containing this task and the BFF sibling",
+  "base_sha": "a6e977e36",
+  "verified_source_sha256": {
+    "src/management/pages/oversight/PortfolioBook.tsx": "72187d4bc933ff42a1a1864e715d1096d850f0d83f716d32b4e6f160a75fa072",
+    "src/management/pages/oversight/PortfolioBook.test.tsx": "5aa984c7c63e009f2c481201cf6b7bfbce667d2c800e0177e9bd479a4c005b34",
+    "src/lib/bff-v1/management.ts": "4226ee686d1323995b4f40571cad040b9c7178d8bd95ef30e600ca45c12245b3",
+    "src/lib/v5/management/portfolio.ts": "b8b13b725c79c5dcab779bcd080513743e13754bc322d2a2a6544cc537e9be19",
+    "src/management/lib/portfolioSourceReason.ts": "42241efd1198eaecde73d93d8f9cf1e297f5ab458c61604f43ee855fcb93845c",
+    "src/management/lib/portfolioSourceReason.test.ts": "b18d91b75b4c80d771b327bfcdba634a915c1e8699db98333b5d759945943156",
+    "src/i18n/locales/zh-TW.ts": "f19a1e33e09d502de81c3ed1561bf45fda09975081b3886b876d1f0de64ffc27",
+    "src/i18n/locales/en-US.ts": "be298bb688d95ea0ccdc0384caa16b36495515a7cabf93ff1651c437c6421cc9"
+  },
+  "fixture_provenance": "The recorded 2026-12-03 08:33Z hosted payload is not in the repo; the test fixture mirrors its shape (three placeholder rows, MISSING_HOLDING_ROW + POSITIONS_UNAVAILABLE issues, incidents) built with and without positions_status / positions_unavailable_reason / issue.reason+detail. Not claimed as verbatim.",
+  "scope_note": "src/lib/bff-v1/management.ts (adaptPortfolioHoldingMonitorRow, portfolioSourceIssueList) added to scope: it holds the response mapper. Field names item.positions_status, item.positions_unavailable_reason, issue.reason, issue.detail as specified in the task brief.",
+  "acceptance_evidence": {
+    "1_2_3_5_words": "portfolioSourceReason.ts formats surface/incident/row status, severity, risk state, issue codes and one incident sentence; effectiveSurfaceStatus never returns ok while degradedSourceCount or staleRowCount > 0; placeholder rows (empty or '—' symbol) render one portfolio-positions-withheld line with runtime and reason, no price or numeric cells.",
+    "4_reason_groups": "Reason groups mapped per brief; paper_account_ prefix stripped before lookup; unknown paper_account_ codes -> rebuild sentence; other codes -> generic sentence plus code. Without structured fields the reason is read from issue/incident message text.",
+    "6_i18n": "46 keys added to both locales under mgmt.portfolio; i18nParity.test.ts passes.",
+    "7_tests": "PortfolioBook.test.tsx 'withheld positions' (en-US and zh-TW, with and without new fields) and portfolioSourceReason.test.ts.",
+    "8_runtime_budget": "Presentation only; no new request, job or writer.",
+    "9_hosted": "Pending coordinator read-only probe after release; task is merged/deployed, not hosted-accepted."
+  },
+  "changed_existing_assertions": {
+    "justification": "Raw status text is now words by design (acceptance 1/2). Changes only swap expected text; no assertion removed.",
+    "list": [
+      "'Source: <raw>' -> 'Source: OK/Partial/Degraded/Stale/Unavailable' (4 empty-state/partial/refresh tests)",
+      "empty monitor test: coverage degradedSourceCount/missingBindingCount set to 0 so surface ok is not (correctly) overridden to Degraded",
+      "row source badge 'ok'/'stale' -> 'OK'/'Stale' (en-US) and '正常'/'資料過期' (zh-TW)",
+      "zh-TW STALE_TELEMETRY issue text -> '遙測過期'"
+    ]
+  },
+  "verification": [
+    "npm run typecheck: pass",
+    "vitest PortfolioBook.test.tsx + portfolioSourceReason.test.ts: 43 passed",
+    "vitest management-pm12.test.ts: 20 passed",
+    "i18nParity.test.ts + agora i18n.guard.test.ts: 25 passed",
+    "eslint changed files: clean"
+  ]
+}
