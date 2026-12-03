@@ -672,34 +672,91 @@ export function assessWire(sources, overview, rankings) {
     for (const item of block.items) {
       const source = sources.rows.find((r) => r.persona_id === item?.persona_id && r.runtime_id === item?.runtime_id);
       const row = rows.find((r) => r.runtime_id === item?.runtime_id), c = row?.performance_context;
-      if (!source || item.persona_name !== source.persona_name || seen.has(item.runtime_id)) failures.push("rankings_wrong_operator");
+      const itemBinding = item?.runtime_binding_id ?? item?.binding_id;
+      if (!source || item.persona_name !== source.persona_name || seen.has(item.runtime_id) ||
+        (itemBinding !== undefined && itemBinding !== source.binding_id))
+        failures.push("rankings_wrong_operator");
       seen.add(item?.runtime_id);
       const value = item?.ranking_metric_value;
       const observed = row?.telemetry_summary?.metrics?.[block.metric];
-      if (!string(item?.persona_name) || !finite(value) || value !== observed ||
-        item?.[block.metric] !== value || (block.metric === "pnl" && value !== source?.pnl))
-        failures.push("rankings_name_or_value");
       const scope = item?.comparison_scope;
+      const scopeObj = Boolean(scope) && typeof scope === "object" && !Array.isArray(scope);
+      const isReturnOnCapital = block.metric === "pnl" && scopeObj && (
+        scope.basis === "return_on_capital" ||
+        (Boolean(scope.period) && typeof scope.period === "object" && !Array.isArray(scope.period) &&
+          scope.period.basis === "return_on_capital")
+      );
+      const expectedReturn = source?.return_on_capital;
+      const ratiosClose = (a, b) => finite(a) && finite(b) &&
+        Math.abs(a - b) <= Math.max(1e-7, 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
+      const sourceReturnMalformed = block.metric === "pnl" && Object.hasOwn(source ?? {}, "return_on_capital") &&
+        expectedReturn !== undefined && expectedReturn !== null && !finite(expectedReturn);
+      const itemReturnMismatch = Object.hasOwn(item ?? {}, "return_on_capital") && item.return_on_capital !== undefined &&
+        !ratiosClose(item.return_on_capital, value);
+      const valueBad = isReturnOnCapital
+        ? (!string(item?.persona_name) || !ratiosClose(value, expectedReturn) || itemReturnMismatch ||
+            !finite(source?.pnl) || !finite(observed) || observed !== source.pnl || item?.pnl !== observed)
+        : (!string(item?.persona_name) || !finite(value) || value !== observed || sourceReturnMalformed ||
+            item?.[block.metric] !== value || (block.metric === "pnl" && value !== source?.pnl));
+      if (valueBad) failures.push("rankings_name_or_value");
       const window = c?.fill_rate_details?.window;
       const period = block.metric === "fill_rate" && window?.start_at && window?.end_exclusive_at
         ? window : c?.metric_periods?.[block.metric];
-      const pnlScopeBad = block.metric === "pnl" && (
-        !isIsoCurrency(source?.pnl_currency) || !string(source?.pnl_period) || scope.unit !== source.pnl_currency ||
-        period.start_at !== source.pnl_period || !string(c?.pnl_at) || !string(c?.pnl_definition) ||
-        scope.definition !== c.pnl_definition ||
-        (Object.hasOwn(source, "pnl_period_end_at") && source.pnl_period_end_at !== undefined &&
+      const sourceStale = ["stale", "unavailable"].includes(String(source?.source_status ?? "").toLowerCase());
+      const wireStale = ["stale", "unavailable"].includes(String(c?.source_status ?? "").toLowerCase()) ||
+        c?.staleness?.is_stale === true ||
+        ["stale", "unavailable"].includes(String(c?.staleness?.status ?? "").toLowerCase());
+      const itemCtx = item?.performance_context;
+      const itemCtxBad = Boolean(itemCtx) && (
+        ["stale", "unavailable"].includes(String(itemCtx.source_status ?? "").toLowerCase()) ||
+        itemCtx.staleness?.is_stale === true ||
+        ["stale", "unavailable"].includes(String(itemCtx.staleness?.status ?? "").toLowerCase()) ||
+        itemCtx.pnl_currency_status === "mixed" ||
+        (Object.hasOwn(itemCtx, "pnl_at") && itemCtx.pnl_at !== undefined && itemCtx.pnl_at !== c?.pnl_at) ||
+        (Object.hasOwn(itemCtx, "pnl_currency") && itemCtx.pnl_currency !== undefined && itemCtx.pnl_currency !== c?.pnl_currency) ||
+        (Object.hasOwn(itemCtx, "pnl_definition") && itemCtx.pnl_definition !== undefined && itemCtx.pnl_definition !== c?.pnl_definition));
+      const itemStageBad = Object.hasOwn(item ?? {}, "deployment_stage") && item.deployment_stage !== undefined &&
+        item.deployment_stage !== scope?.stage;
+      const sourceStageBad = string(source?.stage) && scope?.stage !== source.stage;
+      const rankingUnitBad = Object.hasOwn(item ?? {}, "ranking_unit") && item.ranking_unit !== undefined &&
+        item.ranking_unit !== scope?.unit;
+      const pnlBaseScopeBad = block.metric === "pnl" && (
+        !isIsoCurrency(source?.pnl_currency) || !string(source?.pnl_period) ||
+        c?.pnl_currency !== source.pnl_currency || c?.pnl_currency_status === "mixed" ||
+        c?.metric_units?.pnl !== source.pnl_currency ||
+        !period || period.start_at !== source.pnl_period || !string(c?.pnl_at) || !string(c?.pnl_definition) ||
+        scope?.definition !== c.pnl_definition ||
+        (Object.hasOwn(source ?? {}, "pnl_period_end_at") && source.pnl_period_end_at !== undefined &&
           (!string(source.pnl_period_end_at) || period.as_of !== source.pnl_period_end_at || c.pnl_at !== source.pnl_period_end_at)) ||
-        (Object.hasOwn(source, "pnl_definition") && source.pnl_definition !== undefined &&
-          (!string(source.pnl_definition) || scope.definition !== source.pnl_definition)));
+        (Object.hasOwn(source ?? {}, "pnl_definition") && source.pnl_definition !== undefined &&
+          (!string(source.pnl_definition) || scope?.definition !== source.pnl_definition)));
+      const pnlReturnScopeBad = isReturnOnCapital && (
+        scope.basis !== "return_on_capital" ||
+        !isDeepStrictEqual(scope.period, { basis: "return_on_capital" }) ||
+        scope.unit !== "fraction" ||
+        !isIsoCurrency(scope.currency) || scope.currency !== source?.pnl_currency ||
+        scope.definition !== "fill_cash_ledger_mark_to_market" ||
+        c?.pnl_definition !== "fill_cash_ledger_mark_to_market");
+      const pnlAmountScopeBad = block.metric === "pnl" && !isReturnOnCapital && (
+        scope?.unit !== source?.pnl_currency ||
+        (scopeObj && Object.hasOwn(scope, "basis") && scope.basis !== undefined) ||
+        finite(expectedReturn));
+      const scopeUnitBad = isReturnOnCapital
+        ? scope.unit !== "fraction"
+        : (!string(scope?.unit) || scope.unit !== c?.metric_units?.[block.metric]);
+      const scopePeriodBad = isReturnOnCapital
+        ? !isDeepStrictEqual(scope.period, { basis: "return_on_capital" })
+        : !isDeepStrictEqual(scope?.period, period);
       const fillRateScopeBad = block.metric === "fill_rate" && (
-        scope.basis !== c?.fill_rate_basis || scope.quantity_unit !== c?.fill_rate_details?.unit ||
+        scope?.basis !== c?.fill_rate_basis || scope?.quantity_unit !== c?.fill_rate_details?.unit ||
         ["stale", "unavailable"].includes(String(c?.fill_rate_details?.status ?? "").toLowerCase()) ||
         (Object.hasOwn(source ?? {}, "fill_rate_state") && source.fill_rate_state !== undefined && source.fill_rate_state !== "known"));
       if (item?.ranking_eligible !== true || item?.ranking_metric !== block.metric || item?.ranking_block_id !== block.block_id ||
-        !scope || scope.stage !== row?.deployment_stage || !string(scope.unit) || scope.unit !== c?.metric_units?.[block.metric] ||
-        ["stale", "unavailable"].includes(c?.source_status) || !period ||
+        !scopeObj || !string(scope.stage) || scope.stage !== row?.deployment_stage || sourceStageBad || itemStageBad ||
+        scopeUnitBad || rankingUnitBad || sourceStale || wireStale || itemCtxBad || !period ||
         !(string(period.start_at) || (string(period.as_of) && string(period.window))) ||
-        !isDeepStrictEqual(scope.period, period) || pnlScopeBad || fillRateScopeBad) failures.push("rankings_unverified_scope");
+        scopePeriodBad || pnlBaseScopeBad || pnlReturnScopeBad || pnlAmountScopeBad || fillRateScopeBad)
+        failures.push("rankings_unverified_scope");
       // Ranks restart in each comparable scope; never compare different money
       // currencies, stages or observation windows as a single league table.
       const previous = scopes.find((entry) => isDeepStrictEqual(entry.scope, scope));

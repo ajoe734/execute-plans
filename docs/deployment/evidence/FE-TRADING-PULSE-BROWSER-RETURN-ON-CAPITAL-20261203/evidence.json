@@ -1,0 +1,137 @@
+{
+  "task_id": "FE-TRADING-PULSE-BROWSER-RETURN-ON-CAPITAL-20261203",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-BROWSER-RETURN-ON-CAPITAL-20261203",
+  "base_sha": "d15772a34aeb7227b58c311e7a1b0aec0bb19b15",
+  "root_cause_class": "RC6 WP6.5 (Trading Pulse browser read-only acceptance)",
+  "parallel_witness_task": "TRADING-PULSE-BROWSER-WITNESS-CAPITAL-RETURN-20261203",
+  "scope": "Fix existing assessWire only in scripts/accept-trading-pulse-hosted-readonly.mjs so return_on_capital scoped PnL rankings are verified against independently derived finite sources.rows return_on_capital while preserving raw cash PnL, amount-only ranks, all other metrics, and scope ordering checks.",
+  "deployed_evidence_reproduced": {
+    "root_run_id": "47182018543",
+    "artifact_id": "15771443933",
+    "artifact_name": "pantheon-cross-repo-release-47182018543-1",
+    "served_pair": {
+      "fe": "c3e036c5a1b462a501679b81a518a51c3c15dd82",
+      "bff": "8090f759484aee1559fc1ffd09168edc09dbe10d"
+    },
+    "observed_three_ratios": [
+      {
+        "rank": 1,
+        "symbol": "0050.TWSE",
+        "pnl": 16957.40970875,
+        "initial_cash": 100000,
+        "independent_return_on_capital": 0.1695740970875,
+        "wire_ranking_metric_value": 0.1695741
+      },
+      {
+        "rank": 2,
+        "symbol": "2330.TWSE",
+        "pnl": 2564.09,
+        "initial_cash": 100000,
+        "independent_return_on_capital": 0.0256409,
+        "wire_ranking_metric_value": 0.0256409
+      },
+      {
+        "rank": 3,
+        "symbol": "2317.TWSE",
+        "pnl": -184.95,
+        "initial_cash": 100000,
+        "independent_return_on_capital": -0.0018495,
+        "wire_ranking_metric_value": -0.0018495
+      }
+    ],
+    "before_fix_replay": {
+      "old_assessWire_failures": [
+        "rankings_name_or_value",
+        "rankings_unverified_scope",
+        "rankings_name_or_value",
+        "rankings_unverified_scope",
+        "rankings_name_or_value",
+        "rankings_unverified_scope"
+      ],
+      "matches_artifact_15771443933_verbatim": true
+    },
+    "after_fix_replay": {
+      "new_assessWire_failures_with_independent_ratios": [],
+      "new_assessWire_failures_without_independent_ratios": [
+        "rankings_name_or_value",
+        "rankings_name_or_value",
+        "rankings_name_or_value"
+      ]
+    },
+    "identity_note": "Offline unit tests use synthetic persona/runtime/binding identifiers with the exact deployed cash PnL and ratio values from c3e036c5 + 8090f759; offline fixtures are not hosted proof."
+  },
+  "change": {
+    "assessWire": "For pnl-leaders items scoped to return_on_capital, verify ranking_metric_value matches independently derived finite sources.rows[i].return_on_capital within precision tolerance (max(1e-7, 1e-9 * max(|a|, |b|))) without ever trusting overview DTO return_on_capital, while still verifying raw cash item.pnl === overview telemetry_summary.metrics.pnl === source.pnl and binding identity. Validate exact scope.basis === 'return_on_capital', exact scope.period deep-equal to { basis: 'return_on_capital' }, scope.unit === 'fraction' (and item.ranking_unit when present), fill_cash_ledger_mark_to_market ledger definition, same ISO source currency cohort (scope.currency === source.pnl_currency and non-mixed overview metric_units.pnl), stage alignment, and freshness across overview, ranking item context, and witness. Fail closed when independent return_on_capital is missing/null/malformed, or when a finite return_on_capital witness is downgraded to an amount-only rank. Retain amount-only PnL ranks, drawdown/fill_rate/sharpe_ratio checks, and per-scope rank ordering/restart checks.",
+    "boundary": "Modified only assessWire in scripts/accept-trading-pulse-hosted-readonly.mjs and its unit tests in scripts/accept-trading-pulse-hosted-readonly.test.mjs. No new probe, no user-facing route or product runtime changes, no loosened ledger/Persona/roundtrip checks."
+  },
+  "runtime_budget": {
+    "new_recurring_jobs": 0,
+    "new_persistent_writers": 0,
+    "per_release_artifacts_changed": false,
+    "daily_storage_growth_bytes": 0
+  },
+  "review_independence": {
+    "owner": "Antigravity2",
+    "reviewer": "Codex",
+    "different_model_families": true
+  },
+  "acceptance_mapping": [
+    {
+      "criterion": "1. Fix existing assessWire only; return_on_capital ranking_metric_value matches finite independent sources.rows return_on_capital with proper precision while retaining raw cash PnL checks",
+      "verified_by": "scripts/accept-trading-pulse-hosted-readonly.mjs (assessWire only) and scripts/accept-trading-pulse-hosted-readonly.test.mjs (deployed three-ratio acceptance, overview return_on_capital poisoning ignored, cash-as-ratio/ratio-as-cash/coarse precision/raw overview PnL tamper rejections)"
+    },
+    {
+      "criterion": "2. Validate return scope basis, exact basis period shape, fraction unit, ledger definition, same source currency cohort, stage, and freshness; keep amount-only ranks and all other metrics and scope ordering checks",
+      "verified_by": "scripts/accept-trading-pulse-hosted-readonly.test.mjs (tampered basis, extra/wrong scope.period keys, TWD/percent unit & ranking_unit, non-mark-to-market definition, wrong/missing/placeholder/mixed currency, stage mismatch, stale/unavailable/drifted pnl_at, currency & stage cohort restarts, amount-only coexistence, drawdown/execution-quality/sharpe-leaders preserved, ordering checks)"
+    },
+    {
+      "criterion": "3. Use exact deployed evidence of three ratios at c3e036c5 and 8090f759; require independent ratio evidence from same bound raw telemetry and fail closed when missing; reproduce cash-as-ratio and tampered currency or scope plus preserve valid zero",
+      "verified_by": "Before/after replay on c3e036c5 + 8090f759 three-ratio fixture matches artifact 15771443933 verbatim before fix and passes after fix; missing/null/malformed independent return_on_capital fails closed; wrong binding_id rejected; valid zero (0 PnL / 0 return_on_capital) accepted while null-as-zero rejected"
+    },
+    {
+      "criterion": "4. No new probe or user-facing route change; do not loosen existing ledger/Persona/roundtrip checks; normal frontend QA caller verifies exact hosted pair after both tasks land",
+      "verified_by": "Only scripts/accept-trading-pulse-hosted-readonly.mjs, scripts/accept-trading-pulse-hosted-readonly.test.mjs, and this evidence manifest touched; all 94 pre-existing tests plus 4 new test groups (98/98) and 47/47 persona-strategy-hosted-readonly vitest tests pass"
+    },
+    {
+      "criterion": "5. No new recurring job or persistent writer; keep standard per-release artifacts unchanged",
+      "verified_by": "Pure read-only wire assertion fix inside assessWire; zero new writers, jobs, or artifact schema changes"
+    }
+  ],
+  "verification": [
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "result": "98 passed, 0 failed, 0 skipped (including real Chromium DOM and 3-scenario Trading Pulse runner tests)"
+    },
+    {
+      "command": "./node_modules/.bin/eslint scripts/accept-trading-pulse-hosted-readonly.mjs scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "result": "0 errors, 0 warnings"
+    },
+    {
+      "command": "./node_modules/.bin/vitest run src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0,
+      "result": "1 test file passed, 47/47 tests passed"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "delivery": {
+    "source": "pending independent Codex exact-head review and supervisor merge",
+    "hosted": "pending merge of FE-TRADING-PULSE-BROWSER-RETURN-ON-CAPITAL-20261203 and TRADING-PULSE-BROWSER-WITNESS-CAPITAL-RETURN-20261203 and post-switch Trading Pulse browser read-only QA on the exact hosted FE/BFF pair; no hosted pass claimed",
+    "accepted": false
+  }
+}
