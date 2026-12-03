@@ -141,11 +141,10 @@ function paperFillsFromExecutionResult(
   const fillQty = num(result.fill_qty);
   const fillPrice = num(result.fill_price);
   const filledAt = text(result.filled_at);
-  const hasFillMetadata =
-    brokerOrderId !== null || fillQty !== null || fillPrice !== null || filledAt !== null;
-  if (!hasFillMetadata) return { reported: false, fills: [] };
-
-  if (fillQty !== null && fillQty <= 0) {
+  if (fillQty === null || fillQty < 0) {
+    return { reported: false, fills: [] };
+  }
+  if (fillQty === 0) {
     return { reported: true, fills: [] };
   }
   const fillId = brokerOrderId ?? (handoffId ? `${handoffId}:paper_execution` : null);
@@ -170,7 +169,7 @@ function paperFillsFromExecutionResult(
           text(intentSubject?.symbol),
         side: text(result.side) ?? text(order?.side) ?? derivedSide,
         quantity: fillQty,
-        price: fillPrice,
+        price: fillPrice !== null && fillPrice > 0 ? fillPrice : null,
         filled_at: filledAt,
         handoff_id: handoffId,
       },

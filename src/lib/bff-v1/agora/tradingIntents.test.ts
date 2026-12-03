@@ -346,6 +346,87 @@ describe("governed trading intent progress (read-only)", () => {
     expect(nonPaperProgress.paperFillsReported).toBe(false);
     expect(nonPaperProgress.paperFills).toEqual([]);
   });
+  it("does not fabricate a fill for rejected paper_execution.result carrying only broker_order_id", () => {
+    const progress = tradingIntentProgress({
+      ...base,
+      lifecycle_state: "rejected",
+      handoffs: [{
+        handoff_id: "h-paper-rejected",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "rejected",
+        paper_execution: {
+          environment: "paper",
+          order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+          result: {
+            environment: "paper",
+            runtime_binding_id: "rb-1",
+            reason_code: "broker_rejected",
+            detail: "insufficient buying power",
+            broker_order_id: "ord-rej-1",
+          },
+        },
+      }],
+    });
+    expect(progress.terminal).toBe("rejected");
+    expect(progress.paperFillsReported).toBe(false);
+    expect(progress.paperFills).toEqual([]);
+    expect(progress.steps.filter((s) => s.reached).map((s) => s.step)).toEqual(["created", "submitted"]);
+    expect(progress.steps.find((s) => s.step === "paper_running")?.reached).toBe(false);
+    expect(progress.steps.find((s) => s.step === "paper_filled")?.reached).toBe(false);
+  });
+  it("does not fabricate a fill for accepted paper_execution.result carrying only broker_order_id", () => {
+    const progress = tradingIntentProgress({
+      ...base,
+      lifecycle_state: "accepted",
+      handoffs: [{
+        handoff_id: "h-paper-accepted",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "accepted",
+        paper_execution: {
+          environment: "paper",
+          order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+          result: {
+            environment: "paper",
+            runtime_binding_id: "rb-1",
+            broker_order_id: "ord-acc-1",
+            accepted_at: "2026-12-03T02:00:00Z",
+          },
+        },
+      }],
+    });
+    expect(progress.terminal).toBeNull();
+    expect(progress.paperFillsReported).toBe(false);
+    expect(progress.paperFills).toEqual([]);
+    expect(progress.steps.filter((s) => s.reached).map((s) => s.step)).toEqual([
+      "created", "submitted", "accepted", "paper_running",
+    ]);
+    expect(progress.steps.find((s) => s.step === "paper_filled")?.reached).toBe(false);
+  });
+  it.each<{ label: string; result: Record<string, unknown>; expectedReported: boolean }>([
+    { label: "null fill_qty with broker_order_id", result: { environment: "paper", broker_order_id: "ord-1", fill_qty: null, fill_price: null, filled_at: null }, expectedReported: false },
+    { label: "zero fill_qty", result: { environment: "paper", broker_order_id: "ord-1", fill_qty: 0 }, expectedReported: true },
+    { label: "negative fill_qty", result: { environment: "paper", broker_order_id: "ord-1", fill_qty: -50 }, expectedReported: false },
+    { label: "NaN fill_qty", result: { environment: "paper", broker_order_id: "ord-1", fill_qty: Number.NaN }, expectedReported: false },
+    { label: "Infinity fill_qty", result: { environment: "paper", broker_order_id: "ord-1", fill_qty: Number.POSITIVE_INFINITY }, expectedReported: false },
+    { label: "fill_price and filled_at without fill_qty", result: { environment: "paper", broker_order_id: "ord-1", fill_price: 910, filled_at: "2026-12-03T02:00:00Z" }, expectedReported: false },
+  ])("requires positive finite fill_qty before emitting a result fill ($label)", ({ result, expectedReported }) => {
+    const progress = tradingIntentProgress({
+      ...base,
+      lifecycle_state: "accepted",
+      handoffs: [{
+        handoff_id: "h-paper-no-fill",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "accepted",
+        paper_execution: { environment: "paper", result },
+      }],
+    });
+    expect(progress.paperFillsReported).toBe(expectedReported);
+    expect(progress.paperFills).toEqual([]);
+    expect(progress.steps.find((s) => s.step === "paper_filled")?.reached).toBe(false);
+  });
   it("marks an empty owner-reported fill list as reported with no fills", () => {
     const progress = tradingIntentProgress({ ...base, data: { ...intent, paper_fills: [] } });
     expect(progress.paperFillsReported).toBe(true);

@@ -695,6 +695,40 @@ describe("governed intent progress (read-only, zh-TW)", () => {
     expect(fillEl.textContent).toContain("400");
   });
 
+  it("does not show paper_running or paper_filled for broker_rejected result carrying only broker_order_id", async () => {
+    vi.mocked(getTradingIntent).mockResolvedValue({
+      ...intentDetail,
+      status: "rejected",
+      lifecycle_state: "rejected",
+      allowedActions: { submit_handoff: false, withdraw: false },
+      handoffs: [{
+        handoff_id: "h-paper-rejected",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "rejected",
+        paper_execution: {
+          environment: "paper",
+          order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+          result: {
+            environment: "paper",
+            runtime_binding_id: "rb-1",
+            reason_code: "broker_rejected",
+            broker_order_id: "ord-rej-1",
+          },
+        },
+      }],
+    });
+    const event = { ...baseEvent, state: "decided" as const, intent_ref: "intent-1" };
+    render(<TradeDecisionCard event={event} etag='"v2"' />);
+
+    expect(await screen.findByTestId("trade-intent-terminal-intent-1")).toBeTruthy();
+    expect(screen.getByText("紙上執行服務尚未回報成交。")).toBeTruthy();
+    expect(screen.queryByTestId("trade-intent-paper-fill-ord-rej-1")).toBeNull();
+    expect(screen.getByTestId("trade-intent-step-accepted").getAttribute("data-reached")).toBe("false");
+    expect(screen.getByTestId("trade-intent-step-paper_running").getAttribute("data-reached")).toBe("false");
+    expect(screen.getByTestId("trade-intent-step-paper_filled").getAttribute("data-reached")).toBe("false");
+  });
+
   it("renders decision card section titles in zh-TW", () => {
     render(<TradeDecisionCard event={baseEvent} etag='"v1"' />);
     for (const title of ["信心（證據品質）", "機率（結果預測）", "理由", "失效條件", "建議動作（非約束性）"]) {
