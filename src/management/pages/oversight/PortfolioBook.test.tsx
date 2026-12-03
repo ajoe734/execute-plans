@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
 import { adaptPortfolioHoldingsMonitor } from "@/lib/bff-v1/management";
@@ -1753,84 +1753,444 @@ describe("PortfolioBookPage order expressions", () => {
   });
 });
 
-// FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203 — three placeholder rows and
-// incidents shaped like the 2026-12-03 08:33Z ledger-rebuild failure. The
-// recorded payload itself is not in the repo; this mirrors its shape.
-function withheldPayload(withNewFields: boolean) {
-  const reasons = [
-    "paper_account_fill_costs_missing",
-    "paper_account_history_deadline",
-    "paper_account_fill_account_mismatch",
-  ];
-  const items = reasons.map((reason, index) => ({
-    holding_id: `rt-${index}:placeholder`,
-    runtime_id: `rt-${index}`,
-    symbol: "",
-    deployment_stage: "paper",
-    source_status: "degraded",
-    risk_state: "degraded_source",
-    telemetry_stale: false,
-    ...(withNewFields ? { positions_status: "unavailable", positions_unavailable_reason: reason } : {}),
-    source_issues: [
-      { code: "MISSING_HOLDING_ROW", message: "Runtime did not include a holding or position row" },
-      ...(withNewFields
-        ? [{ code: "POSITIONS_UNAVAILABLE", message: "Positions unavailable", reason, detail: reason }]
-        : [{ code: "POSITIONS_UNAVAILABLE", message: `Positions unavailable: ${reason}` }]),
+// FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203 — the RECORDED hosted
+// GET /bff/management/portfolio-book/holdings response read 2026-12-03T08:33:54Z
+// (three placeholder rows + three incidents), embedded verbatim. This is the
+// legacy wire: it has MISSING_HOLDING_ROW and no positions_status / reason.
+// The telemetry summaries recorded at 08:33:46Z (read-only,
+// pantheon-telemetry-1 runtime_summaries.json) carry the real reason per
+// runtime; the "new BFF fields" variant is the same recorded response with the
+// POSITIONS_UNAVAILABLE issue/row fields the BFF sibling task emits, filled
+// from those recorded telemetry values.
+const RECORDED_WITHHELD_20261203T0833Z: any = {
+ "data": {
+  "summary": {
+   "holding_count": 3,
+   "incident_count": 3,
+   "source_coverage": {
+    "source_row_count": 0,
+    "runtime_count": 4,
+    "telemetry_runtime_count": 4,
+    "stale_row_count": 0,
+    "missing_binding_count": 0,
+    "degraded_source_count": 3
+   },
+   "source_row_count": 0,
+   "stale_row_count": 0,
+   "runtime_count": 4,
+   "telemetry_runtime_count": 4,
+   "degraded_source_count": 3,
+   "missing_binding_count": 0
+  },
+  "items": [
+   {
+    "id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "holding_id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "capital_pool_id": "pool-persona-paper-039ad01f8bcd2b4aa466",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-3252fa75",
+    "strategy_id": "strategy-persona-039ad01f8bcd2b4aa466",
+    "persona_id": "persona-6507750312870d03a241",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-3252fa75 did not include a holding or position row."
+     }
     ],
-    capital_scope: { scope_kind: "paper_ledger", scope_id: "paper" },
-    links: {},
-  }));
-  const incidents = items.map((item) => ({
-    id: `incident-${item.holding_id}`,
-    severity: "high",
-    message: "Runtime did not include a holding or position row",
-    risk_state: "degraded_source",
-    source_status: "degraded",
-    source_issues: item.source_issues,
-    identity: { portfolio_id: item.holding_id },
-    links: {},
-  }));
-  const monitor = adaptPortfolioHoldingsMonitor({
-    data: {
-      summary: {
-        holding_count: 3, incident_count: 3,
-        source_coverage: { source_row_count: 3, runtime_count: 3, telemetry_runtime_count: 3, stale_row_count: 0, missing_binding_count: 0, degraded_source_count: 3 },
-      },
-      items,
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
     },
-    meta: { incidents, surfaces: { portfolio_book_holdings: { status: "ok" } } },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-3252fa75",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-039ad01f8bcd2b4aa466",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-6507750312870d03a241",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75",
+     "human_review": "/management/human-inbox?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75&target_type=portfolio_holding&target_id=rt-3252fa75%3Aartifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    }
+   },
+   {
+    "id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "holding_id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "capital_pool_id": "pool-persona-paper-06d4775a9b6a8f63b311",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-ad81501b",
+    "strategy_id": "strategy-persona-06d4775a9b6a8f63b311",
+    "persona_id": "persona-2448c7053e33ea48da47",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-ad81501b did not include a holding or position row."
+     }
+    ],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-ad81501b",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-06d4775a9b6a8f63b311",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-2448c7053e33ea48da47",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b",
+     "human_review": "/management/human-inbox?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b&target_type=portfolio_holding&target_id=rt-ad81501b%3Aartifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    }
+   },
+   {
+    "id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v12",
+    "holding_id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v12",
+    "capital_pool_id": "pool-persona-paper-a81b4fd15944698341aa",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-3b65a843",
+    "strategy_id": "strategy-persona-a81b4fd15944698341aa",
+    "persona_id": "persona-ee7112a829d38b9135ac",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-3b65a843 did not include a holding or position row."
+     }
+    ],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-3b65a843",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-a81b4fd15944698341aa",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-ee7112a829d38b9135ac",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843",
+     "human_review": "/management/human-inbox?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843&target_type=portfolio_holding&target_id=rt-3b65a843%3Aartifact-persona-pool-a81b4fd15944698341aa-v12"
+    }
+   }
+  ]
+ },
+ "page_info": {
+  "next_page_token": null,
+  "total": 3
+ },
+ "meta": {
+  "snapshot_at": "2026-12-03T08:33:54Z",
+  "surfaces": {
+   "portfolio_book_holdings": {
+    "status": "ok",
+    "source": "bff_composed",
+    "snapshot_at": "2026-12-03T08:33:54Z"
+   },
+   "runtime_bindings": {
+    "status": "ok",
+    "source": "service",
+    "snapshot_at": "2026-12-03T08:33:54Z"
+   },
+   "telemetry_summaries": {
+    "status": "ok",
+    "source": "service",
+    "snapshot_at": "2026-12-03T08:33:54Z"
+   }
+  },
+  "total": 3,
+  "incidents": [
+   {
+    "id": "portfolio-risk-degraded_source-rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Telemetry for runtime rt-3252fa75 did not include a holding or position row.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-3252fa75 did not include a holding or position row."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-3252fa75%3Aartifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    }
+   },
+   {
+    "id": "portfolio-risk-degraded_source-rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Telemetry for runtime rt-ad81501b did not include a holding or position row.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-ad81501b did not include a holding or position row."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-ad81501b%3Aartifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    }
+   },
+   {
+    "id": "portfolio-risk-degraded_source-rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v12",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Telemetry for runtime rt-3b65a843 did not include a holding or position row.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "MISSING_HOLDING_ROW",
+      "message": "Telemetry for runtime rt-3b65a843 did not include a holding or position row."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v12"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-3b65a843%3Aartifact-persona-pool-a81b4fd15944698341aa-v12"
+    }
+   }
+  ],
+  "filters": {},
+  "composition_sources": [
+   "GET /api/v1/telemetry/{runtime_id}/summary"
+  ]
+ }
+};
+
+const RECORDED_TELEMETRY_POSITIONS_20261203T0833Z: Record<string, { positions_status: string; positions_unavailable_reason: string }> = {
+ "rt-3252fa75": {
+  "positions_status": "unavailable",
+  "positions_unavailable_reason": "paper_account_fill_costs_missing"
+ },
+ "rt-ad81501b": {
+  "positions_status": "unavailable",
+  "positions_unavailable_reason": "paper_account_fill_costs_missing"
+ },
+ "rt-3b65a843": {
+  "positions_status": "unavailable",
+  "positions_unavailable_reason": "paper_account_futures_recovery_requires_settlement_history"
+ }
+};
+
+const REBUILD_EN = "older fills lack required data";
+const REBUILD_ZH = "紙上帳本重建未完成";
+const LEGACY_ROW_EN = "Positions are unavailable for now";
+const LEGACY_ROW_ZH = "持倉暫時無法取得";
+
+function withheldPayload(withNewFields: boolean) {
+  const recorded = structuredClone(RECORDED_WITHHELD_20261203T0833Z);
+  const upgradeIssues = (issues: any[], runtimeId: string) => issues.map((issue) => {
+    if (!withNewFields || issue.code !== "MISSING_HOLDING_ROW") return issue;
+    const reason = RECORDED_TELEMETRY_POSITIONS_20261203T0833Z[runtimeId].positions_unavailable_reason;
+    return { source_name: issue.source_name, code: "POSITIONS_UNAVAILABLE", message: `Positions unavailable: ${reason}`, reason, detail: reason };
   });
+  recorded.data.items = recorded.data.items.map((item: any) => ({
+    ...item,
+    source_issues: upgradeIssues(item.source_issues, item.runtime_id),
+    ...(withNewFields ? RECORDED_TELEMETRY_POSITIONS_20261203T0833Z[item.runtime_id] : {}),
+  }));
+  recorded.meta.incidents = recorded.meta.incidents.map((incident: any) => {
+    const runtimeId = incident.identity.portfolio_id.split(":")[0];
+    return { ...incident, source_issues: upgradeIssues(incident.source_issues, runtimeId) };
+  });
+  const monitor = adaptPortfolioHoldingsMonitor(recorded);
   mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: monitor });
+  return monitor;
 }
+
+const WITHHELD_RUNTIMES = ["rt-3252fa75", "rt-ad81501b", "rt-3b65a843"];
 
 describe("PortfolioBookPage withheld positions (FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203)", () => {
   beforeEach(() => mocks.useV5Live.mockReset());
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage("en-US"); }); });
 
-  it.each([true, false])("explains withheld positions in words with new BFF fields=%s", async (withNewFields) => {
-    for (const locale of ["en-US", "zh-TW"]) {
-      await act(async () => { await i18n.changeLanguage(locale); });
-      withheldPayload(withNewFields);
-      const { unmount, container } = renderPage();
-      const text = container.textContent ?? "";
-      expect(text).not.toMatch(/MISSING_HOLDING_ROW|POSITIONS_UNAVAILABLE|paper_account_|did not include a holding/);
-      expect(text).not.toContain("無可用報價");
-      expect(text).not.toMatch(/Source: ok|來源狀態：正常/);
-      expect(screen.getAllByTestId("portfolio-positions-withheld")).toHaveLength(3);
-      expect(screen.queryAllByTestId("portfolio-holding")).toHaveLength(0);
-      expect(screen.getAllByTestId("portfolio-incident")).toHaveLength(3);
-      if (locale === "en-US") {
-        expect(text).toContain("Source: Degraded");
-        expect(text).toContain("older fills lack required data");
-        if (withNewFields) {
-          expect(text).toContain("still loading or exceeded a read limit");
-          expect(text).toContain("Account identity mismatch");
-        }
+  it.each([true, false])("keeps the structured reason through row mapping with new BFF fields=%s", (withNewFields) => {
+    const monitor = withheldPayload(withNewFields);
+    expect(monitor?.items.map((row) => row.runtimeId)).toEqual(WITHHELD_RUNTIMES);
+    monitor?.items.forEach((row) => {
+      expect(row.positionsUnavailableReason).toBe(
+        withNewFields ? RECORDED_TELEMETRY_POSITIONS_20261203T0833Z[row.runtimeId].positions_unavailable_reason : undefined,
+      );
+    });
+  });
+
+  it.each([
+    ["en-US", true], ["zh-TW", true], ["en-US", false], ["zh-TW", false],
+  ])("explains each recorded placeholder row and incident in words: %s, new BFF fields=%s", async (locale, withNewFields) => {
+    await act(async () => { await i18n.changeLanguage(locale as string); });
+    withheldPayload(withNewFields as boolean);
+    const { container } = renderPage();
+    const en = locale === "en-US";
+    const rowSentence = withNewFields ? (en ? REBUILD_EN : REBUILD_ZH) : (en ? LEGACY_ROW_EN : LEGACY_ROW_ZH);
+    const withheldPrefix = en ? "Positions of runtime" : "執行環境";
+
+    const rows = screen.getAllByTestId("portfolio-positions-withheld");
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      expect(row).toHaveTextContent(WITHHELD_RUNTIMES[index]);
+      expect(row).toHaveTextContent(withheldPrefix);
+      expect(row).toHaveTextContent(rowSentence);
+      expect(row).not.toHaveTextContent("無可用報價");
+      expect(row).not.toHaveTextContent("NT$");
+      expect(within(row).getAllByRole("cell")).toHaveLength(1);
+    });
+    expect(screen.queryAllByTestId("portfolio-holding")).toHaveLength(0);
+
+    const incidents = screen.getAllByTestId("portfolio-incident");
+    expect(incidents).toHaveLength(3);
+    incidents.forEach((card) => {
+      if (withNewFields) {
+        expect(card).toHaveTextContent(en ? "Positions for this runtime are withheld" : "此執行環境的持倉暫不顯示");
+        expect(card).toHaveTextContent(en ? REBUILD_EN : REBUILD_ZH);
+        expect(card).toHaveTextContent(en ? "Positions withheld" : "持倉暫不顯示");
       } else {
-        expect(text).toContain("來源狀態：降級");
-        expect(text).toContain("紙上帳本重建未完成");
+        expect(card).toHaveTextContent(en ? "The source has no holding row for this runtime." : "來源沒有此執行環境的持倉列。");
+        expect(card).toHaveTextContent(en ? "Holding row missing" : "缺少持倉列");
       }
+      expect(card).toHaveTextContent(en ? "High" : "高");
+      expect(card).toHaveTextContent(en ? "Degraded" : "降級");
+    });
+
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/MISSING_HOLDING_ROW|POSITIONS_UNAVAILABLE|paper_account_|fill_costs_missing|did not include a holding/);
+    expect(text).not.toMatch(/Source: ok|來源狀態：正常/);
+    expect(text).toContain(en ? "Source: Degraded" : "來源狀態：降級");
+  });
+
+  it.each([
+    ["paper_account_history_deadline", "still loading or exceeded a read limit", "仍在載入"],
+    ["paper_account_fill_account_mismatch", "Account identity mismatch", "帳戶身分不一致"],
+    ["paper_account_fill_event_gap", "have not been projected yet", "尚未投影"],
+  ])("maps structured reason %s to its group in both locales on a recorded placeholder row", async (reason, enText, zhText) => {
+    for (const [locale, expected] of [["en-US", enText], ["zh-TW", zhText]]) {
+      await act(async () => { await i18n.changeLanguage(locale); });
+      const recorded = structuredClone(RECORDED_WITHHELD_20261203T0833Z);
+      recorded.data.items = recorded.data.items.map((item: any) => ({
+        ...item, positions_status: "unavailable", positions_unavailable_reason: reason,
+        source_issues: [{ code: "POSITIONS_UNAVAILABLE", message: "x", reason, detail: reason }],
+      }));
+      recorded.meta.incidents = recorded.meta.incidents.map((incident: any) => ({
+        ...incident, source_issues: [{ code: "POSITIONS_UNAVAILABLE", message: "x", reason, detail: reason }],
+      }));
+      mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: adaptPortfolioHoldingsMonitor(recorded) });
+      const { unmount, container } = renderPage();
+      screen.getAllByTestId("portfolio-positions-withheld").forEach((row) => expect(row).toHaveTextContent(expected));
+      screen.getAllByTestId("portfolio-incident").forEach((card) => expect(card).toHaveTextContent(expected));
+      expect(container.textContent).not.toMatch(/paper_account_|POSITIONS_UNAVAILABLE/);
       unmount();
     }
-    await act(async () => { await i18n.changeLanguage("en-US"); });
   });
 });
