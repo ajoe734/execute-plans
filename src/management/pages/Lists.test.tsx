@@ -1,7 +1,7 @@
 import { liveStatus } from "@/lib/bff-v1/liveStatus";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lists, type Artifact, type Deployment, type Persona, type Strategy } from "@/lib/bff-v1";
@@ -1717,4 +1717,173 @@ describe("Research list template search refusals", () => {
     unmount();
     await i18n.changeLanguage("zh-TW");
   });
+});
+
+describe("Research list retired duplicate meeting tickets (FE-RESEARCH-RETIRED-MEETING-TICKET-20261203)", () => {
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    liveStatus._reset();
+    await i18n.changeLanguage("en-US");
+  });
+
+  it.each(["zh-TW", "en-US"] as const)(
+    "renders closed/superseded duplicate without overdue badge or active next step while preserving meeting link, details, accepted suppression, and returned overdue behavior in %s",
+    async (language) => {
+      const isZh = language === "zh-TW";
+      await i18n.changeLanguage(language);
+      vi.stubEnv("VITE_BFF_MODE", "live");
+      vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+      liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://api.dev.mvl-cap.tw" });
+
+      const QINGHE_ID = "persona-2448c7053e33ea48da47";
+      const QINGHE_NAME = "青禾｜2330 台股 Paper 學習 R2";
+      const fetchedUrls: string[] = [];
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input instanceof Request ? input.url : input);
+        fetchedUrls.push(url);
+        if (url.includes("/research/tickets")) {
+          return new Response(
+            JSON.stringify({
+              items: [
+                {
+                  ticket_id: "rt-dup-20261203-002",
+                  source_action_id: "act-dup-20261203-002",
+                  origin_meeting_id: "mtg-qinghe-20261203",
+                  title: "Duplicate sensitivity check",
+                  deliverable: "research_note",
+                  acceptance_criterion: "Original acceptance criterion retained in details",
+                  owner_id: QINGHE_ID,
+                  owner_display_name: QINGHE_NAME,
+                  owner_kind: "persona",
+                  status: "closed",
+                  action_state: "superseded",
+                  revision: 1,
+                  due_at: "2026-12-01T00:00:00Z",
+                  overdue: true,
+                },
+                {
+                  ticket_id: "rt-acc-20261203-001",
+                  origin_meeting_id: "mtg-qinghe-20261203",
+                  deliverable: "research_note",
+                  owner_id: QINGHE_ID,
+                  owner_display_name: QINGHE_NAME,
+                  owner_kind: "persona",
+                  status: "closed",
+                  action_state: "accepted",
+                  revision: 2,
+                  due_at: "2026-12-01T00:00:00Z",
+                  overdue: true,
+                  required_actor: null,
+                },
+                {
+                  ticket_id: "rt-orig-20261203-001",
+                  origin_meeting_id: "mtg-qinghe-20261203",
+                  deliverable: "research_note",
+                  owner_id: QINGHE_ID,
+                  owner_display_name: QINGHE_NAME,
+                  owner_kind: "persona",
+                  status: "open",
+                  action_state: "returned",
+                  revision: 2,
+                  due_at: "2026-12-01T00:00:00Z",
+                  overdue: true,
+                  required_actor: QINGHE_ID,
+                  review_reason: "Add slippage sensitivity table",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [],
+            open_demands: [],
+            meta: { surfaces: { research_demands: { status: "ok" } } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      });
+
+      const { unmount } = render(
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/management/experiments"]}>
+            <ResearchList />
+          </MemoryRouter>
+        </TooltipProvider>,
+      );
+
+      const rows = await screen.findAllByTestId("research-ticket-row");
+      expect(rows).toHaveLength(3);
+
+      // 1. Closed/superseded duplicate ticket: stale overdue hidden, retired duplicate state & next step shown, meeting link & details intact
+      const dupRow = rows.find((r) => r.getAttribute("data-ticket-id") === "rt-dup-20261203-002")!;
+      expect(within(dupRow).getByTestId("research-ticket-state")).toHaveTextContent(
+        isZh ? "已停用（重複工單）" : "Retired (duplicate ticket)",
+      );
+      expect(within(dupRow).queryByTestId("research-ticket-overdue")).not.toBeInTheDocument();
+      const dupNext = within(dupRow).getByTestId("research-ticket-next");
+      expect(dupNext).toHaveTextContent(
+        isZh
+          ? "已停用（重複工單），工作由原工單繼續"
+          : "Retired as duplicate; work continues on the original ticket",
+      );
+      expect(dupNext.textContent).not.toMatch(/請開啟會議檢視最新狀態|open meeting to check current status/i);
+      expect(dupNext.textContent).not.toMatch(/已驗收|Accepted|已執行|Executed/);
+      const dupMeetingLink = within(dupRow).getByRole("link", {
+        name: isZh ? "開啟會議" : "Open meeting",
+      });
+      expect(dupMeetingLink).toHaveAttribute(
+        "href",
+        "/management/meetings/mtg-qinghe-20261203?action=rt-dup-20261203-002",
+      );
+      const dupDetails = within(dupRow).getByTestId("research-ticket-details");
+      expect(within(dupDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(
+        "Duplicate sensitivity check",
+      );
+      expect(within(dupDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(
+        "Original acceptance criterion retained in details",
+      );
+      const dupTechnical = within(dupDetails).getByTestId("research-ticket-technical");
+      expect(dupTechnical).toHaveTextContent("rt-dup-20261203-002");
+      expect(dupTechnical).toHaveTextContent("act-dup-20261203-002");
+      expect(dupTechnical).toHaveTextContent("mtg-qinghe-20261203");
+      expect(dupTechnical).toHaveTextContent("revision: 1");
+
+      // 2. Accepted terminal ticket with stale overdue bit: overdue hidden, accepted copy preserved
+      const accRow = rows.find((r) => r.getAttribute("data-ticket-id") === "rt-acc-20261203-001")!;
+      expect(within(accRow).getByTestId("research-ticket-state")).toHaveTextContent(
+        isZh ? "已驗收" : "Accepted",
+      );
+      expect(within(accRow).queryByTestId("research-ticket-overdue")).not.toBeInTheDocument();
+      expect(within(accRow).getByTestId("research-ticket-next")).toHaveTextContent(
+        isZh ? "已驗收，無待辦後續" : "Accepted; no further action needed",
+      );
+
+      // 3. Original returned ticket: overdue badge and active next responsibility preserved unchanged
+      const retRow = rows.find((r) => r.getAttribute("data-ticket-id") === "rt-orig-20261203-001")!;
+      expect(within(retRow).getByTestId("research-ticket-state")).toHaveTextContent(
+        isZh ? "退回修正" : "Returned for correction",
+      );
+      expect(within(retRow).getByTestId("research-ticket-overdue")).toHaveTextContent(
+        isZh ? "逾期" : "Overdue",
+      );
+      expect(within(retRow).getByTestId("research-ticket-next")).toHaveTextContent(QINGHE_NAME);
+      expect(within(retRow).getByTestId("research-ticket-review-reason")).toHaveTextContent(
+        "Add slippage sensitivity table",
+      );
+
+      // Runtime budget: zero extra read routes (only existing /bff/research-tasks and /api/v1/research/tickets reads)
+      expect(fetchedUrls.length).toBeGreaterThanOrEqual(2);
+      expect(
+        fetchedUrls.every((u) => {
+          const pathname = new URL(u, "https://api.dev.mvl-cap.tw").pathname;
+          return pathname === "/bff/research-tasks" || pathname === "/api/v1/research/tickets";
+        }),
+      ).toBe(true);
+
+      unmount();
+    },
+  );
 });
