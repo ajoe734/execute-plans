@@ -240,7 +240,11 @@ describe("meeting action follow-through", () => {
     expect(links[0]).toHaveAttribute("href", "/management/artifacts/artifact-fee-1");
     expect(screen.getByTestId("meeting-action-evidence")).toHaveTextContent("note-action-fee-1");
     expect(screen.getByText("Needs sources")).toBeInTheDocument();
-    expect(screen.queryByTestId("meeting-action-live-status")).toBeNull();
+    expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent("Accepted");
+    expect(screen.getAllByTestId("meeting-action-state")[0]).toContainElement(
+      screen.getByTestId("meeting-action-live-status"),
+    );
+    expect(screen.queryByText("Live ticket status")).toBeNull();
     expect(screen.getAllByTestId("meeting-action-technical")[0]).toHaveTextContent("state: submitted");
     expect(screen.getAllByTestId("meeting-action-technical")[0]).toHaveTextContent("live_state: accepted");
     expect(screen.getByTestId("meeting-action-dispatch-error")).toHaveTextContent(
@@ -1149,12 +1153,17 @@ describe("meeting action follow-through", () => {
       expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
         locale === "zh-TW" ? "已驗收" : "Accepted",
       );
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
       expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
         locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer",
       );
       expect(screen.queryByTestId("meeting-action-next")).toBeNull();
       expect(screen.queryByTestId("meeting-action-overdue")).toBeNull();
-      expect(screen.queryByTestId("meeting-action-live-status")).toBeNull();
       expect(screen.queryByTestId("meeting-action-evidence-unavailable")).toBeNull();
       expect(screen.getByTestId("meeting-action-evidence")).toHaveTextContent(
         "note-action-rev4-accepted",
@@ -1202,11 +1211,16 @@ describe("meeting action follow-through", () => {
       expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
         locale === "zh-TW" ? "已驗收" : "Accepted",
       );
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
       expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
         locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer",
       );
       expect(screen.queryByTestId("meeting-action-next")).toBeNull();
-      expect(screen.queryByTestId("meeting-action-live-status")).toBeNull();
       expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
         locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
       );
@@ -1271,7 +1285,12 @@ describe("meeting action follow-through", () => {
           : "Submitted; awaiting review (not accepted yet)",
       );
       expect(screen.getByTestId("meeting-action-next")).toHaveTextContent("chair-reviewer");
-      expect(screen.queryByTestId("meeting-action-live-status")).toBeNull();
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
       expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("state: open");
 
       // 2. Live submitted with required_actor: null does not carry stale frozen assignee forward
@@ -1349,7 +1368,12 @@ describe("meeting action follow-through", () => {
         `Missing observation dates for ${chairName}`,
       );
       expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chairName);
-      expect(screen.queryByTestId("meeting-action-live-status")).toBeNull();
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
       expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("state: open");
     });
 
@@ -1382,6 +1406,12 @@ describe("meeting action follow-through", () => {
       expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
         locale === "zh-TW" ? "無權限讀取即時工單狀態" : "Live ticket status permission denied",
       );
+      expect(screen.getByTestId("meeting-action-state")).not.toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.getByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeInTheDocument();
 
       // 2. Unavailable live read with stray accepted ticket must stay open/not executed and show unavailable row
       cleanup();

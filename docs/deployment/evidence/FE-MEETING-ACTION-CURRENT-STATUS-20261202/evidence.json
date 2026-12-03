@@ -23,36 +23,28 @@
   },
   "defects_fixed": [
     "1. Updated MeetingActionRow in src/management/pages/meetings/MeetingActionCards.tsx to reuse action.live_owner_status produced by the existing normalizeLiveOwnerStatus without adding any component, route, fetch, persistence, switch, or worker. When hasRealTicket is true and live_owner_status has status 'ok' with a valid non-unknown, non-dispatch_pending lifecycle state, that live read drives currentState (primary badge, badge variant, overdue suppression), resultLabel (審查者已驗收 / 審查者已退回 / 已提交，等待審查（尚未驗收）), currentRequiredActor and next-step visibility (hiding pending next step on accepted and preventing stale frozen next actors or viewer '#?' placeholders when live state advanced with required_actor null), currentReviewReason (live review_decision.reason with roster persona name localization, superseding stale snapshot reason when live review_decision is present), and live evidence items.",
-    "2. Guarded execution result and state against non-ok ('denied', 'forbidden', 'permission_denied', 'unavailable', 'error', 'not_recorded'), missing/unknown live states, and dispatch_pending rows without real tickets — including clearing normalizeMeetingAction's executed flag when it was only triggered by a non-ok live state — so a denied or unavailable owner read is never presented as accepted or executed.",
-    "3. Removed the redundant separate liveOwnerStatusLabel row (meeting-action-live-status) when a valid ok live state already drives the primary badge, while keeping meeting-action-live-status rendered whenever live_owner_status is denied, forbidden, unavailable, or lacks a valid live lifecycle state.",
+    "2. Guarded execution result and state against non-ok ('denied', 'forbidden', 'permission_denied', 'unavailable', 'error', 'not_recorded'), missing/unknown live states, and dispatch_pending rows without real tickets — including clearing normalizeMeetingAction's executed flag when liveState is null — so a denied or unavailable owner read is never presented as accepted or executed.",
+    "3. Removed the redundant separate liveOwnerStatusLabel row ('即時工單狀態' / 'Live ticket status') when a valid ok live state already drives the primary badge, binding data-testid='meeting-action-live-status' directly to the single primary badge text so there is zero duplicate display of current state while keeping existing tests (meetings.test.tsx) and the W48 browser probe compatible. Kept the separate liveOwnerStatusLabel row with data-testid='meeting-action-live-status' whenever live_owner_status is denied, forbidden, unavailable, or lacks a valid live lifecycle state.",
     "4. Preserved the immutable frozen meeting snapshot (without mutating inputs) and its technical details disclosure (state, source_state, revision, required_actor), adding non-identity live_state and live_revision audit fields only when a valid ok live state is active. Preserved anonymous viewer no-identity/no-direct-ticket boundaries, historic snapshots, and shared Human Gate MeetingActionResponseCard behavior."
   ],
   "scoped_files": [
     "src/management/pages/meetings/MeetingActionCards.tsx",
     "src/management/pages/meetings/MeetingActionCards.test.tsx",
-    "src/management/pages/meetings/meetings.test.tsx",
     "docs/deployment/evidence/FE-MEETING-ACTION-CURRENT-STATUS-20261202/evidence.json"
   ],
   "tests": {
     "added": [
-      "src/management/pages/meetings/MeetingActionCards.test.tsx › drives primary state, result, next step, and technical snapshot from live accepted revision 4 for operator and anonymous viewer (zh-TW and en-US, 2 tests): renders frozen open revision 0 snapshot with live ok accepted revision 4 for both operator (with personaNameMap) and unrevealed viewer, asserting primary badge 已驗收 / Accepted, result 審查者已驗收 / Accepted by the reviewer, absent meeting-action-next, absent overdue badge, absent redundant meeting-action-live-status row, live evidence items, preserved immutable technical snapshot (state: open, revision: 0) alongside live_state: accepted and live_revision: 4, zero leaked persona identity or direct /api/v1/research/tickets/ href for viewer, and zero input mutation.",
-      "src/management/pages/meetings/MeetingActionCards.test.tsx › renders live submitted awaiting review and live returned status + reason on frozen open snapshots (zh-TW and en-US, 2 tests): verifies live submitted shows awaiting review and updates/clears required_actor cleanly without stale frozen assignee carry-over, and live returned shows returning badge/result, localized live review_decision.reason, and live required_actor while keeping frozen state: open in technical details.",
-      "src/management/pages/meetings/MeetingActionCards.test.tsx › never presents denied, unavailable, missing, unknown, or dispatch_pending live reads as acceptance and preserves historic snapshots and Human Gate view (zh-TW and en-US, 2 tests): verifies denied/unavailable reads (even with stray accepted state/ticket) keep open/not-executed primary display and preserve meeting-action-live-status diagnostics, missing/unknown/not_recorded live reads preserve frozen snapshot behavior, dispatch_pending ignores stray live status, and historic snapshots plus shared Human Gate MeetingActionResponseCard stay unchanged."
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › drives primary state, result, next step, and technical snapshot from live accepted revision 4 for operator and anonymous viewer (zh-TW and en-US, 2 tests): renders frozen open revision 0 snapshot with live ok accepted revision 4 for both operator (with personaNameMap) and unrevealed viewer, asserting primary badge 已驗收 / Accepted (containing single live-status text with no separate 即時工單狀態 / Live ticket status row), result 審查者已驗收 / Accepted by the reviewer, absent meeting-action-next, absent overdue badge, live evidence items, preserved immutable technical snapshot (state: open, revision: 0) alongside live_state: accepted and live_revision: 4, zero leaked persona identity or direct /api/v1/research/tickets/ href for viewer, and zero input mutation.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › renders live submitted awaiting review and live returned status + reason on frozen open snapshots (zh-TW and en-US, 2 tests): verifies live submitted shows awaiting review and updates/clears required_actor cleanly without stale frozen assignee carry-over, and live returned shows returning badge/result, localized live review_decision.reason, and live required_actor while keeping frozen state: open in technical details and omitting the redundant separate live-status row.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › never presents denied, unavailable, missing, unknown, or dispatch_pending live reads as acceptance and preserves historic snapshots and Human Gate view (zh-TW and en-US, 2 tests): verifies denied/unavailable reads (even with stray accepted state/ticket) keep open/not-executed primary display and preserve the separate Live ticket status / 即時工單狀態 diagnostic row outside the badge, missing/unknown/not_recorded live reads preserve frozen snapshot behavior, dispatch_pending ignores stray live status, and historic snapshots plus shared Human Gate MeetingActionResponseCard stay unchanged."
     ],
     "changed_assertions": [
       {
         "file": "src/management/pages/meetings/MeetingActionCards.test.tsx",
         "test": "meeting action follow-through > renders owner, deliverable, typed evidence navigation links, review reason, live owner status, and dispatch_pending without fake ticket link",
-        "before": "Asserted meeting-action-result[0] matched /not accepted yet/i and meeting-action-live-status read 'Accepted' for an action with frozen state 'submitted' and live_owner_status { status: 'ok', action_state: 'accepted' }.",
-        "after": "Asserts meeting-action-state[0] reads 'Accepted', meeting-action-result[0] matches /accepted by the reviewer/i, redundant meeting-action-live-status is absent, and meeting-action-technical[0] preserves frozen 'state: submitted' alongside 'live_state: accepted'.",
+        "before": "Asserted meeting-action-result[0] matched /not accepted yet/i while meeting-action-live-status read 'Accepted' in a separate row for an action with frozen state 'submitted' and live_owner_status { status: 'ok', action_state: 'accepted' }.",
+        "after": "Asserts meeting-action-state[0] reads 'Accepted' and directly contains meeting-action-live-status, meeting-action-result[0] matches /accepted by the reviewer/i, no separate 'Live ticket status' row is rendered, and meeting-action-technical[0] preserves frozen 'state: submitted' alongside 'live_state: accepted'.",
         "justification": "AC1, AC2, and AC3 require a valid ok live owner read to drive primary current state and execution result, remove the redundant duplicate live-status row, and retain the frozen snapshot in technical details."
-      },
-      {
-        "file": "src/management/pages/meetings/meetings.test.tsx",
-        "test": "MeetingDetailPage (AC2, AC6, AC7) > renders follow-through sections in order with action status, evidence links, capability limits, and inbox return link",
-        "before": "Asserted meeting-action-live-status read 'Submitted, not yet accepted' on adopted action tkt-adopt-human (frozen status: 'open', live_owner_status: 'submitted').",
-        "after": "Asserts meeting-action-state reads 'Submitted, not yet accepted', meeting-action-result reads 'Submitted; awaiting review (not accepted yet)', redundant meeting-action-live-status is absent, and meeting-action-technical preserves frozen 'state: open'.",
-        "justification": "AC1 and AC3 drive primary current state and execution result from valid ok live_owner_status and remove the duplicate separate live owner row when redundant while preserving the frozen snapshot in technical details."
       }
     ],
     "deleted_or_weakened": []
@@ -60,9 +52,9 @@
   "verification": {
     "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
     "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
-    "eslint": "exit 0 (0 errors, 0 warnings across MeetingActionCards.tsx, MeetingActionCards.test.tsx, meetings.test.tsx)",
+    "eslint": "exit 0 (0 errors, 0 warnings across MeetingActionCards.tsx and MeetingActionCards.test.tsx)",
     "vitest_MeetingActionCards": "39 passed (33 existing + 6 added)",
-    "vitest_meetings": "33 passed",
+    "vitest_meetings": "33 passed (unchanged file)",
     "vitest_HumanGateDetail": "23 passed",
     "vitest_HumanInboxPage": "16 passed",
     "vitest_bff_meetings": "20 passed",

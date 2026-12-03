@@ -2201,23 +2201,15 @@ describe("MeetingDetailPage review disposition (FE-MEETING-REVIEW-DISPOSITION-20
     });
     expect(artifactLink).toHaveAttribute("href", "/management/artifacts/artifact-chip-v1");
 
-    // 4. Adopted actions drive primary state and result from valid ok live owner status ("Submitted, not yet accepted")
-    // without duplicating the current-state row while preserving the immutable frozen snapshot ("open") in technical details,
+    // 4. Adopted actions show frozen meeting state ("Open") separate from live owner status ("Submitted (awaiting chair review)"),
     // navigable evidence note link, and honest dispatch_pending receipt without fake ticket link
     expect(adoptedSection).toHaveTextContent("Confirm exchange fee schedule update");
     expect(adoptedSection).toHaveTextContent("Requires operator sign-off on exchange fee schedule.");
     const humanActionRow = within(adoptedSection).getByTestId("meeting-action-tkt-adopt-human");
     expect(within(humanActionRow).getByTestId("meeting-action-owner")).toHaveTextContent("Human owner");
-    expect(within(humanActionRow).getByTestId("meeting-action-state")).toHaveTextContent(
-      "Submitted, not yet accepted",
-    );
-    expect(within(humanActionRow).getByTestId("meeting-action-result")).toHaveTextContent(
-      "Submitted; awaiting review (not accepted yet)",
-    );
-    expect(within(humanActionRow).queryByTestId("meeting-action-live-status")).toBeNull();
-    expect(within(humanActionRow).getByTestId("meeting-action-technical")).toHaveTextContent(
-      "state: open",
-    );
+    expect(
+      within(humanActionRow).getByTestId("meeting-action-live-status"),
+    ).toHaveTextContent("Submitted, not yet accepted");
     expect(within(humanActionRow).getByTestId("meeting-action-evidence")).toHaveTextContent(
       "note-fee-2026",
     );

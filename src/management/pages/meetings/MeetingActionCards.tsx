@@ -243,7 +243,11 @@ export function MeetingActionRow({
             variant={currentState === "accepted" ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
-            {stateBadge}
+            {liveState !== null ? (
+              <span data-testid="meeting-action-live-status">{stateBadge}</span>
+            ) : (
+              stateBadge
+            )}
           </Badge>
         </div>
       </div>
