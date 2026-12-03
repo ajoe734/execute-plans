@@ -517,11 +517,13 @@ export default {
           submitted: "Submitted, not yet accepted",
           returned: "Returned for correction",
           accepted: "Accepted",
+          superseded: "Retired (duplicate ticket)",
           dispatch_pending: "Dispatch pending",
           unknown: "Status unavailable",
         },
         result: {
           accepted: "Accepted by the reviewer",
+          superseded: "Retired as duplicate; no execution required",
           returned: "Returned by the reviewer",
           submittedAwaitingReview: "Submitted; awaiting review (not accepted yet)",
           executed: "Executed",

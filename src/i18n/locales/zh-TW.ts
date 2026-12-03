@@ -510,11 +510,13 @@ export default {
           submitted: "已提交，尚未驗收",
           returned: "退回修正",
           accepted: "已驗收",
+          superseded: "已停用（重複工單）",
           dispatch_pending: "待分派工單",
           unknown: "狀態無法取得",
         },
         result: {
           accepted: "審查者已驗收",
+          superseded: "已停用（重複工單，無須執行）",
           returned: "審查者已退回",
           submittedAwaitingReview: "已提交，等待審查（尚未驗收）",
           executed: "已執行",

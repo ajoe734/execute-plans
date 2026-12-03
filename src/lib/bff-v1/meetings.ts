@@ -698,6 +698,7 @@ export type MeetingActionState =
   | "submitted"
   | "returned"
   | "accepted"
+  | "superseded"
   | "dispatch_pending"
   | "unknown";
 
@@ -1187,6 +1188,7 @@ const MEETING_ACTION_STATES: readonly MeetingActionState[] = [
   "submitted",
   "returned",
   "accepted",
+  "superseded",
   "dispatch_pending",
 ];
 

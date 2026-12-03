@@ -134,14 +134,15 @@ export function MeetingActionRow({
       ? live.state
       : null;
   const currentState = liveState ?? action.state;
+  const isTerminalState = currentState === "accepted" || currentState === "superseded";
   const currentRequiredActor =
-    currentState === "accepted"
+    isTerminalState
       ? null
       : liveState !== null
         ? (live?.required_actor ?? null)
         : action.required_actor;
   const currentMissingInput =
-    currentState === "accepted"
+    isTerminalState
       ? null
       : liveState !== null &&
           liveState !== action.state &&
@@ -174,15 +175,17 @@ export function MeetingActionRow({
   const resultLabel =
     currentState === "accepted"
       ? t(`${FT}.result.accepted`)
-      : currentState === "returned"
-        ? t(`${FT}.result.returned`)
-        : currentState === "submitted"
-          ? t(`${FT}.result.submittedAwaitingReview`)
-          : currentState === "dispatch_pending"
-            ? t(`${FT}.result.dispatchPending`)
-            : action.executed
-              ? t(`${FT}.result.executed`)
-              : t(`${FT}.result.notExecuted`);
+      : currentState === "superseded"
+        ? t(`${FT}.result.superseded`)
+        : currentState === "returned"
+          ? t(`${FT}.result.returned`)
+          : currentState === "submitted"
+            ? t(`${FT}.result.submittedAwaitingReview`)
+            : currentState === "dispatch_pending"
+              ? t(`${FT}.result.dispatchPending`)
+              : action.executed
+                ? t(`${FT}.result.executed`)
+                : t(`${FT}.result.notExecuted`);
 
   const liveEvidenceItems: MeetingActionEvidenceRef[] =
     liveState !== null && live?.evidence_items && live.evidence_items.length > 0
@@ -217,13 +220,13 @@ export function MeetingActionRow({
           {renderText(formatMeetingDeliverable(action.title || action.deliverable, t))}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
-          {action.overdue && currentState !== "accepted" ? (
+          {action.overdue && !isTerminalState ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
           ) : null}
           <Badge
-            variant={currentState === "accepted" ? "secondary" : "outline"}
+            variant={isTerminalState ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
             {liveState !== null ? (
@@ -288,7 +291,7 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
-      {currentRequiredActor && currentState !== "accepted" ? (
+      {currentRequiredActor && !isTerminalState ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
           {t(`${FT}.nextStep`, { actor: next })}
           {currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
@@ -638,7 +641,10 @@ export function MeetingActionResponseCard({
     (work.meetingId
       ? `/management/meetings/${encodeURIComponent(work.meetingId)}?action=${encodeURIComponent(work.ticketId)}`
       : undefined);
+  const responseState = continuedTicket?.state ?? work.state;
+  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
   const canWrite =
+    !isTerminalResponse &&
     Boolean(work.canRespond) &&
     ["submit", "provide_input"].includes(transition) &&
     !saved;
@@ -714,15 +720,18 @@ export function MeetingActionResponseCard({
           {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
-          {work.overdue ? (
+          {work.overdue && !isTerminalResponse ? (
             <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
           ) : null}
-          {continuedTicket?.state ?? work.state ? (
-            <Badge variant="outline" data-testid="inbox-meeting-action-state">
-              {t(`${FT}.state.${continuedTicket?.state ?? work.state}`, {
-                defaultValue: String(continuedTicket?.state ?? work.state),
+          {responseState ? (
+            <Badge
+              variant={isTerminalResponse ? "secondary" : "outline"}
+              data-testid="inbox-meeting-action-state"
+            >
+              {t(`${FT}.state.${responseState}`, {
+                defaultValue: String(responseState),
               })}
             </Badge>
           ) : null}
@@ -746,7 +755,7 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{distinctHumanRequirement}</dd>
           </div>
         ) : null}
-        {resumesLabel ? (
+        {resumesLabel && !isTerminalResponse ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
             <dd>{resumesLabel}</dd>
@@ -801,7 +810,9 @@ export function MeetingActionResponseCard({
             <span className="font-semibold text-foreground">{t(`${FT}.continuationTitle`)}</span>
             <code className="font-mono text-[11px]">{continuedTicket.action_id}</code>
           </div>
-          {continuedTicket.required_actor ? (
+          {continuedTicket.required_actor &&
+          continuedTicket.state !== "accepted" &&
+          continuedTicket.state !== "superseded" ? (
             <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
               {t(`${FT}.nextStep`, { actor: formatMeetingActor({ id: continuedTicket.required_actor, label: continuedTicket.required_actor_label || (continuedTicket.required_actor === continuedTicket.owner_id ? continuedTicket.owner_label : continuedTicket.required_actor) }, meeting, t) })}
             </p>
