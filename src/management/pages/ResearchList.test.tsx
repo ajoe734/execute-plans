@@ -1259,5 +1259,418 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
       expect(unmountedPersonasCalls).toBe(1);
       unmountSpy.mockRestore();
     });
+
+    it.each(["zh-TW", "en-US"] as const)(
+      "shows standalone short authored subjects in collapsed state while excluding legacy 256-char truncations and preserving full details and original links in %s",
+      async (locale) => {
+        await i18n.changeLanguage(locale);
+        const LONG_LEGACY_DELIVERABLE =
+          "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466, supplies pool health inputs with explicit window start/end bounds and high-water history, reconciles the registry(close_to_close_momentum) strategy evaluation, and documents every blocking telemetry gap with exact timestamps.";
+        const TRUNCATED_256_TITLE = LONG_LEGACY_DELIVERABLE.slice(0, 256);
+        const SUBJECT_ZH = "查核 2317 動能策略的回測基準";
+        const OPEN_SUBJECT = "確認 2330 候選策略高水位視窗完整性";
+
+        const requestedPaths: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+          requestedPaths.push(url.pathname);
+          const json = (payload: unknown, status = 200) =>
+            new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+          if (url.pathname.endsWith("/research/tickets")) {
+            return json({
+              data: [
+                // 1. Exact 11/24 Chengchuan ticket shape with standalone short subject
+                {
+                  ticket_id: ORIGINAL_TICKET_ID,
+                  action_id: ORIGINAL_TICKET_ID,
+                  title: SUBJECT_ZH,
+                  status: "open",
+                  action_state: "submitted",
+                  owner: CHENGCHUAN_ID,
+                  assignee: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  revision: 1,
+                  evidence_refs: [
+                    {
+                      kind: "research_note",
+                      artifact_id: "note-action-e9828a0f33fb33dedea2861719268a51",
+                      checksum: "51a4d79cca63ab2c6a69d40ec3c10c3f691728d6249413f2e4724ebe947c6571",
+                    },
+                  ],
+                  meeting_action: {
+                    meeting_id: "mtg-e585f6a827ede4d4",
+                    meeting_type: "MT-2",
+                    source_action_id: "mtg-e585f6a827ede4d4-baseline-health-note",
+                    assignee_kind: "persona",
+                    deliverable: ORIGINAL_DELIVERABLE,
+                    acceptance_criterion: ORIGINAL_CRITERION,
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                // 2. Open ticket with standalone short subject before any evidence submission
+                {
+                  ticket_id: "rt-action-open-subject-001",
+                  action_id: "rt-action-open-subject-001",
+                  title: OPEN_SUBJECT,
+                  status: "open",
+                  action_state: "open",
+                  owner: QINGHE_ID,
+                  assignee: QINGHE_ID,
+                  assignee_kind: "persona",
+                  required_actor: QINGHE_ID,
+                  revision: 0,
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-open-subject-01",
+                    meeting_type: "MT-1",
+                    deliverable: "Produce read-only verification of high-water history window bounds and observation count.",
+                    acceptance_criterion: "Report exact window start/end dates and missing sessions.",
+                    next_review: `Next MT-1 pool evolution review for ${QINGHE_ID}.`,
+                  },
+                },
+                // 3. Historical legacy writer `deliverable[:256]` truncation (len(deliverable) > 256)
+                {
+                  ticket_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
+                  action_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
+                  title: TRUNCATED_256_TITLE,
+                  status: "open",
+                  action_state: "open",
+                  owner: CHENGCHUAN_ID,
+                  assignee: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: CHENGCHUAN_ID,
+                  revision: 0,
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-59471efd53feb455",
+                    meeting_type: "MT-1",
+                    deliverable: LONG_LEGACY_DELIVERABLE,
+                    acceptance_criterion: "Reproduce baseline linkage and window bounds.",
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                  },
+                },
+                // 4. Historical legacy 256-char title with missing deliverable (must not lose text in details)
+                {
+                  ticket_id: "rt-action-legacy-title-only-256",
+                  action_id: "rt-action-legacy-title-only-256",
+                  title: TRUNCATED_256_TITLE,
+                  status: "open",
+                  action_state: "submitted",
+                  owner: CHENGCHUAN_ID,
+                  assignee: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  revision: 1,
+                  evidence_refs: [{ kind: "research_note", artifact_id: "note-legacy-256" }],
+                  meeting_action: {
+                    meeting_id: "mtg-legacy-256",
+                    meeting_type: "MT-2",
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                // 5. Legacy ellipsis truncation of deliverable + multi-line/raw-ID exclusions
+                {
+                  ticket_id: "rt-action-legacy-ellipsis",
+                  action_id: "rt-action-legacy-ellipsis",
+                  title: `${ORIGINAL_DELIVERABLE.slice(0, 64)}...`,
+                  status: "open",
+                  action_state: "submitted",
+                  owner: HENGYUE_ID,
+                  assignee: HENGYUE_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  revision: 1,
+                  evidence_refs: [{ kind: "research_note", artifact_id: "note-ellipsis" }],
+                  meeting_action: {
+                    meeting_id: "mtg-ellipsis",
+                    deliverable: ORIGINAL_DELIVERABLE,
+                    acceptance_criterion: ORIGINAL_CRITERION,
+                    next_review: `2026-W49 MT-1 pool evolution review for ${HENGYUE_ID}`,
+                  },
+                },
+                // 6. Short subject that embeds a permitted persona ID (resolved via permitted map)
+                {
+                  ticket_id: "rt-action-subject-persona-ref",
+                  action_id: "rt-action-subject-persona-ref",
+                  title: `查核 ${QINGHE_ID} 策略基準`,
+                  status: "open",
+                  action_state: "open",
+                  owner: HENGYUE_ID,
+                  assignee: HENGYUE_ID,
+                  assignee_kind: "persona",
+                  required_actor: HENGYUE_ID,
+                  revision: 0,
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-persona-ref",
+                    deliverable: "Compare baseline digest against registered strategy record.",
+                    next_review: `Next MT-1 pool evolution review for ${HENGYUE_ID}.`,
+                  },
+                },
+              ],
+            });
+          }
+          if (url.pathname.endsWith("/personas")) {
+            return json({
+              items: [
+                { id: CHENGCHUAN_ID, name: CHENGCHUAN_NAME },
+                { id: HENGYUE_ID, name: HENGYUE_NAME },
+                { id: QINGHE_ID, name: QINGHE_NAME },
+              ],
+            });
+          }
+          return json({
+            items: [],
+            open_demands: [
+              {
+                demand_id: "rd-chengchuan",
+                persona_id: CHENGCHUAN_ID,
+                persona_display_name: CHENGCHUAN_NAME,
+                short_measure: "effective_bets",
+                tried_families: ["momentum"],
+                missing_datasets: [],
+                status: "open",
+              },
+            ],
+            meta: { hidden_non_real_count: 0, surfaces: { research_demands: { status: "ok" } } },
+          });
+        });
+
+        renderResearchWithMeetingRoute();
+        const rows = await screen.findAllByTestId("research-ticket-row");
+        expect(rows).toHaveLength(6);
+
+        await vi.waitFor(() => {
+          expect(rows[1]).toHaveTextContent(QINGHE_NAME);
+        });
+        expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+        expect(requestedPaths.some((p) => /\/research\/tickets\/.+/.test(p))).toBe(false);
+
+        const isZh = locale === "zh-TW";
+        const noteLabel = isZh ? "研究筆記" : "Research note";
+        const genericLabel = isZh ? "會議研究工作" : "Meeting research work";
+
+        // 1. Chengchuan 11/24 shape with standalone short subject: readable while <details> is collapsed
+        const chengRow = rows[0];
+        const chengDetails = within(chengRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        expect(chengDetails.open).toBe(false);
+        const chengSubject = within(chengRow).getByTestId("research-ticket-subject");
+        expect(chengSubject).toHaveTextContent(SUBJECT_ZH);
+        expect(chengDetails.contains(chengSubject)).toBe(false);
+        expect(within(chengRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(chengRow).getByTestId("research-ticket-state")).toHaveTextContent(
+          isZh ? "已提交，尚未驗收" : "Submitted, not yet accepted",
+        );
+        expect(within(chengRow).getByTestId("research-ticket-owner")).toHaveTextContent(CHENGCHUAN_NAME);
+        expect(within(chengRow).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "等待下次會議審查驗收" : "awaiting review at the next meeting",
+        );
+        // Opening <details> preserves full original requirement, criterion, and authored title
+        fireEvent.click(chengDetails.querySelector("summary")!);
+        expect(within(chengDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(SUBJECT_ZH);
+        expect(within(chengDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(ORIGINAL_DELIVERABLE);
+        expect(within(chengDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(ORIGINAL_CRITERION);
+
+        // 2. Open ticket with standalone short subject shows both subject (outside details) and neutral work label
+        const openRow = rows[1];
+        const openDetails = within(openRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        const openSubject = within(openRow).getByTestId("research-ticket-subject");
+        expect(openSubject).toHaveTextContent(OPEN_SUBJECT);
+        expect(openDetails.contains(openSubject)).toBe(false);
+        expect(within(openRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        expect(within(openRow).getByTestId("research-ticket-owner")).toHaveTextContent(QINGHE_NAME);
+
+        // 3. Legacy 256-char truncation: excluded from collapsed subject, falls back to work label, full deliverable preserved in details
+        const truncRow = rows[2];
+        expect(within(truncRow).queryByTestId("research-ticket-subject")).not.toBeInTheDocument();
+        expect(within(truncRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        const truncDetails = within(truncRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        fireEvent.click(truncDetails.querySelector("summary")!);
+        expect(within(truncDetails).queryByTestId("research-ticket-authored-title")).not.toBeInTheDocument();
+        expect(within(truncDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(LONG_LEGACY_DELIVERABLE);
+        expect(within(truncDetails).getByTestId("research-ticket-criterion")).toHaveTextContent("Reproduce baseline linkage and window bounds.");
+
+        // 4. Legacy 256-char title with no deliverable: excluded from collapsed subject, still preserved in <details>
+        const titleOnlyRow = rows[3];
+        expect(within(titleOnlyRow).queryByTestId("research-ticket-subject")).not.toBeInTheDocument();
+        expect(within(titleOnlyRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        const titleOnlyDetails = within(titleOnlyRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        fireEvent.click(titleOnlyDetails.querySelector("summary")!);
+        expect(within(titleOnlyDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(TRUNCATED_256_TITLE);
+
+        // 5. Legacy ellipsis truncation of deliverable: excluded from collapsed subject
+        const ellipsisRow = rows[4];
+        expect(within(ellipsisRow).queryByTestId("research-ticket-subject")).not.toBeInTheDocument();
+        expect(within(ellipsisRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+
+        // 6. Short subject referencing a permitted persona ID renders resolved name without leaking raw ID
+        const personaRefRow = rows[5];
+        const personaRefSubject = within(personaRefRow).getByTestId("research-ticket-subject");
+        expect(personaRefSubject).toHaveTextContent(`查核 ${QINGHE_NAME} 策略基準`);
+        expect(personaRefSubject.textContent).not.toContain(QINGHE_ID);
+
+        // Original meeting link resolves to exact action route
+        const originalLink = within(chengRow).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" });
+        expect(originalLink).toHaveAttribute(
+          "href",
+          `/management/meetings/mtg-e585f6a827ede4d4?action=${ORIGINAL_TICKET_ID}`,
+        );
+        fireEvent.click(originalLink);
+        expect(await screen.findByTestId("navigated-location")).toHaveTextContent(
+          `/management/meetings/mtg-e585f6a827ede4d4?action=${ORIGINAL_TICKET_ID}`,
+        );
+      },
+    );
+
+    it.each(["zh-TW", "en-US"] as const)(
+      "preserves anonymous projection and permission boundaries for short subjects in %s",
+      async (locale) => {
+        await i18n.changeLanguage(locale);
+        const SUBJECT_ZH = "查核 2317 動能策略的回測基準";
+        const requestedPaths: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+          requestedPaths.push(url.pathname);
+          const json = (payload: unknown, status = 200) =>
+            new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+          if (url.pathname.endsWith("/personas")) {
+            return json({ error: { code: "PERMISSION_DENIED", message: "forbidden" } }, 403);
+          }
+          if (url.pathname.endsWith("/research/tickets")) {
+            return json({
+              data: [
+                // 1. Anonymous seat #1 with clean short subject
+                {
+                  ticket_id: "rt-anon-short-subject",
+                  action_id: "rt-anon-short-subject",
+                  title: SUBJECT_ZH,
+                  action_state: "submitted",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#1",
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  evidence_refs: [{ kind: "research_note", artifact_id: "note-anon-1" }],
+                  meeting_action: {
+                    meeting_id: "mtg-anon-subject-1",
+                    deliverable: ORIGINAL_DELIVERABLE,
+                    acceptance_criterion: ORIGINAL_CRITERION,
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                // 2. Anonymous redacted #? whose title/deliverable/criterion contain raw persona ID (defense-in-depth)
+                {
+                  ticket_id: "rt-anon-subject-raw-id",
+                  action_id: "rt-anon-subject-raw-id",
+                  title: `查核 ${CHENGCHUAN_ID} 的回測基準`,
+                  action_state: "open",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#?",
+                  assignee_kind: "persona",
+                  required_actor: CHENGCHUAN_ID,
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-anon-subject-2",
+                    deliverable: `Verify baseline for ${CHENGCHUAN_ID} without state mutation.`,
+                    acceptance_criterion: `Confirm record owned by ${CHENGCHUAN_ID}.`,
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                  },
+                },
+                // 3. Non-anonymous ticket with unresolved persona ID in short title when /personas is 403
+                {
+                  ticket_id: "rt-denied-persona-subject",
+                  action_id: "rt-denied-persona-subject",
+                  title: "查核 persona-unlisted-999 的回測基準",
+                  action_state: "open",
+                  owner: "persona-unlisted-999",
+                  assignee_kind: "persona",
+                  required_actor: "persona-unlisted-999",
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-denied-subject-3",
+                    deliverable: "Verify baseline without revealing raw persona IDs in primary header.",
+                    next_review: "Next MT-1 pool evolution review for persona-unlisted-999.",
+                  },
+                },
+              ],
+            });
+          }
+          return json({
+            items: [],
+            open_demands: [
+              {
+                demand_id: "rd-chengchuan",
+                persona_id: CHENGCHUAN_ID,
+                persona_display_name: CHENGCHUAN_NAME,
+                short_measure: "effective_bets",
+                tried_families: [],
+                missing_datasets: [],
+                status: "open",
+              },
+            ],
+            meta: { hidden_non_real_count: 0, surfaces: { research_demands: { status: "ok" } } },
+          });
+        });
+
+        renderResearchWithMeetingRoute();
+        const rows = await screen.findAllByTestId("research-ticket-row");
+        expect(rows).toHaveLength(3);
+
+        const isZh = locale === "zh-TW";
+        const noteLabel = isZh ? "研究筆記" : "Research note";
+        const genericLabel = isZh ? "會議研究工作" : "Meeting research work";
+
+        // 1. Anonymous seat #1: clean short subject readable in collapsed view; identity remains anonymous everywhere
+        const anonSeatRow = rows[0];
+        const anonSeatDetails = within(anonSeatRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        const anonSeatSubject = within(anonSeatRow).getByTestId("research-ticket-subject");
+        expect(anonSeatSubject).toHaveTextContent(SUBJECT_ZH);
+        expect(anonSeatDetails.contains(anonSeatSubject)).toBe(false);
+        expect(within(anonSeatRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(anonSeatRow).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者（#1）" : "Anonymous participant (#1)",
+        );
+        expect(within(anonSeatRow).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-anon-subject-1?action=rt-anon-short-subject",
+        );
+        fireEvent.click(anonSeatDetails.querySelector("summary")!);
+        expect(anonSeatRow.textContent).not.toContain(CHENGCHUAN_ID);
+        expect(anonSeatRow.textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(anonSeatRow.textContent).not.toMatch(/persona-/i);
+
+        // 2. Anonymous redacted #? with raw persona ID in title/deliverable/criterion: projected to #? everywhere
+        const anonRedactedRow = rows[1];
+        const anonRedactedDetails = within(anonRedactedRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        const anonRedactedSubject = within(anonRedactedRow).getByTestId("research-ticket-subject");
+        expect(anonRedactedSubject).toHaveTextContent("查核 #? 的回測基準");
+        expect(anonRedactedDetails.contains(anonRedactedSubject)).toBe(false);
+        expect(within(anonRedactedRow).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        fireEvent.click(anonRedactedDetails.querySelector("summary")!);
+        expect(anonRedactedRow.textContent).not.toContain(CHENGCHUAN_ID);
+        expect(anonRedactedRow.textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(anonRedactedRow.textContent).not.toMatch(/persona-/i);
+        expect(within(anonRedactedRow).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-anon-subject-2?action=rt-anon-subject-raw-id",
+        );
+
+        // 3. Unresolved persona ID in short title when /personas is 403: suppressed from collapsed subject, kept in details
+        const deniedRow = rows[2];
+        expect(within(deniedRow).queryByTestId("research-ticket-subject")).not.toBeInTheDocument();
+        expect(within(deniedRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        expect(within(deniedRow).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "Persona（名稱無法取得）" : "Persona (name unavailable)",
+        );
+        const deniedDetails = within(deniedRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        fireEvent.click(deniedDetails.querySelector("summary")!);
+        expect(within(deniedDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(
+          "查核 persona-unlisted-999 的回測基準",
+        );
+        expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+      },
+    );
   });
 });

@@ -2102,9 +2102,20 @@ export function MeetingResearchTicketsSection({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="font-medium" data-testid="research-ticket-primary-label">
-                      {summary.primaryLabel}
-                    </span>
+                    {summary.subject ? (
+                      <>
+                        <span className="font-medium break-words" data-testid="research-ticket-subject">
+                          {summary.subject}
+                        </span>
+                        <Badge variant="outline" data-testid="research-ticket-primary-label">
+                          {summary.primaryLabel}
+                        </Badge>
+                      </>
+                    ) : (
+                      <span className="font-medium" data-testid="research-ticket-primary-label">
+                        {summary.primaryLabel}
+                      </span>
+                    )}
                     <Badge
                       variant={tk.state === "accepted" ? "secondary" : "outline"}
                       data-testid="research-ticket-state"
@@ -2152,35 +2163,35 @@ export function MeetingResearchTicketsSection({
                         </p>
                       </div>
                     ) : null}
-                    {tk.acceptance_criterion ? (
+                    {summary.acceptanceCriterion ? (
                       <div>
                         <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.criterion")}</div>
                         <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-criterion">
-                          {tk.acceptance_criterion}
+                          {summary.acceptanceCriterion}
                         </p>
                       </div>
                     ) : null}
-                    {tk.review_reason ? (
+                    {summary.reviewReason ? (
                       <div>
                         <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.reviewReason")}</div>
                         <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-review-reason">
-                          {tk.review_reason}
+                          {summary.reviewReason}
                         </p>
                       </div>
                     ) : null}
-                    {tk.human_requirement ? (
+                    {summary.humanRequirement ? (
                       <div>
                         <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.humanRequirement")}</div>
                         <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-human-requirement">
-                          {tk.human_requirement}
+                          {summary.humanRequirement}
                         </p>
                       </div>
                     ) : null}
-                    {tk.missing_input && tk.missing_input !== tk.human_requirement ? (
+                    {summary.missingInput && summary.missingInput !== summary.humanRequirement ? (
                       <div>
                         <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.missingInput")}</div>
                         <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-missing-input">
-                          {tk.missing_input}
+                          {summary.missingInput}
                         </p>
                       </div>
                     ) : null}
