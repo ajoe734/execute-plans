@@ -515,6 +515,66 @@ describe("portfolio holdings live monitor adapter", () => {
   });
 });
 
+describe("portfolio holdings adapter positions status and reason (FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203)", () => {
+  // Shapes recorded 2026-12-03T08:33Z: placeholder row for a runtime whose
+  // telemetry reported positions_status unavailable with these reasons.
+  const reasons: Record<string, string> = {
+    "rt-3252fa75": "paper_account_fill_costs_missing",
+    "rt-ad81501b": "paper_account_fill_costs_missing",
+    "rt-3b65a843": "paper_account_futures_recovery_requires_settlement_history",
+  };
+  const placeholder = (runtimeId: string, withNew: boolean) => ({
+    holding_id: `${runtimeId}:placeholder`, runtime_id: runtimeId, symbol: "", quantity: null,
+    deployment_stage: "paper", source_status: "degraded", risk_state: "degraded_source", telemetry_stale: false,
+    ...(withNew ? { positions_status: "unavailable", positions_unavailable_reason: reasons[runtimeId] } : {}),
+    source_issues: withNew
+      ? [{ source_name: "portfolio_holdings", code: "POSITIONS_UNAVAILABLE", message: "Positions unavailable", reason: reasons[runtimeId], detail: `${reasons[runtimeId]}: full text` }]
+      : [{ source_name: "portfolio_holdings", code: "MISSING_HOLDING_ROW", message: `Telemetry for runtime ${runtimeId} did not include a holding or position row.` }],
+    capital_scope: { stage: "paper", scope_kind: "paper_ledger", scope_id: null },
+    links: {},
+  });
+  const build = (withNew: boolean) => {
+    const items = Object.keys(reasons).map((id) => placeholder(id, withNew));
+    const incidents = items.map((item) => ({ id: `incident-${item.holding_id}`, severity: "high", message: "m", risk_state: "degraded_source", source_status: "degraded", source_issues: item.source_issues, identity: { portfolio_id: item.holding_id }, links: {} }));
+    return adaptPortfolioHoldingsMonitor({
+      data: { items, summary: { holding_count: 3, incident_count: 3, source_coverage: { source_row_count: 0, runtime_count: 4, telemetry_runtime_count: 4, stale_row_count: 0, missing_binding_count: 0, degraded_source_count: 3 } } },
+      meta: { incidents, surfaces: { portfolio_book_holdings: { status: "ok" } } },
+    });
+  };
+
+  it("decodes positions_status, positions_unavailable_reason and issue reason/detail on row and incident", () => {
+    const out = build(true);
+    expect(out?.items.map((row) => row.positionsStatus)).toEqual(["unavailable", "unavailable", "unavailable"]);
+    expect(out?.items.map((row) => row.positionsUnavailableReason)).toEqual(Object.values(reasons));
+    out?.items.forEach((row) => {
+      expect(row.sourceIssues).toHaveLength(1);
+      expect(row.sourceIssues[0].code).toBe("POSITIONS_UNAVAILABLE");
+      expect(row.sourceIssues[0].reason).toBe(row.positionsUnavailableReason);
+      expect(row.sourceIssues[0].detail).toBe(`${row.positionsUnavailableReason}: full text`);
+      expect(row.symbol === "—" || row.symbol === "").toBe(true);
+      expect(row.quantity).toBeUndefined();
+    });
+    out?.incidents.forEach((incident, index) => {
+      expect(incident.sourceIssues[0].code).toBe("POSITIONS_UNAVAILABLE");
+      expect(incident.sourceIssues[0].reason).toBe(Object.values(reasons)[index]);
+    });
+    expect(out?.coverage.degradedSourceCount).toBe(3);
+  });
+
+  it("reads the legacy wire (no status, no reason) as absent without inventing a reason", () => {
+    const out = build(false);
+    out?.items.forEach((row) => {
+      expect(row.positionsStatus).toBeUndefined();
+      expect(row.positionsUnavailableReason).toBeUndefined();
+      expect(row.sourceIssues[0].code).toBe("MISSING_HOLDING_ROW");
+      expect(row.sourceIssues[0].reason).toBeUndefined();
+      expect(row.sourceIssues[0].detail).toBeUndefined();
+    });
+    expect(out?.items).toHaveLength(3);
+    expect(out?.incidents).toHaveLength(3);
+  });
+});
+
 describe("quarterly ranking live adapter", () => {
   it("keeps focused BFF rows that identify the persona with persona", () => {
     const rows = adaptQuarterlyRankingRows({
