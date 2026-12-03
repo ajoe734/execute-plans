@@ -1,0 +1,109 @@
+{
+  "task_id": "FE-RANKING-CENTER-TRADING-RANKS-20261201",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "addendum_quoted": "ADDENDUM 2026-12-01 (coordinator 8ec3dea7; requested by the governance-decisions coordinator c27af997 after an operator decision): the operator removed the Governance Decisions recommendations tab (FE-GOV-DECISIONS-DROP-RECS-20261201; it keeps capital and policy, redirects ?tab=recommendations to /management/rankings?tab=quarterly with the persona filter kept, and sends ?tab=recommendations&item=<id> to /management/human-inbox/approval%3A<id>). The Ranking Center is now the only page that shows ranking recommendations. Treat this as part of acceptance: keep ProposalCell and useSavedProposals (QuarterlyRanking.tsx:706-742; reads GET /bff/management/quarterly-ranking/recommendations; a pending item links to /management/human-inbox/approval%3A<id>) working on both tabs; keep the proposal column next to each ranked row; keep RankingRecommendationPages.test.tsx green and add a case that a saved recommendation renders on a ranked trading persona row with the Human Inbox link. Do not rename or move ProposalCell.",
+  "addendum_handling": "ProposalCell/useSavedProposals stay in QuarterlyRanking.tsx (not renamed/moved); ProposalCell gained an optional emptyText prop (default still '—', so the existing ProposalCell test is unchanged) and both tabs pass a Chinese '尚無建議' plus a column note saying recommendations are written by the evaluator after ranking. New test case 'renders a saved recommendation on a ranked trading persona row with the Human Inbox link' runs on both tabs (RankingRecommendationPages.test.tsx).",
+  "operator_amendment_20261202": {
+    "AC3": "OPERATOR_DECISION_AC3_AC9_20261202 (operator decision 2026-12-02 ~22:50Z in the Management chat, coordinator session 8ec3dea7, answering the AC3/AC9 conflict raised by the owner and by the independent review of PR #1170 head 2164101483).\n\nDecision: AC9 stays exactly as written (no extra backend read on either tab apart from the extra quarterly pages). AC3 is amended for the rolling tab only:\n- The rolling tab shows formula_version and weights from the GET /bff/management/persona-league/rankings response it already reads (hosted 2026-12-01: formula_version pm12-return-on-capital-v2 and weights on the ranking record). That is the version actually used for those ranks. The rolling tab does not call GET /bff/management/quarterly-ranking/formula. It shows no effective date and instead links to the formula under 治理決策 → 政策 (management/governance-decisions policy tab) where the effective date and history live. If the rankings response has no formula_version the card says 未提供 in Chinese and never falls back to a hard-coded or other-endpoint value.\n- The quarterly tab is unchanged from AC3: formula version and effective date from the formula read it already makes, the weights card, and the same policy link.\n- Rolling cold-route reads return to the baseline of 2 (rankings and recommendations). Update the read-count assertion in RankingCenterTradingRanks.test.tsx to that baseline and add a case that the rolling tab renders formula_version from the rankings fixture without a formula request. Record this amendment verbatim in the evidence manifest under AC3 and AC9.\n- The hosted probe scripts/accept-ranking-center-hosted-readonly.mjs checks the rolling tab against the rankings response formula_version and the quarterly tab against the formula endpoint version; adjust its unit test accordingly.",
+    "AC9": "OPERATOR_DECISION_AC3_AC9_20261202 (operator decision 2026-12-02 ~22:50Z in the Management chat, coordinator session 8ec3dea7, answering the AC3/AC9 conflict raised by the owner and by the independent review of PR #1170 head 2164101483).\n\nDecision: AC9 stays exactly as written (no extra backend read on either tab apart from the extra quarterly pages). AC3 is amended for the rolling tab only:\n- The rolling tab shows formula_version and weights from the GET /bff/management/persona-league/rankings response it already reads (hosted 2026-12-01: formula_version pm12-return-on-capital-v2 and weights on the ranking record). That is the version actually used for those ranks. The rolling tab does not call GET /bff/management/quarterly-ranking/formula. It shows no effective date and instead links to the formula under 治理決策 → 政策 (management/governance-decisions policy tab) where the effective date and history live. If the rankings response has no formula_version the card says 未提供 in Chinese and never falls back to a hard-coded or other-endpoint value.\n- The quarterly tab is unchanged from AC3: formula version and effective date from the formula read it already makes, the weights card, and the same policy link.\n- Rolling cold-route reads return to the baseline of 2 (rankings and recommendations). Update the read-count assertion in RankingCenterTradingRanks.test.tsx to that baseline and add a case that the rolling tab renders formula_version from the rankings fixture without a formula request. Record this amendment verbatim in the evidence manifest under AC3 and AC9.\n- The hosted probe scripts/accept-ranking-center-hosted-readonly.mjs checks the rolling tab against the rankings response formula_version and the quarterly tab against the formula endpoint version; adjust its unit test accordingly."
+  },
+  "changes": {
+    "rolling_tab": "PersonaLeague.tsx reads mgmt.personaLeague.rollingRankingsLiveOnly = GET /bff/management/persona-league/rankings?criteria=overall (adaptRollingRankings keeps unranked rows and extracts meta.formulaVersion + meta.weights from the ranking group/record; the old inventory route read is gone from this page). Ranked rows keep backend order and show rank, name, tier (Chinese), return %, PnL (NT$), fills, as-of (Asia/Taipei), proposal; presets/sorting/movers/tier-distribution and hard-coded 30-Day Rolling / rolling-live / Multi-Factor v1.2 / 100% Verified cards were removed. Summary cards show backend period, ranking_snapshot_id, formula_version, evidence_coverage (無資料 + reason when not sent). Formula card renders formula_version and weights strictly from the rankings response (says 未提供 in zh-TW when formula_version is absent, never falls back to hard-coded or other-endpoint values), shows no effective date, links to /management/governance-decisions?tab=policy, and makes no GET /bff/management/quarterly-ranking/formula call.",
+    "quarterly_tab": "QuarterlyRanking.tsx reads every page (mgmt.quarterlyRanking.listAllLiveOnly follows page_info.next_page_token, page_size 200, loop-guarded). Ranked rows in the table; rows without a backend rank go to an 未排名 section with reasons (unranked pagination clamped on filter/data changes); English labels translated through mgmt.quarterly.* and mgmt.league.tier / nav.performanceCenter. Keeps RankingFormulaCard (pure presentation fed by the page's existing formula read), weights card, formula detail link, and policy link.",
+    "formula": "Rolling tab renders formula_version + weights from GET /persona-league/rankings (no formula endpoint call, no effective date, policy link to /management/governance-decisions?tab=policy, 未提供 when missing). Quarterly tab renders version + effective date (from version_history of GET /quarterly-ranking/formula via adaptQuarterlyRankingFormula), weights card, formula link (/management/ranking/formulas/<formula_id>), and policy link.",
+    "ranks": "adaptQuarterlyRankingRows no longer uses index + 1; page normalizers no longer use ?? i + 1. A rank counts only when backend sends a finite number; NaN = unranked. adaptPersonaLeagueRankedRows (cockpit) is unchanged.",
+    "reasons": "reasonLines maps exclusion_codes (+ optional exclusion_details actual/required numbers and partial_period start) to Chinese text; unknown codes -> generic Chinese line, never raw codes or concatenated English exclusion_reason.",
+    "i18n": "mgmt.rankingCenter.* (including formula.notProvided='未提供' and formula.rollingPolicyHint), mgmt.quarterly.*, and mgmt.league.tier='分級' in zh-TW with en-US equivalents; TWD as NT$; Asia/Taipei.",
+    "shared_helpers": "Shared display helpers (NoData, RankingFormulaCard, reasonLines, ReasonList, hasRank, formatters) are exported from QuarterlyRanking.tsx and imported by PersonaLeague.tsx; paths.ts is unchanged."
+  },
+  "reads_on_page": {
+    "rolling": [
+      "persona-league/rankings?criteria=overall",
+      "quarterly-ranking/recommendations"
+    ],
+    "quarterly": [
+      "quarterly-ranking (all pages, 1 page at 173 rows with page_size=200)",
+      "quarterly-ranking/formula",
+      "quarterly-ranking/recommendations"
+    ],
+    "note": "Baseline preserved per AC9 & OPERATOR_DECISION_AC3_AC9_20261202: rolling cold-route issues exactly 2 reads (rankings + recommendations, verified in RankingCenterTradingRanks.test.tsx and real-browser Playwright capture); quarterly issues 3 (rows across all pages + formula + recommendations)."
+  },
+  "untouched_files": [
+    "src/management/pages/oversight/_core.tsx",
+    "src/management/components/cockpit/*",
+    "adaptPersonaLeagueRankedRows / adaptTradingCompetitionRows / quarterlyRanking.listLiveOnly (cockpit callers)"
+  ],
+  "shared_adapter_effect_on_cockpit": "adaptQuarterlyRankingRows changed (no index+1). The cockpit consumes quarterlyRanking.listLiveOnly (same adapter): unranked rows now have currentRank NaN instead of a position number; CockpitOverview.test.tsx and all cockpit tests pass. adaptQuarterlyRankingFormula adds formulaId/activeFrom (version unchanged).",
+  "existing_test_changes": [
+    {
+      "file": "src/management/pages/oversight/RankingRecommendationPages.test.tsx",
+      "change": "focused-route test spies mgmt.quarterlyRanking.listAllLiveOnly instead of listLiveOnly (the page now reads all pages); asserted arguments (undefined, {pageSize:200}) and no-persona-filter assertion are unchanged. No test deleted or weakened; one test added (saved recommendation on a ranked trading persona row on both tabs)."
+    }
+  ],
+  "tests": {
+    "new": "src/management/pages/oversight/RankingCenterTradingRanks.test.tsx (14 tests): shipped shape 衡岳 843.08 / 澄川 436.05 / 青禾 124.09 on 100000 => #1/#2/#3 on both tabs, no retired name ranked; 2026-12-01 hosted shape (173 rows, 169 retired, all rank null) => no '#n', 'none ranked' text, never 'No Live Rows Loaded'; rolling formula_version + weights from rankings without formula request and 未提供 when absent; quarterly formula card with effective date; cold-route read budget (rolling=2, quarterly=3); unranked pagination search reset; zh-TW filter/context/Tier/Performance Center checks; reason codes + numbers + partial period; 無資料 + reason; adapter unit tests including rolling weights.",
+    "ran": [
+      "npm run typecheck (exit 0)",
+      "npm test -- src/management/pages/oversight src/management/pages/centers src/i18n src/management/components/cockpit src/test/strict-browser-auth-source-contract.test.ts: 25 files / 423 tests passed (includes CockpitOverview, RankingCenterTradingRanks 14, RankingRecommendationPages 26, LiveOnlyFallbacks 24, strict-browser-auth-source-contract 13)",
+      "npm test -- src/lib/bff-v1: 68 files / 837 tests passed (combined Vitest 93 files / 1260 tests passed)",
+      "node --test scripts/accept-ranking-center-hosted-readonly.test.mjs: 24/24 passed (includes real headless Chromium cross-origin cookie-auth, read-only guard, differing rolling/quarterly formula version regressions, and HTML-table + plain-text rank prefix-collision regressions)",
+      "npx eslint on changed probe scripts: 0 errors, 0 warnings (full changed TS/TSX set unchanged since prior lint check)",
+      "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build + Playwright screenshot capture at 1600/1280 for both tabs (verified 0 /quarterly-ranking/formula requests on rolling tab; dist/ cleaned; 4 screenshot SHA256 hashes verified unchanged because no UI code changed)"
+    ],
+    "fixture_note": "Fixtures are built from the real 2026-12-01 hosted wire (~/claude-evidence/ranking-center-20261201/rankings.json: name, rank, metrics.pnl/pnl_return/total_trades/latest_telemetry_at, components, exclusion_codes, tier_label, period, formula_version, weights, ranking_snapshot_id, evidence_coverage). The post-backend-fix ranked shape is a synthetic extrapolation of that wire."
+  },
+  "probe": {
+    "script": "scripts/accept-ranking-center-hosted-readonly.mjs",
+    "test": "scripts/accept-ranking-center-hosted-readonly.test.mjs (24 tests)",
+    "scope": "Wire checks authenticate via POST /bff/auth/dev-login and GET persona-league/rankings?criteria=overall, quarterly-ranking (all pages), and quarterly-ranking/formula; browser checks follow the maintained dev GUI cookie login pattern of accept-trading-pulse-hosted-readonly.mjs (#dev-account/#dev-password/Sign in -> POST /bff/auth/dev-login setting the HttpOnly session cookie, zero bearer tokens written to browser storage, read-only route guard allowing only GET/HEAD/OPTIONS on FE/BFF origins plus auth-only login/refresh/logout POSTs on BFF, and POST /bff/logout on teardown). Asserts non-empty expected.trading_persona_ids witness ranked on both tabs with matching ranks, complete rank-token + exact persona-row association on both tabs (DOM tableRows cell matching plus boundary-aware single-line/multiline text fallback rejecting prefix collisions like #10/#20/#30 for ranks 1/2/3), no retired persona ranked, unique/ordered ranks, rolling rankings response formula_version and quarterly formula endpoint version each present and verified independently against its own rendered tab (no cross-source equality coupling). Writes one sanitized result file (--out) with credential/token redaction.",
+    "hosted_run": "Not executed by owner per AC10 handling (no hosted credentials in worker). After merged FE + BFF are served on hosted dev, coordinator 8ec3dea7 runs the probe with the established hosted session and records the hosted receipt."
+  },
+  "screenshots": {
+    "method": "Real Chromium via Playwright against vite build (VITE_BFF_MODE=live, VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw, VITE_BFF_FALLBACK=strict, VITE_BFF_REAL_WRITES=false); /bff routes answered from hosted-shape fixtures (3 ranked traders 衡岳/澄川/青禾 + 12 retired probes, zh-TW); Playwright route log verified rolling tab issued only /persona-league/rankings and /quarterly-ranking/recommendations (zero /quarterly-ranking/formula calls).",
+    "durable_locator": "host path /var/tmp/ranking-center-20261202/ (worker host; PNGs not committed because the artifact contract allows only evidence.json here); SHA256SUMS in same directory",
+    "files": [
+      {
+        "tab": "rolling",
+        "width_px": 1600,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-rolling-1600.png",
+        "sha256": "8706aaf70b8f4c0e9aa529ebc757a8d704484484cdd88f2de0620bc1a9b8e5d3"
+      },
+      {
+        "tab": "rolling",
+        "width_px": 1280,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-rolling-1280.png",
+        "sha256": "da70533dcba05f2703fcfdb167d8972ca97ccebb9c6f2dd8e72c1dae283a55c4"
+      },
+      {
+        "tab": "quarterly",
+        "width_px": 1600,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-quarterly-1600.png",
+        "sha256": "deec2e08b0685f345c47140a9876630d9b58fcb766e05fe2a67bb1f7cc564942"
+      },
+      {
+        "tab": "quarterly",
+        "width_px": 1280,
+        "path": "/var/tmp/ranking-center-20261202/ranking-center-quarterly-1280.png",
+        "sha256": "d726461a68c0e08b8f8261b36e4125de6ef09a6f515897d39d666e15c9172471"
+      }
+    ]
+  },
+  "runtime_budget": "No recurring job, no persistent writer; the probe writes one result file per manual run.",
+  "known_gaps": [
+    "AC10 hosted receipt pending post-deploy run by coordinator 8ec3dea7 using the established hosted session once the merged FE + BFF are served on hosted dev.",
+    "Evidence-coverage card shows 無資料 until the backend sends evidence_coverage on the ranking group/summary (per-row coverage is not aggregated by the page)."
+  ],
+  "review_fixes_20261202": {
+    "AC3_AC9": "Implemented OPERATOR_DECISION_AC3_AC9_20261202: rolling tab renders formula_version and weights from GET /persona-league/rankings without calling GET /quarterly-ranking/formula (shows 未提供 in zh-TW when absent, no effective date, policy link to /management/governance-decisions?tab=policy); rolling cold-route read budget restored to baseline 2 (rankings + recommendations). Quarterly tab unchanged from AC3.",
+    "AC7": "Translated remaining Tier (mgmt.league.tier='分級') and Performance Center (nav.performanceCenter='績效中心') labels on both tabs plus quarterly filter/context strings; extended both-tab zh-TW assertions.",
+    "unranked_paging": "Both QuarterlyRanking and PersonaLeague clamp pagination against current page counts; regression test covers searching after paging unranked rows.",
+    "AC10": "Probe requires non-empty expected.trading_persona_ids witness ranked on both tabs with matching ranks; checkFrontend uses the maintained browser GUI cookie login pattern (#dev-account/#dev-password/Sign in -> POST /bff/auth/dev-login HttpOnly cookie, zero sessionStorage bearer tokens, read-only route guard + teardown logout), captures structured table rows + rendered text so complete rank tokens are associated with the exact persona row on both tabs (preventing prefix collisions such as #10 vs #1), and checks rendered rolling tab against rankings formula_version and rendered quarterly tab against formula endpoint version; 24/24 unit + real-Chromium regression tests pass.",
+    "AC11": "Screenshots recaptured on the updated build at 1600px and 1280px for both tabs with fresh SHA256 hashes recorded under screenshots.",
+    "review_fixes_20261203": {
+      "P1_AC10_browser_auth": "Replaced ineffective sessionStorage pantheon.bff.bearerToken injection in scripts/accept-ranking-center-hosted-readonly.mjs with the maintained dev GUI browser cookie login pattern (#dev-account, #dev-password, Sign in -> POST /bff/auth/dev-login HttpOnly cookie, domcontentloaded + explicit BFF response waits instead of networkidle, read-only route guard allowing only GET/HEAD/OPTIONS on FE/BFF origins plus auth-only /bff/auth/dev-login, /bff/auth/refresh, /bff/logout on BFF, authenticated HTTP/pageerror checks, credential redaction, and teardown /bff/logout). Added real headless Chromium cross-origin cookie-auth and read-only write-blocking regression tests in scripts/accept-ranking-center-hosted-readonly.test.mjs verifying Cookie headers, absence of Authorization/sessionStorage bearer, and blocked business POSTs.",
+      "P2_AC3_amendment_assess": "Removed obsolete cross-source formula equality check (roll.formulaVersion !== published) from assess() in scripts/accept-ranking-center-hosted-readonly.mjs so each authoritative source is required and verified independently. Added unit, run(), and real-Chromium end-to-end regressions for differing rolling-v2 vs quarterly-v3 formula versions (pass when each tab matches its source, fail when swapped).",
+      "P2_AC10_rank_token_prefix_collision": "Replaced substring includes(`#${rank}`) in assessRenderedTab (scripts/accept-ranking-center-hosted-readonly.mjs) with complete rank-token + exact persona-row association on both tabs: checkFrontend captures structured DOM tableRows (`table tbody tr td`) alongside document.body.innerText, matching exact `^#(\\d+)$` rank cells against the persona cells in the same row, while the text-only fallback uses boundary-aware rank/persona matching on single lines and multiline rows (supporting quarterly intermediate prevRank/delta cells) without cross-row leakage. Added negative unit and real-Chromium regression tests for prefix collisions (#10/#20/#30 rendered for backend ranks 1/2/3 in both HTML tables and plain text), swapped/cross-row/unranked leaks, and valid table whitespace/multiline handling on both tabs."
+    }
+  }
+}
