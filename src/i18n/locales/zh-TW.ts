@@ -2226,7 +2226,7 @@ export default {
     filters: "過濾條件", subscribers: "訂閱者", destination: "目的地",
     category: "分類", inputs: "輸入", usedBy: "被使用於", endpoint: "端點",
     tools: "工具數", envs: "環境", mode: "模式", eval: "評估分數", personas: "Persona 數",
-    roleType: "角色類型", summary: "摘要",
+    roleType: "角色類型", summary: "摘要", caller: "呼叫來源",
   },
   section: {
     timeline: "時間軸", rationale: "理由", changeSummary: "變更摘要",
