@@ -7,47 +7,55 @@ Predecessors:
 - `BFF-TRADE-LESSON-DECISION-ACTIONS-20261203` (`ajoe734/pantheon` PR #8382, merge `d012459b8f2b0b0d46b680382360f60269603fe4`)
 - `TRADE-LESSON-ORIGINAL-GOVERNANCE-REVIEW-20261203` (`ajoe734/pantheon` PR #8389, merge `68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949`)
 
-## What Changed
+Prior Merged Frontend Source Delivery:
+- `ajoe734/execute-plans` PR #1188 (reviewed head `6aef560ca3b41f3d6b697d0debb699f7113c4a6a`, merged on `dev` at `e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5`)
+- Read-only original-nine browser replay against #8389 BFF enrichment on PR #1188 (`e3b902a03`): `local-original-nine-zh-TW.json` and `local-original-nine-en-US.json` (nine focused original candidates each, `Proposed`/`已提案`, approval required, no decision yet, truthful disabled actions on read-only build; zero business writes).
 
-1. **Typed client (`src/lib/bff-v1/tradeJournal.ts`)**:
-   - Added typed per-candidate owner fields (`review_state`, `receipt`, `memory_review`, `governance_review`, `lesson_candidate_id`, `reflection_version`, `target_env`) and canonical candidate ID resolution (`lesson_candidate_id || id`).
-   - Kept `CommandReceipt` / `CommandResponse` backwards-compatible with older command consumers while exposing `receipt_id`, `review_state`, `receipt`, `governance_decision_id`, `governance_decision`, and `meta.audit`.
-   - Extended `submitLessonReview`, `decideLesson` (retaining legacy 5th string `varianceAttribution` signature), and `retry` to accept optional `idempotencyKey`, `approvalDecisionId`, and `deploymentPlanRef`. Canonical decision verb normalization (`endorsed` -> `endorse`, etc.) remains strictly in the BFF.
+## Follow-Up Scoped Repair (Existing Browser Spec + Refresh Tab Persistence)
 
-2. **Reflections Controls & Owner Readback (`src/management/components/detail/PersonaTradeJournalTab.tsx`)**:
-   - Replaced parent `ref.review_state === "proposed"` gating with per-candidate owner readback (`c.review_state` + `c.memory_review`). Handled siblings display their translated state and persisted owner receipt (`operator_id`, `action`, `decided_at`, `reason`, `audit_receipt_id`) with zero mutation controls while pending siblings keep their own actions.
-   - Missing or unavailable Memory owner state fails closed with actionable translated feedback and zero mutation buttons (never inventing candidate states or falling back to `ref.review_state`).
-   - Exposed the already-exported `tradeJournal.submitLessonReview` action for authorized operators on qualifying sensitive candidates (`governance_review.required === true` and not yet pending/approved), accepting natural `zh-TW` or `en-US` rationales, linking directly to `/management/governance/:decisionId`, and persisting `journalTab=reflections&lesson=<candidateId>` in URL query params so reload/return focuses the exact original lesson.
-   - Verified endorsement forwards only the owner-confirmed `governance_review.decision_id` when Governance approval is required and ready; Reject and Quarantine remain independent; `deployment_plan_ref` input appears only for `canary`/`live` promotion.
-   - Command toasts use real `receipt_id` / `commandId` / `audit_receipt_id` / `governance_decision_id` / `meta.audit.record_ref` (never `undefined`), confirm persisted state only when returned by the owner, reuse the same `Idempotency-Key` across retries of a failed attempt, translate BFF/Memory denial codes, and warn on post-command readback failure.
-   - Preserved operator-role (`operator|approver|admin|reviewer`) and `writeAllowed` write-gate defaults so read-only viewers see zero mutation controls and write-disabled deployments render read-only actionable state.
+1. **Existing Browser Spec Migration (`e2e/22-persona-trade-journal.spec.ts`)**:
+   - Reused the single existing top-level `test(...)` block inside `test.describe("Persona Trade Journal E2E Flows")` (preserving `targetsExternalE2eEnvironment()` skip guard and `public-build-auth-contract.test.ts` `2 skipped` invariant; no duplicate suite or new release gate).
+   - Pinned explicit initial `en-US` locale in `localStorage` (`pantheon.locale`) for deterministic browser assertions and verified bilingual `zh-TW` readback after reload.
+   - Preserved Trade Journal navigation, episodes table, detail drawer (`2330.TW`), lifecycle timeline, and `ep-failed-reflection` governed retry command (`Idempotency-Key`, real `Command cmd-retry-test-1` + `Audit audit-1` receipt without `undefined`).
+   - Verified normal read-only write policy on the default safe build (`VITE_BFF_REAL_WRITES=false`): `lesson-write-access-notice` is shown and all lesson actions remain disabled with zero mutation POSTs.
+   - Migrated the Reflections candidate flow to the actual per-candidate Memory/Governance owner contract (two siblings: sensitive Governance-gated `les-complete-paper-long-1` and ordinary paper `les-complete-paper-long-2`), enabling only the loopback-only `sessionStorage.pantheon.e2e.realWrites="true"` override for the controlled mutation steps: `:submit-review` (`receipt_id`, `governance_decision_id`, `audit`), Governance approval readback on `Refresh`, verified `:decide` (`approval_decision_id`, real `receipt_id`, no `commandId`, no `undefined`), persisted owner receipt readback on ONLY the decided candidate while preserving the pending sibling, and full `page.reload()` focus/readback restoration in both `en-US` and `zh-TW`.
+   - Aligned `mockPatterns` and Patterns tab assertions with the canonical `TradePattern = PersonaTradeReflection` contract from `AUDIT-JOURNAL-READS-20261005`.
 
-3. **Bilingual Translations (`src/i18n/locales/en-US.ts`, `src/i18n/locales/zh-TW.ts`)**:
-   - Reused existing labels (`status.*`, `actions.*`, `personaTools.enum.state.*`, `memoryReview.statuses.merged`, `agora.learning.memory.quarantine`) and added 1:1 symmetric `persona.tradeJournal.*` translations.
+2. **Refresh Tab URL Persistence (`src/management/components/detail/PersonaTradeJournalTab.tsx`, `PersonaTradeJournalTab.test.tsx`)**:
+   - Updated `focusLessonInUrl` and the inner Tabs `onValueChange` handler to include `tab=tradeJournal` alongside `journalTab` and `lesson` in URL search parameters, fixing a real browser reload gap where navigating via `/management/personas/:id` -> click `Trade Journal` -> `Reflections` -> decide/reload would fall back to the parent `Overview` tab instead of restoring the focused lesson directly.
+   - Added 1 focused unit test verifying `tab=tradeJournal&journalTab=reflections&lesson=<id>` persistence (18/18 tests passed; all 17 existing tests preserved).
 
-4. **Focused Tests (`src/management/components/detail/PersonaTradeJournalTab.test.tsx`)**:
-   - Preserved all 7 existing tests and added 10 focused tests covering sibling gating (en-US/zh-TW), real `receipt_id` without `undefined`, URL refresh return, async/older consumers & `retry`, Governance submission -> link -> return -> endorsement, retry `Idempotency-Key` stability & readback warning, missing/unavailable Memory & Governance owners, read-only & write-disabled defaults, canary `deployment_plan_ref` + denial translation, and ordinary `tradeJournal` client HTTP behavior.
+## Independent Patterns Failure Provenance (Not a Product Defect)
+
+- On the pre-#1188 parent, `e2e/22-persona-trade-journal.spec.ts` failed its legacy Patterns expectation (`Earnings catalyst sizing drift` / `14 episodes`).
+- Root cause: `AUDIT-JOURNAL-READS-20261005` (`1d5bc8812c119635a1566f485c9191326f0980c3`, owner `Codex`, reviewer `PiAstra`) intentionally changed `TradePattern` to `PersonaTradeReflection` so the Patterns tab renders persisted multi-episode reflection provenance (`reflection_id`, `review_state`, `model`, `attribution`, `mistakes`, `facts_snapshot_ref`) without fabricated confidence or sample counts (covered by unit test `PersonaTradeJournalTab.test.tsx` `"renders saved pattern reflection provenance without fabricated confidence or sample size"`).
+- `e2e/22-persona-trade-journal.spec.ts` still carried the pre-Oct-5 mock payload (`pattern_id`, `name`, `sample_size: 14`). It was stale fixture drift, not a product defect in `PersonaTradeJournalTab.tsx`, and is now aligned with the canonical `TradePattern` contract while preserving Patterns coverage.
 
 ## Runtime Budget
 
-- **Cadence**: 100% explicit human/operator driven; zero timers, polling intervals, recurring jobs, emitters, or new client/server writers.
-- **Reads**: 1 `GET /bff/personas/{persona_id}/trade-reflections` on Reflections tab load, plus 1 `GET` on manual Refresh or 1 refetch after a successful `:submit-review` / `:decide` command (plus existing episode `GET` only if the detail drawer is open). Zero per-candidate reads.
+- **Unchanged from PR #1188**: 100% explicit human/operator driven; zero timers, polling intervals, recurring jobs, emitters, or new client/server writers/storage (`0 B/day`).
+- **Reads**: 1 `GET /bff/personas/{persona_id}/trade-reflections` on opening Reflections, plus 1 explicit `GET` on manual Refresh or 1 refetch after a successful `:submit-review` / `:decide` command. Zero per-candidate reads.
 - **Writes**: At most 1 `POST` (`:submit-review` or `:decide`) per explicit operator confirmation, reusing the same `Idempotency-Key` across retries of the same dialog attempt.
-- **Storage**: 0 B/day added (no `localStorage`/`sessionStorage`/IndexedDB writes; lesson return focus uses URL query parameters only).
 
 ## Validation Summary
 
-- `eslint --max-warnings=0` on all 5 touched TS/TSX files: **exit 0** (0 errors, 0 warnings)
+- `eslint --max-warnings=0` on `PersonaTradeJournalTab.tsx`, `PersonaTradeJournalTab.test.tsx`, and `e2e/22-persona-trade-journal.spec.ts`: **exit 0** (0 errors, 0 warnings)
 - `tsc -p tsconfig.app.json --noEmit` & `tsc -p tsconfig.agora.json --noEmit`: **exit 0**
-- `vitest` (`PersonaTradeJournalTab.test.tsx` 17, `i18nParity.test.ts` 17, `i18n.guard.test.ts` 8, `fullOperationAssembly.test.tsx` 16, `governance-owner-readonly-detail.test.tsx` 15, `admitted-dev-pair` / `deploy-safe-defaults` / `paired-release-workflow` 70): **143/143 passed**
-- `VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build`: **exit 0** (`dist/` removed afterwards)
-- `git diff --check`: **exit 0**
+- `vitest`:
+  - `PersonaTradeJournalTab.test.tsx`: **18/18 passed** (17 existing + 1 URL reload tab persistence test)
+  - `src/test/public-build-auth-contract.test.ts`: **82/82 passed** (including external-target `2 skipped` guard for `20-portfolio-book-monitor` + `22-persona-trade-journal`)
+  - Persona management suite (9 files including `PersonaDetail.test.ts`, `PersonaFleetPage.test.tsx`, etc.): **192/192 passed**
+  - `i18nParity.test.ts` (17) + `i18n.guard.test.ts` (8) + `fullOperationAssembly.test.tsx` (16) + `deploy-safe-defaults.test.ts` (25) + `admitted-dev-pair.test.ts` (4) + `paired-release-workflow.test.ts` (41) + `governance-owner-readonly-detail.test.tsx` (15) + `e2e-auth-helper-session.test.ts` (4): **130/130 passed**
+- `npx playwright test e2e/22-persona-trade-journal.spec.ts --project=chromium --reporter=list --trace=off --retries=0` (built with `SAFE_BUILD_MODE` `VITE_BFF_REAL_WRITES=false`): **1/1 passed (8.5s)**
+- `git diff --check`: **exit 0** (`dist/`, `playwright-report/`, `test-results/` kept out of git)
 
 ## Separate Delivery Status (Source vs Served Pair vs Accepted)
 
-- **Source**: Implemented and locally validated on `task/FE-TRADE-LESSON-DECISION-READBACK-20261203`; awaiting independent `Codex` review and merge to `ajoe734/execute-plans` `dev`.
-- **Served hosted dev pair** (read-only public probe at `2026-12-03T21:52:43Z`):
+- **Source**:
+  - Parent implementation PR #1188 is **merged** on `ajoe734/execute-plans` `dev` (`e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5`).
+  - This follow-up PR (`e2e/22-persona-trade-journal.spec.ts` migration + `tab=tradeJournal` reload fix) is locally validated on `task/FE-TRADE-LESSON-DECISION-READBACK-20261203` and ready for independent `Codex` review and merge to `dev`.
+- **Served hosted dev pair** (read-only public probe at `2026-12-03T23:27:04Z`):
   - FE: `c3e036c5a1b462a501679b81a518a51c3c15dd82`
   - BFF: `8090f759484aee1559fc1ffd09168edc09dbe10d`
-  - Neither PR #8389 (`68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949`) nor this FE PR is served yet.
-- **Hosted acceptance**: **Not accepted** (zero hosted mutations performed). Must be verified read-only on an exact paired dev release serving both PR #8389 and this FE merge commit.
+  - Neither Pantheon PR #8389 (`68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949`) nor FE PR #1188 (`e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5`) is served on hosted dev yet.
+- **Hosted acceptance (AC3)**: **Not accepted (`external_wait`)** — zero hosted business mutations performed; retains its existing hosted `external_wait` pending exact paired dev deployment serving both PR #8389 and the merged FE commits.

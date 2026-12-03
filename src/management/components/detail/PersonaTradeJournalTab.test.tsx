@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { PersonaTradeJournalTab } from "./PersonaTradeJournalTab";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import enUs from "@/i18n/locales/en-US";
 import zhTw from "@/i18n/locales/zh-TW";
 import { BffError } from "@/lib/bff-v1/errors";
@@ -1339,5 +1339,71 @@ describe("PersonaTradeJournalTab Component Tests", () => {
     expect(await screen.findByTestId("decide-dialog-error")).toHaveTextContent(
       "晉升至 canary／live 環境必須提供已驗證的部署計畫參照",
     );
+  });
+
+  it("writes tab=tradeJournal alongside journalTab and lesson so browser reload restores the focused lesson", async () => {
+    const LocationProbe = () => {
+      const loc = useLocation();
+      return <div data-testid="location-search">{loc.search}</div>;
+    };
+
+    const candidate = {
+      id: "lesson-url-focus-1",
+      lesson_candidate_id: "lesson-url-focus-1",
+      scope: "routing_rules",
+      proposed_change: "Preserve parent tradeJournal tab query on decision",
+      confidence: 0.85,
+      review_state: "proposed",
+      receipt: null,
+      memory_review: { status: "ok", source: "memory_trade_lessons", reason: null },
+      governance_review: {
+        required: false,
+        status: "not_required",
+        source: "governance_policy",
+        endorsement_ready: true,
+      },
+    };
+    mockListReflections.mockResolvedValue(reflectionFixture([candidate]));
+    mockDecideLesson.mockResolvedValueOnce({
+      data: {
+        status: "accepted",
+        receipt_id: "rcpt-url-focus-1",
+        review_state: "endorsed",
+        receipt: {
+          operator_id: "operator-001",
+          decided_at: "2026-12-03T10:00:00Z",
+          action: "endorse",
+          reason: "verified paper lesson",
+          audit_receipt_id: "rcpt-url-focus-1",
+        },
+      },
+      meta: { audit: { durable: true, record_ref: "memory:trade-lesson:lesson-url-focus-1:endorsed" } },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/management/personas/per_quant"]}>
+        <LocationProbe />
+        <PersonaTradeJournalTab personaId="per_quant" />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("AAPL");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Reflections" }), { button: 0, ctrlKey: false });
+    const card = await screen.findByTestId("lesson-candidate-lesson-url-focus-1");
+    expect(screen.getByTestId("location-search")).toHaveTextContent("tab=tradeJournal");
+    expect(screen.getByTestId("location-search")).toHaveTextContent("journalTab=reflections");
+
+    fireEvent.click(within(card).getByRole("button", { name: "Endorse" }));
+    fireEvent.change(await screen.findByLabelText("Auditable Reason:"), {
+      target: { value: "verified paper lesson" },
+    });
+    fireEvent.click(screen.getByTestId("decide-confirm-button"));
+
+    await waitFor(() => expect(mockDecideLesson).toHaveBeenCalledTimes(1));
+    const search = screen.getByTestId("location-search").textContent ?? "";
+    const params = new URLSearchParams(search);
+    expect(params.get("tab")).toBe("tradeJournal");
+    expect(params.get("journalTab")).toBe("reflections");
+    expect(params.get("lesson")).toBe("lesson-url-focus-1");
   });
 });

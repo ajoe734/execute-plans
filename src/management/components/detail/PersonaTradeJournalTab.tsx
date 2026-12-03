@@ -398,6 +398,7 @@ export const PersonaTradeJournalTab = ({ personaId }: { personaId: string }) => 
   const focusLessonInUrl = (lessonId: string) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      next.set("tab", "tradeJournal");
       next.set("journalTab", "reflections");
       next.set("lesson", lessonId);
       return next;
@@ -845,6 +846,7 @@ export const PersonaTradeJournalTab = ({ personaId }: { personaId: string }) => 
           setCursor(undefined);
           setSearchParams((prev) => {
             const next = new URLSearchParams(prev);
+            next.set("tab", "tradeJournal");
             if (val === "journal") {
               next.delete("journalTab");
               next.delete("lesson");
