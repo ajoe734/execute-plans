@@ -1054,5 +1054,210 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         );
       },
     );
+
+    it("keeps a pending /personas lookup stable across delayed demand updates and resolves the owner with a single GET", async () => {
+      const json = (payload: unknown, status = 200) =>
+        new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+      let resolveTasks!: (response: Response) => void;
+      let resolvePersonas!: (response: Response) => void;
+      const tasksPromise = new Promise<Response>((resolve) => {
+        resolveTasks = resolve;
+      });
+      const personasPromise = new Promise<Response>((resolve) => {
+        resolvePersonas = resolve;
+      });
+      const requestedPaths: string[] = [];
+
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        requestedPaths.push(url.pathname);
+        if (url.pathname.endsWith("/research/tickets")) {
+          return Promise.resolve(json({ data: recordedTickets }));
+        }
+        if (url.pathname.endsWith("/personas")) {
+          return personasPromise;
+        }
+        return tasksPromise;
+      });
+
+      renderResearchWithMeetingRoute();
+
+      // 1. /research/tickets settles first and dispatches exactly one /personas request while /research-tasks is still pending.
+      const rows = await screen.findAllByTestId("research-ticket-row");
+      expect(rows).toHaveLength(4);
+      await vi.waitFor(() => {
+        expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+      });
+
+      // 2. /research-tasks settles later with open_demands, updating ticketPersonaNames while /personas is still in flight.
+      resolveTasks(
+        json({
+          items: [],
+          open_demands: [
+            {
+              demand_id: "rd-chengchuan",
+              persona_id: CHENGCHUAN_ID,
+              persona_display_name: CHENGCHUAN_NAME,
+              short_measure: "effective_bets",
+              tried_families: ["momentum"],
+              missing_datasets: [],
+              status: "open",
+            },
+          ],
+          meta: { hidden_non_real_count: 11, surfaces: { research_demands: { status: "ok" } } },
+        }),
+      );
+
+      await vi.waitFor(() => {
+        expect(within(rows[0]).getByTestId("research-ticket-owner")).toHaveTextContent(CHENGCHUAN_NAME);
+      });
+      // Demand update must NOT cancel the pending lookup or issue a second /personas GET.
+      expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+
+      // 3. Original pending /personas request settles last; its response must be preserved and resolve Qinghe.
+      resolvePersonas(
+        json({
+          items: [
+            { id: CHENGCHUAN_ID, name: CHENGCHUAN_NAME },
+            { id: HENGYUE_ID, name: HENGYUE_NAME },
+            { id: QINGHE_ID, name: QINGHE_NAME },
+          ],
+        }),
+      );
+
+      await vi.waitFor(() => {
+        expect(within(rows[2]).getByTestId("research-ticket-owner")).toHaveTextContent(QINGHE_NAME);
+      });
+      expect(within(rows[1]).getByTestId("research-ticket-owner")).toHaveTextContent(HENGYUE_NAME);
+      expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+      expect(requestedPaths.some((p) => /\/research\/tickets\/.+/.test(p))).toBe(false);
+      expect(requestedPaths.some((p) => p.includes("/meetings/"))).toBe(false);
+    });
+
+    it("retains collector-view and unmount guards when /personas is pending or collector view is active", async () => {
+      const json = (payload: unknown, status = 200) =>
+        new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+
+      // 1. Direct collector view never fetches /research/tickets or /personas.
+      const collectorPaths: string[] = [];
+      const collectorSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        collectorPaths.push(url.pathname);
+        return json({
+          items: [
+            {
+              id: "collector-weekly",
+              task_type: "collector_query_plan",
+              name: "Collector query proposal 2026-W49",
+              status: "no_change",
+              query_plan: { week: "2026-W49", changes: {} },
+            },
+          ],
+          meta: { hidden_non_real_count: 0 },
+        });
+      });
+      const collectorRender = render(
+        <I18nextProvider i18n={i18n}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/management/experiments?view=collector_checks"]}>
+              <Routes>
+                <Route path="/management/experiments" element={<ResearchList />} />
+              </Routes>
+            </MemoryRouter>
+          </TooltipProvider>
+        </I18nextProvider>,
+      );
+      expect(await screen.findByText("2026-W49 資料蒐集檢查")).toBeInTheDocument();
+      expect(collectorPaths.some((p) => p.endsWith("/personas"))).toBe(false);
+      expect(collectorPaths.some((p) => p.endsWith("/research/tickets"))).toBe(false);
+      collectorRender.unmount();
+      collectorSpy.mockRestore();
+
+      // 2. Switching to collector view while /personas is pending discards the in-flight response,
+      //    and returning to research view later still resolves owners cleanly.
+      let resolveFirstPersonas!: (response: Response) => void;
+      let personasCalls = 0;
+      const switchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        if (url.pathname.endsWith("/research/tickets")) {
+          return Promise.resolve(json({ data: [recordedTickets[2]] }));
+        }
+        if (url.pathname.endsWith("/personas")) {
+          personasCalls += 1;
+          if (personasCalls === 1) {
+            return new Promise<Response>((resolve) => {
+              resolveFirstPersonas = resolve;
+            });
+          }
+          return Promise.resolve(json({ items: [{ id: QINGHE_ID, name: QINGHE_NAME }] }));
+        }
+        if (url.searchParams.get("view") === "collector_checks") {
+          return Promise.resolve(
+            json({
+              items: [
+                {
+                  id: "collector-weekly",
+                  task_type: "collector_query_plan",
+                  name: "Collector query proposal 2026-W49",
+                  status: "no_change",
+                  query_plan: { week: "2026-W49", changes: {} },
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(json({ items: [], meta: { hidden_non_real_count: 0 } }));
+      });
+
+      const switchRender = renderResearchWithMeetingRoute();
+      await screen.findByTestId("research-ticket-row");
+      await vi.waitFor(() => {
+        expect(personasCalls).toBe(1);
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "資料蒐集檢查" }));
+      expect(await screen.findByText("2026-W49 資料蒐集檢查")).toBeInTheDocument();
+      expect(screen.queryByTestId("research-tickets")).not.toBeInTheDocument();
+
+      // Settle the stale pre-switch /personas request while in collector view.
+      resolveFirstPersonas(json({ items: [{ id: QINGHE_ID, name: QINGHE_NAME }] }));
+      await Promise.resolve();
+      expect(screen.queryByText(QINGHE_NAME)).not.toBeInTheDocument();
+
+      // Returning to research view recovers cleanly.
+      fireEvent.click(screen.getByRole("button", { name: "研究評估" }));
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("research-ticket-owner")).toHaveTextContent(QINGHE_NAME);
+      });
+      switchRender.unmount();
+      switchSpy.mockRestore();
+
+      // 3. Unmounting while /personas is pending ignores the settled response safely.
+      let resolveUnmountedPersonas!: (response: Response) => void;
+      let unmountedPersonasCalls = 0;
+      const unmountSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        if (url.pathname.endsWith("/research/tickets")) {
+          return Promise.resolve(json({ data: [recordedTickets[2]] }));
+        }
+        if (url.pathname.endsWith("/personas")) {
+          unmountedPersonasCalls += 1;
+          return new Promise<Response>((resolve) => {
+            resolveUnmountedPersonas = resolve;
+          });
+        }
+        return Promise.resolve(json({ items: [], meta: { hidden_non_real_count: 0 } }));
+      });
+      const unmountRender = renderResearchWithMeetingRoute();
+      await screen.findByTestId("research-ticket-row");
+      await vi.waitFor(() => {
+        expect(unmountedPersonasCalls).toBe(1);
+      });
+      unmountRender.unmount();
+      resolveUnmountedPersonas(json({ items: [{ id: QINGHE_ID, name: QINGHE_NAME }] }));
+      await Promise.resolve();
+      expect(unmountedPersonasCalls).toBe(1);
+      unmountSpy.mockRestore();
+    });
   });
 });

@@ -2217,7 +2217,7 @@ export const ResearchList = () => {
   const [demandsSurface, setDemandsSurface] = useState<ResearchDemandsSurface | null>(null);
   const [ticketsRead, setTicketsRead] = useState<ResearchTicketsRead | null>(null);
   const [listedPersonaNames, setListedPersonaNames] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const personasRequestedRef = useRef(false);
+  const personasLookupRef = useRef({ epoch: 0, requested: false, active: false });
   const loader = useCallback(
     () => listResearchTasksEnvelope({ view, includeNonReal, pageToken }).then((env) => {
       const meta = env.meta as { research_demands_read?: ResearchDemandsSurface } | undefined;
@@ -2231,6 +2231,16 @@ export const ResearchList = () => {
     let live = true;
     void listMeetingResearchTickets().then((read) => { if (live) setTicketsRead(read); });
     return () => { live = false; };
+  }, [isCollectorView]);
+  useEffect(() => {
+    const state = personasLookupRef.current;
+    state.epoch += 1;
+    state.requested = false;
+    state.active = !isCollectorView;
+    return () => {
+      state.epoch += 1;
+      state.active = false;
+    };
   }, [isCollectorView]);
   const demandList: ResearchDemand[] = useMemo(
     () => (demandsSurface?.state === "ok" ? demandsSurface.demands : []),
@@ -2248,15 +2258,14 @@ export const ResearchList = () => {
   useEffect(() => {
     if (isCollectorView) return;
     if (ticketsRead?.state !== "ok" || ticketsRead.tickets.length === 0) return;
-    if (personasRequestedRef.current) return;
+    const state = personasLookupRef.current;
+    if (!state.active || state.requested) return;
     if (!hasUnresolvedTicketPersonaIds(ticketsRead.tickets, ticketPersonaNames)) return;
-    personasRequestedRef.current = true;
-    let live = true;
-    let settled = false;
+    state.requested = true;
+    const requestEpoch = state.epoch;
     void asEntityLoader<Persona>(lists.personas)()
       .then((env) => {
-        settled = true;
-        if (!live) return;
+        if (!state.active || state.epoch !== requestEpoch) return;
         const next = new Map<string, string>();
         for (const p of env.items ?? []) {
           const id = String(p.id ?? "").trim();
@@ -2268,12 +2277,8 @@ export const ResearchList = () => {
         if (next.size > 0) setListedPersonaNames(next);
       })
       .catch(() => {
-        settled = true;
+        // Bounded single attempt per research-view visit; keep readable fallbacks on denial/error.
       });
-    return () => {
-      live = false;
-      if (!settled) personasRequestedRef.current = false;
-    };
   }, [isCollectorView, ticketsRead, ticketPersonaNames]);
 
   const selectView = (collector: boolean) => {
