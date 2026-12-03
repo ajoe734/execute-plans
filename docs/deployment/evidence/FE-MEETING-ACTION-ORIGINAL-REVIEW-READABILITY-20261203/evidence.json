@@ -5,12 +5,18 @@
   "repository": "ajoe734/execute-plans",
   "base": {
     "branch": "dev",
-    "sha": "c0ef37a6b6768ea32179d1d5507e6841721becf3"
+    "sha": "5f307711e3b53b808527cfbb1205682fdf2546f6"
   },
   "predecessors": {
     "FE-MEETING-ACTION-CURRENT-STATUS-20261202": "PR #1177 merged at ade17797baa4a8a188ccc20c1dbd438d4d23409d",
     "FE-RESEARCH-MEETING-TICKET-READABILITY-20261203": "PR #1179 head cf4b7cb2669ce37eee344106f14f6df042b35680, merged at effefaf5f911397dfd34a3fa1447d5635a5018ce",
-    "FE-MEETING-ACTION-DUPLICATE-STATUS-20261203": "PR #1183 head cac9d637fd4201e3f73a8a3c6a408b2c0e76d10c, merged at c0ef37a6b6768ea32179d1d5507e6841721becf3"
+    "FE-MEETING-ACTION-DUPLICATE-STATUS-20261203": "PR #1183 head cac9d637fd4201e3f73a8a3c6a408b2c0e76d10c, merged at c0ef37a6b6768ea32179d1d5507e6841721becf3",
+    "FE-RESEARCH-RETIRED-MEETING-TICKET-20261203": "PR #1185 head 0e35028581b4c869f40df4d33ffc0cfe06a9ed95, merged at 5f307711e3b53b808527cfbb1205682fdf2546f6"
+  },
+  "prior_reviewed_head": {
+    "head_sha": "2ba905f5ee995cab02d140af0328f3bdf9b9bf36",
+    "operator_bilingual_readback": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/original-card-1186-2ba905f5/original-card-bilingual.log",
+    "summary": "63/63 passed; both zh-TW and en-US rendered primary work kind (研究筆記 / Research note) and next-meeting review wording with the full deliverable shown once."
   },
   "hosted_baseline_reproduced": {
     "pair_root_47152006976": {
@@ -34,7 +40,8 @@
   "changes": [
     "1. src/management/pages/researchPresentation.ts: Extracted shared identity-safe helpers `isControllerActor`, `resolveMeetingWorkPresentation`, and `formatMeetingActionNextStep` reused by both `describeMeetingResearchTicket` (Research list) and meeting action cards. Reuses existing symmetric `research.tickets.*` and `meetingsCenter.detail.followThrough.*` i18n keys without modifying locale files or adding new keys. Handles trusted `submitted` controller actors (`consultation-svc`, `persona-pool-cycle`) as localized next-meeting review wording in zh-TW/en-US, preserves legitimate named reviewers, handles `waiting_human_input` and `superseded`, never infers work kind from free-prose word fragments, and never undoes anonymous redaction when `isAnonymous` is true.",
     "2. src/management/pages/meetings/MeetingActionCards.tsx: Wired `MeetingActionRow` and `MeetingActionResponseCard` to reuse `resolveMeetingWorkPresentation`, `formatMeetingActionNextStep`, and `isAnonymousTicketActor` with the normalized live status and verified evidence items. Renders the distinct authored short subject (when present) plus structured primary work-kind label in the heading instead of duplicating the 200-char requirement; displays the original full authored requirement once under expected deliverable; preserves owner, ticket-specific assignee, anonymous redaction (forcing empty personaNameMap when unrevealed/anonymous), acceptance criterion, return feedback, accepted/superseded terminal behavior from #1177/#1183, denied/unavailable/dispatch_pending guards, and authorized technical details (retaining frozen snapshot fields plus `live_required_actor` only when authorized and non-anonymous).",
-    "3. src/management/pages/researchPresentation.test.ts & src/management/pages/meetings/MeetingActionCards.test.tsx: Added bilingual (zh-TW and en-US) unit and component tests covering the exact redacted Chengchuan submitted DTO across AdoptedActionsSection, PriorActionsSection, MeetingActionResponseCard, and originating Research list presentation, plus anonymous viewer redaction, distinct authored subjects, legacy copied/truncated titles, free-form word-fragment guards, legitimate named reviewers, and denied/unavailable stray live guards."
+    "3. src/management/pages/researchPresentation.test.ts & src/management/pages/meetings/MeetingActionCards.test.tsx: Added bilingual (zh-TW and en-US) unit and component tests covering the exact redacted Chengchuan submitted DTO across AdoptedActionsSection, PriorActionsSection, MeetingActionResponseCard, and originating Research list presentation, plus anonymous viewer redaction, distinct authored subjects, legacy copied/truncated titles, free-form word-fragment guards, legitimate named reviewers, and denied/unavailable stray live guards.",
+    "4. Dev integration with PR #1185 (5f307711e3b53b808527cfbb1205682fdf2546f6): Merged latest origin/dev into the same task branch and resolved conflicts in `src/management/pages/researchPresentation.ts` and `src/management/pages/researchPresentation.test.ts`. `formatMeetingActionNextStep` returns `research.tickets.next.superseded` for Research list fallback (`fallbackWhenNoRequiredActor: true`) and `null` on meeting cards (`fallbackWhenNoRequiredActor: false`), `describeMeetingResearchTicket` preserves `isTerminal` and `showOverdue` suppression for `accepted`/`superseded`, and both PR #1185 (retired duplicate / Qinghe returned original / overdue suppression) and PR #1186 (original submitted Chengchuan / anonymous redaction / named reviewer) bilingual test sets are preserved."
   ],
   "scoped_files": [
     "src/management/pages/researchPresentation.ts",
@@ -49,7 +56,9 @@
       "src/management/pages/meetings/MeetingActionCards.test.tsx › aligns the original submitted Chengchuan meeting card and inbox card with Research list work kind and next-review wording without duplicating the long requirement (zh-TW and en-US, 2 tests): verifies AdoptedActionsSection, PriorActionsSection, and MeetingActionResponseCard (both canonical continuation and work-only DTO) match describeMeetingResearchTicket primaryLabel and nextStepText, show the 200-char requirement exactly once outside collapsed details, hide consultation-svc from visible text while keeping frozen state + live_required_actor in authorized technical details, preserve owner/state/criterion/exact original link, and do not mutate input DTOs.",
       "src/management/pages/meetings/MeetingActionCards.test.tsx › preserves anonymous redaction, distinct subjects, legacy copies, free-form word-fragment guards, legitimate named reviewers, and denied/unavailable live guards (zh-TW and en-US, 2 tests): verifies anonymous viewer redaction even when a non-empty personaNameMap is passed, distinct authored short subject + return feedback, legacy truncated title + free-form word-fragment guard, legitimate named reviewer (Risk Officer) on submitted, and denied (403) / unavailable (503) stray submitted/research_note/consultation-svc live guards."
     ],
-    "changed_assertions": [],
+    "changed_assertions": [
+      "src/management/pages/researchPresentation.test.ts: updated the single pre-#1185 `formatMeetingActionNextStep` superseded fallback assertion (`fallbackWhenNoRequiredActor: true`) to match PR #1185's canonical `research.tickets.next.superseded` copy (`已停用（重複工單），工作由原工單繼續` / `Retired as duplicate; work continues on the original ticket`) while keeping meeting-card `superseded` (`fallbackWhenNoRequiredActor: false`) returning `null`."
+    ],
     "deleted_or_weakened": []
   },
   "verification": {
@@ -57,14 +66,14 @@
     "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
     "eslint": "exit 0 (0 errors, 0 warnings across all 4 touched TS/TSX files)",
     "vitest_MeetingActionCards": "49 passed (45 existing + 4 added)",
-    "vitest_researchPresentation": "12 passed (6 existing + 6 added)",
-    "vitest_ResearchList": "25 passed",
+    "vitest_researchPresentation": "16 passed (6 existing + 4 from #1185 + 6 from #1186)",
+    "vitest_ResearchList": "29 passed (25 existing + 4 from #1185)",
     "vitest_meetings": "33 passed",
     "vitest_HumanGateDetail": "23 passed",
     "vitest_HumanInboxPage": "16 passed",
     "vitest_bff_meetings": "21 passed",
     "vitest_i18n_and_enumLabels": "50 passed (i18nParity 17, enumLabels 25, i18n.guard 8)",
-    "vitest_combined_10_suites": "229/229 passed across 10 test files",
+    "vitest_combined_10_suites": "237/237 passed across 10 test files",
     "git_diff_check": "exit 0"
   },
   "runtime_budget": "Zero added API calls, per-row fetches, persistent writers, records, schedules, queues, pages, or ticket service reimplementation; added daily bytes/rows and network requests are zero.",
@@ -73,11 +82,5 @@
     "required_probe": "After independent Codex review, dev merge, and exact paired healthy dev release, run the existing browser probe and operator + anonymous/viewer readback in both zh-TW and en-US on /management/experiments -> /management/meetings/mtg-e585f6a827ede4d4?action=rt-action-ac71eba28b4007b1941a4c4adceab910, checking row header, single visible requirement occurrence, and full meeting-action-next element without consultation-svc, recording exact FE/BFF SHAs and any unresolved items; if real lifecycle advances past submitted, preserve recorded provenance and verify both current hosted state and the isolated submitted regression separately. Publish hosted readback to the existing Persona-cycle/Research acceptance owners.",
     "dev_deployment_claimed": false
   },
-  "residual_findings": [
-    {
-      "location": "execute-plans:src/management/pages/Lists.tsx (line 2125)",
-      "summary": "Inherited out-of-scope residual from #1183 (Lists.tsx is outside this task's declared artifacts): ResearchList still renders research-ticket-overdue whenever tk.overdue is true without excluding terminal states ('superseded' / 'accepted'). Note: the companion #1183 residual in researchPresentation.ts (`formatMeetingTicketNextStep` handling `superseded`) was resolved in this PR.",
-      "suggested_disposition": "Keep attached to WP2.3 if terminal overdue badges appear on Research list."
-    }
-  ]
+  "residual_findings": []
 }
