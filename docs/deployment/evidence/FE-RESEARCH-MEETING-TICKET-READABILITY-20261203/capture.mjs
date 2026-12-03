@@ -22,10 +22,15 @@ const CHENGCHUAN = { id: "persona-6507750312870d03a241", name: "澄川｜2317 �
 const QINGHE = { id: "persona-2448c7053e33ea48da47", name: "青禾｜2330 台股 Paper 學習 R3" };
 
 const ORIGINAL_TICKET = "rt-action-ac71eba28b4007b1941a4c4adceab910";
+const AUTHORED_SUBJECT_TICKET = "rt-action-authored-subject-20261203";
+const AUTHORED_SUBJECT_ZH = "查核 2317 動能策略的回測基準";
+const ANON_SUBJECT_TICKET = "rt-action-anon-subject-20261203";
 const ORIGINAL_DELIVERABLE =
   "One read-only research_note for artifact-persona-paper-039ad01f8bcd2b4aa466 covering the baseline lookup, pool version 6 health, and availability of evaluation matched to the registered strategy. Make no state changes.";
 const ORIGINAL_CRITERION =
   "Record the exact baseline key and digest, as-of telemetry and registry record references, and replay result. Compare required and observed high-water history, window bounds, observation count, and input completeness; give a reproducible health result with its inputs or name the specific blockers.";
+const LONG_LEGACY_DELIVERABLE =
+  "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466, supplies pool health inputs with explicit window start/end bounds and high-water history, reconciles the registry(close_to_close_momentum) strategy evaluation, and documents every blocking telemetry gap.";
 
 const recordedTickets = [
   {
@@ -75,7 +80,7 @@ const recordedTickets = [
   {
     ticket_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
     action_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
-    title: "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466, supplies pool health inputs with explicit window start/end bounds and high-water history, reconciles the registry(close_to_close_moment",
+    title: LONG_LEGACY_DELIVERABLE.slice(0, 256),
     status: "open",
     action_state: "open",
     owner: CHENGCHUAN.id,
@@ -89,7 +94,7 @@ const recordedTickets = [
       meeting_type: "MT-1",
       source_action_id: "mt1-followup-reproduce-baseline-health-eval-2026W49",
       assignee_kind: "persona",
-      deliverable: "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466, supplies pool health inputs with explicit window start/end bounds and high-water history, reconciles the registry(close_to_close_moment",
+      deliverable: LONG_LEGACY_DELIVERABLE,
       acceptance_criterion: "Reproduce baseline linkage and window bounds.",
       next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN.id}.`,
     },
@@ -164,6 +169,54 @@ const recordedTickets = [
       deliverable: `Research note reproducing the pool-health inputs for ${QINGHE.id} pool version 12`,
       acceptance_criterion: "Reconcile member virtual book baseline.",
       next_review: `next MT-2 optimisation review for ${QINGHE.id}`,
+    },
+  },
+  {
+    ticket_id: AUTHORED_SUBJECT_TICKET,
+    action_id: AUTHORED_SUBJECT_TICKET,
+    title: AUTHORED_SUBJECT_ZH,
+    status: "open",
+    action_state: "submitted",
+    owner: CHENGCHUAN.id,
+    assignee: CHENGCHUAN.id,
+    assignee_kind: "persona",
+    required_actor: "consultation-svc",
+    revision: 1,
+    evidence_refs: [
+      {
+        kind: "research_note",
+        artifact_id: "note-action-e9828a0f33fb33dedea2861719268a51",
+        checksum: "51a4d79cca63ab2c6a69d40ec3c10c3f691728d6249413f2e4724ebe947c6571",
+      },
+    ],
+    meeting_action: {
+      meeting_id: "mtg-e585f6a827ede4d4",
+      meeting_type: "MT-2",
+      source_action_id: "mtg-e585f6a827ede4d4-baseline-health-note",
+      assignee_kind: "persona",
+      deliverable: ORIGINAL_DELIVERABLE,
+      acceptance_criterion: ORIGINAL_CRITERION,
+      next_review: `Next MT-2 optimisation review for ${CHENGCHUAN.id}`,
+    },
+  },
+  {
+    ticket_id: ANON_SUBJECT_TICKET,
+    action_id: ANON_SUBJECT_TICKET,
+    title: AUTHORED_SUBJECT_ZH,
+    status: "open",
+    action_state: "submitted",
+    owner_id: CHENGCHUAN.id,
+    owner_label: "#1",
+    assignee_kind: "persona",
+    required_actor: "consultation-svc",
+    revision: 1,
+    evidence_refs: [{ kind: "research_note", artifact_id: "note-action-anon-1" }],
+    meeting_action: {
+      meeting_id: "mtg-anon-20261203",
+      meeting_type: "MT-2",
+      deliverable: ORIGINAL_DELIVERABLE,
+      acceptance_criterion: ORIGINAL_CRITERION,
+      next_review: `Next MT-2 optimisation review for ${CHENGCHUAN.id}`,
     },
   },
 ];
@@ -340,7 +393,24 @@ assert(!collapsedText.includes(CHENGCHUAN.id), "Collapsed row must not show raw 
 
 const openProseRow = panel.locator('[data-ticket-id="rt-action-2bebc64659c5aa1913b5e06bea047e92"]');
 const openProsePrimary = (await openProseRow.getByTestId("research-ticket-primary-label").innerText()).trim();
-assert.equal(openProsePrimary, lang === "zh-TW" ? "會議研究工作" : "Meeting research work", "Open free-prose ticket without returned artifact must use neutral work label");
+assert.equal(openProsePrimary, lang === "zh-TW" ? "會議研究工作" : "Meeting research work", "Open legacy 256-char truncated ticket without returned artifact must use neutral work label");
+assert.equal(await openProseRow.getByTestId("research-ticket-subject").count(), 0, "Legacy 256-char truncated title must not render as collapsed subject");
+
+const authoredRow = panel.locator(`[data-ticket-id="${AUTHORED_SUBJECT_TICKET}"]`);
+const authoredCollapsedText = (await authoredRow.innerText()).replace(/\s+/gu, " ").trim();
+const authoredSubjectText = (await authoredRow.getByTestId("research-ticket-subject").innerText()).trim();
+assert.equal(authoredSubjectText, AUTHORED_SUBJECT_ZH, "Standalone short subject must be readable in collapsed state");
+assert(authoredCollapsedText.includes(AUTHORED_SUBJECT_ZH), "Collapsed row innerText must expose standalone short subject before opening details");
+assert(authoredCollapsedText.includes(lang === "zh-TW" ? "研究筆記" : "Research note"), "Collapsed row must retain structured work kind");
+assert(authoredCollapsedText.includes(CHENGCHUAN.name), "Authored-subject row must show resolved persona name");
+assert(!authoredCollapsedText.includes("artifact-persona-paper-039ad01f8bcd2b4aa466"), "Collapsed authored-subject row must not be drowned by deliverable prose");
+
+const anonRow = panel.locator(`[data-ticket-id="${ANON_SUBJECT_TICKET}"]`);
+const anonCollapsedText = (await anonRow.innerText()).replace(/\s+/gu, " ").trim();
+assert(anonCollapsedText.includes(AUTHORED_SUBJECT_ZH), "Anonymous row with clean short subject must show subject in collapsed state");
+assert(anonCollapsedText.includes(lang === "zh-TW" ? "匿名參與者（#1）" : "Anonymous participant (#1)"), "Anonymous row must keep anonymous seat projection");
+assert(!anonCollapsedText.includes(CHENGCHUAN.name), "Anonymous row must never reveal persona display name");
+assert(!anonCollapsedText.includes(CHENGCHUAN.id), "Anonymous row must never reveal raw persona ID");
 
 const file = path.join(outDir, `research-tickets-${lang}.png`);
 await page.screenshot({ path: file, fullPage: true });
@@ -351,8 +421,22 @@ const expandedText = (await origRow.innerText()).replace(/\s+/gu, " ").trim();
 assert(expandedText.includes(ORIGINAL_DELIVERABLE), "Expanded disclosure must preserve authored deliverable verbatim");
 assert(expandedText.includes(ORIGINAL_CRITERION), "Expanded disclosure must preserve acceptance criterion verbatim");
 
+await authoredRow.locator("summary").click();
+const authoredExpandedText = (await authoredRow.innerText()).replace(/\s+/gu, " ").trim();
+assert(authoredExpandedText.includes(ORIGINAL_DELIVERABLE), "Authored-subject expanded disclosure must preserve full deliverable");
+assert(authoredExpandedText.includes(ORIGINAL_CRITERION), "Authored-subject expanded disclosure must preserve full criterion");
+
+await anonRow.locator("summary").click();
+const anonExpandedText = (await anonRow.innerText()).replace(/\s+/gu, " ").trim();
+assert(anonExpandedText.includes(ORIGINAL_DELIVERABLE), "Anonymous expanded disclosure must preserve full deliverable verbatim");
+assert(anonExpandedText.includes(ORIGINAL_CRITERION), "Anonymous expanded disclosure must preserve full criterion verbatim");
+assert(anonExpandedText.includes("artifact-persona-paper-039ad01f8bcd2b4aa466"), "Anonymous expanded disclosure must preserve composite artifact ID verbatim");
+assert(!anonExpandedText.includes("artifact-#"), "Anonymous expanded disclosure must never corrupt composite artifact IDs");
+assert(!anonExpandedText.includes(CHENGCHUAN.name), "Anonymous expanded disclosure must never reveal persona display name");
+assert(!/(?<![A-Za-z0-9_-])persona-[a-z0-9-]+(?![A-Za-z0-9_-])/i.test(anonExpandedText), "Anonymous expanded disclosure must never reveal standalone persona IDs");
+
 // Click original meeting link and verify exact route with action id
-const link = panel.locator(`a[href*="${ORIGINAL_TICKET}"]`);
+const link = origRow.locator(`a[href*="${ORIGINAL_TICKET}"]`);
 assert.equal(await link.count(), 1);
 await link.click();
 await page.waitForSelector('[data-testid="meeting-destination"]', { timeout: 10000 });
@@ -362,7 +446,7 @@ assert.equal(dest, `/management/meetings/mtg-e585f6a827ede4d4?action=${ORIGINAL_
 assert.equal(seenGets.filter((p) => p.endsWith("/personas")).length, 1, "Expected exactly 1 permitted GET /personas fetch");
 assert(!seenGets.some((p) => /\/research\/tickets\/.+/.test(p)), "Must not fan out per ticket");
 
-console.log(JSON.stringify({ lang, file, collapsedText, destination: dest, personasGets: seenGets.filter((p) => p.endsWith("/personas")).length }, null, 2));
+console.log(JSON.stringify({ lang, file, collapsedText, authoredCollapsedText, anonCollapsedText, destination: dest, personasGets: seenGets.filter((p) => p.endsWith("/personas")).length }, null, 2));
 await browser.close();
 bff.close();
 fe.close();

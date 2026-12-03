@@ -12,6 +12,7 @@ import {
   formatMeetingActor,
   formatMeetingDeliverable,
   formatMeetingSystemPersonaName,
+  replaceMeetingPersonaIds,
 } from "./meetings/meetingDisplay";
 
 export function isCollectorQueryPlan(task: ResearchTask): boolean {
@@ -148,12 +149,15 @@ export function isNonRealRun(adapter?: string, dispatchMode?: string): boolean {
 }
 
 const RAW_PERSONA_ID_RE = /^persona-[a-z0-9-]+$/i;
-const PERSONA_ID_GLOBAL_RE = /\bpersona-[a-z0-9-]+\b/gi;
+const PERSONA_ID_GLOBAL_RE = /(?<![A-Za-z0-9_-])persona-[a-z0-9-]+(?![A-Za-z0-9_-])/gi;
 const SYSTEM_PERSONA_IDS = new Set(["persona-risk-officer", "persona-red-team"]);
 const ANONYMOUS_ACTOR_RE = /^(?:#(?:\d+|\?)|anonymous|redacted)$/i;
 const ANONYMOUS_SEAT_RE = /^#\d+$/;
 const CONTROLLER_ACTOR_IDS = new Set(["consultation-svc", "persona-pool-cycle"]);
 const STRUCTURED_WORK_KIND_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const MAX_TICKET_SUBJECT_LENGTH = 120;
+const RAW_TECHNICAL_ID_ONLY_RE =
+  /^(?:rt|rtask|mtg|rd|note|artifact|persona|consult|envelope-publication)-[a-z0-9_.:-]+$/i;
 const SUBMITTED_OR_REVIEW_STATES = new Set<MeetingActionItem["state"]>([
   "submitted",
   "accepted",
@@ -165,15 +169,62 @@ const RELATIVE_REVIEW_RE = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/i;
 const EMPTY_PERSONA_NAME_MAP: ReadonlyMap<string, string> = new Map();
 const UNREVEALED_MEETING_CONTEXT = { anonymised_labels_revealed: false } as MeetingDetail;
 
+function normalizeWhitespace(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
 function isRawPersonaId(value?: string | null): boolean {
   const clean = value?.trim() ?? "";
   return Boolean(clean && RAW_PERSONA_ID_RE.test(clean) && !CONTROLLER_ACTOR_IDS.has(clean.toLowerCase()));
+}
+
+function hasRawPersonaId(value: string): boolean {
+  const matches: string[] = value.match(PERSONA_ID_GLOBAL_RE) ?? [];
+  return matches.some((match) => !CONTROLLER_ACTOR_IDS.has(match.toLowerCase()));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function replaceStandalonePersonaIds(
+  value: string,
+  replacements: ReadonlyArray<readonly [string, string]>,
+): string {
+  const valid = replacements
+    .filter(([rawId]) => Boolean(rawId && isRawPersonaId(rawId)))
+    .sort(([a], [b]) => b.length - a.length);
+  if (valid.length === 0) return value;
+  const lookup = new Map(valid.map(([rawId, seat]) => [rawId.toLowerCase(), seat]));
+  const pattern = new RegExp(
+    `(?<![A-Za-z0-9_-])(?:${valid.map(([rawId]) => escapeRegExp(rawId)).join("|")})(?![A-Za-z0-9_-])`,
+    "gi",
+  );
+  return value.replace(pattern, (matched) => lookup.get(matched.toLowerCase()) ?? matched);
 }
 
 function sanitizeAnonymousPersonaIds(value: string): string {
   return value.replace(PERSONA_ID_GLOBAL_RE, (match) =>
     CONTROLLER_ACTOR_IDS.has(match.toLowerCase()) ? match : "#?",
   );
+}
+
+function sanitizeAnonymousText(
+  value: string | null | undefined,
+  replacements?: ReadonlyArray<readonly [string, string]>,
+): string | null | undefined {
+  if (!value) return value;
+  const next = replacements ? replaceStandalonePersonaIds(value, replacements) : value;
+  return sanitizeAnonymousPersonaIds(next);
+}
+
+function replaceAnonymousActorId(
+  value: string | null | undefined,
+  rawActorId: string,
+  seat: string,
+): string | null | undefined {
+  if (!value || !rawActorId || !isRawPersonaId(rawActorId)) return value;
+  return replaceStandalonePersonaIds(value, [[rawActorId, seat]]);
 }
 
 function anonymousSeat(id?: string | null, label?: string | null): string | null {
@@ -237,10 +288,15 @@ export function projectMeetingTicketIdentity(
         required_actor: seat,
         required_actor_label: null,
         required_actor_role: null,
-        next_review:
-          ticket.next_review && rawRequired && isRawPersonaId(rawRequired)
-            ? ticket.next_review.split(rawRequired).join(seat)
-            : ticket.next_review,
+        title: replaceAnonymousActorId(ticket.title, rawRequired, seat) ?? null,
+        deliverable: replaceAnonymousActorId(ticket.deliverable, rawRequired, seat) ?? null,
+        acceptance_criterion:
+          replaceAnonymousActorId(ticket.acceptance_criterion, rawRequired, seat) ?? null,
+        review_reason: replaceAnonymousActorId(ticket.review_reason, rawRequired, seat) ?? null,
+        human_requirement:
+          replaceAnonymousActorId(ticket.human_requirement, rawRequired, seat) ?? null,
+        missing_input: replaceAnonymousActorId(ticket.missing_input, rawRequired, seat) ?? null,
+        next_review: replaceAnonymousActorId(ticket.next_review, rawRequired, seat) ?? null,
       },
       isAnonymous: false,
     };
@@ -250,6 +306,14 @@ export function projectMeetingTicketIdentity(
   const ownerId = ticket.owner_id?.trim() ?? "";
   if (ownerSeat && ownerId) labelReveal[ownerSeat] = ownerId;
   if (reqSeat && rawRequired && !(reqSeat in labelReveal)) labelReveal[reqSeat] = rawRequired;
+
+  const anonymousReplacements: Array<readonly [string, string]> = [];
+  if (ownerId && isRawPersonaId(ownerId)) {
+    anonymousReplacements.push([ownerId, ownerSeat ?? "#?"]);
+  }
+  if (rawRequired && isRawPersonaId(rawRequired) && rawRequired !== ownerId) {
+    anonymousReplacements.push([rawRequired, reqSeat ?? "#?"]);
+  }
 
   const preserveController = Boolean(
     rawRequired && CONTROLLER_ACTOR_IDS.has(rawRequired.toLowerCase()),
@@ -273,9 +337,15 @@ export function projectMeetingTicketIdentity(
         : isRawPersonaId(projected.required_actor)
           ? { required_actor: "#?", required_actor_label: null, required_actor_role: null }
           : {}),
-      next_review: projected.next_review
-        ? sanitizeAnonymousPersonaIds(projected.next_review)
-        : projected.next_review,
+      title: sanitizeAnonymousText(projected.title, anonymousReplacements) ?? null,
+      deliverable: sanitizeAnonymousText(projected.deliverable, anonymousReplacements) ?? null,
+      acceptance_criterion:
+        sanitizeAnonymousText(projected.acceptance_criterion, anonymousReplacements) ?? null,
+      review_reason: sanitizeAnonymousText(projected.review_reason, anonymousReplacements) ?? null,
+      human_requirement:
+        sanitizeAnonymousText(projected.human_requirement, anonymousReplacements) ?? null,
+      missing_input: sanitizeAnonymousText(projected.missing_input, anonymousReplacements) ?? null,
+      next_review: sanitizeAnonymousText(ticket.next_review, anonymousReplacements) ?? null,
     },
     isAnonymous: true,
   };
@@ -342,7 +412,69 @@ export function hasUnresolvedTicketPersonaIds(
       const matches = tk.next_review.match(PERSONA_ID_GLOBAL_RE) ?? [];
       if (matches.some((match) => needsLookup(match))) return true;
     }
+    const rawTitle = tk.title?.trim() ?? "";
+    if (
+      rawTitle &&
+      !/[\r\n]/.test(rawTitle) &&
+      normalizeWhitespace(rawTitle).length <= MAX_TICKET_SUBJECT_LENGTH &&
+      !isLegacyDeliverableTitle(rawTicket.title, rawTicket.deliverable) &&
+      !isLegacyDeliverableTitle(tk.title, tk.deliverable)
+    ) {
+      const matches = rawTitle.match(PERSONA_ID_GLOBAL_RE) ?? [];
+      if (matches.some((match) => needsLookup(match))) return true;
+    }
   }
+  return false;
+}
+
+/**
+ * Detect whether `title` was mechanically copied or truncated from `deliverable`
+ * by the legacy ticket writer (`ResearchTicket.title = action["deliverable"][:256]`)
+ * rather than authored as a standalone concise subject.
+ */
+export function isLegacyDeliverableTitle(
+  title: string | null | undefined,
+  deliverable: string | null | undefined,
+): boolean {
+  const rawTitle = title?.trim() ?? "";
+  const rawDeliverable = deliverable?.trim() ?? "";
+  if (!rawTitle || !rawDeliverable) return false;
+
+  const normTitle = normalizeWhitespace(rawTitle);
+  const normDeliverable = normalizeWhitespace(rawDeliverable);
+  if (!normTitle || !normDeliverable) return false;
+
+  const lowerTitle = normTitle.toLowerCase();
+  const lowerDeliverable = normDeliverable.toLowerCase();
+
+  // Exact copy of deliverable (legacy writer when len(deliverable) <= 256).
+  if (lowerTitle === lowerDeliverable) return true;
+
+  // Exact 256-char slice of deliverable (legacy writer `deliverable[:256]`).
+  const rawSlice256 = rawDeliverable.slice(0, 256).trim();
+  if (rawSlice256 && rawTitle === rawSlice256) return true;
+  const normSlice256 = normalizeWhitespace(rawDeliverable.slice(0, 256));
+  if (normSlice256 && lowerTitle === normSlice256.toLowerCase()) return true;
+
+  // Ellipsis truncation of deliverable (`...` or `…`).
+  const ellipsisStripped = normTitle.replace(/(?:\.{3}|…)\s*$/, "").trim();
+  if (
+    ellipsisStripped.length > 0 &&
+    ellipsisStripped.length < normTitle.length &&
+    lowerDeliverable.startsWith(ellipsisStripped.toLowerCase())
+  ) {
+    return true;
+  }
+
+  // Prefix of deliverable cut mid-word or longer than a concise subject.
+  if (lowerDeliverable.startsWith(lowerTitle)) {
+    const nextChar = normDeliverable.charAt(normTitle.length);
+    const cutMidWord = Boolean(nextChar && /[A-Za-z0-9_-]/.test(nextChar));
+    if (cutMidWord || normTitle.length > MAX_TICKET_SUBJECT_LENGTH) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -356,6 +488,56 @@ function localizeStructuredWorkKind(
   if (!STRUCTURED_WORK_KIND_RE.test(token)) return null;
   const localized = formatMeetingDeliverable(token, t);
   return localized && localized !== token ? localized : null;
+}
+
+/**
+ * Return the ticket's standalone, concise, caller-visibility-safe authored
+ * subject from `ticket.title` when present, excluding:
+ * - missing/multi-line/overlong prose (> MAX_TICKET_SUBJECT_LENGTH)
+ * - legacy writer copies or `deliverable[:256]` truncations
+ * - structured work-kind tokens (e.g. `research_note`) and raw technical IDs
+ * - unresolved raw `persona-*` IDs when caller lacks permitted name resolution.
+ */
+export function meetingTicketAuthoredSubject(
+  ticket: Pick<
+    MeetingActionItem,
+    "title" | "deliverable" | "ticket_id" | "action_id" | "source_action_id"
+  >,
+  t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
+  isAnonymous = false,
+  rawLegacyCopy = false,
+): string | null {
+  const rawTitle = ticket.title?.trim() ?? "";
+  if (!rawTitle || /[\r\n]/.test(rawTitle)) return null;
+
+  const normTitle = normalizeWhitespace(rawTitle);
+  if (!normTitle || normTitle.length > MAX_TICKET_SUBJECT_LENGTH) return null;
+
+  if (rawLegacyCopy || isLegacyDeliverableTitle(rawTitle, ticket.deliverable)) return null;
+  if (STRUCTURED_WORK_KIND_RE.test(normTitle.toLowerCase()) || localizeStructuredWorkKind(normTitle, t)) {
+    return null;
+  }
+  if (ANONYMOUS_ACTOR_RE.test(normTitle)) return null;
+  if (RAW_TECHNICAL_ID_ONLY_RE.test(normTitle)) return null;
+  if (
+    normTitle === ticket.ticket_id?.trim() ||
+    normTitle === ticket.action_id?.trim() ||
+    normTitle === ticket.source_action_id?.trim()
+  ) {
+    return null;
+  }
+
+  if (isAnonymous) {
+    return hasRawPersonaId(normTitle) ? null : normTitle;
+  }
+
+  if (hasRawPersonaId(normTitle)) {
+    const resolved = replaceMeetingPersonaIds(normTitle, personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
+    return hasRawPersonaId(resolved) ? null : resolved;
+  }
+
+  return normTitle;
 }
 
 /**
@@ -622,6 +804,7 @@ function formatMeetingTicketNextStep(
 }
 
 export interface MeetingResearchTicketSummary {
+  subject: string | null;
   primaryLabel: string;
   stateLabel: string;
   ownerText: string;
@@ -629,6 +812,10 @@ export interface MeetingResearchTicketSummary {
   nextStepText: string;
   authoredTitle: string | null;
   authoredDeliverable: string | null;
+  acceptanceCriterion: string | null;
+  reviewReason: string | null;
+  humanRequirement: string | null;
+  missingInput: string | null;
   technicalFields: Array<{ key: string; value: string }>;
 }
 
@@ -641,6 +828,14 @@ export function describeMeetingResearchTicket(
   const effectiveMap = isAnonymous
     ? EMPTY_PERSONA_NAME_MAP
     : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
+  const rawLegacyCopy = isLegacyDeliverableTitle(rawTicket.title, rawTicket.deliverable);
+  const subject = meetingTicketAuthoredSubject(
+    ticket,
+    t,
+    effectiveMap,
+    isAnonymous,
+    rawLegacyCopy,
+  );
   const primaryLabel = meetingTicketPrimaryLabel(ticket, t);
   const stateLabel = t(`meetingsCenter.detail.followThrough.state.${ticket.state}`, {
     defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
@@ -663,7 +858,10 @@ export function describeMeetingResearchTicket(
 
   const rawTitle = ticket.title?.trim() || null;
   const rawDeliverable = ticket.deliverable?.trim() || null;
-  const authoredTitle = rawTitle && rawTitle !== rawDeliverable ? rawTitle : null;
+  const authoredTitle =
+    rawTitle && !rawLegacyCopy && !isLegacyDeliverableTitle(rawTitle, rawDeliverable)
+      ? rawTitle
+      : null;
   const authoredDeliverable = rawDeliverable;
 
   // Preserve non-identity technical identifiers in the list disclosure; owner/actor
@@ -682,6 +880,7 @@ export function describeMeetingResearchTicket(
   );
 
   return {
+    subject,
     primaryLabel,
     stateLabel,
     ownerText,
@@ -689,6 +888,10 @@ export function describeMeetingResearchTicket(
     nextStepText,
     authoredTitle,
     authoredDeliverable,
+    acceptanceCriterion: ticket.acceptance_criterion ?? null,
+    reviewReason: ticket.review_reason ?? null,
+    humanRequirement: ticket.human_requirement ?? null,
+    missingInput: ticket.missing_input ?? null,
     technicalFields,
   };
 }
