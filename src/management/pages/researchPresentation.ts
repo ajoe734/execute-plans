@@ -153,7 +153,12 @@ const SYSTEM_PERSONA_IDS = new Set(["persona-risk-officer", "persona-red-team"])
 const ANONYMOUS_ACTOR_RE = /^(?:#(?:\d+|\?)|anonymous|redacted)$/i;
 const ANONYMOUS_SEAT_RE = /^#\d+$/;
 const CONTROLLER_ACTOR_IDS = new Set(["consultation-svc", "persona-pool-cycle"]);
-const ENUM_TOKEN_RE = /^[a-z][a-z0-9_]*$/i;
+const STRUCTURED_WORK_KIND_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const SUBMITTED_OR_REVIEW_STATES = new Set<MeetingActionItem["state"]>([
+  "submitted",
+  "accepted",
+  "returned",
+]);
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d\d-\d\d(?:T|$)/;
 const SCHEDULED_WEEK_REVIEW_RE = /^(\d{4}-W\d{2})\s+(MT-\d+)\s+(.+?)\s+review for\s+(\S+?)\.?$/i;
 const RELATIVE_REVIEW_RE = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/i;
@@ -171,28 +176,12 @@ function sanitizeAnonymousPersonaIds(value: string): string {
   );
 }
 
-function buildTicketAnonymousLabelReveal(
-  ticket: Pick<
-    MeetingActionItem,
-    "owner_id" | "owner_label" | "required_actor" | "required_actor_label"
-  >,
-): Record<string, string> | undefined {
-  const reveal: Record<string, string> = {};
-  const ownerId = ticket.owner_id?.trim() ?? "";
-  const ownerLabel = ticket.owner_label?.trim() ?? "";
-  if (ownerId && ANONYMOUS_SEAT_RE.test(ownerLabel)) {
-    reveal[ownerLabel] = ownerId;
-  } else if (!ownerLabel && ANONYMOUS_SEAT_RE.test(ownerId)) {
-    reveal[ownerId] = ownerId;
-  }
-  const reqId = ticket.required_actor?.trim() ?? "";
-  const reqLabel = ticket.required_actor_label?.trim() ?? "";
-  if (reqId && ANONYMOUS_SEAT_RE.test(reqLabel) && !(reqLabel in reveal)) {
-    reveal[reqLabel] = reqId;
-  } else if (!reqLabel && ANONYMOUS_SEAT_RE.test(reqId) && !(reqId in reveal)) {
-    reveal[reqId] = reqId;
-  }
-  return Object.keys(reveal).length > 0 ? reveal : undefined;
+function anonymousSeat(id?: string | null, label?: string | null): string | null {
+  const cleanLabel = label?.trim() ?? "";
+  if (ANONYMOUS_SEAT_RE.test(cleanLabel)) return cleanLabel;
+  const cleanId = id?.trim() ?? "";
+  if (ANONYMOUS_SEAT_RE.test(cleanId)) return cleanId;
+  return null;
 }
 
 export function isDistinctPersonaDisplayName(
@@ -237,91 +226,58 @@ export function projectMeetingTicketIdentity(
     return { ticket, isAnonymous: false };
   }
 
-  const labelReveal = buildTicketAnonymousLabelReveal(ticket);
   const rawRequired = ticket.required_actor?.trim() ?? "";
-  const preserveController = Boolean(
-    rawRequired && CONTROLLER_ACTOR_IDS.has(rawRequired.toLowerCase()),
-  );
-
-  if (ownerIsAnonymous) {
-    const projected = projectMeetingActionIdentity(ticket, {
-      anonymised_labels_revealed: false,
-      label_reveal: labelReveal,
-    });
-    const ownerSeat = ANONYMOUS_SEAT_RE.test(ticket.owner_label?.trim() ?? "")
-      ? ticket.owner_label!.trim()
-      : ANONYMOUS_SEAT_RE.test(ticket.owner_id?.trim() ?? "")
-        ? ticket.owner_id!.trim()
-        : null;
-    const ownerStillRawPersona = isRawPersonaId(projected.owner_id);
-    const requiredStillRawPersona =
-      !preserveController && isRawPersonaId(projected.required_actor);
-    const nextReview = projected.next_review
-      ? sanitizeAnonymousPersonaIds(projected.next_review)
-      : projected.next_review;
+  const ownerSeat = anonymousSeat(ticket.owner_id, ticket.owner_label);
+  const reqSeat = anonymousSeat(ticket.required_actor, ticket.required_actor_label);
+  if (!ownerIsAnonymous) {
+    const seat = reqSeat ?? "#?";
     return {
       ticket: {
-        ...projected,
-        ...(ownerStillRawPersona
-          ? { owner_id: null, owner_label: ownerSeat ?? "#?", owner_role: null }
-          : {}),
-        ...(preserveController
-          ? {
-              required_actor: rawRequired,
-              required_actor_label: ticket.required_actor_label ?? null,
-              required_actor_role: ticket.required_actor_role ?? null,
-            }
-          : requiredStillRawPersona
-            ? { required_actor: "#?", required_actor_label: null, required_actor_role: null }
-            : {}),
-        next_review: nextReview,
-      },
-      isAnonymous: true,
-    };
-  }
-
-  const ownerIsPersona =
-    ticket.owner_kind?.trim().toLowerCase() === "persona" || isRawPersonaId(ticket.owner_id);
-  const reqSeat = ANONYMOUS_SEAT_RE.test(ticket.required_actor_label?.trim() ?? "")
-    ? ticket.required_actor_label!.trim()
-    : ANONYMOUS_SEAT_RE.test(rawRequired)
-      ? rawRequired
-      : "#?";
-
-  if (!ownerIsPersona) {
-    const projected = projectMeetingActionIdentity(ticket, {
-      anonymised_labels_revealed: false,
-      label_reveal: labelReveal,
-    });
-    const requiredStillRawPersona =
-      !preserveController && isRawPersonaId(projected.required_actor);
-    return {
-      ticket: {
-        ...projected,
-        ...(requiredStillRawPersona
-          ? { required_actor: reqSeat, required_actor_label: null, required_actor_role: null }
-          : {}),
-        next_review: projected.next_review
-          ? sanitizeAnonymousPersonaIds(projected.next_review)
-          : projected.next_review,
+        ...ticket,
+        required_actor: seat,
+        required_actor_label: null,
+        required_actor_role: null,
+        next_review:
+          ticket.next_review && rawRequired && isRawPersonaId(rawRequired)
+            ? ticket.next_review.split(rawRequired).join(seat)
+            : ticket.next_review,
       },
       isAnonymous: false,
     };
   }
 
-  const nextReview =
-    ticket.next_review && rawRequired && isRawPersonaId(rawRequired)
-      ? ticket.next_review.split(rawRequired).join(reqSeat)
-      : ticket.next_review;
+  const labelReveal: Record<string, string> = {};
+  const ownerId = ticket.owner_id?.trim() ?? "";
+  if (ownerSeat && ownerId) labelReveal[ownerSeat] = ownerId;
+  if (reqSeat && rawRequired && !(reqSeat in labelReveal)) labelReveal[reqSeat] = rawRequired;
+
+  const preserveController = Boolean(
+    rawRequired && CONTROLLER_ACTOR_IDS.has(rawRequired.toLowerCase()),
+  );
+  const projected = projectMeetingActionIdentity(ticket, {
+    anonymised_labels_revealed: false,
+    label_reveal: Object.keys(labelReveal).length > 0 ? labelReveal : undefined,
+  });
   return {
     ticket: {
-      ...ticket,
-      required_actor: reqSeat,
-      required_actor_label: null,
-      required_actor_role: null,
-      next_review: nextReview,
+      ...projected,
+      ...(isRawPersonaId(projected.owner_id)
+        ? { owner_id: null, owner_label: ownerSeat ?? "#?", owner_role: null }
+        : {}),
+      ...(preserveController
+        ? {
+            required_actor: rawRequired,
+            required_actor_label: ticket.required_actor_label ?? null,
+            required_actor_role: ticket.required_actor_role ?? null,
+          }
+        : isRawPersonaId(projected.required_actor)
+          ? { required_actor: "#?", required_actor_label: null, required_actor_role: null }
+          : {}),
+      next_review: projected.next_review
+        ? sanitizeAnonymousPersonaIds(projected.next_review)
+        : projected.next_review,
     },
-    isAnonymous: false,
+    isAnonymous: true,
   };
 }
 
@@ -390,45 +346,46 @@ export function hasUnresolvedTicketPersonaIds(
   return false;
 }
 
+function localizeStructuredWorkKind(
+  value: string | null | undefined,
+  t: TFunction,
+): string | null {
+  const raw = value?.trim() ?? "";
+  if (!raw) return null;
+  const token = raw.toLowerCase();
+  if (!STRUCTURED_WORK_KIND_RE.test(token)) return null;
+  const localized = formatMeetingDeliverable(token, t);
+  return localized && localized !== token ? localized : null;
+}
+
 /**
- * Derive a concise, localized primary work label from actual recorded work
- * fields without guessing free-prose translations or hardcoding ticket IDs.
+ * Derive a concise, localized primary work label from structured work fields:
+ * 1. Explicit structured deliverable token (deliverable, or title when deliverable is absent).
+ * 2. Unambiguous recorded returned evidence kind for submitted/review work.
+ * 3. Localized neutral work label (complete authored prose stays in the original detail/disclosure).
+ * Never infers a work type from arbitrary free prose.
  */
 export function meetingTicketPrimaryLabel(
-  ticket: Pick<MeetingActionItem, "deliverable" | "title" | "evidence_items">,
+  ticket: Pick<MeetingActionItem, "deliverable" | "title" | "evidence_items"> &
+    Partial<Pick<MeetingActionItem, "state">>,
   t: TFunction,
 ): string {
   const deliverable = ticket.deliverable?.trim() ?? "";
   const title = ticket.title?.trim() ?? "";
 
-  for (const candidate of [deliverable, title]) {
-    if (!candidate || !ENUM_TOKEN_RE.test(candidate)) continue;
-    const token = candidate.toLowerCase();
-    const localized = formatMeetingDeliverable(token, t);
-    if (localized && localized !== token) return localized;
-  }
+  const explicitDeliverable = localizeStructuredWorkKind(deliverable || title, t);
+  if (explicitDeliverable) return explicitDeliverable;
 
-  for (const candidate of [deliverable, title]) {
-    if (!candidate) continue;
-    if (/\bresearch[_ ]notes?\b/i.test(candidate)) {
-      return formatMeetingDeliverable("research_note", t);
-    }
-    if (/\bresearch[_ ]artifacts?\b/i.test(candidate)) {
-      return formatMeetingDeliverable("research_artifact", t);
-    }
-  }
-
-  if (!deliverable && !title && ticket.evidence_items && ticket.evidence_items.length > 0) {
+  const canUseReturnedEvidenceKind =
+    ticket.state === undefined || SUBMITTED_OR_REVIEW_STATES.has(ticket.state);
+  if (canUseReturnedEvidenceKind && ticket.evidence_items && ticket.evidence_items.length > 0) {
     const kinds = new Set(
-      ticket.evidence_items
-        .map((item) => item.kind?.trim().toLowerCase())
-        .filter((kind): kind is string => Boolean(kind)),
+      ticket.evidence_items.map((item) => item.kind?.trim().toLowerCase() ?? ""),
     );
     if (kinds.size === 1) {
       const [onlyKind] = [...kinds];
-      if (onlyKind === "research_note" || onlyKind === "research_artifact") {
-        return formatMeetingDeliverable(onlyKind, t);
-      }
+      const localizedKind = localizeStructuredWorkKind(onlyKind, t);
+      if (localizedKind) return localizedKind;
     }
   }
 
@@ -456,15 +413,16 @@ function formatMeetingTicketActor(
   const cleanKind = actor.kind?.trim().toLowerCase() || "";
 
   if (isAnonymousTicketActor(cleanId, cleanLabel)) {
-    const seat = /^#\d+$/.test(cleanLabel)
-      ? cleanLabel
-      : /^#\d+$/.test(cleanId)
-        ? cleanId
-        : null;
+    const seat = anonymousSeat(cleanId, cleanLabel);
     return {
       display: seat
         ? t("research.tickets.ownerAnonymousNumber", { label: seat })
-        : t("meetingsCenter.detail.followThrough.anonymousParticipant"),
+        : formatMeetingActor(
+            { id: null, label: null, kind: "persona" },
+            UNREVEALED_MEETING_CONTEXT,
+            t,
+            EMPTY_PERSONA_NAME_MAP,
+          ),
       isAnonymous: true,
     };
   }
@@ -473,80 +431,57 @@ function formatMeetingTicketActor(
     return { display: null, isAnonymous: false };
   }
 
-  const systemName = formatMeetingSystemPersonaName(cleanId || null, cleanLabel || null, false, t);
-  if (
-    cleanId &&
-    SYSTEM_PERSONA_IDS.has(cleanId.toLowerCase()) &&
-    isDistinctPersonaDisplayName(systemName, cleanId)
-  ) {
-    return { display: systemName.trim(), isAnonymous: false };
+  if (cleanId && SYSTEM_PERSONA_IDS.has(cleanId.toLowerCase())) {
+    const systemName = formatMeetingSystemPersonaName(cleanId, cleanLabel || null, false, t);
+    if (isDistinctPersonaDisplayName(systemName, cleanId)) {
+      return { display: systemName.trim(), isAnonymous: false };
+    }
   }
 
   const isHuman =
     cleanKind === "human" ||
     cleanId.toLowerCase() === "human" ||
     cleanId.toLowerCase() === "operator";
+  const base = formatMeetingActor(
+    {
+      id: cleanId || null,
+      label: cleanLabel || null,
+      role: cleanRole || null,
+      kind: isHuman ? "human" : cleanKind || null,
+    },
+    undefined,
+    t,
+    personaNameMap ?? EMPTY_PERSONA_NAME_MAP,
+  );
+
   if (isHuman) {
-    const isGenericHumanLabel =
+    const genericHuman = t("meetingsCenter.detail.followThrough.humanOwner");
+    const isGenericLabel =
       !cleanLabel ||
       cleanLabel.toLowerCase() === "human" ||
       cleanLabel.toLowerCase() === "operator" ||
       (cleanId !== "" && cleanLabel.toLowerCase() === cleanId.toLowerCase());
-    if (!isGenericHumanLabel && isDistinctPersonaDisplayName(cleanLabel, cleanId)) {
-      return {
-        display:
-          cleanKind === "human"
-            ? t("research.tickets.ownerHumanNamed", { owner: cleanLabel })
-            : cleanLabel,
-        isAnonymous: false,
-      };
-    }
     return {
-      display: t("meetingsCenter.detail.followThrough.humanOwner"),
+      display:
+        cleanKind === "human" && !isGenericLabel && base !== genericHuman
+          ? t("research.tickets.ownerHumanNamed", { owner: base })
+          : base,
       isAnonymous: false,
     };
   }
 
-  if (cleanId && personaNameMap?.has(cleanId)) {
-    return { display: personaNameMap.get(cleanId)!, isAnonymous: false };
-  }
-
-  if (isDistinctPersonaDisplayName(cleanLabel, cleanId)) {
-    const normalized = formatMeetingSystemPersonaName(cleanId || null, cleanLabel, false, t);
-    return {
-      display: isDistinctPersonaDisplayName(normalized, cleanId) ? normalized.trim() : cleanLabel,
-      isAnonymous: false,
-    };
-  }
-
-  if (cleanRole) {
-    return {
-      display: formatMeetingActor(
-        { id: cleanId || null, label: cleanLabel || null, role: cleanRole, kind: cleanKind || null },
-        undefined,
-        t,
-        personaNameMap ?? EMPTY_PERSONA_NAME_MAP,
-      ),
-      isAnonymous: false,
-    };
-  }
-
-  if (cleanKind === "persona" || (cleanId && RAW_PERSONA_ID_RE.test(cleanId))) {
+  if (
+    !cleanRole &&
+    base === t("meetingsCenter.detail.followThrough.personaParticipant") &&
+    (cleanKind === "persona" || isRawPersonaId(cleanId))
+  ) {
     return {
       display: t("research.tickets.ownerNameUnavailable"),
       isAnonymous: false,
     };
   }
 
-  return {
-    display: formatMeetingActor(
-      { id: cleanId || null, label: cleanLabel || null, role: null, kind: cleanKind || null },
-      undefined,
-      t,
-      personaNameMap ?? EMPTY_PERSONA_NAME_MAP,
-    ),
-    isAnonymous: false,
-  };
+  return { display: base, isAnonymous: false };
 }
 
 export function formatMeetingTicketTiming(
@@ -605,19 +540,13 @@ export function formatMeetingTicketTiming(
       ? `Next ${reviewRaw.slice(5)}`
       : reviewRaw;
     const relative = RELATIVE_REVIEW_RE.exec(normalizedReview);
-    const relativeActorIsAnonymous = Boolean(
-      relative && isAnonymousTicketActor(relative[3], relative[3]),
-    );
-    const useUnrevealedContext = isAnonymous || relativeActorIsAnonymous;
-    const effectiveMap = useUnrevealedContext
-      ? EMPTY_PERSONA_NAME_MAP
-      : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
-    const meetingContext = useUnrevealedContext ? UNREVEALED_MEETING_CONTEXT : undefined;
+    const useUnrevealedContext =
+      isAnonymous || Boolean(relative && isAnonymousTicketActor(relative[3], relative[3]));
     const formatted = formatMeetingActionWhen(
       normalizedReview,
-      meetingContext,
+      useUnrevealedContext ? UNREVEALED_MEETING_CONTEXT : undefined,
       t,
-      effectiveMap,
+      useUnrevealedContext ? EMPTY_PERSONA_NAME_MAP : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP),
     );
     if (formatted) {
       return t("meetingsCenter.detail.followThrough.nextReviewAt", { when: formatted });
@@ -637,31 +566,23 @@ function formatMeetingTicketNextStep(
   const isController = Boolean(requiredRaw && CONTROLLER_ACTOR_IDS.has(requiredRaw.toLowerCase()));
   let nextActorDisplay: string | null = null;
   if (requiredRaw && !isController) {
-    if (owner.isAnonymous && requiredRaw === ticket.owner_id?.trim()) {
-      nextActorDisplay = owner.display;
-    } else if (
+    if (
       ticket.owner_id &&
       requiredRaw === ticket.owner_id.trim() &&
-      !ticket.required_actor_label &&
-      !ticket.required_actor_role
+      (owner.isAnonymous || (!ticket.required_actor_label && !ticket.required_actor_role))
     ) {
       nextActorDisplay = owner.display;
     } else {
-      const effectiveMap = owner.isAnonymous ? EMPTY_PERSONA_NAME_MAP : personaNameMap;
-      const actor = formatMeetingTicketActor(
+      nextActorDisplay = formatMeetingTicketActor(
         {
           id: requiredRaw,
           label: ticket.required_actor_label,
           role: ticket.required_actor_role,
-          kind:
-            requiredRaw === ticket.owner_id?.trim()
-              ? ticket.owner_kind
-              : undefined,
+          kind: requiredRaw === ticket.owner_id?.trim() ? ticket.owner_kind : undefined,
         },
         t,
-        effectiveMap,
-      );
-      nextActorDisplay = actor.display;
+        owner.isAnonymous ? EMPTY_PERSONA_NAME_MAP : personaNameMap,
+      ).display;
     }
   }
 
@@ -669,10 +590,9 @@ function formatMeetingTicketNextStep(
     case "accepted":
       return t("research.tickets.next.accepted");
     case "submitted":
-      if (!requiredRaw || isController || !nextActorDisplay) {
-        return t("research.tickets.next.submittedReview");
-      }
-      return t("research.tickets.next.submittedByActor", { actor: nextActorDisplay });
+      return !requiredRaw || isController || !nextActorDisplay
+        ? t("research.tickets.next.submittedReview")
+        : t("research.tickets.next.submittedByActor", { actor: nextActorDisplay });
     case "returned": {
       const target = nextActorDisplay ?? owner.display;
       return target
@@ -746,18 +666,12 @@ export function describeMeetingResearchTicket(
   const authoredTitle = rawTitle && rawTitle !== rawDeliverable ? rawTitle : null;
   const authoredDeliverable = rawDeliverable;
 
+  // Preserve non-identity technical identifiers in the list disclosure; owner/actor
+  // and full schedule provenance live in the linked original meeting detail view.
   const technicalEntries: Array<[string, string | number | null | undefined]> = [
     ["ticket_id", ticket.ticket_id ?? ticket.action_id],
     ["source_action_id", ticket.source_action_id && ticket.source_action_id !== ticket.action_id ? ticket.source_action_id : null],
     ["origin_meeting_id", ticket.origin_meeting_id],
-    ["owner_id", ticket.owner_id],
-    ["owner_label", ticket.owner_label && (owner.isAnonymous || ticket.owner_label !== ticket.owner_id) ? ticket.owner_label : null],
-    ["owner_kind", ticket.owner_kind],
-    ["state", ticket.state],
-    ["source_state", ticket.source_state && ticket.source_state !== ticket.state ? ticket.source_state : null],
-    ["required_actor", ticket.required_actor],
-    ["due_at", ticket.due_at],
-    ["next_review", ticket.next_review],
     ["evidence_refs", ticket.evidence_refs.length > 0 ? ticket.evidence_refs.join(", ") : null],
     ["revision", ticket.revision],
   ];

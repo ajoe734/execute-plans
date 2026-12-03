@@ -332,9 +332,15 @@ await page.waitForFunction((name) => document.body.innerText.includes(name), QIN
 const panel = page.getByTestId("research-tickets");
 const origRow = panel.locator(`[data-ticket-id="${ORIGINAL_TICKET}"]`);
 const collapsedText = (await origRow.innerText()).replace(/\s+/gu, " ").trim();
+const origPrimary = (await origRow.getByTestId("research-ticket-primary-label").innerText()).trim();
+assert.equal(origPrimary, lang === "zh-TW" ? "研究筆記" : "Research note", "Submitted Chengchuan row must reflect recorded research_note evidence kind");
 assert(!collapsedText.includes("artifact-persona-paper-039ad01f8bcd2b4aa466"), "Collapsed primary view must not be drowned by source prose");
 assert(collapsedText.includes(CHENGCHUAN.name), "Original Chengchuan row must show resolved persona name");
 assert(!collapsedText.includes(CHENGCHUAN.id), "Collapsed row must not show raw persona ID");
+
+const openProseRow = panel.locator('[data-ticket-id="rt-action-2bebc64659c5aa1913b5e06bea047e92"]');
+const openProsePrimary = (await openProseRow.getByTestId("research-ticket-primary-label").innerText()).trim();
+assert.equal(openProsePrimary, lang === "zh-TW" ? "會議研究工作" : "Meeting research work", "Open free-prose ticket without returned artifact must use neutral work label");
 
 const file = path.join(outDir, `research-tickets-${lang}.png`);
 await page.screenshot({ path: file, fullPage: true });

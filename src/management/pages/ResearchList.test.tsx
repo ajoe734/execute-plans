@@ -494,8 +494,7 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(within(chengDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(ORIGINAL_CRITERION);
         const chengTech = within(chengDetails).getByTestId("research-ticket-technical");
         expect(chengTech).toHaveTextContent(ORIGINAL_TICKET_ID);
-        expect(chengTech).toHaveTextContent(`owner_id: ${CHENGCHUAN_ID}`);
-        expect(chengTech).toHaveTextContent(`next_review: Next MT-2 optimisation review for ${CHENGCHUAN_ID}`);
+        expect(chengTech).toHaveTextContent("mtg-e585f6a827ede4d4");
         expect(chengTech).toHaveTextContent("note-action-e9828a0f33fb33dedea2861719268a51");
 
         // 2. Enum-only accepted ticket with weekly scheduled review
@@ -718,13 +717,17 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
           return details;
         };
 
-        // 1. Persona name unavailable (when /personas is denied 403): primary hides raw ID, expanded technical retains permitted ID
+        // 1. Persona name unavailable (when /personas is denied 403): primary hides raw ID; original detail link & non-identity IDs stay intact
         expect(within(rows[0]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "Persona（名稱無法取得）" : "Persona (name unavailable)",
         );
         expect(within(rows[0]).getByTestId("research-ticket-owner").textContent).not.toContain("persona-unlisted-999");
         expandRow(rows[0]);
-        expect(within(rows[0]).getByTestId("research-ticket-technical")).toHaveTextContent("persona-unlisted-999");
+        expect(within(rows[0]).getByTestId("research-ticket-technical")).toHaveTextContent("rt-owner-unavailable");
+        expect(within(rows[0]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-1?action=rt-owner-unavailable",
+        );
 
         // 2. Anonymous seat #1 with research_artifact primary label
         expect(within(rows[1]).getByTestId("research-ticket-primary-label")).toHaveTextContent(
@@ -751,10 +754,6 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(rows[2].textContent).not.toContain(CHENGCHUAN_NAME);
         expect(rows[2].textContent).not.toContain(CHENGCHUAN_ID);
         expect(rows[2].textContent).not.toMatch(/persona-/i);
-        const redactedTech = within(rows[2]).getByTestId("research-ticket-technical");
-        expect(redactedTech).toHaveTextContent("owner_label: #?");
-        expect(redactedTech).toHaveTextContent("required_actor: #?");
-        expect(redactedTech).toHaveTextContent("next_review: Next MT-2 optimisation review for #?");
 
         // 4. Redacted defense (scheduled YYYY-Www next_review with raw owner ID + alternate persona required_actor)
         expect(within(rows[3]).getByTestId("research-ticket-owner")).toHaveTextContent(
@@ -773,9 +772,6 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(rows[3].textContent).not.toContain(HENGYUE_NAME);
         expect(rows[3].textContent).not.toContain(HENGYUE_ID);
         expect(rows[3].textContent).not.toMatch(/persona-/i);
-        const scheduledAltTech = within(rows[3]).getByTestId("research-ticket-technical");
-        expect(scheduledAltTech).toHaveTextContent("required_actor: #?");
-        expect(scheduledAltTech).toHaveTextContent("next_review: 2026-W49 MT-1 pool evolution review for #?");
 
         // 5. Anonymous seat #1 with alternate seat #2 required_actor and scheduled next_review
         expect(within(rows[4]).getByTestId("research-ticket-owner")).toHaveTextContent(
@@ -792,10 +788,6 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(rows[4].textContent).not.toContain(HENGYUE_NAME);
         expect(rows[4].textContent).not.toContain(HENGYUE_ID);
         expect(rows[4].textContent).not.toMatch(/persona-/i);
-        const seatAltTech = within(rows[4]).getByTestId("research-ticket-technical");
-        expect(seatAltTech).toHaveTextContent("owner_label: #1");
-        expect(seatAltTech).toHaveTextContent("required_actor: #2");
-        expect(seatAltTech).toHaveTextContent("next_review: 2026-W49 MT-2 optimisation review for #1");
 
         // 6. Anonymous owner with alternate human required_actor and suffixed relative next_review
         expect(within(rows[5]).getByTestId("research-ticket-owner")).toHaveTextContent(
@@ -806,9 +798,6 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(rows[5].textContent).not.toContain(CHENGCHUAN_NAME);
         expect(rows[5].textContent).not.toContain(CHENGCHUAN_ID);
         expect(rows[5].textContent).not.toMatch(/persona-/i);
-        expect(within(rows[5]).getByTestId("research-ticket-technical")).toHaveTextContent(
-          "next_review: Next MT-1 pool evolution review for #? after the 2026-W48 review.",
-        );
 
         // 7. Named human owner + waiting_for_input
         expect(within(rows[6]).getByTestId("research-ticket-owner")).toHaveTextContent(
@@ -893,11 +882,177 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
       const details = within(row).getByTestId("research-ticket-details") as HTMLDetailsElement;
       fireEvent.click(details.querySelector("summary")!);
       expect(row.textContent).not.toContain(CHENGCHUAN_ID);
-      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent("required_actor: persona-pool-cycle");
-      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent(
-        "next_review: 2026-W50 MT-2 optimisation review for #?",
-      );
+      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent("rt-anon-controller");
+      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent("mtg-anon-ctrl");
       expect(requestedPaths.some((p) => p.endsWith("/personas"))).toBe(false);
     });
+
+    it.each(["zh-TW", "en-US"] as const)(
+      "derives primary labels from structured deliverable then submitted evidence kind without guessing from free prose in %s",
+      async (locale) => {
+        await i18n.changeLanguage(locale);
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+          const json = (payload: unknown, status = 200) =>
+            new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+          if (url.pathname.endsWith("/research/tickets")) {
+            return json({
+              data: [
+                {
+                  ticket_id: "rt-counter-ref-note-only",
+                  action_id: "rt-counter-ref-note-only",
+                  title: "Prepare a dataset. Do not submit a research note.",
+                  action_state: "open",
+                  owner: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-counter-1",
+                    deliverable: "Prepare a dataset. Do not submit a research note.",
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                  },
+                },
+                {
+                  ticket_id: "rt-counter-submitted-artifact",
+                  action_id: "rt-counter-submitted-artifact",
+                  title: "Produce refreshed artifact referencing the older research note note-prev-99.",
+                  action_state: "submitted",
+                  owner: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  evidence_refs: [
+                    { kind: "research_artifact", artifact_id: "artifact-refreshed-20261203" },
+                  ],
+                  meeting_action: {
+                    meeting_id: "mtg-counter-2",
+                    deliverable: "Produce refreshed artifact referencing the older research note note-prev-99.",
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                {
+                  ticket_id: "rt-counter-note-diag-prose",
+                  action_id: "rt-counter-note-diag-prose",
+                  title: "Diagnose pool version 6 baseline lookup and high-water history gaps.",
+                  action_state: "submitted",
+                  owner: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  evidence_refs: [
+                    { kind: "research_note", artifact_id: "note-diag-v6-20261203" },
+                  ],
+                  meeting_action: {
+                    meeting_id: "mtg-counter-3",
+                    deliverable: "Diagnose pool version 6 baseline lookup and high-water history gaps.",
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                {
+                  ticket_id: "rt-structured-beats-evidence",
+                  action_id: "rt-structured-beats-evidence",
+                  title: "research_artifact",
+                  action_state: "submitted",
+                  owner: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: "consultation-svc",
+                  evidence_refs: [
+                    { kind: "research_note", artifact_id: "note-supporting-only" },
+                  ],
+                  meeting_action: {
+                    meeting_id: "mtg-counter-4",
+                    deliverable: "research_artifact",
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                  },
+                },
+                {
+                  ticket_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
+                  action_id: "rt-action-2bebc64659c5aa1913b5e06bea047e92",
+                  title: "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466",
+                  action_state: "open",
+                  owner: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: CHENGCHUAN_ID,
+                  evidence_refs: [],
+                  meeting_action: {
+                    meeting_id: "mtg-59471efd53feb455",
+                    deliverable: "Read-only research note that reproduces the baseline linkage and digest for artifact-persona-paper-039ad01f8bcd2b4aa466",
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                  },
+                },
+              ],
+            });
+          }
+          return json({
+            items: [],
+            open_demands: [
+              {
+                demand_id: "rd-chengchuan",
+                persona_id: CHENGCHUAN_ID,
+                persona_display_name: CHENGCHUAN_NAME,
+                short_measure: "effective_bets",
+                tried_families: [],
+                missing_datasets: [],
+                status: "open",
+              },
+            ],
+            meta: { hidden_non_real_count: 0, surfaces: { research_demands: { status: "ok" } } },
+          });
+        });
+
+        renderResearch();
+        const rows = await screen.findAllByTestId("research-ticket-row");
+        expect(rows).toHaveLength(5);
+
+        const isZh = locale === "zh-TW";
+        const noteLabel = isZh ? "研究筆記" : "Research note";
+        const artifactLabel = isZh ? "研究產物" : "Research artifact";
+        const genericLabel = isZh ? "會議研究工作" : "Meeting research work";
+
+        // 1. Counterexample 1: prose mentions "research note" ("Do not submit a research note.") with no returned artifact -> neutral label
+        expect(within(rows[0]).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        expect(within(rows[0]).getByTestId("research-ticket-primary-label").textContent).not.toContain(noteLabel);
+        expect(within(rows[0]).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          "Prepare a dataset. Do not submit a research note.",
+        );
+        expect(within(rows[0]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-counter-1?action=rt-counter-ref-note-only",
+        );
+
+        // 2. Counterexample 2: submitted research_artifact whose prose references an older research note -> Research artifact
+        expect(within(rows[1]).getByTestId("research-ticket-primary-label")).toHaveTextContent(artifactLabel);
+        expect(within(rows[1]).getByTestId("research-ticket-primary-label").textContent).not.toContain(noteLabel);
+        expect(within(rows[1]).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          "Produce refreshed artifact referencing the older research note note-prev-99.",
+        );
+        expect(within(rows[1]).getByTestId("research-ticket-technical")).toHaveTextContent("artifact-refreshed-20261203");
+        expect(within(rows[1]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-counter-2?action=rt-counter-submitted-artifact",
+        );
+
+        // 3. Counterexample 3: submitted research_note with diagnostic prose lacking type keywords -> Research note
+        expect(within(rows[2]).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(rows[2]).getByTestId("research-ticket-primary-label").textContent).not.toContain(genericLabel);
+        expect(within(rows[2]).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          "Diagnose pool version 6 baseline lookup and high-water history gaps.",
+        );
+        expect(within(rows[2]).getByTestId("research-ticket-technical")).toHaveTextContent("note-diag-v6-20261203");
+        expect(within(rows[2]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-counter-3?action=rt-counter-note-diag-prose",
+        );
+
+        // 4. Explicit structured deliverable takes precedence over returned evidence kind
+        expect(within(rows[3]).getByTestId("research-ticket-primary-label")).toHaveTextContent(artifactLabel);
+
+        // 5. Open free-text ticket with no returned artifact stays neutral (does not guess from English prose)
+        expect(within(rows[4]).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        expect(within(rows[4]).getByTestId("research-ticket-primary-label").textContent).not.toContain(noteLabel);
+        expect(within(rows[4]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
+          "href",
+          "/management/meetings/mtg-59471efd53feb455?action=rt-action-2bebc64659c5aa1913b5e06bea047e92",
+        );
+      },
+    );
   });
 });
