@@ -771,6 +771,8 @@ function formatMeetingTicketNextStep(
   switch (ticket.state) {
     case "accepted":
       return t("research.tickets.next.accepted");
+    case "superseded":
+      return t("research.tickets.next.superseded");
     case "submitted":
       return !requiredRaw || isController || !nextActorDisplay
         ? t("research.tickets.next.submittedReview")
@@ -807,6 +809,8 @@ export interface MeetingResearchTicketSummary {
   subject: string | null;
   primaryLabel: string;
   stateLabel: string;
+  isTerminal: boolean;
+  showOverdue: boolean;
   ownerText: string;
   whenText: string;
   nextStepText: string;
@@ -840,6 +844,8 @@ export function describeMeetingResearchTicket(
   const stateLabel = t(`meetingsCenter.detail.followThrough.state.${ticket.state}`, {
     defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
   });
+  const isTerminal = ticket.state === "accepted" || ticket.state === "superseded";
+  const showOverdue = Boolean(ticket.overdue && !isTerminal);
   const owner = formatMeetingTicketActor(
     {
       id: ticket.owner_id,
@@ -883,6 +889,8 @@ export function describeMeetingResearchTicket(
     subject,
     primaryLabel,
     stateLabel,
+    isTerminal,
+    showOverdue,
     ownerText,
     whenText,
     nextStepText,

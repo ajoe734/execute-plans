@@ -5238,6 +5238,7 @@ export default {
       authoredRequirement: "Original request",
       next: {
         accepted: "Accepted; no further action needed",
+        superseded: "Retired as duplicate; work continues on the original ticket",
         submittedReview: "Next: awaiting review at the next meeting",
         submittedByActor: "Next: awaiting review by {{actor}}",
         returned: "Next: revision and resubmission needed from {{actor}}",
