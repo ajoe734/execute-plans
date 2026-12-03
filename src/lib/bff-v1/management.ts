@@ -5062,9 +5062,48 @@ function normalizeTradingPulsePnlGroups(
   });
 }
 
+export function isReturnOnCapitalComparisonScope(
+  scope: TradingPulseComparisonScope | null | undefined,
+): boolean {
+  if (!scope) return false;
+  if (String(scope.basis ?? "").trim().toLowerCase() === "return_on_capital") {
+    return true;
+  }
+  if (scope.period && typeof scope.period === "object") {
+    const periodBasis = (scope.period as Record<string, unknown>).basis;
+    if (String(periodBasis ?? "").trim().toLowerCase() === "return_on_capital") {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Pull a numeric metric off a live ranking item, tolerating camel/snake names
 // and a few metric aliases the BFF uses (sharpe→sharpeRatio, execution→fillRate).
-function rankingMetricValue(it: Record<string, unknown>, metric: string): number | null {
+function rankingMetricValue(
+  it: Record<string, unknown>,
+  metric: string,
+  comparisonScope?: TradingPulseComparisonScope | null,
+): number | null {
+  const itemRankingMetric = String(it.rankingMetric ?? it.ranking_metric ?? "").trim().toLowerCase();
+  if (
+    metric === "return_on_capital"
+    || itemRankingMetric === "return_on_capital"
+    || (metric === "pnl" && isReturnOnCapitalComparisonScope(comparisonScope))
+  ) {
+    for (const k of [
+      "ranking_metric_value",
+      "rankingMetricValue",
+      "return_on_capital",
+      "returnOnCapital",
+      "metricValue",
+      "metric_value",
+    ]) {
+      const v = asNullableNumber(it[k]);
+      if (v !== null) return v;
+    }
+    return null;
+  }
   const aliases: Record<string, string[]> = {
     pnl: ["pnl"],
     drawdown: ["drawdown", "maxDrawdown", "max_drawdown"],
@@ -5236,7 +5275,15 @@ export function adaptTradingPulseRankings(raw: unknown): TradingPulseRankingsLis
         if (runtimeId) skippedMissingIds.push(runtimeId);
         continue;
       }
-      const metricValue = rankingMetricValue(it, metric);
+      const comparisonScope = normalizeTradingPulseComparisonScope(
+        it.comparisonScope ?? it.comparison_scope,
+      );
+      const itemRankingMetric = String(it.rankingMetric ?? it.ranking_metric ?? "").trim().toLowerCase();
+      const isReturnOnCapital =
+        metric === "return_on_capital"
+        || itemRankingMetric === "return_on_capital"
+        || (metric === "pnl" && isReturnOnCapitalComparisonScope(comparisonScope));
+      const metricValue = rankingMetricValue(it, metric, comparisonScope);
       if (metricValue === null) {
         if (runtimeId) skippedMissingIds.push(runtimeId);
         continue;
@@ -5246,17 +5293,16 @@ export function adaptTradingPulseRankings(raw: unknown): TradingPulseRankingsLis
       const latestOutcome = hasLatestOutcome
         ? normalizeTradingPulseLatestOutcome(it.latestOutcome ?? it.latest_outcome)
         : null;
-      const comparisonScope = normalizeTradingPulseComparisonScope(
-        it.comparisonScope ?? it.comparison_scope,
-      );
-      const unit = nullableString(
-        it.metricUnit
-        ?? it.metric_unit
-        ?? it.rankingUnit
-        ?? it.ranking_unit
-        ?? comparisonScope?.unit
-        ?? performanceContext?.metricUnits?.[metric],
-      );
+      const unit = isReturnOnCapital
+        ? "fraction"
+        : nullableString(
+            it.metricUnit
+            ?? it.metric_unit
+            ?? it.rankingUnit
+            ?? it.ranking_unit
+            ?? comparisonScope?.unit
+            ?? performanceContext?.metricUnits?.[metric],
+          );
       const links = normalizeTradingPulseLinks(it, {
         personaId,
         strategyId,

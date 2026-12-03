@@ -7101,6 +7101,7 @@ export default {
       rankingsEmptyNoPersonas: "目前無可排行的營運 Persona。",
       rankingsEmptyNoComparable: "目前尚無符合可比較條件的排行資料。",
       rankingTitlePnl: "損益表現排行",
+      rankingTitleReturnOnCapital: "資金報酬率排行",
       rankingTitleDrawdown: "回撤控制排行",
       rankingTitleExecution: "成交品質排行",
       rankingTitleSharpe: "夏普比率排行",

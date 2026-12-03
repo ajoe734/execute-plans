@@ -1,0 +1,94 @@
+{
+  "task_id": "FE-TRADING-PULSE-RETURN-ON-CAPITAL-DISPLAY-20261203",
+  "owner": "Antigravity2",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-RETURN-ON-CAPITAL-DISPLAY-20261203",
+  "base": {
+    "branch": "dev",
+    "sha": "eac1960aed795b79984425f20b51e761230a4e48"
+  },
+  "register_class": "RC6 Trading Pulse operator readability package B/D (return_on_capital percentage ranking display paired with sibling BFF-TRADING-PULSE-RETURN-ON-CAPITAL-UNITS-20261203)",
+  "observed_hosted_reference": {
+    "bff_sha": "5b4fbd2dfb2ef9b5cfbe0f830536e61d2a793328",
+    "fe_sha": "effefaf5f911397dfd34a3fa1447d5635a5018ce",
+    "release_verdict_artifact": "15730465217",
+    "sample_runtime_id": "rt-3b65a843",
+    "sample_pnl_at": "2026-12-03T00:00:00Z",
+    "sample_currency_pnl_twd": 16957.40970875,
+    "sample_return_on_capital": 0.1695741,
+    "expected_display": "16.96%"
+  },
+  "summary_of_changes": [
+    "Exported `isReturnOnCapitalComparisonScope` and updated `rankingMetricValue` and `adaptTradingPulseRankings` in `src/lib/bff-v1/management.ts` so `pnl-leaders` items whose existing `comparison_scope.basis` (or `comparison_scope.period.basis`) is `return_on_capital` read the ranked fraction (`ranking_metric_value` / `return_on_capital`) instead of currency `pnl`, normalize the adapted ranking unit to `fraction` (handling both the currently deployed BFF's `TWD` wire unit and the fixed BFF's `fraction` wire unit), and never substitute currency `pnl` when the ratio is missing, while keeping original row/rank identities and preserving legacy currency `pnl`, `drawdown`, `fill_rate`, and `sharpe_ratio` behavior.",
+    "Updated `formatRankingBlockTitle`, `formatRankingRowMetricValue`, `formatRankingComparisonScopeText`, and `TradingPulseRankingsSection` in `src/management/pages/oversight/_core.tsx` to detect `return_on_capital` rankings via `isReturnOnCapitalComparisonScope`, render localized Return on Capital block titles, format ranked fractions with the existing `formatPulsePercentFromFraction` formatter (rendering `0.1695741` as `16.96%` and preserving loss/flat qualifiers on negative/zero returns), keep currency cohort scope text without leaking raw `return_on_capital` or `fraction` tokens, and leave ordinary currency P&L subtotals, Persona detail P&L cells, drawdown, and fill-rate blocks untouched.",
+    "Added `mgmt.pulse.rankingTitleReturnOnCapital` in both `src/i18n/locales/en-US.ts` (`Return on Capital`) and `src/i18n/locales/zh-TW.ts` (`資金報酬率排行`).",
+    "Added adapter and page regression coverage in `src/management/pages/oversight/TradingPulsePage.test.tsx` covering the live `0.1695741` / `16957.40970875 TWD` sample under both deployed (`ranking_unit: \"TWD\"`) and fixed (`ranking_unit: \"fraction\"`) wire variants in both `zh-TW` and `en-US`, negative/zero returns, missing-ratio non-fallback guard, legacy currency PnL rankings, and unchanged drawdown and fill-rate rankings."
+  ],
+  "acceptance_mapping": [
+    {
+      "criterion": "1. Use the existing comparison basis return_on_capital to display the ranked fraction with the existing percentage formatter and a clear localized title in both supported locales. The same wire basis already exists on the deployed pair",
+      "verified_by": "src/lib/bff-v1/management.ts (`isReturnOnCapitalComparisonScope`), src/management/pages/oversight/_core.tsx (`formatRankingBlockTitle`, `formatRankingRowMetricValue` reusing `formatPulsePercentFromFraction`), src/i18n/locales/en-US.ts & src/i18n/locales/zh-TW.ts (`rankingTitleReturnOnCapital`), verified in TradingPulsePage.test.tsx for both zh-TW and en-US and both deployed/fixed wire units."
+    },
+    {
+      "criterion": "2. Handle the live 0.1695741 sample as 16.96 percent at standard precision. Preserve ordinary PnL in actual currency and the existing drawdown and fill-rate behavior. Test ledger ratio and legacy currency against the original page and adapter",
+      "verified_by": "TradingPulsePage.test.tsx (21/21 passed) and management.test.ts (80/80 passed): asserts `0.1695741` -> `16.96%`, ordinary PnL `TWD 16,957.41` in subtotal and Persona detail rows, drawdown `0.4%`/`1.2%`, execution quality `100% · 0 bps`, and legacy currency `TWD -9.73`/`TWD -168.09`."
+    },
+    {
+      "criterion": "3. Keep the original row and rank identities and no new routes or data reads. Complete execute-plans dev exact checks and independent review. The shared RC6 hosted smoke will use the exact pair after both tasks are delivered",
+      "verified_by": "Zero new routes, endpoints, or hooks added; original `pnl-leaders` block id, `rank`, `runtimeId`, `runtimeBindingId`, and `subjectId` preserved; local lint, typecheck, contract drift, unit/integration tests, and live dev build + credential scan all passed; awaiting PR CI checks and independent Claude review."
+    }
+  ],
+  "runtime_budget": {
+    "new_recurring_jobs": 0,
+    "new_routes_or_data_reads": 0,
+    "new_persistent_writers": 0,
+    "notes": "Pure client-side adapter normalization and UI formatter adjustment on existing GET /bff/management/trading-pulse/rankings payload."
+  },
+  "review_independence": {
+    "owner": "Antigravity2",
+    "reviewer": "Claude",
+    "different_model_families": true
+  },
+  "verification": {
+    "vitest_focused": {
+      "command": "./node_modules/.bin/vitest run src/management/pages/oversight/TradingPulsePage.test.tsx src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/LiveOnlyFallbacks.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 0,
+      "summary": "4 test files passed, 142/142 tests passed (TradingPulsePage.test.tsx 21, management.test.ts 80, LiveOnlyFallbacks.test.tsx 24, i18nParity.test.ts 17)"
+    },
+    "vitest_hosted_readonly_and_deploy_safety": {
+      "command": "./node_modules/.bin/vitest run src/test/persona-strategy-hosted-readonly.test.ts src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts",
+      "exit_code": 0,
+      "summary": "4 test files passed, 117/117 tests passed"
+    },
+    "bff_contract_tests": {
+      "command": "PANTHEON_CONTRACT_ROOT=\"$PANTHEON_COMMAND_ROOT\" npm run test:contract",
+      "exit_code": 0,
+      "summary": "contract:drift aligned + 1 test file passed, 11/11 tests passed"
+    },
+    "typecheck": {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "exit_code": 0
+    },
+    "eslint_touched": {
+      "command": "./node_modules/.bin/eslint src/lib/bff-v1/management.ts src/management/pages/oversight/_core.tsx src/management/pages/oversight/TradingPulsePage.test.tsx src/i18n/locales/en-US.ts src/i18n/locales/zh-TW.ts",
+      "exit_code": 0,
+      "summary": "0 errors (3 pre-existing react-refresh warnings on untouched exports in _core.tsx)"
+    },
+    "eslint_full": {
+      "command": "npm run lint",
+      "exit_code": 0,
+      "summary": "0 errors (167 pre-existing warnings in untouched files)"
+    },
+    "build_and_bundle_scan": {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials",
+      "exit_code": 0,
+      "bundle_digest": "3735c4fec1e7fab0b3ea79f8f22980776e19f4aeffa3e3cbbabf2350da6d1526"
+    },
+    "ci_script_checks": {
+      "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs",
+      "exit_code": 0,
+      "summary": "test_publish_promote.py 12/12 passed; prepare-ubuntu-ci-apt.test.mjs 5/5 passed"
+    }
+  }
+}
