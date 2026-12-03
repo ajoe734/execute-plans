@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getTradingIntent, submitTradingIntentHandoff, tradingIntentProgress, withdrawTradingIntent, type IntentStage, type TradingIntentDetail } from "./tradingIntents";
+import {
+  getTradingIntent,
+  submitTradingIntentHandoff,
+  tradingIntentProgress,
+  withdrawTradingIntent,
+  type IntentStage,
+  type PaperHandoffAction,
+  type PaperHandoffActionProposal,
+  type TradingIntentDetail,
+} from "./tradingIntents";
 
 const intent = { intent_id: "intent/1", strategy_id: "strategy-1", strategy_spec_registry_id: "registry-1" };
 const options = { ifMatch: '"event-v2"', idempotencyKey: "idem-1", requestId: "request-1" };
@@ -23,19 +32,121 @@ describe("governed trading intent client", () => {
     expect(request.credentials).toBe("include");
     expect(request.headers["If-Match"]).toBeUndefined();
   });
-  it.each(["shadow", "paper"] as const)("creates only a governed %s handoff", async (stage) => {
+  it("creates a governed shadow handoff with shadow_start and no action_proposal", async () => {
     const fetchMock = mockFetch({ status: "queued" }, 202);
-    await submitTradingIntentHandoff(intent, stage, "user-1", options);
+    await submitTradingIntentHandoff(intent, "shadow", "user-1", options);
     const [url, request] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/bff\/agora\/trading-intents\/intent%2F1\/handoffs$/);
     expect(request.method).toBe("POST");
     expect(request.headers).toMatchObject({ "If-Match": '"event-v2"', "Idempotency-Key": "idem-1", "X-Request-Id": "request-1" });
-    expect(JSON.parse(request.body)).toEqual({ ...intent, spec_version: "1.0", handoff_id: expect.any(String),
-      created_at: expect.any(String), requested_by: { actor_type: "trader", actor_ref: "user-1" },
-      requested_stage: stage, handoff_type: stage === "shadow" ? "shadow_start" : "paper_validation_request",
-      state: "submitted", no_order_route_proof: "agora_request_only_no_order_route" });
+    expect(JSON.parse(request.body)).toEqual({
+      ...intent,
+      spec_version: "1.0",
+      handoff_id: expect.any(String),
+      created_at: expect.any(String),
+      requested_by: { actor_type: "trader", actor_ref: "user-1" },
+      requested_stage: "shadow",
+      handoff_type: "shadow_start",
+      state: "submitted",
+      no_order_route_proof: "agora_request_only_no_order_route",
+    });
     expect(Number.isNaN(Date.parse(JSON.parse(request.body).created_at))).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["enter", "long"],
+    ["add", "long"],
+    ["reduce", "reduce"],
+    ["exit", "exit"],
+  ] as const)(
+    "creates a governed paper_execution_request handoff for %s with non_binding action_proposal",
+    async (action, expectedDirection) => {
+      const fetchMock = mockFetch({ status: "queued" }, 202);
+      await submitTradingIntentHandoff(intent, "paper", "user-1", options, {
+        action,
+        symbol: "2330.TW",
+        quantity: 1000,
+      });
+      const [url, request] = fetchMock.mock.calls[0];
+      expect(url).toMatch(/\/bff\/agora\/trading-intents\/intent%2F1\/handoffs$/);
+      expect(request.method).toBe("POST");
+      expect(request.headers).toMatchObject({ "If-Match": '"event-v2"', "Idempotency-Key": "idem-1", "X-Request-Id": "request-1" });
+      const parsed = JSON.parse(request.body);
+      expect(parsed).toEqual({
+        ...intent,
+        spec_version: "1.0",
+        handoff_id: expect.any(String),
+        created_at: expect.any(String),
+        requested_by: { actor_type: "trader", actor_ref: "user-1" },
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "submitted",
+        no_order_route_proof: "agora_request_only_no_order_route",
+        action_proposal: {
+          action,
+          symbol: "2330.TW",
+          direction: expectedDirection,
+          quantity: 1000,
+          non_binding: true,
+        },
+      });
+      expect(parsed.action_proposal.limit_price).toBeUndefined();
+      expect(Number.isNaN(Date.parse(parsed.created_at))).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("includes optional positive limit_price and explicit direction in paper action_proposal", async () => {
+    const fetchMock = mockFetch({ status: "queued" }, 202);
+    await submitTradingIntentHandoff(
+      { intent_id: "intent/1", strategy_spec_registry_id: "registry-1", subject: { symbol: "2330.TW", strategy_ref: "strategy-1" } },
+      "paper",
+      "user-1",
+      options,
+      { action: "enter", symbol: "2330.TW", direction: "long", quantity: 500, limit_price: 912.5 },
+    );
+    const [, request] = fetchMock.mock.calls[0];
+    expect(JSON.parse(request.body)).toMatchObject({
+      strategy_id: "strategy-1",
+      strategy_spec_registry_id: "registry-1",
+      requested_stage: "paper",
+      handoff_type: "paper_execution_request",
+      action_proposal: {
+        action: "enter",
+        symbol: "2330.TW",
+        direction: "long",
+        quantity: 500,
+        limit_price: 912.5,
+        non_binding: true,
+      },
+    });
+  });
+  it.each<{ label: string; proposal?: PaperHandoffActionProposal }>([
+    { label: "missing proposal", proposal: undefined },
+    { label: "non-executable action", proposal: { action: "review" as PaperHandoffAction, symbol: "2330.TW", quantity: 100 } },
+    { label: "missing symbol", proposal: { action: "enter", symbol: "   ", quantity: 100 } },
+    { label: "short direction", proposal: { action: "enter", symbol: "2330.TW", direction: "short", quantity: 100 } },
+    { label: "zero quantity", proposal: { action: "enter", symbol: "2330.TW", quantity: 0 } },
+    { label: "negative quantity", proposal: { action: "enter", symbol: "2330.TW", quantity: -5 } },
+    { label: "NaN quantity", proposal: { action: "enter", symbol: "2330.TW", quantity: Number.NaN } },
+    { label: "non-positive limit_price", proposal: { action: "enter", symbol: "2330.TW", quantity: 100, limit_price: 0 } },
+    { label: "negative limit_price", proposal: { action: "enter", symbol: "2330.TW", quantity: 100, limit_price: -10 } },
+  ])("rejects invalid paper handoff ($label) before any request", ({ proposal }) => {
+    const fetchMock = mockFetch();
+    expect(() => submitTradingIntentHandoff(intent, "paper", "user-1", options, proposal)).toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("rejects paper handoff when action_proposal.symbol mismatches intent.subject.symbol", () => {
+    const fetchMock = mockFetch();
+    expect(() =>
+      submitTradingIntentHandoff(
+        { ...intent, subject: { symbol: "2330.TW" } },
+        "paper",
+        "user-1",
+        options,
+        { action: "enter", symbol: "AAPL", quantity: 100 },
+      ),
+    ).toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it.each(["canary", "live"])("rejects %s before any request", (stage) => {
     const fetchMock = mockFetch();
@@ -99,6 +210,141 @@ describe("governed trading intent progress (read-only)", () => {
       fill_id: "pf-1", symbol: "2330.TW", side: "buy", quantity: 1000, price: 912.5,
       filled_at: "2026-11-27T02:00:00Z", handoff_id: "h-paper",
     }]);
+  });
+  it.each(["accepted", "partially_filled", "filled"] as const)(
+    "treats paper handoff state %s as accepted and paper_running",
+    (handoffState) => {
+      const progress = tradingIntentProgress({
+        ...base,
+        lifecycle_state: handoffState,
+        handoffs: [{
+          handoff_id: "h-paper-exec",
+          requested_stage: "paper",
+          handoff_type: "paper_execution_request",
+          state: handoffState,
+          paper_execution: {
+            environment: "paper",
+            order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+            result: { environment: "paper", runtime_binding_id: "rb-1", accepted_at: "2026-12-03T02:00:00Z" },
+          },
+        }],
+      });
+      expect(progress.steps.filter((s) => s.reached).map((s) => s.step)).toEqual([
+        "created", "submitted", "accepted", "paper_running",
+      ]);
+      expect(progress.paperFillsReported).toBe(false);
+      expect(progress.paperFills).toEqual([]);
+    },
+  );
+  it.each([
+    ["partially_filled", 400],
+    ["filled", 1000],
+  ] as const)(
+    "extracts read-only paper fills from handoff.paper_execution.result when %s alongside paper_fills",
+    (handoffState, fillQty) => {
+      const progress = tradingIntentProgress({
+        ...base,
+        lifecycle_state: handoffState,
+        handoffs: [{
+          handoff_id: "h-paper-exec",
+          requested_stage: "paper",
+          handoff_type: "paper_execution_request",
+          state: handoffState,
+          paper_fills: [
+            { fill_id: "ord-1", symbol: "2330.TW", side: "buy", quantity: fillQty, price: 600, filled_at: "2026-12-03T02:01:30Z" },
+            { fill_id: "pf-extra", symbol: "2330.TW", side: "buy", quantity: 100, price: 601, filled_at: "2026-12-03T02:01:40Z" },
+          ],
+          paper_execution: {
+            environment: "paper",
+            order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+            result: {
+              environment: "paper",
+              broker_order_id: "ord-1",
+              fill_qty: fillQty,
+              fill_price: 600,
+              filled_at: "2026-12-03T02:01:30Z",
+            },
+          },
+        }],
+      });
+      expect(progress.steps.every((s) => s.reached)).toBe(true);
+      expect(progress.paperFillsReported).toBe(true);
+      expect(progress.paperFills).toEqual([
+        {
+          fill_id: "ord-1",
+          symbol: "2330.TW",
+          side: "buy",
+          quantity: fillQty,
+          price: 600,
+          filled_at: "2026-12-03T02:01:30Z",
+          handoff_id: "h-paper-exec",
+        },
+        {
+          fill_id: "pf-extra",
+          symbol: "2330.TW",
+          side: "buy",
+          quantity: 100,
+          price: 601,
+          filled_at: "2026-12-03T02:01:40Z",
+          handoff_id: "h-paper-exec",
+        },
+      ]);
+    },
+  );
+  it("extracts fill directly from handoff.paper_execution.result without paper_fills and rejects non-paper environments", () => {
+    const paperProgress = tradingIntentProgress({
+      ...base,
+      lifecycle_state: "filled",
+      handoffs: [{
+        handoff_id: "h-pe",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "filled",
+        action_proposal: { action: "reduce", symbol: "2330.TW", direction: "reduce", quantity: 200, non_binding: true },
+        paper_execution: {
+          environment: "paper",
+          result: {
+            environment: "paper",
+            broker_order_id: "ord-pe-2",
+            fill_qty: 200,
+            fill_price: 920.5,
+            filled_at: "2026-12-03T03:00:00Z",
+          },
+        },
+      }],
+    });
+    expect(paperProgress.paperFillsReported).toBe(true);
+    expect(paperProgress.paperFills).toEqual([{
+      fill_id: "ord-pe-2",
+      symbol: "2330.TW",
+      side: "sell",
+      quantity: 200,
+      price: 920.5,
+      filled_at: "2026-12-03T03:00:00Z",
+      handoff_id: "h-pe",
+    }]);
+
+    const nonPaperProgress = tradingIntentProgress({
+      ...base,
+      lifecycle_state: "submitted",
+      handoffs: [{
+        handoff_id: "h-live",
+        requested_stage: "paper",
+        state: "filled",
+        paper_execution: {
+          environment: "live",
+          result: {
+            environment: "live",
+            broker_order_id: "live-ord-1",
+            fill_qty: 100,
+            fill_price: 500,
+            filled_at: "2026-12-03T03:00:00Z",
+          },
+        },
+      }],
+    });
+    expect(nonPaperProgress.paperFillsReported).toBe(false);
+    expect(nonPaperProgress.paperFills).toEqual([]);
   });
   it("marks an empty owner-reported fill list as reported with no fills", () => {
     const progress = tradingIntentProgress({ ...base, data: { ...intent, paper_fills: [] } });

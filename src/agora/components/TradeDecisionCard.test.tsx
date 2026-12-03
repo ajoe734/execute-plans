@@ -7,7 +7,10 @@ import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 vi.mock("@/lib/bff-v1/agora/tradingIntents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/bff-v1/agora/tradingIntents")>();
   return {
-    getTradingIntent: vi.fn(), submitTradingIntentHandoff: vi.fn(), withdrawTradingIntent: vi.fn(),
+    getTradingIntent: vi.fn(),
+    isPaperHandoffAction: actual.isPaperHandoffAction,
+    submitTradingIntentHandoff: vi.fn(),
+    withdrawTradingIntent: vi.fn(),
     tradingIntentProgress: actual.tradingIntentProgress,
   };
 });
@@ -343,17 +346,146 @@ describe("governed intent actions", () => {
     expect(getTradingIntent).toHaveBeenCalledTimes(2);
     expect(decideOnEvent).not.toHaveBeenCalled();
   });
-  it.each([['送 Shadow', 'shadow'], ['申請紙上測試', 'paper']] as const)("submits %s and reads authoritative status", async (label, stage) => {
+  it("submits shadow handoff and reads authoritative status", async () => {
     render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
     await screen.findByText("狀態：待送出");
     vi.mocked(getTradingIntent).mockResolvedValueOnce({ ...intentDetail, lifecycle_state: "submitted",
       allowedActions: { submit_handoff: false, withdraw: true } });
-    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "送 Shadow" }));
     await screen.findByText("狀態：已提交");
-    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(intentDetail.data, stage, "operator-001",
+    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(intentDetail.data, "shadow", "operator-001",
       expect.objectContaining({ ifMatch: '"v2"', idempotencyKey: expect.any(String), requestId: expect.any(String) }));
-    expect(screen.getByRole("button", { name: label })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "送 Shadow" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /canary|live/i })).toBeNull();
+  });
+  it("requires trader-confirmed positive share quantity and optional limit price before submitting paper handoff", async () => {
+    render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    fireEvent.click(screen.getByRole("button", { name: "申請紙上測試" }));
+    expect(screen.getByTestId("paper-handoff-form-intent-1")).toBeDefined();
+    expect(submitTradingIntentHandoff).not.toHaveBeenCalled();
+
+    // Reject empty and non-positive share quantity before transport
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    expect(screen.getByRole("alert").textContent).toContain("請輸入大於 0 的確認股數");
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "0" } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    expect(submitTradingIntentHandoff).not.toHaveBeenCalled();
+
+    // Reject non-positive optional limit price before transport
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "1000" } });
+    fireEvent.change(screen.getByTestId("paper-handoff-limit-price-intent-1"), { target: { value: "-5" } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    expect(screen.getByRole("alert").textContent).toContain("限價必須為大於 0");
+    expect(submitTradingIntentHandoff).not.toHaveBeenCalled();
+
+    // Clear limit price (market) and confirm positive share quantity
+    fireEvent.change(screen.getByTestId("paper-handoff-limit-price-intent-1"), { target: { value: "" } });
+    vi.mocked(getTradingIntent).mockResolvedValueOnce({ ...intentDetail, lifecycle_state: "submitted",
+      allowedActions: { submit_handoff: false, withdraw: true } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    await screen.findByText("狀態：已提交");
+    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(
+      intentDetail.data,
+      "paper",
+      "operator-001",
+      expect.objectContaining({ ifMatch: '"v2"', idempotencyKey: expect.any(String), requestId: expect.any(String) }),
+      { action: "enter", symbol: "AAPL", direction: "long", quantity: 1000 },
+    );
+    expect(screen.getByRole("button", { name: "申請紙上測試" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /canary|live/i })).toBeNull();
+    const section = screen.getByTestId("trade-intent-status-intent-1");
+    for (const button of Array.from(section.querySelectorAll("button"))) {
+      expect(button.textContent ?? "").not.toMatch(/下單|送單|order/i);
+    }
+  });
+  it("submits optional positive limit_price when entered in the paper handoff confirmation form", async () => {
+    render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    fireEvent.click(screen.getByRole("button", { name: "申請紙上測試" }));
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "500" } });
+    fireEvent.change(screen.getByTestId("paper-handoff-limit-price-intent-1"), { target: { value: "185.5" } });
+    vi.mocked(getTradingIntent).mockResolvedValueOnce({ ...intentDetail, lifecycle_state: "submitted",
+      allowedActions: { submit_handoff: false, withdraw: true } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    await screen.findByText("狀態：已提交");
+    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(
+      intentDetail.data,
+      "paper",
+      "operator-001",
+      expect.objectContaining({ ifMatch: '"v2"' }),
+      { action: "enter", symbol: "AAPL", direction: "long", quantity: 500, limit_price: 185.5 },
+    );
+  });
+  it("passes parent event strategy_id, strategy_spec_registry_id, subject.symbol, and suggested_action as fallback when intent omits top-level strategy fields", async () => {
+    const bareIntentDetail = {
+      status: "draft",
+      lifecycle_state: "draft",
+      data: { intent_id: "intent-1" },
+      allowedActions: { submit_handoff: true, withdraw: true },
+      handoffs: [],
+    };
+    vi.mocked(getTradingIntent).mockResolvedValueOnce(bareIntentDetail);
+    render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    fireEvent.click(screen.getByRole("button", { name: "申請紙上測試" }));
+    expect(screen.getByTestId("paper-handoff-form-intent-1").textContent).toContain("AAPL");
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "250" } });
+    vi.mocked(getTradingIntent).mockResolvedValueOnce({ ...bareIntentDetail, lifecycle_state: "submitted",
+      allowedActions: { submit_handoff: false, withdraw: true } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    await screen.findByText("狀態：已提交");
+    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(
+      { intent_id: "intent-1", strategy_id: "strat-alpha-001", strategy_spec_registry_id: "reg-001" },
+      "paper",
+      "operator-001",
+      expect.objectContaining({ ifMatch: '"v2"' }),
+      { action: "enter", symbol: "AAPL", direction: "long", quantity: 250 },
+    );
+  });
+  it("passes parent event strategy_id and strategy_spec_registry_id as fallback for shadow handoff too", async () => {
+    const bareIntentDetail = {
+      status: "draft",
+      lifecycle_state: "draft",
+      data: { intent_id: "intent-1" },
+      allowedActions: { submit_handoff: true, withdraw: true },
+      handoffs: [],
+    };
+    vi.mocked(getTradingIntent).mockResolvedValueOnce(bareIntentDetail);
+    render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    vi.mocked(getTradingIntent).mockResolvedValueOnce({ ...bareIntentDetail, lifecycle_state: "submitted",
+      allowedActions: { submit_handoff: false, withdraw: true } });
+    fireEvent.click(screen.getByRole("button", { name: "送 Shadow" }));
+    await screen.findByText("狀態：已提交");
+    expect(submitTradingIntentHandoff).toHaveBeenCalledWith(
+      { intent_id: "intent-1", strategy_id: "strat-alpha-001", strategy_spec_registry_id: "reg-001" },
+      "shadow",
+      "operator-001",
+      expect.objectContaining({ ifMatch: '"v2"' }),
+    );
+  });
+  it("rejects paper submission when suggested_action is non-executable", async () => {
+    const reviewEvent = { ...restoredEvent, suggested_action: "review" as const };
+    render(<TradeDecisionCard event={reviewEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    fireEvent.click(screen.getByRole("button", { name: "申請紙上測試" }));
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "100" } });
+    fireEvent.click(screen.getByTestId("paper-handoff-submit-intent-1"));
+    expect(screen.getByRole("alert").textContent).toContain("不支援紙上執行申請");
+    expect(submitTradingIntentHandoff).not.toHaveBeenCalled();
+  });
+  it("gates an already open paper handoff form if write access changes", async () => {
+    const view = render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    await screen.findByText("狀態：待送出");
+    fireEvent.click(screen.getByRole("button", { name: "申請紙上測試" }));
+    fireEvent.change(screen.getByTestId("paper-handoff-quantity-intent-1"), { target: { value: "100" } });
+    vi.mocked(useAgoraWriteAccess).mockReturnValue({ ...allowedAccess, writeAllowed: false });
+    view.rerender(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
+    const submitButton = screen.getByTestId("paper-handoff-submit-intent-1");
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(submitButton);
+    expect(submitTradingIntentHandoff).not.toHaveBeenCalled();
   });
   it("withdraws and disables actions from server readback", async () => {
     render(<TradeDecisionCard event={restoredEvent} etag='"v2"' />);
@@ -480,6 +612,87 @@ describe("governed intent progress (read-only, zh-TW)", () => {
     expect(await screen.findByText("紙上執行服務尚未回報成交。")).toBeTruthy();
     expect(screen.getByTestId("trade-intent-step-created").getAttribute("data-reached")).toBe("true");
     expect(screen.getByTestId("trade-intent-step-paper_filled").getAttribute("data-reached")).toBe("false");
+  });
+
+  it("renders paper_execution.result fills and partially_filled/filled status in zh-TW without order actions", async () => {
+    vi.mocked(getTradingIntent).mockResolvedValue({
+      ...intentDetail,
+      status: "filled",
+      lifecycle_state: "filled",
+      allowedActions: { submit_handoff: false, withdraw: false },
+      handoffs: [{
+        handoff_id: "h-paper-exec",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "filled",
+        paper_execution: {
+          environment: "paper",
+          order: { symbol: "2330.TW", action: "enter", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "market" },
+          result: {
+            environment: "paper",
+            broker_order_id: "ord-pe-1",
+            fill_qty: 1000,
+            fill_price: 912.5,
+            filled_at: "2026-12-03T02:00:00Z",
+          },
+        },
+      }],
+    });
+    const event = { ...baseEvent, state: "decided" as const, intent_ref: "intent-1" };
+    render(<TradeDecisionCard event={event} etag='"v2"' />);
+
+    await screen.findByText("狀態：已成交");
+    expect(screen.getByText("紙上測試：已成交")).toBeTruthy();
+    const progress = screen.getByTestId("trade-intent-progress-intent-1");
+    for (const step of ["created", "submitted", "accepted", "paper_running", "paper_filled"]) {
+      expect(screen.getByTestId(`trade-intent-step-${step}`).getAttribute("data-reached")).toBe("true");
+    }
+    const fillEl = screen.getByTestId("trade-intent-paper-fill-ord-pe-1");
+    expect(fillEl.textContent).toContain("2330.TW");
+    expect(fillEl.textContent).toContain("1,000");
+    expect(fillEl.textContent).toContain("912.5");
+    expect(progress.querySelectorAll("button")).toHaveLength(0);
+    const section = screen.getByTestId("trade-intent-status-intent-1");
+    for (const button of Array.from(section.querySelectorAll("button"))) {
+      expect(button.textContent ?? "").not.toMatch(/下單|送單|order/i);
+    }
+  });
+
+  it("renders partially_filled paper_execution.result progress in zh-TW without raw state codes", async () => {
+    vi.mocked(getTradingIntent).mockResolvedValue({
+      ...intentDetail,
+      status: "partially_filled",
+      lifecycle_state: "partially_filled",
+      allowedActions: { submit_handoff: false, withdraw: false },
+      handoffs: [{
+        handoff_id: "h-paper-partial",
+        requested_stage: "paper",
+        handoff_type: "paper_execution_request",
+        state: "partially_filled",
+        paper_execution: {
+          environment: "paper",
+          order: { symbol: "2330.TW", action: "add", side: "buy", quantity: 1000, quantity_type: "SHARES", order_type: "limit", limit_price: 912.5 },
+          result: {
+            environment: "paper",
+            broker_order_id: "ord-pe-partial",
+            fill_qty: 400,
+            fill_price: 912.5,
+            filled_at: "2026-12-03T02:05:00Z",
+          },
+        },
+      }],
+    });
+    const event = { ...baseEvent, state: "decided" as const, intent_ref: "intent-1" };
+    render(<TradeDecisionCard event={event} etag='"v2"' />);
+
+    await screen.findByText("狀態：部分成交");
+    expect(screen.getByText("紙上測試：部分成交")).toBeTruthy();
+    for (const step of ["created", "submitted", "accepted", "paper_running", "paper_filled"]) {
+      expect(screen.getByTestId(`trade-intent-step-${step}`).getAttribute("data-reached")).toBe("true");
+    }
+    const fillEl = screen.getByTestId("trade-intent-paper-fill-ord-pe-partial");
+    expect(fillEl.textContent).toContain("2330.TW");
+    expect(fillEl.textContent).toContain("400");
   });
 
   it("renders decision card section titles in zh-TW", () => {

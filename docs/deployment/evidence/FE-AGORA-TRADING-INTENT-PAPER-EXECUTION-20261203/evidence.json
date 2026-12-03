@@ -1,0 +1,83 @@
+{
+  "task_id": "FE-AGORA-TRADING-INTENT-PAPER-EXECUTION-20261203",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "effefaf5f911397dfd34a3fa1447d5635a5018ce"
+  },
+  "register_class": "RC4 Agora Servant lane (aligning frontend TradingIntent paper handoff and progress readback with backend PR #7953 AGORA-PAPER-INTENT-EXECUTION-20261127)",
+  "aligned_backend_pr": {
+    "repository": "ajoe734/pantheon",
+    "number": 7953,
+    "task_id": "AGORA-PAPER-INTENT-EXECUTION-20261127",
+    "merge_commit": "5e08fd1f6e73ae6a66d698531fe5fc3a06a1a10f"
+  },
+  "summary_of_changes": [
+    "Updated `submitTradingIntentHandoff` in `src/lib/bff-v1/agora/tradingIntents.ts` to send `handoff_type: \"paper_execution_request\"` (replacing the removed `paper_validation_request`) together with a validated `action_proposal` (`action` in `enter | add | reduce | exit`, `symbol`, non-short `direction`, positive finite `quantity`, optional positive finite `limit_price`, and `non_binding: true`) while preserving `handoff_type: \"shadow_start\"` without `action_proposal` for `stage: \"shadow\"` and rejecting `canary`/`live` and invalid inputs before transport.",
+    "Updated `tradingIntentProgress` in `src/lib/bff-v1/agora/tradingIntents.ts` to treat `accepted`, `partially_filled`, and `filled` paper handoff/lifecycle states as reaching `accepted` and `paper_running`, and to extract read-only paper fills from `handoff.paper_execution.result` (`broker_order_id`, `fill_qty`, `fill_price`, `filled_at`, resolving `symbol` and `side` from `paper_execution.order` / `action_proposal` / `detail.data.subject` and failing closed on non-paper environments) alongside existing `paper_fills` / `fills` arrays.",
+    "Updated `TradeDecisionCard` (`IntentStatus`) in `src/agora/components/TradeDecisionCard.tsx` to pass parent decision event `strategy_id`, `strategy_spec_registry_id`, `subject.symbol`, and `suggested_action` as fallbacks when `TradingIntent` readback data omits top-level strategy fields, and added an explicit trader confirmation panel for `stage: \"paper\"` collecting a positive share quantity and optional positive limit price before invoking `submitTradingIntentHandoff`, while keeping zero broker order routes and write-access gating.",
+    "Added zh-TW and en-US copy parity for `partially_filled` / `filled` intent lifecycle states and the paper handoff confirmation panel in `src/i18n/locales/zh-TW.ts` and `src/i18n/locales/en-US.ts`.",
+    "Expanded focused unit tests in `src/lib/bff-v1/agora/tradingIntents.test.ts` (40 tests) and `src/agora/components/TradeDecisionCard.test.tsx` (46 tests) without weakening any existing assertion."
+  ],
+  "acceptance_mapping": [
+    {
+      "criterion": "1. submitTradingIntentHandoff sends handoff_type=paper_execution_request with action_proposal (action enter|add|reduce|exit, symbol, direction, positive quantity, optional positive limit_price, non_binding=true) while keeping shadow_start for stage=shadow",
+      "verified_by": "src/lib/bff-v1/agora/tradingIntents.test.ts (40/40 passed)"
+    },
+    {
+      "criterion": "2. TradeDecisionCard IntentStatus passes parent decision event strategy_id, strategy_spec_registry_id, subject.symbol, suggested_action fallbacks and lets trader confirm positive share quantity and optional limit price before submitting stage=paper without calling any broker order route",
+      "verified_by": "src/agora/components/TradeDecisionCard.test.tsx (46/46 passed)"
+    },
+    {
+      "criterion": "3. tradingIntentProgress treats accepted, partially_filled, and filled as accepted/paper_running and extracts read-only paper fills from handoff.paper_execution.result alongside paper_fills",
+      "verified_by": "src/lib/bff-v1/agora/tradingIntents.test.ts and src/agora/components/TradeDecisionCard.test.tsx"
+    },
+    {
+      "criterion": "4. zh-TW and en-US copy parity; eslint 0 errors, tsc passes, vitest passes with no existing test weakened",
+      "verified_by": "src/agora/i18n.guard.test.ts (8/8), src/lib/v5/management/__tests__/i18nParity.test.ts (17/17), eslint . (0 errors), eslint touched files (0 errors, 0 warnings), tsc app + agora (exit 0), vitest focused (4 files, 111/111) and Agora suite (46 files, 824/824 prior to final 2 test additions + 111/111 after)"
+    },
+    {
+      "criterion": "5. Runtime budget: 0 new background jobs, polls, or writers; UI submission occurs only on explicit trader click",
+      "verified_by": "Static diff review of src/lib/bff-v1/agora/tradingIntents.ts and src/agora/components/TradeDecisionCard.tsx (no intervals, timers, background polls, or persistent writers added)"
+    },
+    {
+      "criterion": "6. Reviewer is from a different model family than owner",
+      "verified_by": "Owner is Antigravity2; assigned reviewer is Codex"
+    }
+  ],
+  "verification": {
+    "vitest_focused": {
+      "command": "./node_modules/.bin/vitest run src/lib/bff-v1/agora/tradingIntents.test.ts src/agora/components/TradeDecisionCard.test.tsx src/agora/i18n.guard.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 0,
+      "summary": "4 test files passed, 111/111 tests passed (tradingIntents.test.ts 40, TradeDecisionCard.test.tsx 46, i18n.guard.test.ts 8, i18nParity.test.ts 17)"
+    },
+    "vitest_agora_suite": {
+      "command": "./node_modules/.bin/vitest run src/agora/ src/lib/bff-v1/agora/",
+      "exit_code": 0,
+      "summary": "46 test files passed, 824/824 tests passed"
+    },
+    "typecheck": {
+      "command": "./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit",
+      "exit_code": 0
+    },
+    "eslint_full": {
+      "command": "./node_modules/.bin/eslint .",
+      "exit_code": 0,
+      "summary": "0 errors (167 pre-existing warnings in untouched files)"
+    },
+    "eslint_touched": {
+      "command": "./node_modules/.bin/eslint src/lib/bff-v1/agora/tradingIntents.ts src/lib/bff-v1/agora/tradingIntents.test.ts src/agora/components/TradeDecisionCard.tsx src/agora/components/TradeDecisionCard.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_code": 0,
+      "summary": "0 errors, 0 warnings"
+    },
+    "agora_boundary_guard": {
+      "command": "./node_modules/.bin/tsx scripts/check-agora-boundary.ts",
+      "exit_code": 0
+    }
+  },
+  "runtime_budget": "0 new background jobs, timers, polls, or persistent writers; UI handoff submission occurs strictly on explicit trader confirmation click.",
+  "hosted_verification": "Not claimed from this unmerged PR. Pending independent review by Codex, merge into dev, Pantheon dev FE deployment to https://app.dev.mvl-cap.tw against https://api.dev.mvl-cap.tw, and post-deploy verification.",
+  "residual_findings": []
+}
