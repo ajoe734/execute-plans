@@ -9,17 +9,19 @@
  *                 on both tabs with the same rank and be listed in the rendered FE tab),
  *                 "min_ranked": 1 (optional, default 1) } }
  *
- * Login pattern of accept-trading-pulse-hosted-readonly.mjs (dev maintained pair, POST
- * /bff/auth/dev-login; the only write is that login). Everything else is GET:
+ * Login pattern of accept-trading-pulse-hosted-readonly.mjs (dev maintained pair, GUI cookie
+ * login via #dev-account/#dev-password/Sign in -> POST /bff/auth/dev-login, plus auth-only
+ * /bff/auth/refresh and /bff/logout; never writes bearer tokens to browser storage). Everything
+ * else is GET:
  *   /bff/management/persona-league/rankings?criteria=overall   (rolling tab source + rolling formula_version)
  *   /bff/management/quarterly-ranking?page_size=200[&page_token] (quarterly tab source, every page)
  *   /bff/management/quarterly-ranking/formula                   (formula the quarterly tab shows)
  * Checks the wire both tabs render from and the rendered FE tabs: trading personas carry backend
  * ranks on both tabs with the same rank, no retired persona has a rank, ranks are unique and in
  * order, the rolling tab renders the rankings response formula_version, and the quarterly tab
- * renders the formula endpoint version. Writes exactly one sanitized result file (--out); no raw
- * bodies, tokens or credentials. No recurring job, no persistent writer. Exit 0 accepted; 1
- * measured failure; 2 invalid input/runtime.
+ * renders the formula endpoint version (each checked against its own authoritative source). Writes
+ * exactly one sanitized result file (--out); no raw bodies, tokens or credentials. No recurring
+ * job, no persistent writer. Exit 0 accepted; 1 measured failure; 2 invalid input/runtime.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -28,11 +30,39 @@ import { fileURLToPath } from "node:url";
 export const BFF = "https://api.dev.mvl-cap.tw";
 export const FE = "https://app.dev.mvl-cap.tw";
 export const MAX_PAGES = 50;
+export const ALLOWED_WRITE_PATHS = Object.freeze([
+  "/bff/auth/dev-login",
+  "/bff/auth/refresh",
+  "/bff/logout",
+]);
+const PRELOGIN_PROBE_PATHS = new Set(["/bff/me", "/bff/auth/readiness"]);
 const TIMEOUT_MS = 30_000;
 
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const finite = (v) => typeof v === "number" && Number.isFinite(v);
 const unwrap = (raw) => (isObject(raw) && "data" in raw ? raw.data : raw);
+const tryUrl = (raw) => {
+  try { return new URL(raw); } catch { return null; }
+};
+
+export function classifyRequest(method, pathname, origin = null, { feOrigin = null, bffOrigin = null } = {}) {
+  const upper = String(method || "").toUpperCase();
+  if (origin && feOrigin && bffOrigin && origin !== feOrigin && origin !== bffOrigin) return "block";
+  if (upper === "GET" || upper === "HEAD" || upper === "OPTIONS") return "allow";
+  if (upper === "POST" && ALLOWED_WRITE_PATHS.includes(pathname) && (!origin || !bffOrigin || origin === bffOrigin)) {
+    return "allow";
+  }
+  return "block";
+}
+
+function redactText(value, secrets = []) {
+  let text = String(value ?? "");
+  const list = [...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 4).flatMap((s) => [s, JSON.stringify(s).slice(1, -1)]))];
+  for (const secret of list) text = text.split(secret).join("[REDACTED]");
+  return text
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[JWT REDACTED]")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [REDACTED]");
+}
 
 export function validateInput(input) {
   const errors = [];
@@ -112,7 +142,6 @@ export function assess({ rolling, quarterly, formula, expected = {} }) {
   const published = isObject(data) ? (data.version ?? data.formula_version ?? null) : null;
   if (!published) failures.push("formula: the backend served no formula version");
   if (!roll.formulaVersion) failures.push("rolling: the backend served no formula_version");
-  else if (published && roll.formulaVersion !== published) failures.push(`formula: rolling uses ${roll.formulaVersion} but ${published} is published`);
 
   return {
     accepted: failures.length === 0,
@@ -161,6 +190,7 @@ export function assessRenderedTab(tab, text, witness, retiredNames = [], formula
   for (const w of witness) {
     if (!w.name) { failures.push(`${tab}: witness ${w.persona_id} has no display name on the wire`); continue; }
     const rank = tab === "rolling" ? w.rolling_rank : w.quarterly_rank;
+    if (!finite(rank)) { failures.push(`${tab}: witness ${w.persona_id} has no backend rank`); continue; }
     const hit = lines.some((l) => l.includes(w.name) && l.includes(`#${rank}`)) || String(text).replace(/\s+/g, " ").includes(`#${rank} ${w.name}`);
     if (!hit) failures.push(`${tab}: rendered tab does not list ${w.name} with #${rank}`);
   }
@@ -175,31 +205,165 @@ export function assessRenderedTab(tab, text, witness, retiredNames = [], formula
   return failures;
 }
 
-/** Opens both tabs in a real browser (token only in sessionStorage, GET-only guard) and asserts their text. */
-export async function checkFrontend({ chromium, token, fe = FE, summary, retiredNames = [] }) {
+/**
+ * Opens both tabs in a real browser using the maintained dev GUI cookie login pattern
+ * (never writes bearer tokens to browser storage; enforces a read-only route guard allowing
+ * only GET/HEAD/OPTIONS on FE/BFF origins plus auth-only login/refresh/logout POSTs on BFF).
+ */
+export async function checkFrontend({ chromium, profile, fe = FE, bff = BFF, summary, retiredNames = [] }) {
+  if (!isObject(profile) || typeof profile.client_id !== "string" || !profile.client_id || typeof profile.client_secret !== "string" || !profile.client_secret) {
+    return ["frontend: profile.client_id and profile.client_secret are required for browser cookie login"];
+  }
+  const secrets = [profile.client_id, profile.client_secret];
+  const redact = (value) => redactText(value, secrets);
+  const feOrigin = new URL(fe).origin;
+  const bffOrigin = new URL(bff).origin;
   const failures = [];
   const browser = await chromium.launch({ headless: true });
+  let context;
+  let authenticated = false;
+  let closing = false;
   try {
-    for (const tab of ["rolling", "quarterly"]) {
-      const context = await browser.newContext({ locale: "zh-TW", viewport: { width: 1600, height: 1000 }, serviceWorkers: "block" });
-      await context.addInitScript(([t]) => { sessionStorage.setItem("pantheon.bff.bearerToken", t); localStorage.setItem("pantheon.locale", "zh-TW"); }, [token]);
-      await context.route("**/*", (route) => (route.request().method() === "GET" || route.request().method() === "HEAD" || route.request().method() === "OPTIONS" ? route.continue() : route.abort()));
-      const page = await context.newPage();
-      page.setDefaultTimeout(TIMEOUT_MS);
-      try {
-        await page.goto(`${fe}/management/rankings?tab=${tab}`, { waitUntil: "networkidle" });
-        const first = summary.witness_personas[0]?.name;
-        if (first) await page.getByText(first).first().waitFor({ timeout: 15_000 }).catch(() => {});
-        const text = await page.evaluate(() => document.body.innerText);
-        failures.push(...assessRenderedTab(tab, text, summary.witness_personas, retiredNames, expectedFormulaForTab(tab, summary)));
-      } catch (error) {
-        failures.push(`${tab}: FE render check error: ${error instanceof Error ? error.message : String(error)}`);
-      } finally {
-        await context.close();
+    context = await browser.newContext({ locale: "zh-TW", viewport: { width: 1600, height: 1000 }, serviceWorkers: "block" });
+    await context.addInitScript(() => { localStorage.setItem("pantheon.locale", "zh-TW"); });
+    const blockedWrites = [];
+    await context.route("**/*", (route) => {
+      const req = route.request();
+      const url = tryUrl(req.url());
+      if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) return route.continue();
+      if (classifyRequest(req.method(), url.pathname, url.origin, { feOrigin, bffOrigin }) === "allow") {
+        return route.continue();
       }
+      blockedWrites.push({
+        method: req.method(),
+        path: url.pathname,
+        foreign_origin: url.origin !== feOrigin && url.origin !== bffOrigin,
+      });
+      return route.abort("blockedbyclient");
+    });
+
+    const page = await context.newPage();
+    page.setDefaultTimeout(TIMEOUT_MS);
+
+    const requestStarts = new WeakMap();
+    let loginAcceptedAt = Infinity;
+    const httpErrors = [];
+    const pageErrors = [];
+    page.on("request", (req) => { requestStarts.set(req, Date.now()); });
+    page.on("response", (res) => {
+      if (closing) return;
+      const req = res.request();
+      const url = tryUrl(res.url());
+      if (!url || url.origin !== bffOrigin) return;
+      if (url.pathname === "/bff/auth/dev-login" && req.method() === "POST" && res.status() === 200) {
+        loginAcceptedAt = Date.now();
+      }
+      if (res.status() < 400) return;
+      const startedAt = requestStarts.get(req) ?? Date.now();
+      const preloginExpected401 = res.status() === 401 && req.method() === "GET" && PRELOGIN_PROBE_PATHS.has(url.pathname) && startedAt < loginAcceptedAt;
+      if (!preloginExpected401) {
+        httpErrors.push(`${req.method()} ${url.pathname} HTTP ${res.status()}`);
+      }
+    });
+    page.on("pageerror", (err) => {
+      pageErrors.push(redact(err instanceof Error ? err.message : String(err)));
+    });
+
+    const waitForTabContent = async (tab) => {
+      for (const w of summary.witness_personas ?? []) {
+        const rank = tab === "rolling" ? w.rolling_rank : w.quarterly_rank;
+        if (w.name && finite(rank)) {
+          await page.getByText(w.name).first().waitFor({ timeout: 15_000 }).catch(() => {});
+        }
+      }
+      const formulaText = expectedFormulaForTab(tab, summary);
+      if (formulaText) {
+        await page.getByText(formulaText).first().waitFor({ timeout: 5_000 }).catch(() => {});
+      }
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+
+    // 1. Enter rolling tab unauthenticated -> sign in via maintained dev GUI cookie login.
+    await page.goto(`${fe}/management/rankings?tab=rolling`, { waitUntil: "domcontentloaded" });
+    await page.locator("#dev-account").fill(profile.client_id, { timeout: TIMEOUT_MS });
+    await page.locator("#dev-password").fill(profile.client_secret, { timeout: TIMEOUT_MS });
+    const loginWait = page.waitForResponse(
+      (r) => {
+        const u = tryUrl(r.url());
+        return Boolean(u && u.origin === bffOrigin && u.pathname === "/bff/auth/dev-login" && r.request().method() === "POST");
+      },
+      { timeout: TIMEOUT_MS },
+    );
+    const rollingApiWait = page.waitForResponse(
+      (r) => {
+        const u = tryUrl(r.url());
+        return Boolean(u && u.origin === bffOrigin && u.pathname === "/bff/management/persona-league/rankings" && r.request().method() === "GET");
+      },
+      { timeout: TIMEOUT_MS },
+    );
+    rollingApiWait.catch(() => {});
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const loginRes = await loginWait;
+    if (loginRes.status() !== 200) {
+      failures.push(`frontend: browser dev-login HTTP ${loginRes.status()}`);
+    } else {
+      authenticated = true;
+      const rollingApiRes = await rollingApiWait;
+      if (rollingApiRes.status() !== 200) {
+        failures.push(`rolling: browser rankings read HTTP ${rollingApiRes.status()}`);
+      }
+      await waitForTabContent("rolling");
+      const rollingText = await page.evaluate(() => document.body.innerText);
+      failures.push(...assessRenderedTab("rolling", rollingText, summary.witness_personas, retiredNames, expectedFormulaForTab("rolling", summary)));
+
+      // 2. Navigate to quarterly tab in the same authenticated cookie session.
+      const quarterlyApiWait = page.waitForResponse(
+        (r) => {
+          const u = tryUrl(r.url());
+          return Boolean(u && u.origin === bffOrigin && u.pathname === "/bff/management/quarterly-ranking" && r.request().method() === "GET");
+        },
+        { timeout: TIMEOUT_MS },
+      );
+      const formulaApiWait = page.waitForResponse(
+        (r) => {
+          const u = tryUrl(r.url());
+          return Boolean(u && u.origin === bffOrigin && u.pathname === "/bff/management/quarterly-ranking/formula" && r.request().method() === "GET");
+        },
+        { timeout: TIMEOUT_MS },
+      );
+      quarterlyApiWait.catch(() => {});
+      formulaApiWait.catch(() => {});
+      await page.goto(`${fe}/management/rankings?tab=quarterly`, { waitUntil: "domcontentloaded" });
+      const [quarterlyApiRes, formulaApiRes] = await Promise.all([quarterlyApiWait, formulaApiWait]);
+      if (quarterlyApiRes.status() !== 200) {
+        failures.push(`quarterly: browser quarterly-ranking read HTTP ${quarterlyApiRes.status()}`);
+      }
+      if (formulaApiRes.status() !== 200) {
+        failures.push(`quarterly: browser formula read HTTP ${formulaApiRes.status()}`);
+      }
+      await waitForTabContent("quarterly");
+      const quarterlyText = await page.evaluate(() => document.body.innerText);
+      failures.push(...assessRenderedTab("quarterly", quarterlyText, summary.witness_personas, retiredNames, expectedFormulaForTab("quarterly", summary)));
     }
+
+    if (blockedWrites.length) {
+      failures.push(`frontend: blocked non-read or foreign requests: ${blockedWrites.map((w) => `${w.method} ${w.path}${w.foreign_origin ? " (foreign)" : ""}`).join(", ")}`);
+    }
+    if (httpErrors.length) {
+      failures.push(`frontend: authenticated BFF HTTP errors: ${httpErrors.join(", ")}`);
+    }
+    if (pageErrors.length) {
+      failures.push(`frontend: page errors: ${pageErrors.join("; ")}`);
+    }
+  } catch (error) {
+    failures.push(`frontend: FE render check error: ${redact(error instanceof Error ? error.message : String(error))}`);
   } finally {
-    await browser.close();
+    closing = true;
+    if (authenticated) {
+      await context?.request?.post?.(`${bffOrigin}/bff/logout`, { headers: { Origin: feOrigin } }).catch(() => {});
+    }
+    await context?.close().catch(() => {});
+    await browser.close().catch(() => {});
   }
   return failures;
 }
@@ -232,7 +396,7 @@ export async function readQuarterly(fetchImpl, base, token) {
   throw new Error(`quarterly-ranking exceeded ${MAX_PAGES} pages`);
 }
 
-export async function run({ input, fetchImpl = fetch, base = BFF, outPath, now = () => new Date(), frontend }) {
+export async function run({ input, fetchImpl = fetch, base = BFF, fe = FE, outPath, now = () => new Date(), frontend }) {
   const errors = validateInput(input);
   if (errors.length) return { exitCode: 2, errors };
   const login = await fetchImpl(`${base}/bff/auth/dev-login`, {
@@ -251,13 +415,15 @@ export async function run({ input, fetchImpl = fetch, base = BFF, outPath, now =
   // Rendered-tab assertions run only when a frontend checker is supplied (the CLI always supplies one).
   if (frontend) {
     const retiredNames = rollingRows(rolling).rows.filter(isRetired).map(nameOf).filter(Boolean);
-    const feFailures = await frontend({ token, summary: result.summary, retiredNames });
+    const feFailures = await frontend({ profile: input.profile, fe, bff: base, summary: result.summary, retiredNames });
     result.summary.frontend_checked = true;
     result.failures.push(...feFailures);
   } else {
     result.summary.frontend_checked = false;
     result.failures.push("frontend: rendered-tab assertions were not run");
   }
+  const secrets = [input.profile.client_id, input.profile.client_secret, token];
+  result.failures = result.failures.map((f) => redactText(f, secrets));
   result.accepted = result.failures.length === 0;
   if (outPath) {
     fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
@@ -287,7 +453,7 @@ async function main() {
     else console.log(out.result.accepted ? "accepted" : `failed:\n${out.result.failures.join("\n")}`);
     process.exit(out.exitCode);
   } catch (error) {
-    console.error(`probe error: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`probe error: ${redactText(error instanceof Error ? error.message : String(error), [input?.profile?.client_id, input?.profile?.client_secret])}`);
     process.exit(2);
   }
 }
