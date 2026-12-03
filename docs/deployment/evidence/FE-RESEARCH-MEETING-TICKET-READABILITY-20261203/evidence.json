@@ -1,0 +1,75 @@
+{
+  "task_id": "FE-RESEARCH-MEETING-TICKET-READABILITY-20261203",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "ade17797baa4a8a188ccc20c1dbd438d4d23409d"
+  },
+  "register_class": "RC6 WP6.4 (problem-register.md line 931 — Research Items meeting work ticket readability)",
+  "paired_hosted_acceptance_owner": "EVOLUTION-RESEARCH-HOSTED-ACCEPT-20261104",
+  "pre_change_observed_evidence": {
+    "route": "/management/experiments",
+    "original_ticket": "rt-action-ac71eba28b4007b1941a4c4adceab910",
+    "original_link": "/management/meetings/mtg-e585f6a827ede4d4?action=rt-action-ac71eba28b4007b1941a4c4adceab910",
+    "hosted_pair_before": {
+      "fe": "4a26edd76fa64e9bee8958394fcb6bc90bc6a7b9",
+      "bff": "e96aaf77abb8d915eacf36c4b74adc03f245fd00",
+      "root": "46939789344"
+    },
+    "source_artifacts": [
+      "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/research-interface-hosted.json",
+      "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/research-list-hosted.png",
+      "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/research-ticket-work-fields.json"
+    ]
+  },
+  "summary_of_changes": [
+    "Added pure meeting-ticket presentation helpers in src/management/pages/researchPresentation.ts reusing existing meetingDisplay helpers (formatMeetingDeliverable, formatMeetingActor, formatMeetingActionWhen, formatMeetingSystemPersonaName) and safeDateTime: concise localized primary work label derived from recorded deliverable/title/evidence fields without translating free prose by guessing or hardcoding personas/ticket IDs; permitted Persona name resolution across open_demands, inline ticket display names, and a single bounded lists.personas() read only when unresolved persona-* IDs exist; readable owner fallbacks for name-unavailable, anonymous/redacted (#1, #?, anonymous, redacted), named/generic human, and missing owners without revealing redacted identities; due_at-first timing with localized next_review fallback (covering Next MT-N, lowercase next MT-N, and YYYY-Www MT-N cadences); state-derived next-step guidance mapping consultation-svc/persona-pool-cycle controllers to localized meeting-review wording; and verbatim authored title/deliverable/criterion/technical-identifier extraction.",
+    "Updated MeetingResearchTicketsSection and ResearchList in src/management/pages/Lists.tsx to render each ticket with concise primary label, status badge (and overdue badge when recorded), single original meeting link (/management/meetings/<origin_meeting_id>?action=<action_id>), scannable owner / due-or-next-review / next-step summary line, and collapsed-by-default <details> disclosure preserving complete authored requirement, criterion, review/human/missing-input reasons, and verbatim technical identifiers while keeping source prose from drowning out the primary summary. Preserved collector checks view, hidden non-real toggle, existing localized research evaluations, and denied/unavailable/empty states with zero per-ticket network fan-out.",
+    "Added symmetric zh-TW and en-US localization keys under research.tickets in src/i18n/locales/zh-TW.ts and src/i18n/locales/en-US.ts."
+  ],
+  "scoped_files": [
+    "src/management/pages/Lists.tsx",
+    "src/management/pages/ResearchList.test.tsx",
+    "src/management/pages/researchPresentation.ts",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/evidence.json",
+    "docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/capture.mjs",
+    "docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/research-tickets-zh-TW.png",
+    "docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/research-tickets-en-US.png"
+  ],
+  "acceptance_coverage": {
+    "1": "MeetingResearchTicketsSection shows concise localized primary work label (研究筆記 / Research note, 研究產物 / Research artifact, or 會議研究工作 / Meeting research work for free-form work without a recognized kind), accountable owner (identifying 澄川｜2317 台股 Paper 學習 R2 on the original 11/24 row), submitted/awaiting-review status, due_at or localized next_review preference, and next-step guidance in zh-TW and en-US. Complete authored requirement, acceptance criterion, and technical identifiers stay verbatim inside the collapsed disclosure without drowning out the primary summary. No free-prose guessing, no LLM summary, no hardcoded persona/ticket IDs.",
+    "2": "Reuses existing permitted lists.personas() read (at most one bounded call only when unresolved persona-* IDs are present; never called on empty/denied/unavailable/collector view) plus existing open_demands and meetingDisplay helpers. Name-unavailable, anonymous/redacted, human, empty, denied (403), and unavailable (503) states are readable and respect caller visibility without revealing redacted identities or performing per-ticket/per-meeting fan-out. Original action route link, collector check view, hidden non-real toggle, and localized research evaluations remain intact.",
+    "3": "Focused rendered list tests in ResearchList.test.tsx cover free-text and enum-only tickets, submitted/accepted/returned/waiting_for_input/open states, due_at vs next_review, known/unknown-name-unavailable/anonymous-redacted/human/missing owners, denied/unavailable reads, single bounded /personas read, collapsed verbatim disclosure, and clicking the original link to /management/meetings/mtg-e585f6a827ede4d4?action=rt-action-ac71eba28b4007b1941a4c4adceab910. Real Chromium verification against the exact 6 recorded hosted shapes passed in both zh-TW and en-US (research-tickets-zh-TW.png and research-tickets-en-US.png). Live hosted dev operator journey verification on the exact served FE/BFF pair runs after PR merge and dev deployment under EVOLUTION-RESEARCH-HOSTED-ACCEPT-20261104."
+  },
+  "tests": {
+    "added": [
+      "src/management/pages/ResearchList.test.tsx › meeting research ticket readability (FE-RESEARCH-MEETING-TICKET-READABILITY-20261203) › renders concise localized work labels, permitted Persona names, next review vs due date, read-back states, intact links and collapsed verbatim disclosure in zh-TW and en-US without per-ticket fan-out (2 tests)",
+      "src/management/pages/ResearchList.test.tsx › meeting research ticket readability (FE-RESEARCH-MEETING-TICKET-READABILITY-20261203) › handles unknown/name-unavailable, anonymous/redacted, human, and missing owners cleanly without revealing redacted identities in zh-TW and en-US (2 tests)",
+      "src/management/pages/ResearchList.test.tsx › meeting research ticket readability (FE-RESEARCH-MEETING-TICKET-READABILITY-20261203) › shows an unavailable state (not empty) when the ticket owner errors and never calls /personas (1 test)"
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "eslint_5_touched_files": "exit 0 (0 errors; 25 pre-existing react-refresh warnings in Lists.tsx, 0 new warnings)",
+    "npm_run_typecheck": "exit 0 (tsc -p tsconfig.app.json --noEmit)",
+    "npm_run_typecheck_agora": "exit 0 (tsc -p tsconfig.agora.json --noEmit)",
+    "vitest_8_suites": "8 files, 164/164 passed on base ade17797b (ResearchList.test.tsx 16, researchPresentation.test.ts 6, ResearchDetail.test.tsx 17, Lists.test.tsx 27, ObjectListPage.test.tsx 32, i18nParity.test.ts 17, i18n.guard.test.ts 8, MeetingActionCards.test.tsx 41)",
+    "chromium_fixture_verification": {
+      "command": "node docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/capture.mjs zh-TW && node docs/deployment/evidence/FE-RESEARCH-MEETING-TICKET-READABILITY-20261203/capture.mjs en-US",
+      "zh_TW_original_row_collapsed": "研究筆記 已提交，尚未驗收 開啟會議 負責人：澄川｜2317 台股 Paper 學習 R2 下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期） 下一步：等待下次會議審查驗收 原始交辦內容與明細",
+      "en_US_original_row_collapsed": "Research note Submitted, not yet accepted Open meeting Owner: 澄川｜2317 台股 Paper 學習 R2 Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified) Next: awaiting review at the next meeting Original request & details",
+      "original_click_destination": "/management/meetings/mtg-e585f6a827ede4d4?action=rt-action-ac71eba28b4007b1941a4c4adceab910",
+      "personas_get_count": 1,
+      "per_ticket_fanout_count": 0
+    },
+    "dev_build_check": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build (exit 0; dist/ cleaned after check)"
+  },
+  "runtime_budget": "Presentation only; no new product service, task queue, recurring job, persistent writer, route, or per-ticket network fan-out. At most one existing permitted GET /api/v1/personas read per Research Items visit when meeting tickets contain unresolved persona-* IDs.",
+  "hosted_verification": "Pending post-merge FE dev deployment to https://app.dev.mvl-cap.tw against https://api.dev.mvl-cap.tw. Carry this evidence and verify the real dev operator journey on /management/experiments with rt-action-ac71eba28b4007b1941a4c4adceab910 under EVOLUTION-RESEARCH-HOSTED-ACCEPT-20261104. Dev deployment is not claimed from this unmerged PR.",
+  "residual_findings": []
+}

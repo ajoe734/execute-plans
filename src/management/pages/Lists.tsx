@@ -1,8 +1,21 @@
 import { ReasonText } from "./ResearchReasonText";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ObjectListPage, type ObjectListEmptyStateConfig } from "./ObjectListPage";
-import { collectorCheckStatus, demandMeasureText, demandPersonaName, isNonRealRun, isTemplateSearchTask, researchTitle } from "./researchPresentation";
+import {
+  collectDemandPersonaNames,
+  collectTicketInlinePersonaNames,
+  collectorCheckStatus,
+  demandMeasureText,
+  demandPersonaName,
+  describeMeetingResearchTicket,
+  hasUnresolvedTicketPersonaIds,
+  isDistinctPersonaDisplayName,
+  isNonRealRun,
+  isTemplateSearchTask,
+  mergePersonaNameMaps,
+  researchTitle,
+} from "./researchPresentation";
 import { ServerPager, freshServerPageCursor, useServerPageCursor } from "@/platform/components/ServerPager";
 import {
   bffFetch,
@@ -2051,8 +2064,21 @@ export function ResearchDemandsSection({ surface, rows }: { surface: ResearchDem
   );
 }
 
-export function MeetingResearchTicketsSection({ read }: { read: ResearchTicketsRead | null }) {
+export function MeetingResearchTicketsSection({
+  read,
+  personaNames,
+}: {
+  read: ResearchTicketsRead | null;
+  personaNames?: ReadonlyMap<string, string>;
+}) {
   const t = useT();
+  const resolvedPersonaNames = useMemo(
+    () =>
+      read?.state === "ok"
+        ? mergePersonaNameMaps(personaNames, collectTicketInlinePersonaNames(read.tickets))
+        : personaNames,
+    [read, personaNames],
+  );
   if (!read) return null;
   return (
     <section className="mb-4 rounded-md border p-3 space-y-2" data-testid="research-tickets" aria-label={t("research.tickets.title")}>
@@ -2064,22 +2090,115 @@ export function MeetingResearchTicketsSection({ read }: { read: ResearchTicketsR
       ) : read.tickets.length === 0 ? (
         <div className="text-sm text-muted-foreground" data-testid="research-tickets-empty">{t("research.tickets.empty")}</div>
       ) : (
-        <ul className="space-y-1">
-          {read.tickets.map((tk) => (
-            <li key={tk.action_id} className="text-sm" data-testid="research-ticket-row">
-              <span className="font-medium">{tk.title ?? tk.deliverable ?? tk.action_id}</span>
-              <span className="text-xs text-muted-foreground">
-                {" · "}{tk.owner_label ? t("research.tickets.owner", { owner: tk.owner_label }) : t("research.tickets.ownerUnknown")}
-                {" · "}{tk.due_at ? t("research.tickets.due", { date: safeDateTime(tk.due_at) }) : t("research.tickets.dueUnknown")}
-                {" · "}{t(`meetingsCenter.detail.followThrough.state.${tk.state}`, { defaultValue: tk.state })}
-              </span>
-              {tk.origin_meeting_id && (
-                <Link className="ml-2 text-xs underline" to={"/management/meetings/" + encodeURIComponent(tk.origin_meeting_id) + "?action=" + encodeURIComponent(tk.action_id)}>
-                  {t("research.tickets.meeting")}
-                </Link>
-              )}
-            </li>
-          ))}
+        <ul className="space-y-2">
+          {read.tickets.map((tk) => {
+            const summary = describeMeetingResearchTicket(tk, t, resolvedPersonaNames);
+            return (
+              <li
+                key={tk.action_id}
+                className="rounded-md border border-border/70 p-2.5 text-sm space-y-1.5 [overflow-wrap:anywhere]"
+                data-testid="research-ticket-row"
+                data-ticket-id={tk.action_id}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="font-medium" data-testid="research-ticket-primary-label">
+                      {summary.primaryLabel}
+                    </span>
+                    <Badge
+                      variant={tk.state === "accepted" ? "secondary" : "outline"}
+                      data-testid="research-ticket-state"
+                    >
+                      {summary.stateLabel}
+                    </Badge>
+                    {tk.overdue ? (
+                      <Badge variant="destructive" data-testid="research-ticket-overdue">
+                        {t("meetingsCenter.detail.followThrough.overdueBadge")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {tk.origin_meeting_id ? (
+                    <Link
+                      className="text-xs underline shrink-0"
+                      to={"/management/meetings/" + encodeURIComponent(tk.origin_meeting_id) + "?action=" + encodeURIComponent(tk.action_id)}
+                    >
+                      {t("research.tickets.meeting")}
+                    </Link>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span data-testid="research-ticket-owner">{summary.ownerText}</span>
+                  <span data-testid="research-ticket-when">{summary.whenText}</span>
+                  <span data-testid="research-ticket-next">{summary.nextStepText}</span>
+                </div>
+                <details className="text-xs text-muted-foreground" data-testid="research-ticket-details">
+                  <summary className="cursor-pointer select-none hover:text-foreground">
+                    {t("research.tickets.detailsToggle")}
+                  </summary>
+                  <div className="mt-2 space-y-2 rounded bg-muted/30 p-2 text-foreground/90">
+                    {summary.authoredTitle ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("research.tickets.authoredTitle")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-authored-title">
+                          {summary.authoredTitle}
+                        </p>
+                      </div>
+                    ) : null}
+                    {summary.authoredDeliverable ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("research.tickets.authoredRequirement")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-authored-deliverable">
+                          {summary.authoredDeliverable}
+                        </p>
+                      </div>
+                    ) : null}
+                    {tk.acceptance_criterion ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.criterion")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-criterion">
+                          {tk.acceptance_criterion}
+                        </p>
+                      </div>
+                    ) : null}
+                    {tk.review_reason ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.reviewReason")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-review-reason">
+                          {tk.review_reason}
+                        </p>
+                      </div>
+                    ) : null}
+                    {tk.human_requirement ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.humanRequirement")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-human-requirement">
+                          {tk.human_requirement}
+                        </p>
+                      </div>
+                    ) : null}
+                    {tk.missing_input && tk.missing_input !== tk.human_requirement ? (
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">{t("meetingsCenter.detail.followThrough.missingInput")}</div>
+                        <p className="whitespace-pre-wrap break-words" data-testid="research-ticket-missing-input">
+                          {tk.missing_input}
+                        </p>
+                      </div>
+                    ) : null}
+                    {summary.technicalFields.length > 0 ? (
+                      <dl className="space-y-0.5 break-all font-mono text-[11px] text-muted-foreground" data-testid="research-ticket-technical">
+                        {summary.technicalFields.map(({ key, value }) => (
+                          <div key={key}>
+                            <dt className="inline">{key}: </dt>
+                            <dd className="inline">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : null}
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
@@ -2097,6 +2216,8 @@ export const ResearchList = () => {
   const pageToken = pageCursor.currentToken;
   const [demandsSurface, setDemandsSurface] = useState<ResearchDemandsSurface | null>(null);
   const [ticketsRead, setTicketsRead] = useState<ResearchTicketsRead | null>(null);
+  const [listedPersonaNames, setListedPersonaNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const personasRequestedRef = useRef(false);
   const loader = useCallback(
     () => listResearchTasksEnvelope({ view, includeNonReal, pageToken }).then((env) => {
       const meta = env.meta as { research_demands_read?: ResearchDemandsSurface } | undefined;
@@ -2111,7 +2232,49 @@ export const ResearchList = () => {
     void listMeetingResearchTickets().then((read) => { if (live) setTicketsRead(read); });
     return () => { live = false; };
   }, [isCollectorView]);
-  const demandList: ResearchDemand[] = demandsSurface?.state === "ok" ? demandsSurface.demands : [];
+  const demandList: ResearchDemand[] = useMemo(
+    () => (demandsSurface?.state === "ok" ? demandsSurface.demands : []),
+    [demandsSurface],
+  );
+  const ticketPersonaNames = useMemo(
+    () =>
+      mergePersonaNameMaps(
+        listedPersonaNames,
+        collectDemandPersonaNames(demandList),
+        ticketsRead?.state === "ok" ? collectTicketInlinePersonaNames(ticketsRead.tickets) : undefined,
+      ),
+    [listedPersonaNames, demandList, ticketsRead],
+  );
+  useEffect(() => {
+    if (isCollectorView) return;
+    if (ticketsRead?.state !== "ok" || ticketsRead.tickets.length === 0) return;
+    if (personasRequestedRef.current) return;
+    if (!hasUnresolvedTicketPersonaIds(ticketsRead.tickets, ticketPersonaNames)) return;
+    personasRequestedRef.current = true;
+    let live = true;
+    let settled = false;
+    void asEntityLoader<Persona>(lists.personas)()
+      .then((env) => {
+        settled = true;
+        if (!live) return;
+        const next = new Map<string, string>();
+        for (const p of env.items ?? []) {
+          const id = String(p.id ?? "").trim();
+          const name = String(p.name ?? "").trim();
+          if (id && isDistinctPersonaDisplayName(name, id)) {
+            next.set(id, name);
+          }
+        }
+        if (next.size > 0) setListedPersonaNames(next);
+      })
+      .catch(() => {
+        settled = true;
+      });
+    return () => {
+      live = false;
+      if (!settled) personasRequestedRef.current = false;
+    };
+  }, [isCollectorView, ticketsRead, ticketPersonaNames]);
 
   const selectView = (collector: boolean) => {
     const next = new URLSearchParams(searchParams);
@@ -2150,7 +2313,7 @@ export const ResearchList = () => {
         return (
           <>
           {!isCollectorView && <ResearchDemandsSection surface={demandsSurface} rows={ctx.visibleRows} />}
-          {!isCollectorView && <MeetingResearchTicketsSection read={ticketsRead} />}
+          {!isCollectorView && <MeetingResearchTicketsSection read={ticketsRead} personaNames={ticketPersonaNames} />}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2" role="group" aria-label={t("research.list.views")}>
               <Button size="sm" variant={isCollectorView ? "outline" : "default"} aria-pressed={!isCollectorView} onClick={() => selectView(false)}>

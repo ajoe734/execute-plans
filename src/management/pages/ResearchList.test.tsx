@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -272,6 +272,459 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
       mockBff({ tickets: "empty" });
       renderResearch();
       expect(await screen.findByTestId("research-tickets-empty")).toBeInTheDocument();
+    });
+  });
+
+  describe("meeting research ticket readability (FE-RESEARCH-MEETING-TICKET-READABILITY-20261203)", () => {
+    const CHENGCHUAN_ID = "persona-6507750312870d03a241";
+    const CHENGCHUAN_NAME = "澄川｜2317 台股 Paper 學習 R2";
+    const HENGYUE_ID = "persona-ee7112a829d38b9135ac";
+    const HENGYUE_NAME = "衡岳｜0050 台股 Paper 學習 R2";
+    const QINGHE_ID = "persona-2448c7053e33ea48da47";
+    const QINGHE_NAME = "青禾｜2330 台股 Paper 學習 R3";
+    const ORIGINAL_TICKET_ID = "rt-action-ac71eba28b4007b1941a4c4adceab910";
+    const ORIGINAL_DELIVERABLE =
+      "One read-only research_note for artifact-persona-paper-039ad01f8bcd2b4aa466 covering the baseline lookup, pool version 6 health, and availability of evaluation matched to the registered strategy. Make no state changes.";
+    const ORIGINAL_CRITERION =
+      "Record the exact baseline key and digest, as-of telemetry and registry record references, and replay result.";
+
+    function LocationProbe() {
+      const loc = useLocation();
+      return <output data-testid="navigated-location">{loc.pathname}{loc.search}</output>;
+    }
+
+    function renderResearchWithMeetingRoute() {
+      return render(
+        <I18nextProvider i18n={i18n}>
+          <TooltipProvider>
+            <MemoryRouter initialEntries={["/management/experiments"]}>
+              <Routes>
+                <Route path="/management/experiments" element={<ResearchList />} />
+                <Route path="/management/meetings/:id" element={<LocationProbe />} />
+              </Routes>
+            </MemoryRouter>
+          </TooltipProvider>
+        </I18nextProvider>,
+      );
+    }
+
+    const recordedTickets = [
+      {
+        ticket_id: ORIGINAL_TICKET_ID,
+        action_id: ORIGINAL_TICKET_ID,
+        title: ORIGINAL_DELIVERABLE,
+        status: "open",
+        action_state: "submitted",
+        owner: CHENGCHUAN_ID,
+        assignee: CHENGCHUAN_ID,
+        assignee_kind: "persona",
+        required_actor: "consultation-svc",
+        revision: 1,
+        evidence_refs: [
+          {
+            kind: "research_note",
+            artifact_id: "note-action-e9828a0f33fb33dedea2861719268a51",
+            checksum: "51a4d79cca63ab2c6a69d40ec3c10c3f691728d6249413f2e4724ebe947c6571",
+          },
+        ],
+        meeting_action: {
+          meeting_id: "mtg-e585f6a827ede4d4",
+          meeting_type: "MT-2",
+          source_action_id: "mtg-e585f6a827ede4d4-baseline-health-note",
+          assignee_kind: "persona",
+          deliverable: ORIGINAL_DELIVERABLE,
+          acceptance_criterion: ORIGINAL_CRITERION,
+          next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+        },
+      },
+      {
+        ticket_id: "rt-action-16f4b51de06f6629684a6ab4402dbc5a",
+        action_id: "rt-action-16f4b51de06f6629684a6ab4402dbc5a",
+        title: "research_note",
+        status: "closed",
+        action_state: "accepted",
+        owner: HENGYUE_ID,
+        assignee: HENGYUE_ID,
+        assignee_kind: "persona",
+        required_actor: null,
+        revision: 4,
+        evidence_refs: [{ kind: "research_note", artifact_id: "note-action-accepted-1" }],
+        meeting_action: {
+          meeting_id: "mtg-34ee6bcfe9cf8d22",
+          meeting_type: "MT-1",
+          source_action_id: "mtg-34ee6bcfe9cf8d22:paper-health-research-note",
+          assignee_kind: "persona",
+          deliverable: "research_note",
+          acceptance_criterion: "Verify weekly pool health metrics.",
+          next_review: `2026-W49 MT-1 pool evolution review for ${HENGYUE_ID}`,
+        },
+      },
+      {
+        ticket_id: "rt-action-c8c0934c075a98f5d94f4bf7f44faacd",
+        action_id: "rt-action-c8c0934c075a98f5d94f4bf7f44faacd",
+        title: `Research note reproducing the pool-health inputs for ${QINGHE_ID} pool version 12`,
+        status: "open",
+        action_state: "submitted",
+        owner: QINGHE_ID,
+        assignee: QINGHE_ID,
+        assignee_kind: "persona",
+        required_actor: "consultation-svc",
+        revision: 1,
+        evidence_refs: [{ kind: "research_note", artifact_id: "note-action-qinghe-1" }],
+        meeting_action: {
+          meeting_id: "mtg-894de5599dc492ca",
+          meeting_type: "MT-2",
+          source_action_id: "mt2-894de5599dc492ca-research-pool-health",
+          assignee_kind: "persona",
+          deliverable: `Research note reproducing the pool-health inputs for ${QINGHE_ID} pool version 12`,
+          acceptance_criterion: "Reconcile member virtual book baseline.",
+          next_review: `next MT-2 optimisation review for ${QINGHE_ID}`,
+        },
+      },
+      {
+        ticket_id: "rt-action-freeform-001",
+        action_id: "rt-action-freeform-001",
+        title: "Verify broker settlement holiday calendar",
+        status: "open",
+        action_state: "returned",
+        owner: CHENGCHUAN_ID,
+        assignee: CHENGCHUAN_ID,
+        assignee_kind: "persona",
+        required_actor: CHENGCHUAN_ID,
+        review_reason: "Include clearing cutoff timezone proof.",
+        revision: 2,
+        evidence_refs: [],
+        meeting_action: {
+          meeting_id: "mtg-freeform-99",
+          meeting_type: "MT-1",
+          source_action_id: "mtg-freeform-99-holiday-check",
+          assignee_kind: "persona",
+          deliverable: "Confirm holiday cut-off schedule with clearing ops",
+          acceptance_criterion: "Attach exchange notice link.",
+          due_at: "2026-12-10T08:00:00Z",
+          next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}`,
+        },
+      },
+    ];
+
+    it.each(["zh-TW", "en-US"] as const)(
+      "renders concise localized work labels, permitted Persona names, next review vs due date, read-back states, intact links and collapsed verbatim disclosure in %s without per-ticket fan-out",
+      async (locale) => {
+        await i18n.changeLanguage(locale);
+        const requestedPaths: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+          requestedPaths.push(url.pathname);
+          const json = (payload: unknown, status = 200) =>
+            new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+          if (url.pathname.endsWith("/research/tickets")) {
+            return json({ data: recordedTickets });
+          }
+          if (url.pathname.endsWith("/personas")) {
+            return json({
+              items: [
+                { id: CHENGCHUAN_ID, name: CHENGCHUAN_NAME },
+                { id: HENGYUE_ID, name: HENGYUE_NAME },
+                { id: QINGHE_ID, name: QINGHE_NAME },
+              ],
+            });
+          }
+          return json({
+            items: [],
+            open_demands: [
+              {
+                demand_id: "rd-chengchuan",
+                persona_id: CHENGCHUAN_ID,
+                persona_display_name: CHENGCHUAN_NAME,
+                short_measure: "effective_bets",
+                tried_families: ["momentum"],
+                missing_datasets: [],
+                status: "open",
+              },
+            ],
+            meta: { hidden_non_real_count: 11, surfaces: { research_demands: { status: "ok" } } },
+          });
+        });
+
+        renderResearchWithMeetingRoute();
+
+        const rows = await screen.findAllByTestId("research-ticket-row");
+        expect(rows).toHaveLength(4);
+
+        // Wait for permitted personas resolution (Qinghe is not in open_demands)
+        await vi.waitFor(() => {
+          expect(rows[2]).toHaveTextContent(QINGHE_NAME);
+        });
+
+        // Bounded network: exactly one /personas read, zero per-ticket or per-meeting fan-out
+        expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
+        expect(requestedPaths.some((p) => /\/research\/tickets\/.+/.test(p))).toBe(false);
+        expect(requestedPaths.some((p) => p.includes("/meetings/"))).toBe(false);
+
+        const isZh = locale === "zh-TW";
+        const noteLabel = isZh ? "研究筆記" : "Research note";
+        const genericLabel = isZh ? "會議研究工作" : "Meeting research work";
+
+        // 1. Original 11/24 Chengchuan ticket (free-text research_note, submitted, missing due -> next_review)
+        const chengRow = rows[0];
+        expect(within(chengRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(chengRow).getByTestId("research-ticket-primary-label").textContent).not.toContain("artifact-persona-paper");
+        expect(within(chengRow).getByTestId("research-ticket-state")).toHaveTextContent(
+          isZh ? "已提交，尚未驗收" : "Submitted, not yet accepted",
+        );
+        expect(within(chengRow).getByTestId("research-ticket-owner")).toHaveTextContent(CHENGCHUAN_NAME);
+        expect(within(chengRow).getByTestId("research-ticket-owner").textContent).not.toContain(CHENGCHUAN_ID);
+        expect(within(chengRow).getByTestId("research-ticket-when")).toHaveTextContent(
+          isZh ? "下次檢視：" : "Next review:",
+        );
+        expect(within(chengRow).getByTestId("research-ticket-when")).toHaveTextContent(CHENGCHUAN_NAME);
+        expect(within(chengRow).getByTestId("research-ticket-when").textContent).not.toContain(
+          isZh ? "期限未記錄" : "Due date not recorded",
+        );
+        expect(within(chengRow).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "等待下次會議審查驗收" : "awaiting review at the next meeting",
+        );
+        expect(within(chengRow).getByTestId("research-ticket-next").textContent).not.toContain("consultation-svc");
+
+        // Disclosure is collapsed by default and preserves complete authored detail + criterion + identifiers verbatim
+        const chengDetails = within(chengRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        expect(chengDetails.open).toBe(false);
+        expect(within(chengDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(ORIGINAL_DELIVERABLE);
+        expect(within(chengDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(ORIGINAL_CRITERION);
+        expect(within(chengDetails).getByTestId("research-ticket-technical")).toHaveTextContent(ORIGINAL_TICKET_ID);
+        expect(within(chengDetails).getByTestId("research-ticket-technical")).toHaveTextContent("note-action-e9828a0f33fb33dedea2861719268a51");
+
+        // 2. Enum-only accepted ticket with weekly scheduled review
+        const enumRow = rows[1];
+        expect(within(enumRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(enumRow).getByTestId("research-ticket-primary-label").textContent).not.toContain("research_note");
+        expect(within(enumRow).getByTestId("research-ticket-state")).toHaveTextContent(isZh ? "已驗收" : "Accepted");
+        expect(within(enumRow).getByTestId("research-ticket-owner")).toHaveTextContent(HENGYUE_NAME);
+        expect(within(enumRow).getByTestId("research-ticket-when")).toHaveTextContent("2026-W49");
+        expect(within(enumRow).getByTestId("research-ticket-when")).toHaveTextContent(HENGYUE_NAME);
+        expect(within(enumRow).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "已驗收，無待辦後續" : "Accepted; no further action needed",
+        );
+
+        // 3. Lowercase "next MT-2" ticket owned by Qinghe (resolved via permitted /personas list)
+        const qingheRow = rows[2];
+        expect(within(qingheRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(noteLabel);
+        expect(within(qingheRow).getByTestId("research-ticket-owner")).toHaveTextContent(QINGHE_NAME);
+        expect(within(qingheRow).getByTestId("research-ticket-when")).toHaveTextContent(QINGHE_NAME);
+        expect(within(qingheRow).getByTestId("research-ticket-when")).toHaveTextContent(
+          isZh ? "優化會議" : "Optimisation Review",
+        );
+
+        // 4. Free-form work without recognized kind, returned state, and due_at preferred over next_review
+        const freeformRow = rows[3];
+        expect(within(freeformRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
+        expect(within(freeformRow).getByTestId("research-ticket-state")).toHaveTextContent(
+          isZh ? "退回修正" : "Returned for correction",
+        );
+        expect(within(freeformRow).getByTestId("research-ticket-when")).toHaveTextContent(isZh ? "前完成" : "Due ");
+        expect(within(freeformRow).getByTestId("research-ticket-when").textContent).not.toContain(
+          isZh ? "下次檢視：" : "Next review:",
+        );
+        expect(within(freeformRow).getByTestId("research-ticket-next")).toHaveTextContent(CHENGCHUAN_NAME);
+        const freeformDetails = within(freeformRow).getByTestId("research-ticket-details");
+        expect(within(freeformDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(
+          "Verify broker settlement holiday calendar",
+        );
+        expect(within(freeformDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          "Confirm holiday cut-off schedule with clearing ops",
+        );
+        expect(within(freeformDetails).getByTestId("research-ticket-review-reason")).toHaveTextContent(
+          "Include clearing cutoff timezone proof.",
+        );
+
+        // Clicking the original meeting link navigates to the exact original action route
+        const originalLink = within(chengRow).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" });
+        expect(originalLink).toHaveAttribute(
+          "href",
+          `/management/meetings/mtg-e585f6a827ede4d4?action=${ORIGINAL_TICKET_ID}`,
+        );
+        fireEvent.click(originalLink);
+        expect(await screen.findByTestId("navigated-location")).toHaveTextContent(
+          `/management/meetings/mtg-e585f6a827ede4d4?action=${ORIGINAL_TICKET_ID}`,
+        );
+      },
+    );
+
+    it.each(["zh-TW", "en-US"] as const)(
+      "handles unknown/name-unavailable, anonymous/redacted, human, and missing owners cleanly without revealing redacted identities in %s",
+      async (locale) => {
+        await i18n.changeLanguage(locale);
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+          const json = (payload: unknown, status = 200) =>
+            new Response(JSON.stringify(payload), { status, headers: { "Content-Type": "application/json" } });
+          if (url.pathname.endsWith("/personas")) {
+            return json({ error: { code: "PERMISSION_DENIED", message: "forbidden" } }, 403);
+          }
+          if (url.pathname.endsWith("/research/tickets")) {
+            return json({
+              data: [
+                {
+                  ticket_id: "rt-owner-unavailable",
+                  action_state: "open",
+                  owner: "persona-unlisted-999",
+                  assignee_kind: "persona",
+                  required_actor: "persona-unlisted-999",
+                  meeting_action: {
+                    meeting_id: "mtg-1",
+                    deliverable: "research_note",
+                    next_review: "Next MT-1 pool evolution review for persona-unlisted-999",
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-anonymous-seat",
+                  action_state: "submitted",
+                  owner_id: null,
+                  owner_label: "#1",
+                  assignee_kind: "persona",
+                  meeting_action: {
+                    meeting_id: "mtg-2",
+                    deliverable: "research_artifact",
+                    next_review: "Next MT-2 optimisation review for #1",
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-redacted-defense",
+                  action_state: "open",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#?",
+                  assignee_kind: "persona",
+                  required_actor: CHENGCHUAN_ID,
+                  meeting_action: {
+                    meeting_id: "mtg-3",
+                    deliverable: "research_note",
+                    next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-human-named",
+                  action_state: "waiting_for_input",
+                  owner_id: "human-alice",
+                  owner_display_name: "Alice Chen",
+                  assignee_kind: "human",
+                  required_actor: "human-alice",
+                  required_actor_label: "Alice Chen",
+                  meeting_action: {
+                    meeting_id: "mtg-4",
+                    deliverable: "Provide broker statement",
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-human-generic",
+                  action_state: "open",
+                  owner_id: "human",
+                  assignee_kind: "human",
+                  meeting_action: {
+                    meeting_id: "mtg-5",
+                    deliverable: "Manual desk sign-off",
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-missing",
+                  action_state: "open",
+                  meeting_action: {
+                    meeting_id: "mtg-6",
+                    deliverable: "research_note",
+                  },
+                },
+              ],
+            });
+          }
+          return json({
+            items: [],
+            open_demands: [
+              {
+                demand_id: "rd-chengchuan",
+                persona_id: CHENGCHUAN_ID,
+                persona_display_name: CHENGCHUAN_NAME,
+                short_measure: "effective_bets",
+                tried_families: [],
+                missing_datasets: [],
+                status: "open",
+              },
+            ],
+            meta: { hidden_non_real_count: 0, surfaces: { research_demands: { status: "ok" } } },
+          });
+        });
+
+        renderResearch();
+        const rows = await screen.findAllByTestId("research-ticket-row");
+        expect(rows).toHaveLength(6);
+
+        const isZh = locale === "zh-TW";
+
+        // 1. Persona name unavailable (when /personas is denied 403)
+        expect(within(rows[0]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "Persona（名稱無法取得）" : "Persona (name unavailable)",
+        );
+        expect(within(rows[0]).getByTestId("research-ticket-owner").textContent).not.toContain("persona-unlisted-999");
+        expect(within(rows[0]).getByTestId("research-ticket-technical")).toHaveTextContent("persona-unlisted-999");
+
+        // 2. Anonymous seat #1 with research_artifact primary label
+        expect(within(rows[1]).getByTestId("research-ticket-primary-label")).toHaveTextContent(
+          isZh ? "研究產物" : "Research artifact",
+        );
+        expect(within(rows[1]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者（#1）" : "Anonymous participant (#1)",
+        );
+        expect(within(rows[1]).getByTestId("research-ticket-when")).toHaveTextContent("#1");
+
+        // 3. Redacted defense: even though Chengchuan is in open_demands, #? row MUST NOT reveal Chengchuan or its ID
+        expect(within(rows[2]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expect(rows[2].textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(within(rows[2]).getByTestId("research-ticket-technical").textContent).not.toContain(
+          `owner_id: ${CHENGCHUAN_ID}`,
+        );
+
+        // 4. Named human owner + waiting_for_input
+        expect(within(rows[3]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "Alice Chen（人類執行）" : "Alice Chen (Human execution)",
+        );
+        expect(within(rows[3]).getByTestId("research-ticket-next")).toHaveTextContent("Alice Chen");
+
+        // 5. Generic human owner
+        expect(within(rows[4]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "人類負責人" : "Human owner",
+        );
+
+        // 6. Missing owner and missing timing
+        expect(within(rows[5]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "負責人未記錄" : "Owner not recorded",
+        );
+        expect(within(rows[5]).getByTestId("research-ticket-when")).toHaveTextContent(
+          isZh ? "期限未記錄" : "Due date not recorded",
+        );
+      },
+    );
+
+    it("shows an unavailable state (not empty) when the ticket owner errors and never calls /personas", async () => {
+      const requestedPaths: string[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        requestedPaths.push(url.pathname);
+        if (url.pathname.endsWith("/research/tickets")) {
+          return new Response(JSON.stringify({ error: { code: "BACKEND_UNAVAILABLE", message: "owner down" } }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify(body(false)), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+
+      renderResearch();
+      expect(await screen.findByTestId("research-tickets-unavailable")).toHaveTextContent("目前無法取得會議研究工單");
+      expect(screen.queryByTestId("research-tickets-empty")).not.toBeInTheDocument();
+      expect(requestedPaths.some((p) => p.endsWith("/personas"))).toBe(false);
     });
   });
 });
