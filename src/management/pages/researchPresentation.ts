@@ -738,6 +738,149 @@ export function formatMeetingTicketTiming(
   return t("research.tickets.dueUnknown");
 }
 
+export function isControllerActor(actorId?: string | null): boolean {
+  const clean = actorId?.trim().toLowerCase() ?? "";
+  return Boolean(clean && CONTROLLER_ACTOR_IDS.has(clean));
+}
+
+export interface MeetingWorkPresentation {
+  subject: string | null;
+  primaryLabel: string;
+}
+
+/**
+ * Resolve the identity-safe concise subject (when distinct from legacy copies)
+ * and structured work-kind primary label shared by the Research ticket list and
+ * meeting action cards.
+ */
+export function resolveMeetingWorkPresentation(
+  rawAction: Pick<
+    MeetingActionItem,
+    "title" | "deliverable" | "ticket_id" | "action_id" | "source_action_id" | "evidence_items" | "state"
+  >,
+  projectedAction: Pick<
+    MeetingActionItem,
+    "title" | "deliverable" | "ticket_id" | "action_id" | "source_action_id" | "evidence_items" | "state"
+  >,
+  t: TFunction,
+  options?: {
+    personaNameMap?: ReadonlyMap<string, string>;
+    isAnonymous?: boolean;
+    effectiveState?: MeetingActionItem["state"];
+    effectiveEvidenceItems?: MeetingActionItem["evidence_items"];
+  },
+): MeetingWorkPresentation {
+  const isAnonymous = options?.isAnonymous ?? false;
+  const effectiveMap = isAnonymous
+    ? EMPTY_PERSONA_NAME_MAP
+    : (options?.personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
+  const rawLegacyCopy = isLegacyDeliverableTitle(rawAction.title, rawAction.deliverable);
+  const subject = meetingTicketAuthoredSubject(
+    projectedAction,
+    t,
+    effectiveMap,
+    isAnonymous,
+    rawLegacyCopy,
+  );
+  const primaryLabel = meetingTicketPrimaryLabel(
+    {
+      deliverable: projectedAction.deliverable,
+      title: projectedAction.title,
+      evidence_items: options?.effectiveEvidenceItems ?? projectedAction.evidence_items,
+      state: options?.effectiveState ?? projectedAction.state,
+    },
+    t,
+  );
+  return { subject, primaryLabel };
+}
+
+export interface MeetingActionNextStepInput {
+  state: MeetingActionItem["state"];
+  requiredActor?: string | null;
+  nextActorDisplay?: string | null;
+  ownerDisplay?: string | null;
+  ownerKind?: string | null;
+  /**
+   * When false (meeting detail/inbox card), do not synthesize a next-step line
+   * when `requiredActor` is absent or the work is already terminal.
+   * When true (Research list), always return a localized status/next-step line.
+   */
+  fallbackWhenNoRequiredActor?: boolean;
+}
+
+/**
+ * Shared localized next-step wording for meeting work orders across both the
+ * Research ticket list and meeting/inbox action cards. A trusted submitted
+ * state waiting on a consultation controller service renders waiting for the
+ * next meeting review instead of exposing the raw service identifier;
+ * legitimate named reviewers and persona/human assignees are preserved.
+ */
+export function formatMeetingActionNextStep(
+  input: MeetingActionNextStepInput,
+  t: TFunction,
+): string | null {
+  const {
+    state,
+    requiredActor,
+    nextActorDisplay,
+    ownerDisplay,
+    ownerKind,
+    fallbackWhenNoRequiredActor = false,
+  } = input;
+  const requiredRaw = requiredActor?.trim() || "";
+  const isController = isControllerActor(requiredRaw);
+  const resolvedNext = requiredRaw && !isController ? (nextActorDisplay?.trim() || null) : null;
+  const resolvedOwner = ownerDisplay?.trim() || null;
+
+  if (state === "accepted") {
+    return fallbackWhenNoRequiredActor ? t("research.tickets.next.accepted") : null;
+  }
+  if (state === "superseded") {
+    return fallbackWhenNoRequiredActor ? t("research.tickets.next.superseded") : null;
+  }
+  if (!requiredRaw && !fallbackWhenNoRequiredActor) {
+    return null;
+  }
+
+  switch (state) {
+    case "submitted":
+      return !requiredRaw || isController || !resolvedNext
+        ? t("research.tickets.next.submittedReview")
+        : t("research.tickets.next.submittedByActor", { actor: resolvedNext });
+    case "returned": {
+      const target = resolvedNext ?? resolvedOwner;
+      return target
+        ? t("research.tickets.next.returned", { actor: target })
+        : t("research.tickets.next.returnedGeneric");
+    }
+    case "waiting_for_input":
+    case "waiting_human_input": {
+      const target = resolvedNext ?? (ownerKind === "human" ? resolvedOwner : null);
+      return target
+        ? t("research.tickets.next.waitingForInput", { actor: target })
+        : t("research.tickets.next.waitingForInputGeneric");
+    }
+    case "open":
+    case "in_progress": {
+      const target = resolvedNext ?? resolvedOwner;
+      return target
+        ? t("research.tickets.next.execute", { actor: target })
+        : t("research.tickets.next.executeGeneric");
+    }
+    case "dispatch_pending":
+      return fallbackWhenNoRequiredActor
+        ? t("meetingsCenter.detail.followThrough.result.dispatchPending")
+        : resolvedNext
+          ? t("meetingsCenter.detail.followThrough.nextStep", { actor: resolvedNext })
+          : t("meetingsCenter.detail.followThrough.result.dispatchPending");
+    default:
+      if (resolvedNext) {
+        return t("meetingsCenter.detail.followThrough.nextStep", { actor: resolvedNext });
+      }
+      return fallbackWhenNoRequiredActor ? t("research.tickets.next.unknown") : null;
+  }
+}
+
 function formatMeetingTicketNextStep(
   ticket: MeetingActionItem,
   t: TFunction,
@@ -745,7 +888,7 @@ function formatMeetingTicketNextStep(
   owner: FormattedTicketActor,
 ): string {
   const requiredRaw = ticket.required_actor?.trim() || "";
-  const isController = Boolean(requiredRaw && CONTROLLER_ACTOR_IDS.has(requiredRaw.toLowerCase()));
+  const isController = isControllerActor(requiredRaw);
   let nextActorDisplay: string | null = null;
   if (requiredRaw && !isController) {
     if (
@@ -768,41 +911,19 @@ function formatMeetingTicketNextStep(
     }
   }
 
-  switch (ticket.state) {
-    case "accepted":
-      return t("research.tickets.next.accepted");
-    case "superseded":
-      return t("research.tickets.next.superseded");
-    case "submitted":
-      return !requiredRaw || isController || !nextActorDisplay
-        ? t("research.tickets.next.submittedReview")
-        : t("research.tickets.next.submittedByActor", { actor: nextActorDisplay });
-    case "returned": {
-      const target = nextActorDisplay ?? owner.display;
-      return target
-        ? t("research.tickets.next.returned", { actor: target })
-        : t("research.tickets.next.returnedGeneric");
-    }
-    case "waiting_for_input": {
-      const target = nextActorDisplay ?? (ticket.owner_kind === "human" ? owner.display : null);
-      return target
-        ? t("research.tickets.next.waitingForInput", { actor: target })
-        : t("research.tickets.next.waitingForInputGeneric");
-    }
-    case "open":
-    case "in_progress": {
-      const target = nextActorDisplay ?? owner.display;
-      return target
-        ? t("research.tickets.next.execute", { actor: target })
-        : t("research.tickets.next.executeGeneric");
-    }
-    case "dispatch_pending":
-      return t("meetingsCenter.detail.followThrough.result.dispatchPending");
-    default:
-      return nextActorDisplay
-        ? t("meetingsCenter.detail.followThrough.nextStep", { actor: nextActorDisplay })
-        : t("research.tickets.next.unknown");
-  }
+  return (
+    formatMeetingActionNextStep(
+      {
+        state: ticket.state,
+        requiredActor: requiredRaw,
+        nextActorDisplay,
+        ownerDisplay: owner.display,
+        ownerKind: ticket.owner_kind,
+        fallbackWhenNoRequiredActor: true,
+      },
+      t,
+    ) ?? t("research.tickets.next.unknown")
+  );
 }
 
 export interface MeetingResearchTicketSummary {
@@ -833,14 +954,10 @@ export function describeMeetingResearchTicket(
     ? EMPTY_PERSONA_NAME_MAP
     : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
   const rawLegacyCopy = isLegacyDeliverableTitle(rawTicket.title, rawTicket.deliverable);
-  const subject = meetingTicketAuthoredSubject(
-    ticket,
-    t,
-    effectiveMap,
+  const { subject, primaryLabel } = resolveMeetingWorkPresentation(rawTicket, ticket, t, {
+    personaNameMap: effectiveMap,
     isAnonymous,
-    rawLegacyCopy,
-  );
-  const primaryLabel = meetingTicketPrimaryLabel(ticket, t);
+  });
   const stateLabel = t(`meetingsCenter.detail.followThrough.state.${ticket.state}`, {
     defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
   });
