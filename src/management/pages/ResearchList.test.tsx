@@ -1528,6 +1528,11 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
       async (locale) => {
         await i18n.changeLanguage(locale);
         const SUBJECT_ZH = "查核 2317 動能策略的回測基準";
+        const STANDALONE_PERSONA_ID_RE = /(?<![A-Za-z0-9_-])persona-[a-z0-9-]+(?![A-Za-z0-9_-])/i;
+        const CHENGCHUAN_ARTIFACT_RUN = `artifact-${CHENGCHUAN_ID}-run`;
+        const CHENGCHUAN_STRATEGY_ID = `strategy-${CHENGCHUAN_ID}`;
+        const HENGYUE_ARTIFACT_RUN = `artifact-${HENGYUE_ID}-run`;
+        const HENGYUE_STRATEGY_ID = `strategy-${HENGYUE_ID}`;
         const requestedPaths: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
           const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
@@ -1540,7 +1545,7 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
           if (url.pathname.endsWith("/research/tickets")) {
             return json({
               data: [
-                // 1. Anonymous seat #1 with clean short subject
+                // 1. Anonymous seat #1 with clean short subject and composite artifact IDs in deliverable/criterion
                 {
                   ticket_id: "rt-anon-short-subject",
                   action_id: "rt-anon-short-subject",
@@ -1554,11 +1559,11 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
                   meeting_action: {
                     meeting_id: "mtg-anon-subject-1",
                     deliverable: ORIGINAL_DELIVERABLE,
-                    acceptance_criterion: ORIGINAL_CRITERION,
+                    acceptance_criterion: `${ORIGINAL_CRITERION} Target ${CHENGCHUAN_ARTIFACT_RUN} and ${CHENGCHUAN_STRATEGY_ID} owned by ${CHENGCHUAN_ID}.`,
                     next_review: `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`,
                   },
                 },
-                // 2. Anonymous redacted #? whose title/deliverable/criterion contain raw persona ID (defense-in-depth)
+                // 2. Anonymous redacted #? with both standalone hidden persona IDs and composite technical IDs
                 {
                   ticket_id: "rt-anon-subject-raw-id",
                   action_id: "rt-anon-subject-raw-id",
@@ -1568,15 +1573,35 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
                   owner_label: "#?",
                   assignee_kind: "persona",
                   required_actor: CHENGCHUAN_ID,
+                  review_reason: `Re-check ${CHENGCHUAN_ARTIFACT_RUN} submitted by ${CHENGCHUAN_ID}.`,
                   evidence_refs: [],
                   meeting_action: {
                     meeting_id: "mtg-anon-subject-2",
-                    deliverable: `Verify baseline for ${CHENGCHUAN_ID} without state mutation.`,
-                    acceptance_criterion: `Confirm record owned by ${CHENGCHUAN_ID}.`,
-                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID}.`,
+                    deliverable: `Verify artifact-persona-paper-039ad01f8bcd2b4aa466 and ${CHENGCHUAN_ARTIFACT_RUN} for ${CHENGCHUAN_ID} without state mutation.`,
+                    acceptance_criterion: `Confirm ${CHENGCHUAN_STRATEGY_ID} owned by ${CHENGCHUAN_ID} and peer ${HENGYUE_ID}.`,
+                    next_review: `Follow up on ${CHENGCHUAN_ARTIFACT_RUN} for ${CHENGCHUAN_ID}.`,
                   },
                 },
-                // 3. Non-anonymous ticket with unresolved persona ID in short title when /personas is 403
+                // 3. Revealed owner with anonymous required_actor (#2): redact standalone hidden actor ID, preserve composite technical IDs
+                {
+                  ticket_id: "rt-anon-required-actor",
+                  action_id: "rt-anon-required-actor",
+                  title: `請 ${HENGYUE_ID} 覆核 ${HENGYUE_ARTIFACT_RUN}`,
+                  action_state: "submitted",
+                  owner_id: CHENGCHUAN_ID,
+                  assignee_kind: "persona",
+                  required_actor: HENGYUE_ID,
+                  required_actor_label: "#2",
+                  review_reason: `Awaiting ${HENGYUE_ID} check on ${HENGYUE_ARTIFACT_RUN}.`,
+                  evidence_refs: [{ kind: "research_note", artifact_id: "note-anon-req-2" }],
+                  meeting_action: {
+                    meeting_id: "mtg-anon-req-2",
+                    deliverable: `Compare artifact-persona-paper-039ad01f8bcd2b4aa466 and ${HENGYUE_ARTIFACT_RUN} with ${HENGYUE_ID} on ${HENGYUE_STRATEGY_ID}.`,
+                    acceptance_criterion: `Sign off by ${HENGYUE_ID} on ${HENGYUE_ARTIFACT_RUN}.`,
+                    next_review: `Next MT-1 pool evolution review for ${HENGYUE_ID}.`,
+                  },
+                },
+                // 4. Non-anonymous ticket with unresolved persona ID in short title when /personas is 403
                 {
                   ticket_id: "rt-denied-persona-subject",
                   action_id: "rt-denied-persona-subject",
@@ -1614,13 +1639,13 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
 
         renderResearchWithMeetingRoute();
         const rows = await screen.findAllByTestId("research-ticket-row");
-        expect(rows).toHaveLength(3);
+        expect(rows).toHaveLength(4);
 
         const isZh = locale === "zh-TW";
         const noteLabel = isZh ? "研究筆記" : "Research note";
         const genericLabel = isZh ? "會議研究工作" : "Meeting research work";
 
-        // 1. Anonymous seat #1: clean short subject readable in collapsed view; identity remains anonymous everywhere
+        // 1. Anonymous seat #1: clean short subject readable; composite artifact/strategy IDs preserved verbatim; standalone hidden persona ID redacted
         const anonSeatRow = rows[0];
         const anonSeatDetails = within(anonSeatRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
         const anonSeatSubject = within(anonSeatRow).getByTestId("research-ticket-subject");
@@ -1635,11 +1660,20 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
           "/management/meetings/mtg-anon-subject-1?action=rt-anon-short-subject",
         );
         fireEvent.click(anonSeatDetails.querySelector("summary")!);
-        expect(anonSeatRow.textContent).not.toContain(CHENGCHUAN_ID);
+        expect(within(anonSeatDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          ORIGINAL_DELIVERABLE,
+        );
+        expect(within(anonSeatDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(
+          `${ORIGINAL_CRITERION} Target ${CHENGCHUAN_ARTIFACT_RUN} and ${CHENGCHUAN_STRATEGY_ID} owned by #1.`,
+        );
+        expect(anonSeatRow.textContent).toContain("artifact-persona-paper-039ad01f8bcd2b4aa466");
+        expect(anonSeatRow.textContent).toContain(CHENGCHUAN_ARTIFACT_RUN);
+        expect(anonSeatRow.textContent).toContain(CHENGCHUAN_STRATEGY_ID);
+        expect(anonSeatRow.textContent).not.toContain("artifact-#");
         expect(anonSeatRow.textContent).not.toContain(CHENGCHUAN_NAME);
-        expect(anonSeatRow.textContent).not.toMatch(/persona-/i);
+        expect(anonSeatRow.textContent).not.toMatch(STANDALONE_PERSONA_ID_RE);
 
-        // 2. Anonymous redacted #? with raw persona ID in title/deliverable/criterion: projected to #? everywhere
+        // 2. Anonymous redacted #? with standalone hidden persona IDs + composite technical IDs: standalone IDs projected to #?, technical IDs preserved
         const anonRedactedRow = rows[1];
         const anonRedactedDetails = within(anonRedactedRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
         const anonRedactedSubject = within(anonRedactedRow).getByTestId("research-ticket-subject");
@@ -1648,17 +1682,58 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(within(anonRedactedRow).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "匿名參與者" : "Anonymous participant",
         );
+        expect(within(anonRedactedRow).getByTestId("research-ticket-when")).toHaveTextContent(
+          `Follow up on ${CHENGCHUAN_ARTIFACT_RUN} for #?.`,
+        );
         fireEvent.click(anonRedactedDetails.querySelector("summary")!);
-        expect(anonRedactedRow.textContent).not.toContain(CHENGCHUAN_ID);
+        expect(within(anonRedactedDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          `Verify artifact-persona-paper-039ad01f8bcd2b4aa466 and ${CHENGCHUAN_ARTIFACT_RUN} for #? without state mutation.`,
+        );
+        expect(within(anonRedactedDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(
+          `Confirm ${CHENGCHUAN_STRATEGY_ID} owned by #? and peer #?.`,
+        );
+        expect(within(anonRedactedDetails).getByTestId("research-ticket-review-reason")).toHaveTextContent(
+          `Re-check ${CHENGCHUAN_ARTIFACT_RUN} submitted by #?.`,
+        );
+        expect(anonRedactedRow.textContent).not.toContain("artifact-#");
         expect(anonRedactedRow.textContent).not.toContain(CHENGCHUAN_NAME);
-        expect(anonRedactedRow.textContent).not.toMatch(/persona-/i);
+        expect(anonRedactedRow.textContent).not.toContain(HENGYUE_NAME);
+        expect(anonRedactedRow.textContent).not.toMatch(STANDALONE_PERSONA_ID_RE);
         expect(within(anonRedactedRow).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" })).toHaveAttribute(
           "href",
           "/management/meetings/mtg-anon-subject-2?action=rt-anon-subject-raw-id",
         );
 
-        // 3. Unresolved persona ID in short title when /personas is 403: suppressed from collapsed subject, kept in details
-        const deniedRow = rows[2];
+        // 3. Revealed owner with anonymous required_actor (#2): owner resolves; standalone required actor redacted to #2; composite technical IDs preserved
+        const anonReqRow = rows[2];
+        const anonReqDetails = within(anonReqRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
+        const anonReqSubject = within(anonReqRow).getByTestId("research-ticket-subject");
+        expect(anonReqSubject).toHaveTextContent(`請 #2 覆核 ${HENGYUE_ARTIFACT_RUN}`);
+        expect(anonReqDetails.contains(anonReqSubject)).toBe(false);
+        expect(within(anonReqRow).getByTestId("research-ticket-owner")).toHaveTextContent(CHENGCHUAN_NAME);
+        expect(within(anonReqRow).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "匿名參與者（#2）" : "Anonymous participant (#2)",
+        );
+        expect(within(anonReqRow).getByTestId("research-ticket-when")).toHaveTextContent("#2");
+        fireEvent.click(anonReqDetails.querySelector("summary")!);
+        expect(within(anonReqDetails).getByTestId("research-ticket-authored-title")).toHaveTextContent(
+          `請 #2 覆核 ${HENGYUE_ARTIFACT_RUN}`,
+        );
+        expect(within(anonReqDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(
+          `Compare artifact-persona-paper-039ad01f8bcd2b4aa466 and ${HENGYUE_ARTIFACT_RUN} with #2 on ${HENGYUE_STRATEGY_ID}.`,
+        );
+        expect(within(anonReqDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(
+          `Sign off by #2 on ${HENGYUE_ARTIFACT_RUN}.`,
+        );
+        expect(within(anonReqDetails).getByTestId("research-ticket-review-reason")).toHaveTextContent(
+          `Awaiting #2 check on ${HENGYUE_ARTIFACT_RUN}.`,
+        );
+        expect(anonReqRow.textContent).not.toContain("artifact-#");
+        expect(anonReqRow.textContent).not.toContain(HENGYUE_NAME);
+        expect(anonReqRow.textContent).not.toMatch(STANDALONE_PERSONA_ID_RE);
+
+        // 4. Unresolved persona ID in short title when /personas is 403: suppressed from collapsed subject, kept in details
+        const deniedRow = rows[3];
         expect(within(deniedRow).queryByTestId("research-ticket-subject")).not.toBeInTheDocument();
         expect(within(deniedRow).getByTestId("research-ticket-primary-label")).toHaveTextContent(genericLabel);
         expect(within(deniedRow).getByTestId("research-ticket-owner")).toHaveTextContent(

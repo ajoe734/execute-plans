@@ -426,6 +426,15 @@ const authoredExpandedText = (await authoredRow.innerText()).replace(/\s+/gu, " 
 assert(authoredExpandedText.includes(ORIGINAL_DELIVERABLE), "Authored-subject expanded disclosure must preserve full deliverable");
 assert(authoredExpandedText.includes(ORIGINAL_CRITERION), "Authored-subject expanded disclosure must preserve full criterion");
 
+await anonRow.locator("summary").click();
+const anonExpandedText = (await anonRow.innerText()).replace(/\s+/gu, " ").trim();
+assert(anonExpandedText.includes(ORIGINAL_DELIVERABLE), "Anonymous expanded disclosure must preserve full deliverable verbatim");
+assert(anonExpandedText.includes(ORIGINAL_CRITERION), "Anonymous expanded disclosure must preserve full criterion verbatim");
+assert(anonExpandedText.includes("artifact-persona-paper-039ad01f8bcd2b4aa466"), "Anonymous expanded disclosure must preserve composite artifact ID verbatim");
+assert(!anonExpandedText.includes("artifact-#"), "Anonymous expanded disclosure must never corrupt composite artifact IDs");
+assert(!anonExpandedText.includes(CHENGCHUAN.name), "Anonymous expanded disclosure must never reveal persona display name");
+assert(!/(?<![A-Za-z0-9_-])persona-[a-z0-9-]+(?![A-Za-z0-9_-])/i.test(anonExpandedText), "Anonymous expanded disclosure must never reveal standalone persona IDs");
+
 // Click original meeting link and verify exact route with action id
 const link = origRow.locator(`a[href*="${ORIGINAL_TICKET}"]`);
 assert.equal(await link.count(), 1);

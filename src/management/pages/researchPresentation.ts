@@ -149,7 +149,7 @@ export function isNonRealRun(adapter?: string, dispatchMode?: string): boolean {
 }
 
 const RAW_PERSONA_ID_RE = /^persona-[a-z0-9-]+$/i;
-const PERSONA_ID_GLOBAL_RE = /\bpersona-[a-z0-9-]+\b/gi;
+const PERSONA_ID_GLOBAL_RE = /(?<![A-Za-z0-9_-])persona-[a-z0-9-]+(?![A-Za-z0-9_-])/gi;
 const SYSTEM_PERSONA_IDS = new Set(["persona-risk-officer", "persona-red-team"]);
 const ANONYMOUS_ACTOR_RE = /^(?:#(?:\d+|\?)|anonymous|redacted)$/i;
 const ANONYMOUS_SEAT_RE = /^#\d+$/;
@@ -183,6 +183,26 @@ function hasRawPersonaId(value: string): boolean {
   return matches.some((match) => !CONTROLLER_ACTOR_IDS.has(match.toLowerCase()));
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function replaceStandalonePersonaIds(
+  value: string,
+  replacements: ReadonlyArray<readonly [string, string]>,
+): string {
+  const valid = replacements
+    .filter(([rawId]) => Boolean(rawId && isRawPersonaId(rawId)))
+    .sort(([a], [b]) => b.length - a.length);
+  if (valid.length === 0) return value;
+  const lookup = new Map(valid.map(([rawId, seat]) => [rawId.toLowerCase(), seat]));
+  const pattern = new RegExp(
+    `(?<![A-Za-z0-9_-])(?:${valid.map(([rawId]) => escapeRegExp(rawId)).join("|")})(?![A-Za-z0-9_-])`,
+    "gi",
+  );
+  return value.replace(pattern, (matched) => lookup.get(matched.toLowerCase()) ?? matched);
+}
+
 function sanitizeAnonymousPersonaIds(value: string): string {
   return value.replace(PERSONA_ID_GLOBAL_RE, (match) =>
     CONTROLLER_ACTOR_IDS.has(match.toLowerCase()) ? match : "#?",
@@ -194,14 +214,7 @@ function sanitizeAnonymousText(
   replacements?: ReadonlyArray<readonly [string, string]>,
 ): string | null | undefined {
   if (!value) return value;
-  let next = value;
-  if (replacements) {
-    for (const [rawId, seat] of replacements) {
-      if (rawId && isRawPersonaId(rawId)) {
-        next = next.split(rawId).join(seat);
-      }
-    }
-  }
+  const next = replacements ? replaceStandalonePersonaIds(value, replacements) : value;
   return sanitizeAnonymousPersonaIds(next);
 }
 
@@ -211,7 +224,7 @@ function replaceAnonymousActorId(
   seat: string,
 ): string | null | undefined {
   if (!value || !rawActorId || !isRawPersonaId(rawActorId)) return value;
-  return value.split(rawActorId).join(seat);
+  return replaceStandalonePersonaIds(value, [[rawActorId, seat]]);
 }
 
 function anonymousSeat(id?: string | null, label?: string | null): string | null {
@@ -332,7 +345,7 @@ export function projectMeetingTicketIdentity(
       human_requirement:
         sanitizeAnonymousText(projected.human_requirement, anonymousReplacements) ?? null,
       missing_input: sanitizeAnonymousText(projected.missing_input, anonymousReplacements) ?? null,
-      next_review: sanitizeAnonymousText(projected.next_review, anonymousReplacements) ?? null,
+      next_review: sanitizeAnonymousText(ticket.next_review, anonymousReplacements) ?? null,
     },
     isAnonymous: true,
   };
