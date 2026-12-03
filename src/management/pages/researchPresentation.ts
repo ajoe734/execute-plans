@@ -836,9 +836,7 @@ export function formatMeetingActionNextStep(
     return fallbackWhenNoRequiredActor ? t("research.tickets.next.accepted") : null;
   }
   if (state === "superseded") {
-    return fallbackWhenNoRequiredActor
-      ? t("meetingsCenter.detail.followThrough.result.superseded")
-      : null;
+    return fallbackWhenNoRequiredActor ? t("research.tickets.next.superseded") : null;
   }
   if (!requiredRaw && !fallbackWhenNoRequiredActor) {
     return null;
@@ -932,6 +930,8 @@ export interface MeetingResearchTicketSummary {
   subject: string | null;
   primaryLabel: string;
   stateLabel: string;
+  isTerminal: boolean;
+  showOverdue: boolean;
   ownerText: string;
   whenText: string;
   nextStepText: string;
@@ -961,6 +961,8 @@ export function describeMeetingResearchTicket(
   const stateLabel = t(`meetingsCenter.detail.followThrough.state.${ticket.state}`, {
     defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
   });
+  const isTerminal = ticket.state === "accepted" || ticket.state === "superseded";
+  const showOverdue = Boolean(ticket.overdue && !isTerminal);
   const owner = formatMeetingTicketActor(
     {
       id: ticket.owner_id,
@@ -1004,6 +1006,8 @@ export function describeMeetingResearchTicket(
     subject,
     primaryLabel,
     stateLabel,
+    isTerminal,
+    showOverdue,
     ownerText,
     whenText,
     nextStepText,

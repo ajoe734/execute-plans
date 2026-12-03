@@ -5217,6 +5217,7 @@ export default {
       authoredRequirement: "原始交辦內容",
       next: {
         accepted: "已驗收，無待辦後續",
+        superseded: "已停用（重複工單），工作由原工單繼續",
         submittedReview: "下一步：等待下次會議審查驗收",
         submittedByActor: "下一步：等待 {{actor}} 審查驗收",
         returned: "下一步：由 {{actor}} 依退回理由修正並重新提交",

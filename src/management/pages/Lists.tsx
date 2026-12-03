@@ -2117,12 +2117,12 @@ export function MeetingResearchTicketsSection({
                       </span>
                     )}
                     <Badge
-                      variant={tk.state === "accepted" ? "secondary" : "outline"}
+                      variant={summary.isTerminal ? "secondary" : "outline"}
                       data-testid="research-ticket-state"
                     >
                       {summary.stateLabel}
                     </Badge>
-                    {tk.overdue ? (
+                    {summary.showOverdue ? (
                       <Badge variant="destructive" data-testid="research-ticket-overdue">
                         {t("meetingsCenter.detail.followThrough.overdueBadge")}
                       </Badge>
