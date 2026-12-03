@@ -1,0 +1,35 @@
+{
+  "task": "FE-CAPABILITY-LIST-TOOL-DETAIL-HONEST-20261202",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "summary": "Align ToolsList, SkillsList, ToolDetail, SkillDetail, ToolSchemaPanel, and Tool DTO strictly with BFF code_catalog fields; remove raw dormant badges, always-empty columns/chips, vundefined subtitle, lifecycle stepper, fabricated ToolSchemaPanel preview, and empty Strategies & Alpha consumers tab.",
+  "changes": {
+    "src/management/pages/CapabilitiesLists.tsx": "Pass explicit columns to SkillsList (name, status, description, caller) and ToolsList (name, status, risk, category, side_effect, description, usedBy) with own-property lookup helpers reusing riskCenter.tool.category, riskCenter.tool.sideEffect, riskCenter.tool.col, and riskCenter.skill labels.",
+    "src/management/pages/ToolDetail.tsx": "Use ObjectDetailLayout headerOmit for owner/updated (and missing/dormant status or missing risk), translated category/side_effect subtitle without vundefined, overview with only code-catalog fields, and remove LifecycleStepper, version/inputs stat cards, owner field, Schema tab, and Strategies & Alpha consumers tab while keeping Sandbox, Activity, and Audit tabs.",
+    "src/management/pages/SkillDetail.tsx": "Use ObjectDetailLayout headerOmit for generic state badge and absent risk/owner/updated chips, render translated skill status in header subtitle and metadata, and localize caller label.",
+    "src/management/components/detail/ToolSchemaPanel.tsx": "Delete deriveSchemaPreview and ToolSchemaPanel export; keep ToolSandboxPanel with execution-disabled notice and neutral empty args payload.",
+    "src/lib/bff-v1/dto.ts": "Mark Tool.version and Tool.inputs optional, widen Tool.category to string, keep side_effect, and add optional status.",
+    "src/i18n/locales/zh-TW.ts": "Add table.caller label.",
+    "src/i18n/locales/en-US.ts": "Add table.caller label."
+  },
+  "local": {
+    "tsc": "pass (tsc --noEmit and tsc -p tsconfig.app.json --noEmit: 0 errors)",
+    "eslint": "pass on all 10 touched files (0 errors)",
+    "vitest": {
+      "targeted_suite": "5 passed (49/49 tests): CapabilitiesLists.test.tsx (3), ToolDetail.test.tsx (6), SkillDetail.test.tsx (5), capabilitiesProductionTruth.test.ts (3), ObjectListPage.test.tsx (32)",
+      "risk_center_regression": "1 passed (21/21 tests): RiskCenter.test.tsx"
+    },
+    "forbidden_strings_checked": [
+      "undefined",
+      "vundefined",
+      "dormant",
+      "Tool execution result",
+      "testing"
+    ]
+  },
+  "runtime_budget": "No recurring job and no persistent writer added.",
+  "hosted_acceptance": {
+    "status": "pending",
+    "note": "AC7 requires the first dev release carrying this merge: verify check:management-crawl verdict on /management/tools, /management/skills, and live-id detail routes plus signed-in browser screenshots and text scan of /management/tools, /management/tools/read, /management/skills, and /management/skills/expert_consult."
+  }
+}

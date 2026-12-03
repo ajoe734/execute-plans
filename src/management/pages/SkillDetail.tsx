@@ -11,6 +11,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { CapabilityDetailEmptyState } from "@/management/components/CapabilityDetailEmptyState";
+import { formatSkillStatus } from "./CapabilitiesLists";
+
+const hasText = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
 export const SkillDetail = () => {
   const { id } = useParams();
@@ -48,59 +51,59 @@ export const SkillDetail = () => {
     return <CapabilityDetailEmptyState kind="skill" id={id} />;
   }
 
-  const statusLabel =
-    skill.status === "active"
-      ? t("riskCenter.skill.active")
-      : skill.status === "dormant"
-        ? t("riskCenter.skill.dormant")
-        : skill.status || "—";
+  const statusLabel = formatSkillStatus(skill.status ?? skill.state, t);
 
   return (
-    <>
-      <ObjectDetailLayout
-        object={skill}
-        actions={
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/management/capabilities/skills">
-              {t("nav.skills", { defaultValue: "Skills" })}
-            </Link>
-          </Button>
-        }
-        tabs={[
-          {
-            value: "overview", label: t("section.overview"),
-            content: (
-              <>
-                <Section title={t("table.description")}>
-                  <p className="text-sm leading-relaxed">{skill.description ?? "—"}</p>
-                </Section>
-                <Section title={t("section.metadata")}>
-                  <Field label={t("table.state")} value={statusLabel} />
-                  <Field
-                    label="Caller"
-                    value={skill.caller ? skill.caller : t("riskCenter.skill.dormant")}
-                    mono
-                  />
-                </Section>
-              </>
-            ),
-          },
-          { value: "sandbox", label: t("phase13.skill.tabs.sandbox"), content: (
-            <Card className="p-4 space-y-3">
-              <div>
-                <div className="text-sm font-semibold">{t("phase13.skill.tabs.sandbox")}</div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Open the dedicated Skill Sandbox input surface. Execution stays disabled until a governed skill-runner trace/readback endpoint exists.
-                </p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => nav(`/management/studios/skill-sandbox?id=${skill.id}`)}>
-                <ExternalLink className="h-3.5 w-3.5 mr-1" />Open Sandbox Studio
-              </Button>
-            </Card>
-          ) },
-          { value: "audit", label: t("nav.audit"), content: <AuditTimeline entries={audit} /> },
-        ]}
-      />
-    </>
+    <ObjectDetailLayout
+      object={skill}
+      subtitle={statusLabel}
+      headerOmit={{
+        state: true,
+        risk: !hasText(skill.risk),
+        owner: !hasText(skill.owner),
+        updated: !hasText(skill.updatedAt),
+      }}
+      actions={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/management/capabilities/skills">
+            {t("nav.skills", { defaultValue: "Skills" })}
+          </Link>
+        </Button>
+      }
+      tabs={[
+        {
+          value: "overview", label: t("section.overview"),
+          content: (
+            <>
+              <Section title={t("table.description")}>
+                <p className="text-sm leading-relaxed">{skill.description ?? "—"}</p>
+              </Section>
+              <Section title={t("section.metadata")}>
+                <Field label={t("table.state")} value={statusLabel} />
+                <Field
+                  label={t("table.caller")}
+                  value={skill.caller ? skill.caller : t("riskCenter.skill.dormant")}
+                  mono
+                />
+              </Section>
+            </>
+          ),
+        },
+        { value: "sandbox", label: t("phase13.skill.tabs.sandbox"), content: (
+          <Card className="p-4 space-y-3">
+            <div>
+              <div className="text-sm font-semibold">{t("phase13.skill.tabs.sandbox")}</div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Open the dedicated Skill Sandbox input surface. Execution stays disabled until a governed skill-runner trace/readback endpoint exists.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => nav(`/management/studios/skill-sandbox?id=${skill.id}`)}>
+              <ExternalLink className="h-3.5 w-3.5 mr-1" />Open Sandbox Studio
+            </Button>
+          </Card>
+        ) },
+        { value: "audit", label: t("nav.audit"), content: <AuditTimeline entries={audit} /> },
+      ]}
+    />
   );
 };
