@@ -489,10 +489,14 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         // Disclosure is collapsed by default and preserves complete authored detail + criterion + identifiers verbatim
         const chengDetails = within(chengRow).getByTestId("research-ticket-details") as HTMLDetailsElement;
         expect(chengDetails.open).toBe(false);
+        fireEvent.click(chengDetails.querySelector("summary")!);
         expect(within(chengDetails).getByTestId("research-ticket-authored-deliverable")).toHaveTextContent(ORIGINAL_DELIVERABLE);
         expect(within(chengDetails).getByTestId("research-ticket-criterion")).toHaveTextContent(ORIGINAL_CRITERION);
-        expect(within(chengDetails).getByTestId("research-ticket-technical")).toHaveTextContent(ORIGINAL_TICKET_ID);
-        expect(within(chengDetails).getByTestId("research-ticket-technical")).toHaveTextContent("note-action-e9828a0f33fb33dedea2861719268a51");
+        const chengTech = within(chengDetails).getByTestId("research-ticket-technical");
+        expect(chengTech).toHaveTextContent(ORIGINAL_TICKET_ID);
+        expect(chengTech).toHaveTextContent(`owner_id: ${CHENGCHUAN_ID}`);
+        expect(chengTech).toHaveTextContent(`next_review: Next MT-2 optimisation review for ${CHENGCHUAN_ID}`);
+        expect(chengTech).toHaveTextContent("note-action-e9828a0f33fb33dedea2861719268a51");
 
         // 2. Enum-only accepted ticket with weekly scheduled review
         const enumRow = rows[1];
@@ -602,6 +606,48 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
                   },
                 },
                 {
+                  ticket_id: "rt-owner-redacted-scheduled-alt-persona",
+                  action_state: "submitted",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#?",
+                  assignee_kind: "persona",
+                  required_actor: HENGYUE_ID,
+                  required_actor_label: HENGYUE_NAME,
+                  meeting_action: {
+                    meeting_id: "mtg-3b",
+                    deliverable: "research_note",
+                    next_review: `2026-W49 MT-1 pool evolution review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-redacted-seat-alt-seat",
+                  action_state: "submitted",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#1",
+                  assignee_kind: "persona",
+                  required_actor: HENGYUE_ID,
+                  required_actor_label: "#2",
+                  meeting_action: {
+                    meeting_id: "mtg-3c",
+                    deliverable: "research_note",
+                    next_review: `2026-W49 MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+                {
+                  ticket_id: "rt-owner-redacted-alt-human",
+                  action_state: "waiting_for_input",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#?",
+                  assignee_kind: "persona",
+                  required_actor: "human-alice",
+                  required_actor_label: "Alice Chen",
+                  meeting_action: {
+                    meeting_id: "mtg-3d",
+                    deliverable: "Provide broker statement",
+                    next_review: `Next MT-1 pool evolution review for ${CHENGCHUAN_ID} after the 2026-W48 review.`,
+                  },
+                },
+                {
                   ticket_id: "rt-owner-human-named",
                   action_state: "waiting_for_input",
                   owner_id: "human-alice",
@@ -647,6 +693,15 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
                 missing_datasets: [],
                 status: "open",
               },
+              {
+                demand_id: "rd-hengyue",
+                persona_id: HENGYUE_ID,
+                persona_display_name: HENGYUE_NAME,
+                short_measure: "effective_bets",
+                tried_families: [],
+                missing_datasets: [],
+                status: "open",
+              },
             ],
             meta: { hidden_non_real_count: 0, surfaces: { research_demands: { status: "ok" } } },
           });
@@ -654,15 +709,21 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
 
         renderResearch();
         const rows = await screen.findAllByTestId("research-ticket-row");
-        expect(rows).toHaveLength(6);
+        expect(rows).toHaveLength(9);
 
         const isZh = locale === "zh-TW";
+        const expandRow = (row: HTMLElement) => {
+          const details = within(row).getByTestId("research-ticket-details") as HTMLDetailsElement;
+          if (!details.open) fireEvent.click(details.querySelector("summary")!);
+          return details;
+        };
 
-        // 1. Persona name unavailable (when /personas is denied 403)
+        // 1. Persona name unavailable (when /personas is denied 403): primary hides raw ID, expanded technical retains permitted ID
         expect(within(rows[0]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "Persona（名稱無法取得）" : "Persona (name unavailable)",
         );
         expect(within(rows[0]).getByTestId("research-ticket-owner").textContent).not.toContain("persona-unlisted-999");
+        expandRow(rows[0]);
         expect(within(rows[0]).getByTestId("research-ticket-technical")).toHaveTextContent("persona-unlisted-999");
 
         // 2. Anonymous seat #1 with research_artifact primary label
@@ -673,32 +734,98 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
           isZh ? "匿名參與者（#1）" : "Anonymous participant (#1)",
         );
         expect(within(rows[1]).getByTestId("research-ticket-when")).toHaveTextContent("#1");
+        expandRow(rows[1]);
+        expect(rows[1].textContent).not.toMatch(/persona-/i);
 
-        // 3. Redacted defense: even though Chengchuan is in open_demands, #? row MUST NOT reveal Chengchuan or its ID
+        // 3. Redacted defense (relative next_review with raw owner ID): entire row including expanded details must never expose CHENGCHUAN_ID or CHENGCHUAN_NAME
         expect(within(rows[2]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "匿名參與者" : "Anonymous participant",
         );
+        expect(within(rows[2]).getByTestId("research-ticket-when")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expect(within(rows[2]).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expandRow(rows[2]);
         expect(rows[2].textContent).not.toContain(CHENGCHUAN_NAME);
-        expect(within(rows[2]).getByTestId("research-ticket-technical").textContent).not.toContain(
-          `owner_id: ${CHENGCHUAN_ID}`,
+        expect(rows[2].textContent).not.toContain(CHENGCHUAN_ID);
+        expect(rows[2].textContent).not.toMatch(/persona-/i);
+        const redactedTech = within(rows[2]).getByTestId("research-ticket-technical");
+        expect(redactedTech).toHaveTextContent("owner_label: #?");
+        expect(redactedTech).toHaveTextContent("required_actor: #?");
+        expect(redactedTech).toHaveTextContent("next_review: Next MT-2 optimisation review for #?");
+
+        // 4. Redacted defense (scheduled YYYY-Www next_review with raw owner ID + alternate persona required_actor)
+        expect(within(rows[3]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expect(within(rows[3]).getByTestId("research-ticket-when")).toHaveTextContent("2026-W49");
+        expect(within(rows[3]).getByTestId("research-ticket-when")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expect(within(rows[3]).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "等待 匿名參與者 審查驗收" : "awaiting review by Anonymous participant",
+        );
+        expandRow(rows[3]);
+        expect(rows[3].textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(rows[3].textContent).not.toContain(CHENGCHUAN_ID);
+        expect(rows[3].textContent).not.toContain(HENGYUE_NAME);
+        expect(rows[3].textContent).not.toContain(HENGYUE_ID);
+        expect(rows[3].textContent).not.toMatch(/persona-/i);
+        const scheduledAltTech = within(rows[3]).getByTestId("research-ticket-technical");
+        expect(scheduledAltTech).toHaveTextContent("required_actor: #?");
+        expect(scheduledAltTech).toHaveTextContent("next_review: 2026-W49 MT-1 pool evolution review for #?");
+
+        // 5. Anonymous seat #1 with alternate seat #2 required_actor and scheduled next_review
+        expect(within(rows[4]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者（#1）" : "Anonymous participant (#1)",
+        );
+        expect(within(rows[4]).getByTestId("research-ticket-when")).toHaveTextContent("2026-W49");
+        expect(within(rows[4]).getByTestId("research-ticket-when")).toHaveTextContent("#1");
+        expect(within(rows[4]).getByTestId("research-ticket-next")).toHaveTextContent(
+          isZh ? "匿名參與者（#2）" : "Anonymous participant (#2)",
+        );
+        expandRow(rows[4]);
+        expect(rows[4].textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(rows[4].textContent).not.toContain(CHENGCHUAN_ID);
+        expect(rows[4].textContent).not.toContain(HENGYUE_NAME);
+        expect(rows[4].textContent).not.toContain(HENGYUE_ID);
+        expect(rows[4].textContent).not.toMatch(/persona-/i);
+        const seatAltTech = within(rows[4]).getByTestId("research-ticket-technical");
+        expect(seatAltTech).toHaveTextContent("owner_label: #1");
+        expect(seatAltTech).toHaveTextContent("required_actor: #2");
+        expect(seatAltTech).toHaveTextContent("next_review: 2026-W49 MT-2 optimisation review for #1");
+
+        // 6. Anonymous owner with alternate human required_actor and suffixed relative next_review
+        expect(within(rows[5]).getByTestId("research-ticket-owner")).toHaveTextContent(
+          isZh ? "匿名參與者" : "Anonymous participant",
+        );
+        expect(within(rows[5]).getByTestId("research-ticket-next")).toHaveTextContent("Alice Chen");
+        expandRow(rows[5]);
+        expect(rows[5].textContent).not.toContain(CHENGCHUAN_NAME);
+        expect(rows[5].textContent).not.toContain(CHENGCHUAN_ID);
+        expect(rows[5].textContent).not.toMatch(/persona-/i);
+        expect(within(rows[5]).getByTestId("research-ticket-technical")).toHaveTextContent(
+          "next_review: Next MT-1 pool evolution review for #? after the 2026-W48 review.",
         );
 
-        // 4. Named human owner + waiting_for_input
-        expect(within(rows[3]).getByTestId("research-ticket-owner")).toHaveTextContent(
+        // 7. Named human owner + waiting_for_input
+        expect(within(rows[6]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "Alice Chen（人類執行）" : "Alice Chen (Human execution)",
         );
-        expect(within(rows[3]).getByTestId("research-ticket-next")).toHaveTextContent("Alice Chen");
+        expect(within(rows[6]).getByTestId("research-ticket-next")).toHaveTextContent("Alice Chen");
 
-        // 5. Generic human owner
-        expect(within(rows[4]).getByTestId("research-ticket-owner")).toHaveTextContent(
+        // 8. Generic human owner
+        expect(within(rows[7]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "人類負責人" : "Human owner",
         );
 
-        // 6. Missing owner and missing timing
-        expect(within(rows[5]).getByTestId("research-ticket-owner")).toHaveTextContent(
+        // 9. Missing owner and missing timing
+        expect(within(rows[8]).getByTestId("research-ticket-owner")).toHaveTextContent(
           isZh ? "負責人未記錄" : "Owner not recorded",
         );
-        expect(within(rows[5]).getByTestId("research-ticket-when")).toHaveTextContent(
+        expect(within(rows[8]).getByTestId("research-ticket-when")).toHaveTextContent(
           isZh ? "期限未記錄" : "Due date not recorded",
         );
       },
@@ -724,6 +851,52 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
       renderResearch();
       expect(await screen.findByTestId("research-tickets-unavailable")).toHaveTextContent("目前無法取得會議研究工單");
       expect(screen.queryByTestId("research-tickets-empty")).not.toBeInTheDocument();
+      expect(requestedPaths.some((p) => p.endsWith("/personas"))).toBe(false);
+    });
+
+    it("never fetches /personas when only anonymous tickets or controller actors exist and keeps anonymous details redacted", async () => {
+      const requestedPaths: string[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input instanceof Request ? input.url : input), "https://bff.example.test");
+        requestedPaths.push(url.pathname);
+        if (url.pathname.endsWith("/research/tickets")) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  ticket_id: "rt-anon-controller",
+                  action_state: "submitted",
+                  owner_id: CHENGCHUAN_ID,
+                  owner_label: "#?",
+                  assignee_kind: "persona",
+                  required_actor: "persona-pool-cycle",
+                  meeting_action: {
+                    meeting_id: "mtg-anon-ctrl",
+                    deliverable: "research_note",
+                    next_review: `2026-W50 MT-2 optimisation review for ${CHENGCHUAN_ID}`,
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify(body(false)), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      });
+
+      renderResearch();
+      const row = await screen.findByTestId("research-ticket-row");
+      expect(within(row).getByTestId("research-ticket-next")).toHaveTextContent("等待下次會議審查驗收");
+      const details = within(row).getByTestId("research-ticket-details") as HTMLDetailsElement;
+      fireEvent.click(details.querySelector("summary")!);
+      expect(row.textContent).not.toContain(CHENGCHUAN_ID);
+      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent("required_actor: persona-pool-cycle");
+      expect(within(row).getByTestId("research-ticket-technical")).toHaveTextContent(
+        "next_review: 2026-W50 MT-2 optimisation review for #?",
+      );
       expect(requestedPaths.some((p) => p.endsWith("/personas"))).toBe(false);
     });
   });
