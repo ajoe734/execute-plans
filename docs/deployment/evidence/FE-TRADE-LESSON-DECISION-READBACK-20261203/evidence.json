@@ -1,0 +1,97 @@
+{
+  "task_id": "FE-TRADE-LESSON-DECISION-READBACK-20261203",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "7c8a8ff8f55a40b48b54f64e0d40784efc860ab4"
+  },
+  "predecessors": {
+    "BFF-TRADE-LESSON-DECISION-ACTIONS-20261203": {
+      "repository": "ajoe734/pantheon",
+      "pr": 8382,
+      "reviewed_head_sha": "ef4dc8aae96afb090b4fa0510866b33627982b58",
+      "merge_commit_sha": "d012459b8f2b0b0d46b680382360f60269603fe4",
+      "status": "done"
+    },
+    "TRADE-LESSON-ORIGINAL-GOVERNANCE-REVIEW-20261203": {
+      "repository": "ajoe734/pantheon",
+      "pr": 8389,
+      "merge_commit_sha": "68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949",
+      "status": "done"
+    }
+  },
+  "baseline_defect_reproduced": {
+    "historical_served_fe": "eac1960aed795b79984425f20b51e761230a4e48",
+    "isolated_wire_fixture": "/tmp/pantheon-delivery-audit-20261201/pr8382-verified-local-wire.0SrME0Wj/owner-wire.json",
+    "isolated_regression_proof": "/tmp/pantheon-delivery-audit-20261201/fe1181-real-8382-wire-browser.5v0LoL2d/rendered.json",
+    "original_nine_read_surfaces": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47120806065/original-lesson-review-read-surfaces.json",
+    "original_nine_endorsement_policy": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/original-lesson-review-20261203/original-nine-endorsement-existing-policy.json",
+    "observed_defects": [
+      "PersonaTradeJournalTab gated all sibling lesson candidate controls on parent reflection ref.review_state instead of each candidate's owner-confirmed review_state.",
+      "Successful command toasts printed `Command ID: ${res.data.commandId}` (producing undefined when direct Memory responses return receipt_id/audit.record_ref) and claimed the locally selected decision even without owner confirmation.",
+      "Already-exported tradeJournal.submitLessonReview was unreachable in PersonaTradeJournalTab, preventing authorized humans from submitting sensitive paper candidates for Governance review, linking to /management/governance/:id, returning to the exact lesson on refresh, and forwarding verified approval_decision_id on endorsement."
+    ]
+  },
+  "changes": [
+    "1. src/lib/bff-v1/tradeJournal.ts: Added typed per-candidate owner readback DTOs (`TradeLessonCandidate`, `TradeLessonDecisionReceipt`, `TradeLessonMemoryReview`, `TradeLessonGovernanceReview`, `TradeLessonReviewState`) matching Pantheon PR #8382 and PR #8389, plus `canonicalLessonCandidateId` and `createTradeJournalIdempotencyKey`. Kept `CommandReceipt` and `CommandResponse` backwards-compatible with older command consumers while exposing `receipt_id`, `review_state`, `receipt`, `governance_decision_id`, `governance_decision`, and `meta.audit`. Extended `decideLesson` (preserving legacy 5th string `varianceAttribution` argument), `submitLessonReview`, and `retry` with optional `idempotencyKey`, `approvalDecisionId`, and `deploymentPlanRef` without browser-side action verb normalization.",
+    "2. src/management/components/detail/PersonaTradeJournalTab.tsx: Switched reflections lesson controls to per-candidate owner state (`c.review_state` + `c.memory_review`) and persisted owner receipt (`c.receipt`), failing closed on missing or unavailable Memory owner state without inventing candidate states or falling back to parent `ref.review_state`. Added Governance review status/link display (`/management/governance/:decisionId`), authorized human `Submit for Governance review` dialog (supporting zh-TW and en-US rationales), verified `approval_decision_id` forwarding for sensitive endorsement, optional `deployment_plan_ref` input for canary/live only, independent Reject/Quarantine actions, URL-persisted `journalTab=reflections&lesson=<id>` focus for exact lesson restoration on refresh, truthful command toasts using real `receipt_id`/`audit_receipt_id`/`governance_decision_id`/`meta.audit.record_ref` (never undefined or unverified local decisions), stable `Idempotency-Key` reuse on retry after failure, translated BFF/Memory error codes, and operator-role + write-gate enforcement preserving read-only viewers and write-disabled defaults.",
+    "3. src/i18n/locales/en-US.ts & src/i18n/locales/zh-TW.ts: Added symmetric `persona.tradeJournal` translations (113 lines each) alongside reuse of existing `status.*`, `actions.*`, `personaTools.enum.state.*`, `memoryReview.statuses.merged`, and `agora.learning.memory.quarantine` labels for decisions, pending/handled states, persisted receipts, Governance evidence requirements, owner-unavailable/missing-state feedback, read-only notices, dialogs, toasts, and BFF denial codes.",
+    "4. src/management/components/detail/PersonaTradeJournalTab.test.tsx: Preserved all 7 existing tests and added 10 focused bilingual (en-US/zh-TW) component and ordinary-client tests covering two-sibling BFF wire gating, persisted owner receipt and refresh return to exact lesson, absent `commandId`/`review_state` and independent `retry` receipt safety, full sensitive paper Governance submission -> Governance page link -> refresh -> verified endorsement flow, retry `Idempotency-Key` reuse and post-command readback warning, missing/not-found/unavailable Memory and Governance owner states, read-only viewer and `writeAllowed=false` defaults, canary/live `deployment_plan_ref` + zh-TW denial translation, and ordinary `tradeJournal` client HTTP path/header/body assertions."
+  ],
+  "scoped_files": [
+    "src/lib/bff-v1/tradeJournal.ts",
+    "src/management/components/detail/PersonaTradeJournalTab.tsx",
+    "src/management/components/detail/PersonaTradeJournalTab.test.tsx",
+    "src/i18n/locales/en-US.ts",
+    "src/i18n/locales/zh-TW.ts",
+    "docs/deployment/evidence/FE-TRADE-LESSON-DECISION-READBACK-20261203/evidence.json",
+    "docs/deployment/evidence/FE-TRADE-LESSON-DECISION-READBACK-20261203/README.md"
+  ],
+  "tests": {
+    "added": [
+      "PersonaTradeJournalTab.test.tsx › gates sibling lesson controls by per-candidate owner state and renders persisted receipt (en-US, zh-TW — 2 tests)",
+      "PersonaTradeJournalTab.test.tsx › uses real receipt_id without undefined commandId, preserves sibling after decision, and returns to the exact lesson on refresh",
+      "PersonaTradeJournalTab.test.tsx › does not claim an unverified decision when review_state is absent and avoids undefined commandId on retry",
+      "PersonaTradeJournalTab.test.tsx › supports Governance review submission, Governance page link, and verified endorsement on return for sensitive paper candidates",
+      "PersonaTradeJournalTab.test.tsx › reuses the exact Idempotency-Key on retry after failure, translates owner errors, and warns on readback failure",
+      "PersonaTradeJournalTab.test.tsx › handles missing owner state, candidate not found, Memory owner unavailable, and Governance owner unavailable without inventing states",
+      "PersonaTradeJournalTab.test.tsx › preserves read-only viewer restrictions and write-disabled defaults without mutating",
+      "PersonaTradeJournalTab.test.tsx › exercises the ordinary tradeJournal client entry point without browser-side action verb normalization",
+      "PersonaTradeJournalTab.test.tsx › shows deployment_plan_ref only for canary/live endorsement and translates governance denial codes in zh-TW"
+    ],
+    "preserved_existing": 7,
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "eslint": "exit 0 (0 errors, 0 warnings across all 5 modified TS/TSX files with --max-warnings=0)",
+    "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
+    "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
+    "vitest_PersonaTradeJournalTab": "17/17 passed (7 existing + 10 added)",
+    "vitest_i18nParity": "17/17 passed",
+    "vitest_i18n_guard": "8/8 passed",
+    "vitest_fullOperationAssembly": "16/16 passed",
+    "vitest_governance_owner_readonly_detail": "15/15 passed",
+    "vitest_branch_ci_deploy_guards": "70/70 passed (admitted-dev-pair 4, deploy-safe-defaults 25, paired-release-workflow 41)",
+    "vite_build_dev_env": "exit 0 (VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build; dist cleaned afterwards)",
+    "git_diff_check": "exit 0"
+  },
+  "runtime_budget": {
+    "cadence": "100% explicit human/operator user-driven actions; zero timers, polling loops, emitters, background jobs, or new persistent writers/storage.",
+    "reads": "1 GET /bff/personas/{persona_id}/trade-reflections on opening the Reflections tab, plus 1 explicit GET on manual Refresh or 1 refetch after a successful :submit-review / :decide POST (and 1 existing tradeJournal.get only if an episode detail sheet is simultaneously open). Zero per-candidate GET requests.",
+    "writes": "At most 1 POST (:submit-review or :decide) per explicit operator confirmation, reusing the same Idempotency-Key across retries of the same dialog attempt. Zero automatic writes on render, navigation, or refresh.",
+    "client_storage_growth_per_day": "0 B/day (no localStorage, sessionStorage, IndexedDB, or cache writer added; lesson focus uses existing URL query parameters only)."
+  },
+  "delivery_status": {
+    "source": "ready_for_independent_review_not_merged",
+    "served_hosted_pair_observed_at": "2026-12-03T21:52:43Z",
+    "served_hosted_fe": "c3e036c5a1b462a501679b81a518a51c3c15dd82",
+    "served_hosted_bff": "8090f759484aee1559fc1ffd09168edc09dbe10d",
+    "hosted_acceptance": "not_accepted_pending_exact_paired_release",
+    "hosted_acceptance_procedure": "After independent Codex review, dev merge, and exact paired dev release serving both Pantheon >= 68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949 and this execute-plans merge commit, open an existing original candidate in Persona Trade Journal -> Reflections read-only (/management/personas/<persona_id>?tab=tradeJournal&journalTab=reflections) to verify per-candidate owner state, Governance review status/submit-review presentation, and independent Reject/Quarantine controls in zh-TW and en-US without mutating original records unless an authorized operator intentionally records a real decision."
+  },
+  "residual_findings": [
+    "RC1 / Hosted release & acceptance: Hosted dev currently serves FE c3e036c5a1b462a501679b81a518a51c3c15dd82 and BFF 8090f759484aee1559fc1ffd09168edc09dbe10d (prior to PR #8389 merge 68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949 and this FE PR). Hosted read-only candidate acceptance must run after exact paired deployment."
+  ]
+}
