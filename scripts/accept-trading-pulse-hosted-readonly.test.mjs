@@ -3354,3 +3354,425 @@ test("window metadata cannot replace bounds, mask contradictions, or bypass fiel
   i.sources.rows[0].fill_rate_window = { timezone: "UTC", basis: "submitted_orders" };
   assert.throws(() => validateInput(i), /bounds/);
 });
+
+// Exact deployed three-ratio fixture from c3e036c5 + 8090f759 (Root 47182018543,
+// artifact 15771443933): three paper TWD fill_cash_ledger_mark_to_market rows with
+// distinct inception timestamps (three 1/3 pnl_groups) competing in one
+// return_on_capital ranking cohort (0.1695741, 0.0256409, -0.0018495).
+function deployedReturnOnCapitalFixture() {
+  const AT = "2026-12-03T00:00:00Z";
+  const specs = [
+    {
+      persona_id: "p-hy", persona_name: "離線衡", runtime_id: "r-hy", binding_id: "b-hy",
+      underlying_symbol: "0050.TWSE", start: "2026-11-10T07:01:46Z",
+      pnl: 16957.40970875, initial_cash: 100000, wire_roc: 0.1695741, drawdown: 0.004,
+      filled: 1, requested: 1, fill_rate: 1.0, fills: 1, rank: 1,
+    },
+    {
+      persona_id: "p-qh", persona_name: "離線青", runtime_id: "r-qh", binding_id: "b-qh",
+      underlying_symbol: "2330.TWSE", start: "2026-11-10T07:01:47Z",
+      pnl: 2564.09, initial_cash: 100000, wire_roc: 0.0256409, drawdown: 0.012,
+      filled: 1, requested: 1, fill_rate: 1.0, fills: 1, rank: 2,
+    },
+    {
+      persona_id: "p-cc", persona_name: "離線澄", runtime_id: "r-cc", binding_id: "b-cc",
+      underlying_symbol: "2317.TWSE", start: "2026-11-10T07:01:48Z",
+      pnl: -184.95, initial_cash: 100000, wire_roc: -0.0018495, drawdown: 0.018,
+      filled: 1, requested: 1, fill_rate: 1.0, fills: 1, rank: 3,
+    },
+  ];
+  const operatorScope = {
+    status: "verified", tenant_id: "tenant-dev", persona_count: 3, runtime_count: 3,
+    verified_runtime_count: 3, excluded_non_trading_runtime_count: 0, reason: null,
+    by_stage: { paper: { persona_count: 3, runtime_count: 3 } },
+  };
+  const sourcesDoc = {
+    tenant_id: "tenant-dev",
+    captured_at: new Date().toISOString(),
+    provenance: [
+      { source: "registry:/api/v1/personas+/api/v1/runtime-bindings", sha256: "a".repeat(64) },
+      { source: "ledger:/api/v1/telemetry/{runtime}/summary", sha256: "b".repeat(64) },
+      { source: "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}", sha256: "c".repeat(64) },
+    ],
+    rows: specs.map((s) => ({
+      persona_id: s.persona_id, persona_name: s.persona_name, runtime_id: s.runtime_id,
+      binding_id: s.binding_id, underlying_symbol: s.underlying_symbol, stage: "paper",
+      ledger_fill_count: s.fills, pnl: s.pnl, return_on_capital: s.pnl / s.initial_cash,
+      pnl_currency: "TWD", pnl_period: s.start, pnl_period_start_at: s.start,
+      pnl_period_end_at: AT, pnl_definition: "fill_cash_ledger_mark_to_market",
+      source_status: "available", filled_quantity: s.filled, requested_quantity: s.requested,
+      quantity_unit: { "zh-TW": "股", "en-US": "shares" }, fill_rate_state: "known",
+      fill_rate_window: { start_at: s.start, end_exclusive_at: AT },
+    })),
+    excluded: [{ persona_id: "p-probe", persona_name: "Dev Release Probe", runtime_id: "r-probe" }],
+    pnl_groups: specs.map((s) => ({
+      stage: "paper", currency: "TWD", period: s.start, period_start_at: s.start,
+      period_end_at: AT, as_of: AT, pnl_definition: "fill_cash_ledger_mark_to_market",
+      value: s.pnl, covered_persona_count: 1, eligible_persona_count: 3,
+    })),
+  };
+  const makeContext = (s) => ({
+    ledger_fill_count: s.fills, pnl_currency: "TWD", pnl_currency_status: "single_currency",
+    pnl_currency_reason: null, pnl_period_start_at: s.start, pnl_at: AT,
+    pnl_definition: "fill_cash_ledger_mark_to_market", return_on_capital: s.wire_roc,
+    source_status: "available", latest_report_at: AT, snapshot_at: AT,
+    staleness: { is_stale: false, status: "fresh", age_seconds: 5, threshold_seconds: 60 },
+    fill_rate_basis: "filled_quantity_over_submitted_quantity",
+    fill_rate_details: {
+      status: "known", numerator: s.filled, denominator: s.requested, unit: "shares",
+      basis: "filled_quantity_over_submitted_quantity",
+      window: { start_at: s.start, end_exclusive_at: AT },
+    },
+    metric_units: { pnl: "TWD", fill_rate: "fraction", drawdown: "fraction", sharpe_ratio: "ratio" },
+    metric_periods: {
+      pnl: { start_at: s.start, as_of: AT, window: "1h" },
+      drawdown: { start_at: s.start, as_of: AT, window: "1h" },
+      sharpe_ratio: { start_at: null, as_of: null, window: "1h" },
+      fill_rate: { start_at: null, as_of: null, window: "1h" },
+    },
+  });
+  const overview = {
+    data: {
+      summary: { operator_scope: operatorScope, pnl_groups: structuredClone(sourcesDoc.pnl_groups) },
+      runtime_rows: specs.map((s) => ({
+        runtime_id: s.runtime_id, runtime_binding_id: s.binding_id,
+        persona_id: s.persona_id, persona_name: s.persona_name, deployment_stage: "paper",
+        return_on_capital: s.wire_roc,
+        telemetry_summary: {
+          window: "1h", collected_at: AT, last_event_at: AT,
+          binding_id: s.binding_id, deployment_stage: "paper",
+          metrics: { pnl: s.pnl, drawdown: s.drawdown, sharpe_ratio: null, fill_rate: s.fill_rate, total_trades: s.fills },
+        },
+        performance_context: makeContext(s),
+      })),
+    },
+  };
+  const returnScope = {
+    stage: "paper", period: { basis: "return_on_capital" }, unit: "fraction",
+    currency: "TWD", definition: "fill_cash_ledger_mark_to_market", basis: "return_on_capital",
+  };
+  const ranking = {
+    data: {
+      id: "management-trading-pulse-rankings",
+      summary: { operator_scope: operatorScope, limit: 20 },
+      items: [
+        {
+          block_id: "pnl-leaders", metric: "pnl", sort_order: "desc",
+          eligible_item_count: 3, missing_metric_count: 0, missing_metric_runtime_ids: [],
+          items: specs.map((s) => ({
+            persona_id: s.persona_id, persona_name: s.persona_name,
+            runtime_id: s.runtime_id, runtime_binding_id: s.binding_id, deployment_stage: "paper",
+            pnl: s.pnl, return_on_capital: s.wire_roc, drawdown: s.drawdown,
+            sharpe_ratio: null, fill_rate: s.fill_rate, rank: s.rank, ranking_eligible: true,
+            ranking_block_id: "pnl-leaders", ranking_metric: "pnl",
+            ranking_metric_value: s.wire_roc, ranking_unit: "fraction",
+            comparison_scope: structuredClone(returnScope),
+            performance_context: makeContext(s),
+          })),
+        },
+        {
+          block_id: "drawdown-control", metric: "drawdown", sort_order: "asc",
+          eligible_item_count: 3, missing_metric_count: 0, missing_metric_runtime_ids: [],
+          items: specs.map((s) => ({
+            persona_id: s.persona_id, persona_name: s.persona_name,
+            runtime_id: s.runtime_id, runtime_binding_id: s.binding_id, deployment_stage: "paper",
+            pnl: s.pnl, return_on_capital: s.wire_roc, drawdown: s.drawdown, sharpe_ratio: null, fill_rate: s.fill_rate,
+            rank: 1, ranking_eligible: true, ranking_block_id: "drawdown-control",
+            ranking_metric: "drawdown", ranking_metric_value: s.drawdown, ranking_unit: "fraction",
+            comparison_scope: { stage: "paper", period: { start_at: s.start, as_of: AT, window: "1h" }, unit: "fraction" },
+            performance_context: makeContext(s),
+          })),
+        },
+        {
+          block_id: "execution-quality", metric: "fill_rate", sort_order: "desc",
+          eligible_item_count: 3, missing_metric_count: 0, missing_metric_runtime_ids: [],
+          items: specs.map((s) => ({
+            persona_id: s.persona_id, persona_name: s.persona_name,
+            runtime_id: s.runtime_id, runtime_binding_id: s.binding_id, deployment_stage: "paper",
+            pnl: s.pnl, return_on_capital: s.wire_roc, drawdown: s.drawdown, sharpe_ratio: null, fill_rate: s.fill_rate,
+            rank: 1, ranking_eligible: true, ranking_block_id: "execution-quality",
+            ranking_metric: "fill_rate", ranking_metric_value: s.fill_rate, ranking_unit: "fraction",
+            comparison_scope: {
+              stage: "paper", period: { start_at: s.start, end_exclusive_at: AT },
+              unit: "fraction", basis: "filled_quantity_over_submitted_quantity", quantity_unit: "shares",
+            },
+            performance_context: makeContext(s),
+          })),
+        },
+        {
+          block_id: "sharpe-leaders", metric: "sharpe_ratio", sort_order: "desc",
+          eligible_item_count: 0, missing_metric_count: 3, missing_metric_runtime_ids: specs.map((s) => s.runtime_id),
+          items: [],
+        },
+      ],
+    },
+  };
+  return { sources: sourcesDoc, overview, ranking };
+}
+
+test("assessWire accepts exact deployed three-ratio c3e036c5/8090f759 fixture with independent return_on_capital and fails closed when missing", () => {
+  const f = deployedReturnOnCapitalFixture();
+  const doc = { ...input(), expected: { ...input().expected, tenant_id: "tenant-dev" }, sources: f.sources };
+  validateInput(doc);
+  assert.deepEqual(assessWire(f.sources, f.overview, f.ranking), []);
+
+  // Poisoning overview derived return_on_capital cannot become the oracle: independent sources.rows governs.
+  const poisonedOverview = deployedReturnOnCapitalFixture();
+  poisonedOverview.overview.data.runtime_rows[0].return_on_capital = 999;
+  poisonedOverview.overview.data.runtime_rows[0].performance_context.return_on_capital = 999;
+  assert.deepEqual(assessWire(poisonedOverview.sources, poisonedOverview.overview, poisonedOverview.ranking), []);
+
+  // Missing/null/malformed independent return_on_capital MUST fail closed even when wire DTO carries the ratio.
+  const withoutIndependentRatios = deployedReturnOnCapitalFixture();
+  for (const r of withoutIndependentRatios.sources.rows) delete r.return_on_capital;
+  assert.deepEqual(
+    assessWire(withoutIndependentRatios.sources, withoutIndependentRatios.overview, withoutIndependentRatios.ranking),
+    ["rankings_name_or_value", "rankings_name_or_value", "rankings_name_or_value"],
+  );
+  for (const bad of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY, "0.1695741", true]) {
+    const m = deployedReturnOnCapitalFixture();
+    m.sources.rows[0].return_on_capital = bad;
+    assert.ok(assessWire(m.sources, m.overview, m.ranking).includes("rankings_name_or_value"), `must reject source return_on_capital=${String(bad)}`);
+  }
+});
+
+test("assessWire preserves valid zero return_on_capital while rejecting null/missing ratio masquerading as zero", () => {
+  const f = deployedReturnOnCapitalFixture();
+  // Set rank-2 row (青禾) to valid measured 0 PnL and 0 return_on_capital.
+  f.sources.rows[1].pnl = 0;
+  f.sources.rows[1].return_on_capital = 0;
+  f.sources.pnl_groups[1].value = 0;
+  f.overview.data.summary.pnl_groups[1].value = 0;
+  f.overview.data.runtime_rows[1].telemetry_summary.metrics.pnl = 0;
+  f.overview.data.runtime_rows[1].return_on_capital = 0;
+  f.overview.data.runtime_rows[1].performance_context.return_on_capital = 0;
+  const item = f.ranking.data.items[0].items[1];
+  item.pnl = 0;
+  item.return_on_capital = 0;
+  item.ranking_metric_value = 0;
+  item.performance_context.return_on_capital = 0;
+  assert.deepEqual(assessWire(f.sources, f.overview, f.ranking), []);
+
+  // Null independent return_on_capital with wire 0 must fail closed.
+  const nullRatio = structuredClone(f);
+  nullRatio.sources.rows[1].return_on_capital = null;
+  assert.ok(assessWire(nullRatio.sources, nullRatio.overview, nullRatio.ranking).includes("rankings_name_or_value"));
+
+  // Null independent cash PnL with claimed 0 ratio must fail closed.
+  const nullPnl = structuredClone(f);
+  nullPnl.sources.rows[1].pnl = null;
+  assert.ok(assessWire(nullPnl.sources, nullPnl.overview, nullPnl.ranking).includes("rankings_name_or_value"));
+
+  // Null wire ranking_metric_value when independent return_on_capital is 0 must fail closed.
+  const nullWire = structuredClone(f);
+  nullWire.ranking.data.items[0].items[1].ranking_metric_value = null;
+  assert.ok(assessWire(nullWire.sources, nullWire.overview, nullWire.ranking).includes("rankings_name_or_value"));
+});
+
+test("assessWire rejects cash-as-ratio, ratio-as-cash, coarse/tampered ratio, wrong binding, and tampered return scope/currency/stage/freshness", () => {
+  for (const [name, mutate, code] of [
+    ["cash-as-ratio in ranking_metric_value", (f) => {
+      const it = f.ranking.data.items[0].items[0];
+      it.ranking_metric_value = 16957.40970875;
+      it.return_on_capital = 16957.40970875;
+    }, "rankings_name_or_value"],
+    ["ratio-as-cash in item.pnl", (f) => {
+      f.ranking.data.items[0].items[0].pnl = 0.1695741;
+    }, "rankings_name_or_value"],
+    ["tampered raw overview cash pnl", (f) => {
+      f.overview.data.runtime_rows[0].telemetry_summary.metrics.pnl = 16957.4;
+      f.ranking.data.items[0].items[0].pnl = 16957.4;
+    }, "row[0]:ledger_values"],
+    ["coarse 4-decimal ratio precision drift", (f) => {
+      const it = f.ranking.data.items[0].items[0];
+      it.ranking_metric_value = 0.1696;
+      it.return_on_capital = 0.1696;
+    }, "rankings_name_or_value"],
+    ["item.return_on_capital disagrees with ranking_metric_value", (f) => {
+      f.ranking.data.items[0].items[0].return_on_capital = 0.2;
+    }, "rankings_name_or_value"],
+    ["item.return_on_capital null", (f) => {
+      f.ranking.data.items[0].items[0].return_on_capital = null;
+    }, "rankings_name_or_value"],
+    ["wrong binding_id on ranked item", (f) => {
+      f.ranking.data.items[0].items[0].runtime_binding_id = "b-other";
+    }, "rankings_wrong_operator"],
+    ["tampered scope currency USD vs source TWD", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.currency = "USD";
+    }, "rankings_unverified_scope"],
+    ["missing scope currency", (f) => {
+      delete f.ranking.data.items[0].items[0].comparison_scope.currency;
+    }, "rankings_unverified_scope"],
+    ["placeholder scope currency UNKNOWN", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.currency = "UNKNOWN";
+    }, "rankings_unverified_scope"],
+    ["mixed overview pnl_currency_status", (f) => {
+      f.overview.data.runtime_rows[0].performance_context.pnl_currency_status = "mixed";
+    }, "rankings_unverified_scope"],
+    ["pre-fix scope unit TWD instead of fraction", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.unit = "TWD";
+      f.ranking.data.items[0].items[0].ranking_unit = "TWD";
+    }, "rankings_unverified_scope"],
+    ["pre-fix ranking_unit TWD with fraction scope", (f) => {
+      f.ranking.data.items[0].items[0].ranking_unit = "TWD";
+    }, "rankings_unverified_scope"],
+    ["missing scope basis with return period", (f) => {
+      delete f.ranking.data.items[0].items[0].comparison_scope.basis;
+    }, "rankings_unverified_scope"],
+    ["tampered scope basis", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.basis = "pnl";
+    }, "rankings_unverified_scope"],
+    ["extra key in scope.period breaks exact basis period shape", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.period = { basis: "return_on_capital", window: "1h" };
+    }, "rankings_unverified_scope"],
+    ["wrong scope.period basis value", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.period = { basis: "cash" };
+    }, "rankings_unverified_scope"],
+    ["timestamp scope.period instead of exact basis object", (f) => {
+      f.ranking.data.items[0].items[0].comparison_scope.period = { start_at: "2026-11-10T07:01:46Z", as_of: "2026-12-03T00:00:00Z", window: "1h" };
+    }, "rankings_unverified_scope"],
+    ["non-mark-to-market ledger definition", (f) => {
+      f.sources.rows[0].pnl_definition = "realized_plus_unrealized";
+      f.sources.pnl_groups[0].pnl_definition = "realized_plus_unrealized";
+      f.overview.data.summary.pnl_groups[0].pnl_definition = "realized_plus_unrealized";
+      f.overview.data.runtime_rows[0].performance_context.pnl_definition = "realized_plus_unrealized";
+      f.ranking.data.items[0].items[0].comparison_scope.definition = "realized_plus_unrealized";
+      f.ranking.data.items[0].items[0].performance_context.pnl_definition = "realized_plus_unrealized";
+    }, "rankings_unverified_scope"],
+    ["tampered scope stage vs source stage", (f) => {
+      f.overview.data.runtime_rows[0].deployment_stage = "live";
+      f.ranking.data.items[0].items[0].deployment_stage = "live";
+      f.ranking.data.items[0].items[0].comparison_scope.stage = "live";
+    }, "rankings_unverified_scope"],
+    ["stale overview source_status", (f) => {
+      f.overview.data.runtime_rows[0].performance_context.source_status = "stale";
+    }, "rankings_unverified_scope"],
+    ["stale overview staleness.is_stale", (f) => {
+      f.overview.data.runtime_rows[0].performance_context.staleness.is_stale = true;
+    }, "rankings_unverified_scope"],
+    ["stale witness source_status", (f) => {
+      f.sources.rows[0].source_status = "stale";
+    }, "rankings_unverified_scope"],
+    ["stale ranking item performance_context", (f) => {
+      f.ranking.data.items[0].items[0].performance_context.source_status = "unavailable";
+    }, "rankings_unverified_scope"],
+    ["ranking item pnl_at drifted from overview sample", (f) => {
+      f.ranking.data.items[0].items[0].performance_context.pnl_at = "2026-12-02T23:59:00Z";
+    }, "rankings_unverified_scope"],
+    ["downgrade finite return_on_capital witness to amount-only TWD rank", (f) => {
+      const it = f.ranking.data.items[0].items[0];
+      it.ranking_metric_value = it.pnl;
+      it.ranking_unit = "TWD";
+      it.comparison_scope = {
+        stage: "paper",
+        period: { start_at: "2026-11-10T07:01:46Z", as_of: "2026-12-03T00:00:00Z", window: "1h" },
+        unit: "TWD",
+        definition: "fill_cash_ledger_mark_to_market",
+      };
+    }, "rankings_unverified_scope"],
+    ["reversed ordering within return_on_capital cohort", (f) => {
+      const items = f.ranking.data.items[0].items;
+      [items[0], items[1]] = [items[1], items[0]];
+      items[0].rank = 1;
+      items[1].rank = 2;
+    }, "rankings_invalid_order"],
+  ]) {
+    const f = deployedReturnOnCapitalFixture();
+    mutate(f);
+    assert.ok(assessWire(f.sources, f.overview, f.ranking).includes(code), `must reject: ${name}`);
+  }
+});
+
+test("assessWire keeps currency/stage cohort restarts, amount-only coexistence, and non-retrying reconcileWireReads", async () => {
+  // 1. Separate currency cohort (USD alongside TWD) restarts rank at 1 and passes.
+  const multiCurrency = deployedReturnOnCapitalFixture();
+  multiCurrency.sources.rows[2].pnl_currency = "USD";
+  multiCurrency.sources.pnl_groups[2].currency = "USD";
+  multiCurrency.overview.data.summary.pnl_groups[2].currency = "USD";
+  const r2 = multiCurrency.overview.data.runtime_rows[2];
+  r2.performance_context.pnl_currency = "USD";
+  r2.performance_context.metric_units.pnl = "USD";
+  for (const block of multiCurrency.ranking.data.items) {
+    const it = block.items.find((x) => x.runtime_id === "r-cc");
+    if (!it) continue;
+    it.performance_context.pnl_currency = "USD";
+    it.performance_context.metric_units.pnl = "USD";
+    if (block.block_id === "pnl-leaders") {
+      it.comparison_scope.currency = "USD";
+      it.rank = 1;
+    }
+  }
+  assert.deepEqual(assessWire(multiCurrency.sources, multiCurrency.overview, multiCurrency.ranking), []);
+
+  // 1b. Separate stage cohort (canary alongside paper) restarts rank at 1 and passes.
+  const multiStage = deployedReturnOnCapitalFixture();
+  multiStage.sources.rows[2].stage = "canary";
+  multiStage.sources.pnl_groups[0].eligible_persona_count = 2;
+  multiStage.sources.pnl_groups[1].eligible_persona_count = 2;
+  multiStage.sources.pnl_groups[2].stage = "canary";
+  multiStage.sources.pnl_groups[2].eligible_persona_count = 1;
+  multiStage.overview.data.summary.pnl_groups = structuredClone(multiStage.sources.pnl_groups);
+  multiStage.overview.data.runtime_rows[2].deployment_stage = "canary";
+  for (const block of multiStage.ranking.data.items) {
+    const it = block.items.find((x) => x.runtime_id === "r-cc");
+    if (!it) continue;
+    it.deployment_stage = "canary";
+    it.comparison_scope.stage = "canary";
+    it.rank = 1;
+  }
+  assert.deepEqual(assessWire(multiStage.sources, multiStage.overview, multiStage.ranking), []);
+
+  // 2. Amount-only PnL row coexists with return_on_capital rows in separate scopes.
+  const mixed = deployedReturnOnCapitalFixture();
+  mixed.sources.rows[2].return_on_capital = null;
+  mixed.sources.rows[2].pnl_definition = "realized_plus_unrealized";
+  mixed.sources.pnl_groups[2].pnl_definition = "realized_plus_unrealized";
+  mixed.overview.data.summary.pnl_groups[2].pnl_definition = "realized_plus_unrealized";
+  const mr2 = mixed.overview.data.runtime_rows[2];
+  mr2.return_on_capital = null;
+  mr2.performance_context.return_on_capital = null;
+  mr2.performance_context.pnl_definition = "realized_plus_unrealized";
+  for (const block of mixed.ranking.data.items) {
+    const it = block.items.find((x) => x.runtime_id === "r-cc");
+    if (!it) continue;
+    it.performance_context.return_on_capital = null;
+    it.performance_context.pnl_definition = "realized_plus_unrealized";
+  }
+  const mi2 = mixed.ranking.data.items[0].items[2];
+  mi2.return_on_capital = null;
+  mi2.ranking_metric_value = mi2.pnl;
+  mi2.ranking_unit = "TWD";
+  mi2.rank = 1;
+  mi2.comparison_scope = {
+    stage: "paper",
+    period: { start_at: "2026-11-10T07:01:48Z", as_of: "2026-12-03T00:00:00Z", window: "1h" },
+    unit: "TWD",
+    definition: "realized_plus_unrealized",
+  };
+  assert.deepEqual(assessWire(mixed.sources, mixed.overview, mixed.ranking), []);
+
+  // Amount-only row still rejects fraction ranking_unit and bogus scope.basis.
+  const badAmtUnit = structuredClone(mixed);
+  badAmtUnit.ranking.data.items[0].items[2].ranking_unit = "fraction";
+  assert.ok(assessWire(badAmtUnit.sources, badAmtUnit.overview, badAmtUnit.ranking).includes("rankings_unverified_scope"));
+  const badAmtBasis = structuredClone(mixed);
+  badAmtBasis.ranking.data.items[0].items[2].comparison_scope.basis = "custom";
+  assert.ok(assessWire(badAmtBasis.sources, badAmtBasis.overview, badAmtBasis.ranking).includes("rankings_unverified_scope"));
+
+  // 3. reconcileWireReads stops immediately as source_unchanged on corrupted return_on_capital ranking.
+  const bad = deployedReturnOnCapitalFixture();
+  bad.ranking.data.items[0].items[0].ranking_metric_value = 16957.40970875;
+  bad.ranking.data.items[0].items[0].return_on_capital = 16957.40970875;
+  const clean = deployedReturnOnCapitalFixture();
+  const res = await reconcileWireReads({
+    sources: bad.sources,
+    initialOverview: bad.overview,
+    initialRankings: bad.ranking,
+    readOverview: async () => clean.overview,
+    readRankings: async () => clean.ranking,
+    maxAttempts: 3,
+  });
+  assert.equal(res.stopped_reason, "source_unchanged");
+  assert.equal(res.reconciled, false);
+  assert.ok(res.failures.includes("rankings_name_or_value"));
+});
