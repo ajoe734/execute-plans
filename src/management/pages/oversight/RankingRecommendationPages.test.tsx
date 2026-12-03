@@ -131,7 +131,8 @@ describe("ranking recommendation proposal pages", () => {
   });
 
   it("Quarterly Ranking focused route fetches a bounded snapshot before client-side focus filtering", async () => {
-    const listLiveOnly = vi.spyOn(mgmt.quarterlyRanking, "listLiveOnly").mockResolvedValue([]);
+    // FE-RANKING-CENTER-TRADING-RANKS-20261201: the page now reads every page (listAllLiveOnly); same bounded request args.
+    const listLiveOnly = vi.spyOn(mgmt.quarterlyRanking, "listAllLiveOnly").mockResolvedValue([]);
     mocks.useV5Live.mockReturnValue({ data: undefined, loading: true, refresh: vi.fn() });
 
     renderWithRoutes(
@@ -231,6 +232,29 @@ describe("ranking recommendation proposal pages", () => {
     expect(link).toHaveAttribute("href", "/management/human-inbox/approval%3Adec-1");
     fireEvent.click(link);
     expect(await screen.findByText("Human Inbox detail route")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Persona League (rolling)", "/management/rankings?tab=rolling", () => <PersonaLeaguePage />],
+    ["Quarterly Ranking", "/management/rankings?tab=quarterly", () => <QuarterlyRankingPage />],
+  ])("%s renders a saved recommendation on a ranked trading persona row with the Human Inbox link", (_tab, url, page) => {
+    // FE-GOV-DECISIONS-DROP-RECS-20261201 addendum: the Ranking Center is the only page that shows recommendations.
+    const trader = {
+      ...defaultQuarterlyRanking()[0], quarter: "2026-Q3", personaId: "persona-ee7112a829d38b9135ac",
+      personaName: "衡岳", currentRank: 1, currentRankSource: "backend",
+    };
+    mockLive({
+      rows: [trader], formula: defaultQuarterlyFormula(),
+      proposals: savedProposals(pending("dec-trader"), trader.personaId),
+    });
+
+    renderWithRoutes(url, page());
+
+    const row = screen.getByRole("row", { name: /衡岳/ });
+    expect(within(row).getByText("#1")).toBeInTheDocument();
+    const link = within(row).getByRole("link", { name: /Promote to canary candidate · pending/ });
+    expect(link).toHaveAttribute("href", "/management/human-inbox/approval%3Adec-trader");
+    expect(screen.queryByTestId(/proposal-empty/)).not.toBeInTheDocument();
   });
 
   it.each([

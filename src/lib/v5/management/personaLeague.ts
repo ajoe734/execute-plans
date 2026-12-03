@@ -81,8 +81,41 @@ export interface PersonaLeagueRow {
   tenantId?: string;
   eligible?: boolean;
   exclusionReason?: string;
+  /** Backend reason codes + numbers; the page maps them to Chinese text (never prints raw codes). */
+  exclusionCodes?: string[];
+  exclusionDetails?: RankingExclusionDetail[];
+  /** ISO start of a partial ranking period, when the backend marks the row partial. */
+  partialPeriodStart?: string | null;
+  partialPeriod?: boolean;
+  /** Rolling-rank facts exactly as the backend serves them (null = not sent). */
+  returnFraction?: number | null;
+  pnl?: number | null;
+  fillCount?: number | null;
+  currency?: string | null;
+  asOf?: string | null;
+  tierLabel?: string;
   links: ManagementLinkSet;
 }
+
+/** One backend exclusion reason with the numbers it carries (field names are the backend's). */
+export interface RankingExclusionDetail {
+  code: string;
+  actual?: number | null;
+  required?: number | null;
+}
+
+/** Group-level facts of GET /persona-league/rankings (null = the backend did not send it). */
+export interface RollingRankingsMeta {
+  period: string | null;
+  snapshotId: string | null;
+  formulaVersion: string | null;
+  weights: Record<string, number> | null;
+  /** Backend-reported coverage fraction 0..1; never derived from the row count. */
+  evidenceCoverage: number | null;
+  asOf: string | null;
+}
+
+export type RollingRankingRows = PersonaLeagueRow[] & { meta?: RollingRankingsMeta };
 
 /** Inventory entry from the persona-league owner: identity only, no rank. */
 export interface PersonaLeagueInventoryRow {
