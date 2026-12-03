@@ -439,6 +439,7 @@ export default {
       sponsor: "Sponsor",
       strategy: "Strategy",
       convenedBy: "Convened by",
+      convenedByOperator: "Operator",
       independentRound: "Initial positions",
       responseRound: "Responses to the previous round",
       evidenceRound: "Review of new evidence",
