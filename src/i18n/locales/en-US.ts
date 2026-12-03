@@ -7124,6 +7124,7 @@ export default {
       rankingsEmptyNoPersonas: "No operational Personas available to rank.",
       rankingsEmptyNoComparable: "No comparable ranking data is currently available.",
       rankingTitlePnl: "P&L Performance",
+      rankingTitleReturnOnCapital: "Return on Capital",
       rankingTitleDrawdown: "Drawdown Control",
       rankingTitleExecution: "Execution Quality",
       rankingTitleSharpe: "Sharpe Ratio",

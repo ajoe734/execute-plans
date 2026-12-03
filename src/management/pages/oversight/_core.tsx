@@ -51,6 +51,7 @@ import { MeetingActionResponseCard } from "@/management/pages/meetings/MeetingAc
 import { mgmt } from "@/lib/bff-v1";
 import {
   adaptEvolutionJournalList,
+  isReturnOnCapitalComparisonScope,
   type ManagementCitedEvidenceCitation,
   type ManagementCitedEvidenceList,
   type ManagementCitedEvidenceRow,
@@ -3470,9 +3471,26 @@ const TradingPulsePersonaDetailsSection = ({
   );
 };
 
+const isReturnOnCapitalRankRow = (
+  block: TradingPulseRankBlock,
+  row: TradingPulseRankRow,
+): boolean => {
+  const metric = String(row.rankingMetric ?? block.metric ?? "").trim().toLowerCase();
+  if (metric === "return_on_capital") return true;
+  return isReturnOnCapitalComparisonScope(row.comparisonScope ?? row.comparison_scope);
+};
+
+const isReturnOnCapitalRankBlock = (block: TradingPulseRankBlock): boolean => {
+  const metric = String(block.metric ?? "").trim().toLowerCase();
+  if (metric === "return_on_capital") return true;
+  const rows = block.rows ?? block.items ?? [];
+  return rows.length > 0 && rows.every((row) => isReturnOnCapitalRankRow(block, row));
+};
+
 const formatRankingBlockTitle = (block: TradingPulseRankBlock, t: PulseTranslate): string => {
   const kind = String(block.kind ?? block.blockId ?? "").toLowerCase();
   const metric = String(block.metric ?? "").toLowerCase();
+  if (isReturnOnCapitalRankBlock(block)) return t("mgmt.pulse.rankingTitleReturnOnCapital");
   if (kind === "pnl-leaders" || metric === "pnl") return t("mgmt.pulse.rankingTitlePnl");
   if (kind === "drawdown-control" || metric === "drawdown") return t("mgmt.pulse.rankingTitleDrawdown");
   if (kind === "execution-quality" || metric === "fill_rate") return t("mgmt.pulse.rankingTitleExecution");
@@ -3491,7 +3509,17 @@ const formatRankingRowMetricValue = (
   const val = pulseNumber(row.metricValue ?? row.rankingMetricValue);
   if (val === null) return "—";
 
-  if (kind === "pnl-leaders" || metric === "pnl" || ["TWD", "USD", "EUR", "JPY", "HKD"].includes(unit.toUpperCase())) {
+  if (isReturnOnCapitalRankRow(block, row)) {
+    const base = formatPulsePercentFromFraction(val) ?? `${val}%`;
+    if (val < 0) return `${base}（${t("mgmt.pulse.pnlLossTag")}）`;
+    if (val === 0) return `${base}（${t("mgmt.pulse.pnlFlatTag")}）`;
+    return base;
+  }
+
+  if (
+    unit.toLowerCase() !== "fraction"
+    && (kind === "pnl-leaders" || metric === "pnl" || ["TWD", "USD", "EUR", "JPY", "HKD"].includes(unit.toUpperCase()))
+  ) {
     const currency = unit && unit.toLowerCase() !== "fraction" && unit.toLowerCase() !== "ratio" ? unit : null;
     const base = formatPulseCurrencyAmount(val, currency);
     if (val < 0) return `${base}（${t("mgmt.pulse.pnlLossTag")}）`;
@@ -3530,8 +3558,12 @@ const formatRankingComparisonScopeText = (
   if (!scope) return null;
   const parts: string[] = [];
   if (scope.stage) parts.push(formatPulseStage(scope.stage, t));
+  const scopeCurrency =
+    typeof scope.currency === "string" && scope.currency.trim() ? scope.currency.trim() : null;
   if (scope.unit && !["fraction", "ratio"].includes(scope.unit.toLowerCase())) {
     parts.push(scope.unit);
+  } else if (scopeCurrency) {
+    parts.push(scopeCurrency);
   }
   if (scope.definition) {
     parts.push(formatPulsePnlDefinition(scope.definition, t));
@@ -3653,7 +3685,7 @@ const TradingPulseRankingsSection = ({
           {populatedBlocks.map((b) => {
             const kind = String(b.kind ?? b.blockId ?? "").toLowerCase();
             const isSharpeLeaders = kind === "sharpe-leaders" || b.metric === "sharpe_ratio";
-            const isPnlBlock = kind === "pnl-leaders" || b.metric === "pnl";
+            const isPnlBlock = kind === "pnl-leaders" || b.metric === "pnl" || isReturnOnCapitalRankBlock(b);
             const blockTitle = formatRankingBlockTitle(b, t);
             const allNegativePnl =
               isPnlBlock

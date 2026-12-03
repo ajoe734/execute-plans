@@ -2003,4 +2003,288 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     }
   });
 
+  it("adapts and renders return_on_capital rankings as percentages while preserving currency PnL, drawdown, fill-rate, and legacy currency rankings in both locales", async () => {
+    const overviewPayload = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+    const pnlAt = "2026-12-03T00:00:00Z";
+    const startAt = "2026-11-18T00:00:00Z";
+    Object.assign(overviewPayload.data.summary.pnl_groups[0], {
+      pnl_definition: "fill_cash_ledger_mark_to_market",
+      period_start_at: startAt,
+      period_end_at: pnlAt,
+      as_of: pnlAt,
+      value: 16957.40970875,
+      covered_persona_count: 3,
+      eligible_persona_count: 3,
+      covered_runtime_count: 3,
+      eligible_runtime_count: 3,
+    });
+    Object.assign(overviewPayload.data.runtime_rows[0], {
+      runtime_id: "rt-3b65a843",
+      runtime_binding_id: "rb-3b65a843",
+      telemetry_summary: {
+        ...overviewPayload.data.runtime_rows[0].telemetry_summary,
+        metrics: {
+          ...overviewPayload.data.runtime_rows[0].telemetry_summary.metrics,
+          pnl: 16957.40970875,
+        },
+      },
+      performance_context: {
+        ...overviewPayload.data.runtime_rows[0].performance_context,
+        pnl_currency: "TWD",
+        pnl_period_start_at: startAt,
+        pnl_at: pnlAt,
+        pnl_definition: "fill_cash_ledger_mark_to_market",
+      },
+    });
+
+    const buildReturnOnCapitalRankings = (
+      wireVariant: "deployed_twd_unit" | "fixed_fraction_unit",
+    ) => {
+      const rankingsPayload = structuredClone(TRADING_PULSE_RANKINGS_HOSTED_WIRE_SAMPLE) as unknown as {
+        data: {
+          items: Array<Record<string, unknown> & { items: Array<Record<string, unknown>> }>;
+        } & Record<string, unknown>;
+      };
+      const isFixed = wireVariant === "fixed_fraction_unit";
+      const scope = isFixed
+        ? {
+            stage: "paper",
+            period: { basis: "return_on_capital" },
+            unit: "fraction",
+            currency: "TWD",
+            definition: "fill_cash_ledger_mark_to_market",
+            basis: "return_on_capital",
+          }
+        : {
+            stage: "paper",
+            period: { basis: "return_on_capital" },
+            unit: "TWD",
+            definition: "fill_cash_ledger_mark_to_market",
+            basis: "return_on_capital",
+          };
+      const pnlBlock = rankingsPayload.data.items[0];
+      const baseItem0 = pnlBlock.items[0];
+      const baseItem1 = pnlBlock.items[1];
+      pnlBlock.eligible_item_count = 3;
+      pnlBlock.missing_metric_count = 0;
+      pnlBlock.missing_metric_runtime_ids = [];
+      pnlBlock.metric_reasons = {};
+      pnlBlock.items = [
+        {
+          ...baseItem1,
+          rank: 1,
+          runtime_id: "rt-3b65a843",
+          runtime_binding_id: "rb-3b65a843",
+          ranking_metric: "pnl",
+          ranking_metric_value: 0.1695741,
+          ranking_unit: isFixed ? "fraction" : "TWD",
+          pnl: 16957.40970875,
+          return_on_capital: 0.1695741,
+          performance_context: {
+            pnl_currency: "TWD",
+            pnl_period_start_at: startAt,
+            pnl_at: pnlAt,
+            pnl_definition: "fill_cash_ledger_mark_to_market",
+            return_on_capital: 0.1695741,
+            metric_units: { pnl: "TWD" },
+            source_status: "available",
+          },
+          comparison_scope: scope,
+        },
+        {
+          ...baseItem0,
+          rank: 2,
+          ranking_metric: "pnl",
+          ranking_metric_value: 0,
+          ranking_unit: isFixed ? "fraction" : "TWD",
+          pnl: 0,
+          return_on_capital: 0,
+          performance_context: {
+            pnl_currency: "TWD",
+            pnl_period_start_at: startAt,
+            pnl_at: pnlAt,
+            pnl_definition: "fill_cash_ledger_mark_to_market",
+            return_on_capital: 0,
+            metric_units: { pnl: "TWD" },
+            source_status: "available",
+          },
+          comparison_scope: scope,
+        },
+        {
+          ...baseItem0,
+          rank: 3,
+          runtime_id: "rt-3252fa75",
+          runtime_binding_id: "rb-a2cb762c5aeb42ebbcf8f2e6894a1bc4",
+          persona_id: "persona-6507750312870d03a241",
+          persona_name: "澄川｜2317 台股 Paper",
+          underlying_symbol: "2317",
+          ranking_metric: "pnl",
+          ranking_metric_value: -0.0168085,
+          ranking_unit: isFixed ? "fraction" : "TWD",
+          pnl: -1680.85,
+          return_on_capital: -0.0168085,
+          performance_context: {
+            pnl_currency: "TWD",
+            pnl_period_start_at: startAt,
+            pnl_at: pnlAt,
+            pnl_definition: "fill_cash_ledger_mark_to_market",
+            return_on_capital: -0.0168085,
+            metric_units: { pnl: "TWD" },
+            source_status: "available",
+          },
+          comparison_scope: scope,
+        },
+      ];
+      return rankingsPayload;
+    };
+
+    // 1. Adapter checks for both deployed ("TWD" wire unit) and fixed ("fraction" wire unit) payloads
+    for (const variant of ["deployed_twd_unit", "fixed_fraction_unit"] as const) {
+      const adapted = adaptTradingPulseRankings(buildReturnOnCapitalRankings(variant));
+      const rocBlock = adapted?.find((b) => b.kind === "pnl-leaders");
+      expect(rocBlock?.blockId).toBe("pnl-leaders");
+      expect(rocBlock?.rows).toHaveLength(3);
+      expect(rocBlock?.rows[0]).toMatchObject({
+        rank: 1,
+        runtimeId: "rt-3b65a843",
+        runtimeBindingId: "rb-3b65a843",
+        subjectId: "rb-3b65a843",
+        metricValue: 0.1695741,
+        rankingMetricValue: 0.1695741,
+        metricUnit: "fraction",
+        rankingUnit: "fraction",
+        pnl: 16957.40970875,
+        comparisonScope: {
+          stage: "paper",
+          basis: "return_on_capital",
+          definition: "fill_cash_ledger_mark_to_market",
+        },
+      });
+      expect(rocBlock?.rows[1]).toMatchObject({
+        rank: 2,
+        runtimeId: "rt-0050paper",
+        metricValue: 0,
+        metricUnit: "fraction",
+        rankingUnit: "fraction",
+      });
+      expect(rocBlock?.rows[2]).toMatchObject({
+        rank: 3,
+        runtimeId: "rt-3252fa75",
+        metricValue: -0.0168085,
+        metricUnit: "fraction",
+        rankingUnit: "fraction",
+      });
+
+      // Drawdown and execution quality blocks remain untouched
+      const drawdownBlock = adapted?.find((b) => b.kind === "drawdown-control");
+      expect(drawdownBlock?.rows.map((r) => [r.rank, r.metricValue, r.metricUnit])).toEqual([
+        [1, 0.004, "fraction"],
+        [2, 0.012, "fraction"],
+      ]);
+      const execBlock = adapted?.find((b) => b.kind === "execution-quality");
+      expect(execBlock?.rows.map((r) => [r.rank, r.metricValue, r.metricUnit])).toEqual([
+        [1, 1, "fraction"],
+        [2, 1, "fraction"],
+        [3, 0, "fraction"],
+      ]);
+    }
+
+    // 2. Adapter must never substitute currency pnl when return_on_capital basis has no ratio value
+    const missingRatioPayload = buildReturnOnCapitalRankings("deployed_twd_unit");
+    Object.assign(missingRatioPayload.data.items[0].items[0], {
+      ranking_metric_value: null,
+      return_on_capital: null,
+    });
+    const missingRatioAdapted = adaptTradingPulseRankings(missingRatioPayload);
+    const missingRatioBlock = missingRatioAdapted?.find((b) => b.kind === "pnl-leaders");
+    expect(missingRatioBlock?.rows.map((r) => r.runtimeId)).toEqual(["rt-0050paper", "rt-3252fa75"]);
+    expect(missingRatioBlock?.missingMetricRuntimeIds).toContain("rt-3b65a843");
+
+    // 3. Adapter preserves legacy currency PnL ranking unchanged
+    const legacyAdapted = adaptTradingPulseRankings(TRADING_PULSE_RANKINGS_HOSTED_WIRE_SAMPLE);
+    const legacyPnlBlock = legacyAdapted?.find((b) => b.kind === "pnl-leaders");
+    expect(legacyPnlBlock?.rows[0]).toMatchObject({
+      rank: 1,
+      runtimeId: "rt-0050paper",
+      metricValue: -9.734,
+      metricUnit: "TWD",
+      rankingUnit: "TWD",
+    });
+
+    // 4. Page rendering in both zh-TW and en-US for both deployed and fixed wire variants
+    for (const variant of ["deployed_twd_unit", "fixed_fraction_unit"] as const) {
+      for (const language of ["zh-TW", "en-US"] as const) {
+        await i18n.changeLanguage(language);
+        mockTradingPulseLive(overviewPayload, buildReturnOnCapitalRankings(variant));
+        const view = renderPage(<TradingPulsePage />);
+
+        const rocBlockEl = screen.getByTestId("trading-pulse-ranking-block-pnl-leaders");
+        const expectedTitle = language === "zh-TW" ? "資金報酬率排行" : "Return on Capital";
+        const legacyTitle = language === "zh-TW" ? "損益表現排行" : "P&L Performance";
+        expect(within(rocBlockEl).getByRole("heading", { name: expectedTitle })).toBeInTheDocument();
+        expect(within(rocBlockEl).queryByText(legacyTitle)).not.toBeInTheDocument();
+
+        const items = within(rocBlockEl).getAllByRole("listitem");
+        expect(items).toHaveLength(3);
+        expect(items[0]).toHaveTextContent("#1");
+        expect(items[0]).toHaveTextContent("青禾｜2330 台股 Paper 學習 R3");
+        expect(items[0]).toHaveTextContent("16.96%");
+        expect(items[0]).not.toHaveTextContent("TWD 0.17");
+        expect(items[0]).not.toHaveTextContent("TWD 16,957.41");
+        expect(items[1]).toHaveTextContent("#2");
+        expect(items[1]).toHaveTextContent(language === "zh-TW" ? "0%（持平）" : "0%（Flat）");
+        expect(items[2]).toHaveTextContent("#3");
+        expect(items[2]).toHaveTextContent(language === "zh-TW" ? "-1.68%（虧損）" : "-1.68%（Loss）");
+
+        // Scope caption retains currency cohort and ledger label without leaking raw basis/unit tokens
+        expect(rocBlockEl).toHaveTextContent("TWD");
+        expect(rocBlockEl).not.toHaveTextContent("return_on_capital");
+        expect(rocBlockEl).not.toHaveTextContent("fraction");
+
+        // Ordinary PnL subtotal and persona detail cell remain in actual currency
+        expect(screen.getByTestId("trading-pulse-pnl-groups")).toHaveTextContent("TWD 16,957.41");
+        expect(screen.getByTestId("trading-pulse-persona-details")).toHaveTextContent("TWD 16,957.41");
+
+        // Drawdown and fill-rate ranking blocks remain unchanged
+        const drawdownEl = screen.getByTestId("trading-pulse-ranking-block-drawdown-control");
+        expect(drawdownEl).toHaveTextContent("0.4%");
+        expect(drawdownEl).toHaveTextContent("1.2%");
+        const execEl = screen.getByTestId("trading-pulse-ranking-block-execution-quality");
+        expect(execEl).toHaveTextContent(language === "zh-TW" ? "100% · 平均滑價 0 bps" : "100% · Avg slippage 0 bps");
+
+        view.unmount();
+      }
+    }
+
+    // 5. All-negative return_on_capital block still displays the loss-order note and percentage values
+    const allNegativeRankings = buildReturnOnCapitalRankings("fixed_fraction_unit");
+    allNegativeRankings.data.items[0].items = [allNegativeRankings.data.items[0].items[2]];
+    allNegativeRankings.data.items[0].items[0].rank = 1;
+    for (const language of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(language);
+      mockTradingPulseLive(overviewPayload, allNegativeRankings);
+      const view = renderPage(<TradingPulsePage />);
+      const rocBlockEl = screen.getByTestId("trading-pulse-ranking-block-pnl-leaders");
+      expect(rocBlockEl).toHaveTextContent(i18n.t("mgmt.pulse.rankingAllNegativePnlNote"));
+      expect(rocBlockEl).toHaveTextContent(language === "zh-TW" ? "-1.68%（虧損）" : "-1.68%（Loss）");
+      view.unmount();
+    }
+
+    // 6. Legacy currency PnL rankings continue to render actual currency and P&L Performance title in both locales
+    for (const language of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(language);
+      mockTradingPulseLive(TRADING_PULSE_HOSTED_WIRE_SAMPLE, TRADING_PULSE_RANKINGS_HOSTED_WIRE_SAMPLE);
+      const view = renderPage(<TradingPulsePage />);
+      const legacyBlockEl = screen.getByTestId("trading-pulse-ranking-block-pnl-leaders");
+      expect(
+        within(legacyBlockEl).getByRole("heading", {
+          name: language === "zh-TW" ? "損益表現排行" : "P&L Performance",
+        }),
+      ).toBeInTheDocument();
+      expect(legacyBlockEl).toHaveTextContent(language === "zh-TW" ? "TWD -9.73（虧損）" : "TWD -9.73（Loss）");
+      expect(legacyBlockEl).toHaveTextContent(language === "zh-TW" ? "TWD -168.09（虧損）" : "TWD -168.09（Loss）");
+      view.unmount();
+    }
+  });
+
 });
