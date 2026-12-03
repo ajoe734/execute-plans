@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1824,6 +1824,344 @@ describe("meeting action follow-through", () => {
       expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(acceptedBadge);
       expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(acceptedResult);
       expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+    });
+
+    it(`projects live superseded revision 1 with absent required_actor on frozen open card for operator and anonymous viewer without active next step, overdue badge, or acceptance/execution claim while preserving original Qinghe ticket status (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const qingheId = "persona-2448c7053e33ea48da47";
+      const qingheName = "青禾｜成長策略 Persona";
+      const dupTicketId = "rt-action-qinghe-dup-rev1";
+      const origTicketId = "rt-action-qinghe-orig-returned";
+      const supersededBadge = locale === "zh-TW" ? "已停用（重複工單）" : "Retired (duplicate ticket)";
+      const supersededResult =
+        locale === "zh-TW"
+          ? "已停用（重複工單，無須執行）"
+          : "Retired as duplicate; no execution required";
+      const acceptedBadge = locale === "zh-TW" ? "已驗收" : "Accepted";
+      const acceptedResult = locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer";
+      const executedResult = locale === "zh-TW" ? "已執行" : "Executed";
+      const notExecutedResult = locale === "zh-TW" ? "尚未執行" : "Not executed yet";
+      const returnedBadge = locale === "zh-TW" ? "退回修正" : "Returned for correction";
+      const returnedResult = locale === "zh-TW" ? "審查者已退回" : "Returned by the reviewer";
+
+      const operatorMeeting = {
+        ...structuredClone(hostedShape.operator),
+        meeting_id: "mtg-qinghe-dup-origin",
+        chair_persona_id: qingheId,
+        chair_persona_display_name: qingheName,
+        label_reveal: { "role:chair|style:growth": qingheId },
+        participants: [
+          { persona_id: qingheId, persona_display_name: qingheName, role: "chair" },
+          { persona_id: "persona-risk-officer", persona_display_name: "Risk Officer", role: "risk_reviewer" },
+        ],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(operatorMeeting, t);
+
+      // Frozen open duplicate card (revision 0, overdue: true) with live ok superseded revision 1 and absent required_actor
+      const rawDuplicateAction = {
+        action_id: dupTicketId,
+        ticket_id: dupTicketId,
+        source_action_id: origTicketId,
+        meeting_id: "mtg-qinghe-dup-origin",
+        owner: qingheId,
+        assignee: qingheId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        acceptance_criterion: "Original frozen acceptance criterion stays auditable.",
+        next_review: `Next MT-1 pool evolution review for ${qingheId}.`,
+        state: "open",
+        required_actor: qingheId,
+        overdue: true,
+        revision: 0,
+        evidence_refs: [],
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            action_id: dupTicketId,
+            ticket_id: dupTicketId,
+            status: "closed",
+            action_state: "superseded",
+            state: "superseded",
+            revision: 1,
+          },
+        },
+      };
+      // Independent original Qinghe returned ticket rendered alongside stays returned
+      const rawOriginalReturnedAction = {
+        action_id: origTicketId,
+        ticket_id: origTicketId,
+        meeting_id: "mtg-qinghe-original",
+        owner: qingheId,
+        assignee: qingheId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        acceptance_criterion: "Complete original returned research task.",
+        state: "open",
+        required_actor: qingheId,
+        revision: 0,
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            action_id: origTicketId,
+            ticket_id: origTicketId,
+            state: "returned",
+            revision: 2,
+            required_actor: qingheId,
+            review_decision: {
+              decision: "return",
+              reason: "Original returned ticket still needs correction.",
+            },
+          },
+        },
+      };
+
+      const snapshotBefore = structuredClone(rawDuplicateAction);
+      const duplicateAction = normalizeMeetingAction(rawDuplicateAction)!;
+      const originalReturnedAction = normalizeMeetingAction(rawOriginalReturnedAction)!;
+
+      const { container: opContainer } = wrap(
+        <AdoptedActionsSection
+          meeting={operatorMeeting}
+          actions={[duplicateAction, originalReturnedAction]}
+          personaNameMap={personaNameMap}
+        />,
+      );
+      for (const el of opContainer.querySelectorAll("details")) el.open = true;
+
+      const dupCard = screen.getByTestId(`meeting-action-${dupTicketId}`);
+      expect(within(dupCard).getByTestId("meeting-action-state")).toHaveTextContent(supersededBadge);
+      expect(within(dupCard).getByTestId("meeting-action-state")).toContainElement(
+        within(dupCard).getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        within(dupCard).queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
+      expect(within(dupCard).getByTestId("meeting-action-result")).toHaveTextContent(supersededResult);
+      expect(within(dupCard).getByTestId("meeting-action-result")).not.toHaveTextContent(acceptedResult);
+      expect(within(dupCard).getByTestId("meeting-action-result")).not.toHaveTextContent(executedResult);
+      expect(within(dupCard).getByTestId("meeting-action-result")).not.toHaveTextContent(notExecutedResult);
+      expect(dupCard).not.toHaveTextContent(acceptedBadge);
+      expect(within(dupCard).queryByTestId("meeting-action-next")).toBeNull();
+      expect(within(dupCard).queryByTestId("meeting-action-overdue")).toBeNull();
+      expect(within(dupCard).getByTestId("meeting-action-owner")).toHaveTextContent(qingheName);
+      expect(within(dupCard).getByTestId("meeting-action-criterion")).toHaveTextContent(
+        "Original frozen acceptance criterion stays auditable.",
+      );
+      const dupTech = within(dupCard).getByTestId("meeting-action-technical");
+      expect(dupTech).toHaveTextContent("state: open");
+      expect(dupTech).toHaveTextContent("revision: 0");
+      expect(dupTech).toHaveTextContent(`source_action_id: ${origTicketId}`);
+      expect(dupTech).toHaveTextContent("live_state: superseded");
+      expect(dupTech).toHaveTextContent("live_revision: 1");
+      expect(within(dupCard).getByRole("link")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/${encodeURIComponent(`meeting_action:${dupTicketId}`)}`,
+      );
+      expect(rawDuplicateAction).toEqual(snapshotBefore);
+
+      // Original Qinghe returned card remains independent and unaffected
+      const origCard = screen.getByTestId(`meeting-action-${origTicketId}`);
+      expect(within(origCard).getByTestId("meeting-action-state")).toHaveTextContent(returnedBadge);
+      expect(within(origCard).getByTestId("meeting-action-result")).toHaveTextContent(returnedResult);
+      expect(within(origCard).getByTestId("meeting-action-next")).toHaveTextContent(qingheName);
+      expect(origCard).not.toHaveTextContent(supersededBadge);
+
+      // Anonymous unrevealed viewer sees the same superseded state with zero leaked identity or fabricated links
+      cleanup();
+      const viewerMeeting = {
+        ...structuredClone(hostedShape.viewer),
+        meeting_id: "mtg-qinghe-dup-origin",
+        anonymised_labels_revealed: false,
+        label_reveal: {},
+      } as unknown as MeetingDetail;
+      const viewerDuplicate = normalizeMeetingAction({
+        ...rawDuplicateAction,
+        owner: null,
+        assignee: null,
+        owner_id: null,
+        owner_label: "#?",
+        required_actor: "#?",
+        next_review: "Next MT-1 pool evolution review for #?.",
+      })!;
+
+      const { container: viewerContainer } = wrap(
+        <AdoptedActionsSection
+          meeting={viewerMeeting}
+          actions={[viewerDuplicate]}
+          personaNameMap={buildMeetingPersonaNameMap(viewerMeeting, t)}
+        />,
+      );
+      for (const el of viewerContainer.querySelectorAll("details")) el.open = true;
+
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(supersededBadge);
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(supersededResult);
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      expect(screen.queryByTestId("meeting-action-overdue")).toBeNull();
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+      expect(viewerContainer).not.toHaveTextContent(qingheId);
+      expect(viewerContainer).not.toHaveTextContent(qingheName);
+      expect(viewerContainer.querySelector('a[href*="/api/v1/research/tickets/"]')).toBeNull();
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/${encodeURIComponent(`meeting_action:${dupTicketId}`)}`,
+      );
+      const viewerTech = screen.getByTestId("meeting-action-technical");
+      expect(viewerTech).toHaveTextContent("state: open");
+      expect(viewerTech).toHaveTextContent("revision: 0");
+      expect(viewerTech).toHaveTextContent("live_state: superseded");
+      expect(viewerTech).toHaveTextContent("live_revision: 1");
+    });
+
+    it(`handles direct closed/superseded Research ticket detail in shared MeetingActionRow and Human Gate card, and never infers superseded when live is denied, unavailable, or dispatch_pending (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const meeting = hostedShape.operator as unknown as MeetingDetail;
+      const supersededBadge = locale === "zh-TW" ? "已停用（重複工單）" : "Retired (duplicate ticket)";
+      const supersededResult =
+        locale === "zh-TW"
+          ? "已停用（重複工單，無須執行）"
+          : "Retired as duplicate; no execution required";
+      const openBadge = locale === "zh-TW" ? "待處理" : "Open";
+      const notExecutedResult = locale === "zh-TW" ? "尚未執行" : "Not executed yet";
+
+      // 1. Direct closed/superseded Research ticket detail rendered via MeetingActionResponseCard (shared Human Gate card)
+      const directTicket = normalizeMeetingAction({
+        ticket_id: "rt-action-direct-superseded",
+        status: "closed",
+        action_state: "superseded",
+        revision: 1,
+        required_actor: null,
+        overdue: true,
+        owner: hostedShape.ticket.assignee,
+        meeting_action: {
+          meeting_id: "mtg-qinghe-dup-origin",
+          assignee_kind: "persona",
+          deliverable: "research_note",
+          acceptance_criterion: "Auditable direct superseded ticket criterion.",
+          source_action_id: "rt-action-qinghe-orig-returned",
+        },
+      })!;
+      expect(directTicket.state).toBe("superseded");
+      expect(directTicket.executed).toBe(false);
+
+      const { container: directCardContainer } = wrap(
+        <MeetingActionResponseCard
+          meeting={meeting}
+          work={work({
+            ticketId: directTicket.ticket_id!,
+            meetingId: directTicket.origin_meeting_id!,
+            owner: directTicket.owner_id!,
+            assignee: directTicket.owner_id!,
+            assigneeKind: "persona",
+            deliverable: directTicket.deliverable!,
+            requestedMaterial: directTicket.deliverable!,
+            acceptanceCriterion: directTicket.acceptance_criterion!,
+            state: directTicket.state,
+            revision: directTicket.revision ?? 1,
+            overdue: true,
+            canRespond: true,
+            responseAction: "provide_input",
+            resumesWith: "chair-reviewer",
+            requiredActor: undefined,
+            reason: undefined,
+            missingInput: undefined,
+            humanRequirement: undefined,
+          })}
+        />,
+      );
+      for (const el of directCardContainer.querySelectorAll("details")) el.open = true;
+
+      expect(screen.getByTestId("inbox-meeting-action-state")).toHaveTextContent(supersededBadge);
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(supersededBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(supersededResult);
+      expect(screen.queryByTestId("inbox-meeting-action-overdue")).toBeNull();
+      expect(screen.queryByTestId("meeting-action-overdue")).toBeNull();
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      expect(screen.queryByTestId("inbox-meeting-action-resumes")).toBeNull();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(screen.queryByTestId("inbox-meeting-action-submit")).toBeNull();
+      expect(screen.getByTestId("inbox-meeting-action-ticket-id")).toHaveTextContent(
+        "rt-action-direct-superseded",
+      );
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("state: superseded");
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("revision: 1");
+
+      // 2. Denied live read with stray superseded payload must NOT infer superseded
+      cleanup();
+      const deniedSuperseded = normalizeMeetingAction({
+        ...hostedShape.ticket,
+        ticket_id: "rt-action-denied-superseded",
+        live_owner_status: {
+          status: "denied",
+          reason: "research_owner_http_403",
+          action_state: "superseded",
+          revision: 1,
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={deniedSuperseded} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openBadge);
+      expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent(supersededBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedResult);
+      expect(screen.getByTestId("meeting-action-next")).toBeInTheDocument();
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        locale === "zh-TW" ? "無權限讀取即時工單狀態" : "Live ticket status permission denied",
+      );
+      expect(screen.getByTestId("meeting-action-state")).not.toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+
+      // 3. Unavailable live read with stray superseded ticket must NOT infer superseded
+      cleanup();
+      const unavailableSuperseded = normalizeMeetingAction({
+        ...hostedShape.ticket,
+        ticket_id: "rt-action-unavailable-superseded",
+        live_owner_status: {
+          status: "unavailable",
+          reason: "research_owner_http_503",
+          ticket: { state: "superseded", revision: 1, required_actor: null },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={unavailableSuperseded} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openBadge);
+      expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent(supersededBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedResult);
+      expect(screen.getByTestId("meeting-action-next")).toBeInTheDocument();
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        "research_owner_http_503",
+      );
+
+      // 4. dispatch_pending without a real ticket ignores stray ok/superseded live status
+      cleanup();
+      const pendingSuperseded = normalizeMeetingAction({
+        source_action_id: "chair-pending-stray-superseded",
+        assignee: "operator",
+        deliverable: "External filing",
+        state: "dispatch_pending",
+        dispatch_error: "research_owner_http_503",
+        live_owner_status: { status: "ok", action_state: "superseded", revision: 1 },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={pendingSuperseded} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "待分派工單" : "Dispatch pending",
+      );
+      expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent(supersededBadge);
     });
   }
 });

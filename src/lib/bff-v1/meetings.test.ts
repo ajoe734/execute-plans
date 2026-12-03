@@ -21,6 +21,7 @@ import {
   getMeetingActionTicket,
   mgmtMeetingReviewPath,
   normalizeMeetingAction,
+  projectMeetingActionIdentity,
   reviewMeeting,
   submitMeetingActionResponse,
 } from "./meetings";
@@ -1546,5 +1547,160 @@ describe("BFF v1 meetings client (FE-MANAGEMENT-MEETINGS-20261115)", () => {
       expect(serialized).not.toContain("SECRET_CASE_FILE_VIEW_PRIVATE_EXCERPT");
       expect(serialized).not.toContain("cf-private-secret");
     }
+  });
+
+  it("normalizes live ok superseded revision 1, direct closed/superseded Research ticket detail, and non-ok guards without inferring execution or superseded (FE-MEETING-ACTION-DUPLICATE-STATUS-20261203)", async () => {
+    const qingheId = "persona-2448c7053e33ea48da47";
+    const duplicateTicketId = "rt-action-qinghe-duplicate-001";
+    const originalTicketId = "rt-action-qinghe-original-001";
+
+    // 1. Frozen open meeting action with live ok superseded revision 1 and absent required_actor
+    const frozenWithLiveSuperseded = normalizeMeetingAction({
+      action_id: duplicateTicketId,
+      ticket_id: duplicateTicketId,
+      source_action_id: originalTicketId,
+      meeting_id: "mtg-dup-origin",
+      owner: qingheId,
+      assignee: qingheId,
+      assignee_kind: "persona",
+      deliverable: "research_note",
+      state: "open",
+      revision: 0,
+      required_actor: qingheId,
+      overdue: true,
+      live_owner_status: {
+        status: "ok",
+        ticket: {
+          action_id: duplicateTicketId,
+          ticket_id: duplicateTicketId,
+          state: "superseded",
+          revision: 1,
+          required_actor: null,
+        },
+      },
+    })!;
+    expect(frozenWithLiveSuperseded.state).toBe("open");
+    expect(frozenWithLiveSuperseded.revision).toBe(0);
+    expect(frozenWithLiveSuperseded.executed).toBe(false);
+    expect(frozenWithLiveSuperseded.source_action_id).toBe(originalTicketId);
+    expect(frozenWithLiveSuperseded.live_owner_status).toMatchObject({
+      status: "ok",
+      state: "superseded",
+      revision: 1,
+      required_actor: null,
+    });
+
+    // Unrevealed viewer projection keeps live_owner_status.required_actor null without fabricating "#?"
+    const unrevealed = projectMeetingActionIdentity(frozenWithLiveSuperseded, {
+      anonymised_labels_revealed: false,
+      label_reveal: { "#1": qingheId },
+    });
+    expect(unrevealed.owner_id).toBeNull();
+    expect(unrevealed.owner_label).toBe("#1");
+    expect(unrevealed.live_owner_status?.state).toBe("superseded");
+    expect(unrevealed.live_owner_status?.required_actor).toBeNull();
+
+    // Absent required_actor key on live ok superseded ticket also normalizes to null
+    const absentRequiredActor = normalizeMeetingAction({
+      ticket_id: duplicateTicketId,
+      owner: qingheId,
+      assignee_kind: "persona",
+      state: "open",
+      revision: 0,
+      required_actor: qingheId,
+      live_owner_status: {
+        status: "ok",
+        ticket: {
+          status: "closed",
+          action_state: "superseded",
+          revision: 1,
+        },
+      },
+    })!;
+    expect(absentRequiredActor.executed).toBe(false);
+    expect(absentRequiredActor.live_owner_status).toMatchObject({
+      status: "ok",
+      state: "superseded",
+      revision: 1,
+      required_actor: null,
+    });
+
+    // 2. Direct closed/superseded Research ticket read via GET /api/v1/research/tickets/{ticket_id}
+    setMockResolver((method, path) => {
+      if (method === "GET" && path === `/api/v1/research/tickets/${duplicateTicketId}`) {
+        return () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            owner: "research",
+            data: {
+              ticket_id: duplicateTicketId,
+              status: "closed",
+              action_state: "superseded",
+              revision: 1,
+              required_actor: null,
+              closed_at: "2026-12-03T16:00:00Z",
+              owner: qingheId,
+              meeting_action: {
+                meeting_id: "mtg-dup-origin",
+                meeting_type: "MT-1",
+                assignee_kind: "persona",
+                deliverable: "research_note",
+                acceptance_criterion: "Verify baseline data.",
+                source_action_id: originalTicketId,
+              },
+              duplicate_disposition: {
+                original_ticket_id: originalTicketId,
+                original_revision: 2,
+                original_meeting_id: "mtg-original-qinghe",
+                duplicate_meeting_id: "mtg-dup-origin",
+                reason: "Historical duplicate of returned original ticket.",
+                recorded_by: "operator-1",
+                recorded_at: "2026-12-03T16:00:00Z",
+              },
+            },
+          },
+        });
+      }
+      return undefined;
+    });
+
+    const directRead = await getMeetingActionTicket(duplicateTicketId);
+    expect(directRead.state).toBe("ok");
+    if (directRead.state === "ok") {
+      expect(directRead.data.ticket_id).toBe(duplicateTicketId);
+      expect(directRead.data.state).toBe("superseded");
+      expect(directRead.data.source_state).toBe("superseded");
+      expect(directRead.data.revision).toBe(1);
+      expect(directRead.data.required_actor).toBeNull();
+      expect(directRead.data.executed).toBe(false);
+      expect(directRead.data.source_action_id).toBe(originalTicketId);
+    }
+
+    // Generic status="closed" without action_state="superseded" must NOT infer superseded or accepted
+    const genericClosed = normalizeMeetingAction({
+      ticket_id: "rt-action-generic-closed",
+      status: "closed",
+      revision: 1,
+    })!;
+    expect(genericClosed.state).toBe("unknown");
+    expect(genericClosed.executed).toBe(false);
+
+    // 3. Non-ok live reads (denied / unavailable) carrying stray superseded state never infer execution
+    const deniedSuperseded = normalizeMeetingAction({
+      ticket_id: duplicateTicketId,
+      owner: qingheId,
+      state: "open",
+      revision: 0,
+      live_owner_status: {
+        status: "denied",
+        reason: "research_owner_http_403",
+        action_state: "superseded",
+      },
+    })!;
+    expect(deniedSuperseded.state).toBe("open");
+    expect(deniedSuperseded.executed).toBe(false);
+    expect(deniedSuperseded.live_owner_status?.status).toBe("denied");
   });
 });
