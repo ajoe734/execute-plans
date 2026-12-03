@@ -432,6 +432,7 @@ export default {
       sponsor: "提案人",
       strategy: "策略",
       convenedBy: "召集人",
+      convenedByOperator: "操作員",
       independentRound: "各自提出初步立場",
       responseRound: "回應前一輪意見",
       evidenceRound: "檢視新增證據",
