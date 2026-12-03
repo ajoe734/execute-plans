@@ -119,28 +119,99 @@ export function MeetingActionRow({
   const review = formatMeetingActionWhen(action.next_review, meeting, t, effectiveNameMap);
   const owner = formatMeetingActor({ id: action.owner_id, label: action.owner_label,
     role: action.owner_role, kind: action.owner_kind }, meeting, t, effectiveNameMap);
-  const next = formatMeetingActor({ id: action.required_actor,
-    label: action.required_actor_label || (action.required_actor === action.owner_id ? action.owner_label : action.required_actor),
-    role: action.required_actor_role || (action.required_actor === action.owner_id ? action.owner_role : null),
-    kind: action.required_actor === action.owner_id ? action.owner_kind : undefined }, meeting, t, effectiveNameMap);
+  const live = action.live_owner_status;
+  const hasRealTicket =
+    action.state !== "dispatch_pending" &&
+    action.ticket_id !== null &&
+    Boolean(action.ticket_id ?? action.action_id);
+  const liveStatus = live?.status?.trim().toLowerCase() ?? "";
+  const liveState =
+    hasRealTicket &&
+    liveStatus === "ok" &&
+    live?.state != null &&
+    live.state !== "unknown" &&
+    live.state !== "dispatch_pending"
+      ? live.state
+      : null;
+  const currentState = liveState ?? action.state;
+  // normalizeMeetingAction sets executed=true when live_owner_status.state is submitted/accepted
+  // regardless of live_owner_status.status; never let a denied/unavailable read mark execution.
+  const livePollutedExecuted =
+    Boolean(live) &&
+    liveState === null &&
+    (live?.state === "submitted" || live?.state === "accepted") &&
+    action.state !== "submitted" &&
+    action.state !== "accepted" &&
+    !(action.state === "returned" && action.evidence_refs.length > 0);
+  const effectiveExecuted = livePollutedExecuted ? false : action.executed;
+  const rawLiveRequiredActor = sourceAction.live_owner_status?.required_actor ?? null;
+  const liveRequiredActor =
+    liveState !== null && rawLiveRequiredActor
+      ? rawLiveRequiredActor === "human" || rawLiveRequiredActor === "operator"
+        ? rawLiveRequiredActor
+        : (live?.required_actor ?? rawLiveRequiredActor)
+      : null;
+  const currentRequiredActor =
+    currentState === "accepted"
+      ? null
+      : liveState !== null
+        ? (liveRequiredActor ?? (liveState === action.state ? action.required_actor : null))
+        : action.required_actor;
+  const currentMissingInput =
+    currentState === "accepted"
+      ? null
+      : liveState !== null &&
+          liveState !== action.state &&
+          liveState !== "waiting_for_input" &&
+          liveState !== "waiting_human_input"
+        ? null
+        : action.missing_input;
+  const currentReviewReason =
+    liveState !== null
+      ? (live?.review_reason ?? (live?.review_decision ? null : action.review_reason))
+      : action.review_reason;
+  const nextMatchesSnapshot =
+    Boolean(currentRequiredActor) && currentRequiredActor === action.required_actor;
+  const nextMatchesOwner =
+    Boolean(currentRequiredActor) && currentRequiredActor === action.owner_id;
+  const next = formatMeetingActor({ id: currentRequiredActor,
+    label: (nextMatchesSnapshot ? action.required_actor_label : null) ||
+      (nextMatchesOwner ? action.owner_label : currentRequiredActor),
+    role: (nextMatchesSnapshot ? action.required_actor_role : null) ||
+      (nextMatchesOwner ? action.owner_role : null),
+    kind: nextMatchesOwner
+      ? action.owner_kind
+      : currentRequiredActor === "human" || currentRequiredActor === "operator"
+        ? "human"
+        : undefined }, meeting, t, effectiveNameMap);
   // submitted ≠ accepted: evidence exists, but only an authorized review accepts it.
-  const stateBadge = t(`${FT}.state.${action.state}`, {
+  const stateBadge = t(`${FT}.state.${currentState}`, {
     defaultValue: t(`${FT}.state.unknown`),
   });
   const resultLabel =
-    action.state === "accepted"
+    currentState === "accepted"
       ? t(`${FT}.result.accepted`)
-      : action.state === "returned"
+      : currentState === "returned"
         ? t(`${FT}.result.returned`)
-        : action.state === "submitted"
+        : currentState === "submitted"
           ? t(`${FT}.result.submittedAwaitingReview`)
-          : action.state === "dispatch_pending"
+          : currentState === "dispatch_pending"
             ? t(`${FT}.result.dispatchPending`)
-            : action.executed
+            : effectiveExecuted
               ? t(`${FT}.result.executed`)
               : t(`${FT}.result.notExecuted`);
 
-  const evidenceItems: MeetingActionEvidenceRef[] =
+  const liveEvidenceItems: MeetingActionEvidenceRef[] =
+    liveState !== null && live?.evidence_items && live.evidence_items.length > 0
+      ? live.evidence_items
+      : liveState !== null && live?.evidence_refs && live.evidence_refs.length > 0
+        ? live.evidence_refs.map((ref) => ({
+            id: ref,
+            kind: null,
+            href: resolveMeetingActionEvidenceHref(null, ref, ref),
+          }))
+        : [];
+  const snapshotEvidenceItems: MeetingActionEvidenceRef[] =
     action.evidence_items && action.evidence_items.length > 0
       ? action.evidence_items
       : action.evidence_refs.map((ref) => ({
@@ -148,11 +219,8 @@ export function MeetingActionRow({
           kind: null,
           href: resolveMeetingActionEvidenceHref(null, ref, ref),
         }));
-  const live = action.live_owner_status;
-  const hasRealTicket =
-    action.state !== "dispatch_pending" &&
-    action.ticket_id !== null &&
-    Boolean(action.ticket_id ?? action.action_id);
+  const evidenceItems: MeetingActionEvidenceRef[] =
+    liveEvidenceItems.length > 0 ? liveEvidenceItems : snapshotEvidenceItems;
 
   return (
     <li
@@ -166,13 +234,13 @@ export function MeetingActionRow({
           {renderText(formatMeetingDeliverable(action.title || action.deliverable, t))}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
-          {action.overdue ? (
+          {action.overdue && currentState !== "accepted" ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
           ) : null}
           <Badge
-            variant={action.state === "accepted" ? "secondary" : "outline"}
+            variant={currentState === "accepted" ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
             {stateBadge}
@@ -204,11 +272,11 @@ export function MeetingActionRow({
           <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
           <dd data-testid="meeting-action-result">{resultLabel}</dd>
         </div>
-        {action.review_reason ? (
+        {currentReviewReason ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.reviewReason`)}</dt>
             <dd className="break-words" data-testid="meeting-action-review-reason">
-              {renderText(action.review_reason)}
+              {renderText(currentReviewReason)}
             </dd>
           </div>
         ) : null}
@@ -218,25 +286,25 @@ export function MeetingActionRow({
             <dd className="break-words">{renderText(action.human_requirement)}</dd>
           </div>
         ) : null}
-        {live ? (
+        {live && liveState === null ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.liveOwnerStatusLabel`)}</dt>
             <dd data-testid="meeting-action-live-status">
-              {live.status === "denied" || live.status === "forbidden"
+              {liveStatus === "denied" || liveStatus === "forbidden" || liveStatus === "permission_denied"
                 ? t(`${FT}.liveOwnerForbidden`)
-                : live.status === "unavailable"
+                : liveStatus === "unavailable" || liveStatus === "error"
                   ? t(`${FT}.liveOwnerUnavailable`, { reason: live.reason ?? "unavailable" })
-                  : live.state
+                  : liveStatus === "ok" && hasRealTicket && live.state
                     ? t(`${FT}.state.${live.state}`, { defaultValue: live.state })
                     : live.status}
             </dd>
           </div>
         ) : null}
       </dl>
-      {action.required_actor && action.state !== "accepted" ? (
+      {currentRequiredActor && currentState !== "accepted" ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
           {t(`${FT}.nextStep`, { actor: next })}
-          {action.missing_input ? ` — ${renderText(action.missing_input)}` : ""}
+          {currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
         </p>
       ) : null}
       {action.acceptance_criterion ? (
@@ -284,7 +352,7 @@ export function MeetingActionRow({
         <p className="text-xs text-status-warning" data-testid="meeting-action-evidence-omitted">
           {t(`${FT}.evidenceOmitted`)}
         </p>
-      ) : action.evidence_available === false ? (
+      ) : action.evidence_available === false && liveEvidenceItems.length === 0 ? (
         <p className="text-xs text-status-warning" data-testid="meeting-action-evidence-unavailable">
           {t(`${FT}.evidenceUnavailable`)}
         </p>
@@ -301,7 +369,8 @@ export function MeetingActionRow({
             {Object.entries({ action_id: action.action_id, source_action_id: action.source_action_id, source_state: action.source_state, ticket_id: action.ticket_id, owner_kind: action.owner_kind,
               owner_id: action.owner_id, owner_label: action.owner_label, required_actor: action.required_actor,
               state: action.state, deliverable: action.deliverable, title: action.title, due_at: action.due_at,
-              next_review: action.next_review, revision: action.revision }).filter(([, value]) => value != null).map(([key, value]) =>
+              next_review: action.next_review, revision: action.revision,
+              ...(liveState !== null ? { live_state: live?.state, live_revision: live?.revision } : {}) }).filter(([, value]) => value != null).map(([key, value]) =>
               <div key={key}><dt className="inline">{key}: </dt><dd className="inline">{value}</dd></div>)}
           </dl>
         </details>
