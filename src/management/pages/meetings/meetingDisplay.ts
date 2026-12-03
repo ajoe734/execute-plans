@@ -506,19 +506,24 @@ export function formatMeetingActionWhen(
   // only when a personaNameMap is passed (meeting-detail opt-in), preserving
   // pre-task behavior for no-map callers such as Human Gate detail reuse.
   if (personaNameMap !== undefined) {
+    const revealed = meeting?.anonymised_labels_revealed !== false;
     const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
     if (relative) {
-      const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
       const actorId = relative[3];
-      return t("meetingsCenter.detail.followThrough.relativeReview", {
-        type,
-        actor: formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
-        scope: relative[2],
-      });
+      const resolvedName = revealed ? personaNameMap.get(actorId) : undefined;
+      if (!revealed || resolvedName) {
+        const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+        return t("meetingsCenter.detail.followThrough.relativeReview", {
+          type,
+          actor:
+            resolvedName ??
+            formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
+          scope: revealed ? replaceMeetingPersonaIds(relative[2], personaNameMap) : relative[2],
+        });
+      }
+      return replaceMeetingPersonaIds(value, personaNameMap);
     }
-    return meeting?.anonymised_labels_revealed !== false
-      ? replaceMeetingPersonaIds(value, personaNameMap)
-      : value;
+    return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
   }
   const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
   if (relative) {

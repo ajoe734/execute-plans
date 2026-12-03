@@ -31,7 +31,7 @@ import {
   ParticipantCapabilities,
   PriorActionsSection,
 } from "./MeetingActionCards";
-import { buildMeetingPersonaNameMap } from "./meetingDisplay";
+import { buildMeetingPersonaNameMap, formatMeetingActionWhen } from "./meetingDisplay";
 
 const work = (over: Partial<HumanInboxMeetingAction> = {}): HumanInboxMeetingAction => ({
   ticketId: "rt-action-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -941,6 +941,127 @@ describe("meeting action follow-through", () => {
       expect(unrevealedCard).not.toHaveTextContent("persona-alpha");
       expect(unrevealedCard).not.toHaveTextContent("Alpha");
       expect(unrevealedCard).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+    });
+  }
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`preserves outside-roster and unresolved persona ids in revealed opted-in period-less next_review while keeping named-roster localization and unrevealed protection (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const revealedMeeting = {
+        meeting_id: "mtg-next-review-external-id",
+        meeting_type: "MT-2",
+        status: "closed",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-alpha",
+        chair_persona_display_name: "Alpha",
+        participants: [],
+        rounds: [],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(revealedMeeting, t);
+
+      // Outside-roster ID in period-less and period-terminated next_review stays as written
+      const periodLessExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(periodLessExternal).toBe(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+      );
+      expect(periodLessExternal).not.toContain("Persona participant");
+      expect(periodLessExternal).not.toContain("Persona 參與者");
+
+      const periodExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777.",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(periodExternal).toBe(
+        "Next MT-2 optimisation review for persona-outside-roster-777.",
+      );
+
+      // Named roster persona still localizes cleanly
+      const namedRoster = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-alpha",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(namedRoster).toBe(
+        locale === "zh-TW"
+          ? "於 Alpha 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "At Alpha’s next Optimisation Review (optimisation; date not specified)",
+      );
+
+      // Unresolved / unnamed roster persona preserves its ID instead of generic role substitution
+      const unnamedRosterMeeting = {
+        ...revealedMeeting,
+        participants: [
+          {
+            persona_id: "persona-unnamed-99",
+            persona_display_name: null,
+            persona_name_missing: true,
+            role: "participant",
+          },
+        ],
+      } as unknown as MeetingDetail;
+      const unnamedNameMap = buildMeetingPersonaNameMap(unnamedRosterMeeting, t);
+      const unresolvedRoster = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-unnamed-99",
+        unnamedRosterMeeting,
+        t,
+        unnamedNameMap,
+      );
+      expect(unresolvedRoster).toBe("Next MT-2 optimisation review for persona-unnamed-99");
+      expect(unresolvedRoster).not.toContain("Persona participant");
+      expect(unresolvedRoster).not.toContain("Persona 參與者");
+
+      // Rendered MeetingActionRow keeps outside-roster ID in period-less next_review verbatim
+      const externalAction = normalizeMeetingAction({
+        ticket_id: "rt-action-external-next-review",
+        owner: "persona-alpha",
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        next_review: "Next MT-2 optimisation review for persona-outside-roster-777",
+        state: "open",
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={externalAction}
+            meeting={revealedMeeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      const row = screen.getByTestId("meeting-action-rt-action-external-next-review");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Alpha");
+      expect(row).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：Next MT-2 optimisation review for persona-outside-roster-777"
+          : "Next review: Next MT-2 optimisation review for persona-outside-roster-777",
+      );
+      expect(row).not.toHaveTextContent("Persona participant");
+      expect(row).not.toHaveTextContent("Persona 參與者");
+
+      // Unrevealed meeting still protects against leaking any persona ID in period-less next_review
+      const unrevealedMeeting = {
+        ...revealedMeeting,
+        anonymised_labels_revealed: false,
+      } as unknown as MeetingDetail;
+      const unrevealedExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+        unrevealedMeeting,
+        t,
+        buildMeetingPersonaNameMap(unrevealedMeeting, t),
+      );
+      expect(unrevealedExternal).not.toContain("persona-outside-roster-777");
+      expect(unrevealedExternal).toContain(
         locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
       );
     });
