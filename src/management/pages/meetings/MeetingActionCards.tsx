@@ -134,28 +134,11 @@ export function MeetingActionRow({
       ? live.state
       : null;
   const currentState = liveState ?? action.state;
-  // normalizeMeetingAction sets executed=true when live_owner_status.state is submitted/accepted
-  // regardless of live_owner_status.status; never let a denied/unavailable read mark execution.
-  const livePollutedExecuted =
-    Boolean(live) &&
-    liveState === null &&
-    (live?.state === "submitted" || live?.state === "accepted") &&
-    action.state !== "submitted" &&
-    action.state !== "accepted" &&
-    !(action.state === "returned" && action.evidence_refs.length > 0);
-  const effectiveExecuted = livePollutedExecuted ? false : action.executed;
-  const rawLiveRequiredActor = sourceAction.live_owner_status?.required_actor ?? null;
-  const liveRequiredActor =
-    liveState !== null && rawLiveRequiredActor
-      ? rawLiveRequiredActor === "human" || rawLiveRequiredActor === "operator"
-        ? rawLiveRequiredActor
-        : (live?.required_actor ?? rawLiveRequiredActor)
-      : null;
   const currentRequiredActor =
     currentState === "accepted"
       ? null
       : liveState !== null
-        ? (liveRequiredActor ?? (liveState === action.state ? action.required_actor : null))
+        ? (live?.required_actor ?? null)
         : action.required_actor;
   const currentMissingInput =
     currentState === "accepted"
@@ -197,7 +180,7 @@ export function MeetingActionRow({
           ? t(`${FT}.result.submittedAwaitingReview`)
           : currentState === "dispatch_pending"
             ? t(`${FT}.result.dispatchPending`)
-            : effectiveExecuted
+            : action.executed
               ? t(`${FT}.result.executed`)
               : t(`${FT}.result.notExecuted`);
 
