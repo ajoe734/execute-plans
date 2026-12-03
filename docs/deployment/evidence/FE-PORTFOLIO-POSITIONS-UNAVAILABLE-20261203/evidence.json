@@ -1,0 +1,47 @@
+{
+  "task_id": "FE-PORTFOLIO-POSITIONS-UNAVAILABLE-20261203",
+  "owner": "Claude",
+  "reviewer": "Codex2",
+  "register_class": "RC6 WP6.3",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent re-review pending; PR remains OPEN; hosted acceptance (acceptance 9) pending coordinator release and read-only probe",
+  "base_sha": "a6e977e36",
+  "verified_source_sha256": {
+    "src/management/pages/oversight/PortfolioBook.tsx": "72187d4bc933ff42a1a1864e715d1096d850f0d83f716d32b4e6f160a75fa072",
+    "src/management/pages/oversight/PortfolioBook.test.tsx": "ac3457b0124f2298117c1a95eab7532de290a8f3b839adc2c41e2539ee6e6fb2",
+    "src/lib/bff-v1/management.ts": "4226ee686d1323995b4f40571cad040b9c7178d8bd95ef30e600ca45c12245b3",
+    "src/lib/v5/management/portfolio.ts": "b8b13b725c79c5dcab779bcd080513743e13754bc322d2a2a6544cc537e9be19",
+    "src/management/lib/portfolioSourceReason.ts": "42241efd1198eaecde73d93d8f9cf1e297f5ab458c61604f43ee855fcb93845c",
+    "src/management/lib/portfolioSourceReason.test.ts": "b18d91b75b4c80d771b327bfcdba634a915c1e8699db98333b5d759945943156",
+    "src/i18n/locales/zh-TW.ts": "f19a1e33e09d502de81c3ed1561bf45fda09975081b3886b876d1f0de64ffc27",
+    "src/i18n/locales/en-US.ts": "be298bb688d95ea0ccdc0384caa16b36495515a7cabf93ff1651c437c6421cc9"
+  },
+  "fixture_provenance": "PortfolioBook.test.tsx embeds verbatim the recorded hosted GET /bff/management/portfolio-book/holdings response read 2026-12-03T08:33:54Z (three placeholder rows + three incidents; legacy wire with MISSING_HOLDING_ROW). The 'with new BFF fields' variant is that same recorded response with POSITIONS_UNAVAILABLE issue/row fields filled from the recorded telemetry summaries read 2026-12-03T08:33:46Z (paper_account_fill_costs_missing x2, paper_account_futures_recovery_requires_settlement_history). Source files: claude-evidence/portfolio-positions-unavailable-20261203/hosted_bff_holdings_20261203T0833Z.json and hosted_telemetry_positions_20261203T0833Z.json.",
+  "scope_note": "src/lib/bff-v1/management.ts (adaptPortfolioHoldingMonitorRow, portfolioSourceIssueList) added to scope: it holds the response mapper. Field names item.positions_status, item.positions_unavailable_reason, issue.reason, issue.detail as specified in the task brief.",
+  "acceptance_evidence": {
+    "1_2_3_5_words": "portfolioSourceReason.ts formats surface/incident/row status, severity, risk state, issue codes and one incident sentence; effectiveSurfaceStatus never returns ok while degradedSourceCount or staleRowCount > 0; placeholder rows (empty or '—' symbol) render one portfolio-positions-withheld line with runtime and reason, no price or numeric cells.",
+    "4_reason_groups": "Reason groups mapped per brief; paper_account_ prefix stripped before lookup; unknown paper_account_ codes -> rebuild sentence; other codes -> generic sentence plus code. Without structured fields the reason is read from issue/incident message text.",
+    "6_i18n": "46 keys added to both locales under mgmt.portfolio; i18nParity.test.ts passes.",
+    "7_tests": "PortfolioBook.test.tsx 'withheld positions': recorded response, en-US and zh-TW, both wire variants; per placeholder row and per incident card asserts runtime id, reason sentence (legacy: generic unavailable / no-holding-row sentences), severity, source status, no raw codes, no price text, one cell; row-mapping test asserts positionsUnavailableReason survives mapping; group test maps history_deadline / fill_account_mismatch / fill_event_gap in both locales. management-pm12.test.ts: new describe decodes positions_status, reason, issue reason/detail on rows and incidents and the legacy wire; existing mark/holdings/coverage assertions untouched. portfolioSourceReason.test.ts unchanged.",
+    "8_runtime_budget": "Presentation only; no new request, job or writer.",
+    "9_hosted": "Pending: the PR is OPEN (not merged, not deployed). Hosted acceptance stays pending a coordinator release containing this task and the BFF sibling, then the read-only probe."
+  },
+  "changed_existing_assertions": {
+    "justification": "Raw status text is now words by design (acceptance 1/2). Changes only swap expected text; no assertion removed.",
+    "list": [
+      "'Source: <raw>' -> 'Source: OK/Partial/Degraded/Stale/Unavailable' (4 empty-state/partial/refresh tests)",
+      "empty monitor test: coverage degradedSourceCount/missingBindingCount set to 0 so surface ok is not (correctly) overridden to Degraded",
+      "row source badge 'ok'/'stale' -> 'OK'/'Stale' (en-US) and '正常'/'資料過期' (zh-TW)",
+      "zh-TW STALE_TELEMETRY issue text -> '遙測過期'",
+      "Replaced the earlier synthetic 'withheld positions' test (invented rt-0/1/2 rows) with the recorded-response tests; no existing assertion elsewhere changed."
+    ]
+  },
+  "verification": [
+    "npm run typecheck: pass",
+    "vitest PortfolioBook.test.tsx + portfolioSourceReason.test.ts: 43 passed",
+    "vitest management-pm12.test.ts: 20 passed",
+    "i18nParity.test.ts + agora i18n.guard.test.ts: 25 passed",
+    "eslint changed files: clean"
+  ]
+}

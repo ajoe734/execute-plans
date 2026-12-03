@@ -131,6 +131,9 @@ export type PortfolioCapitalScopeKind = "paper_ledger" | "canary_sleeve" | "live
 export interface PortfolioSourceIssue {
   code: string;
   message: string;
+  /** Optional structured reason on POSITIONS_UNAVAILABLE issues. */
+  reason?: string;
+  detail?: string;
 }
 
 export interface PortfolioCapitalScope {
@@ -170,6 +173,9 @@ export interface PortfolioHoldingMonitorRow {
   sourceStatus: PortfolioSourceStatus;
   telemetryStale: boolean;
   riskState: string;
+  /** Optional: "unavailable" when the runtime's positions are withheld (placeholder row). */
+  positionsStatus?: string;
+  positionsUnavailableReason?: string;
   sourceIssues: PortfolioSourceIssue[];
   capitalScope: PortfolioCapitalScope;
   links: Record<string, string>;

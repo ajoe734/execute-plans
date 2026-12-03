@@ -8047,6 +8047,8 @@ function portfolioSourceIssueList(value: unknown): PortfolioSourceIssue[] {
   return value.filter(isObject).map((issue) => ({
     code: asString(issue.code, "UNKNOWN_SOURCE_ISSUE"),
     message: asString(issue.message, asString(issue.code, "Unknown source issue")),
+    reason: optionalString(issue.reason),
+    detail: optionalString(issue.detail),
   }));
 }
 
@@ -8128,6 +8130,8 @@ function adaptPortfolioHoldingMonitorRow(item: Record<string, unknown>): Portfol
     sourceStatus: asString(item.source_status, "unavailable"),
     telemetryStale: item.telemetry_stale === true,
     riskState: asString(item.risk_state, "unknown"),
+    positionsStatus: optionalString(item.positions_status),
+    positionsUnavailableReason: optionalString(item.positions_unavailable_reason),
     sourceIssues: portfolioSourceIssueList(item.source_issues),
     capitalScope: {
       stage: asString(scope.stage ?? item.deployment_stage, "unknown"),
