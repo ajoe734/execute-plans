@@ -1342,6 +1342,11 @@ export function projectMeetingActionIdentity(
     Boolean(action.owner_id?.startsWith("persona-"));
   const hiddenNext = action.required_actor === action.owner_id && hiddenOwner ||
     Boolean(action.required_actor?.startsWith("persona-"));
+  const liveActor = action.live_owner_status?.required_actor;
+  const hiddenLiveNext = Boolean(liveActor) && (
+    (liveActor === action.owner_id && hiddenOwner) ||
+    Boolean(liveActor?.startsWith("persona-"))
+  );
   let nextReview = action.next_review;
   for (const id of [action.owner_id, action.required_actor]) {
     if (id?.startsWith("persona-") && nextReview) nextReview = nextReview.split(id).join(anonymous(id));
@@ -1351,7 +1356,9 @@ export function projectMeetingActionIdentity(
     ...(hiddenOwner ? { owner_id: null, owner_label: action.owner_id ? anonymous(action.owner_id) : /^#/.test(action.owner_label || "") ? action.owner_label : "#?", owner_role: null } : {}),
     ...(hiddenNext ? {
       required_actor: anonymous(action.required_actor), required_actor_label: null, required_actor_role: null,
-      live_owner_status: action.live_owner_status ? { ...action.live_owner_status, required_actor: anonymous(action.required_actor) } : action.live_owner_status,
+    } : {}),
+    ...(hiddenLiveNext && action.live_owner_status ? {
+      live_owner_status: { ...action.live_owner_status, required_actor: anonymous(liveActor) },
     } : {}),
     next_review: nextReview,
   };
@@ -1411,6 +1418,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
       (typeof raw.owner === "string" ? raw.owner : null),
   );
   const liveOwnerStatus = normalizeLiveOwnerStatus(raw.live_owner_status);
+  const liveOwnerOk = liveOwnerStatus?.status.trim().toLowerCase() === "ok";
   const executedRaw = raw.executed;
   // Never treat a missing signal as "executed": only a submitted result or explicit flag counts.
   const executed =
@@ -1419,8 +1427,8 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
       : state === "submitted" ||
         state === "accepted" ||
         (state === "returned" && refs.length > 0) ||
-        liveOwnerStatus?.state === "submitted" ||
-        liveOwnerStatus?.state === "accepted";
+        (liveOwnerOk &&
+          (liveOwnerStatus?.state === "submitted" || liveOwnerStatus?.state === "accepted"));
   const downstreamHref = optText(downstream.href);
   const linksObj = isRecord(raw.links) ? raw.links : {};
   const ticketApiHref = ticketId
@@ -1480,7 +1488,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
     review_source: optText(
       raw.review_source ?? reviewDecisionObj.review_source ?? recordedDispObj.review_source ?? review.source,
     ),
-    required_actor: optText(raw.required_actor ?? liveOwnerStatus?.required_actor),
+    required_actor: optText(raw.required_actor ?? (liveOwnerOk ? liveOwnerStatus?.required_actor : null)),
     required_actor_label: optText(raw.required_actor_display_name ?? raw.required_actor_label),
     required_actor_role: optText(raw.required_actor_role),
     next_transition: optText(raw.response_action ?? raw.next_transition),
