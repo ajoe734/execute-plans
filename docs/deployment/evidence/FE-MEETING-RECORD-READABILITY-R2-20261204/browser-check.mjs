@@ -43,23 +43,49 @@ try {
     await page.addInitScript((language) => localStorage.setItem('pantheon.locale', language), locale);
     await installContainedLoopbackAuth(page, { pageBaseUrl: base });
     await page.route('**/*', async (route) => {
-      const p = new URL(route.request().url()).pathname;
+      const url = new URL(route.request().url());
+      const p = url.pathname;
       if (!p.startsWith('/bff/') && !p.startsWith('/api/')) return route.fallback();
       const method = route.request().method();
       const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': route.request().headers().origin ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*' }, body: JSON.stringify(body) });
       if (method === 'OPTIONS') return json({});
       if (method !== 'GET') { writes.push(p); return route.abort(); }
-      if (p.startsWith('/bff/management/meetings')) reads.push(p);
+      if (p.startsWith('/bff/management/meetings')) reads.push(`${p}${url.search}`);
       const found = fixtures.find((m) => p === `/bff/management/meetings/${m.meeting_id}`);
       if (found) return json({ status: 'ok', owner: 'consultation', data: found });
-      if (p === '/bff/management/meetings') return json({ status: 'ok', data: { items: fixtures, summary: { dead_letter_count: 1 } } });
+      if (p === '/bff/management/meetings') {
+        const extraFailedMt1 = {
+          ...fixtures[0],
+          meeting_id: 'mtg-7087ea03a30a391a',
+          meeting_type: 'MT-1',
+          status: 'convened',
+          effective_status: 'execution_failed',
+          execution_state: { status: 'dead_letter' },
+        };
+        const allItems = [fixtures[0], extraFailedMt1, fixtures[1], fixtures[2]];
+        const typeParam = (url.searchParams.get('type') ?? '').trim();
+        const items = typeParam ? allItems.filter((item) => item.meeting_type === typeParam) : allItems;
+        return json({ status: 'ok', data: { items, next_cursor: null, summary: { dead_letter_count: 0 } } });
+      }
       if (p === '/bff/events/stream') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': connected\n\n' });
       return json({ status: 'ok', data: { items: [] } });
     });
     await installContainedLoopbackAuthAuthority(page, { pageBaseUrl: base });
-    await page.goto(`${base}/management/meetings?tab=upcoming&include_failed=true`);
+    await page.goto(`${base}/management/meetings?tab=upcoming`);
+    const bannerText = page.getByTestId('meetings-failed-text');
+    const toggle = page.getByTestId('meetings-toggle-failed');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(bannerText).toHaveText(locale === 'zh-TW' ? '預設已隱藏 2 場執行失敗的會議。' : '2 meetings with execution failures are hidden by default.');
+    await expect(toggle).toHaveText(locale === 'zh-TW' ? '顯示執行失敗會議（2）' : 'Show failed meetings (2)');
+    await expect(bannerText).not.toContainText(/未開成|did not convene/);
+    await page.getByTestId('meetings-type-filter-MT-2').click();
+    await expect(bannerText).toHaveText(locale === 'zh-TW' ? '預設已隱藏 1 場執行失敗的會議。' : '1 meetings with execution failures are hidden by default.');
+    await expect(toggle).toHaveText(locale === 'zh-TW' ? '顯示執行失敗會議（1）' : 'Show failed meetings (1)');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId(`meeting-execution-failed-${fixtures[0].meeting_id}`)).toHaveText(locale === 'zh-TW' ? '執行失敗' : 'Execution failed');
-    await expect(page.getByTestId('meetings-failed-text')).not.toContainText(/未開成|did not convene/);
+    await expect(bannerText).not.toContainText(/未開成|did not convene/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     // Normal list navigation, followed by the two original direct URLs.
     for (const [index, m] of fixtures.entries()) {
       const before = reads.filter((p) => p === `/bff/management/meetings/${m.meeting_id}`).length;

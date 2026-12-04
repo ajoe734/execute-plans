@@ -1,6 +1,6 @@
 {
   "task_id": "FE-MEETING-RECORD-READABILITY-R2-20261204",
-  "owner": "Codex",
+  "owner": "Antigravity",
   "reviewer": "Codex2",
   "repository": "ajoe734/execute-plans",
   "branch": "task/FE-MEETING-RECORD-READABILITY-R2-20261204",
@@ -8,24 +8,24 @@
   "base_sha": "026a5f390453147c5df348cb3c2f795c525d0715",
   "anchor_commit": "b77e3d79e6118500674f3b2baa06070eefd803c6",
   "review_state": "owner validation complete; independent exact-head approval pending",
-  "review_rehandoff": {
-    "reason": "DEC04_FE_1191_REHANDOFF_EXISTING_PR; restore the operator-required independent review role.",
+  "reopen_fix": {
+    "reason": "DEC04_ACTUAL_CENTER_HIDDEN_FAILED_COUNT",
     "pr": 1191,
-    "original_source_commit": "adf10c9a4281bef5729e53cd0269bbdd4d0e37e7",
-    "preservation": "One additive evidence-only commit updates reviewer metadata. Original commits, author trail, product/test files and recorded validation evidence are preserved; no history rewrite.",
-    "required_review": "Codex2 independently reviews the resulting exact PR head; the earlier review is historical evidence and does not approve this delivery.",
-    "owner_verification": "All six recorded source SHA-256 values match; git diff --exit-code adf10c9a4281bef5729e53cd0269bbdd4d0e37e7 -- src is empty; git diff --check passes. Existing runtime results below belong to the original source delivery and were not rerun for metadata-only changes."
+    "previous_reviewed_head": "d511ecaa17420b1ae07c59f784c752ba599fa865",
+    "summary": "Count hidden failed meetings in MeetingsCenterPage from disjoint owner-excluded summary.dead_letter_count (> 0, excluded for gate_panel) plus locally hidden failed rows matching typeFilter. Hide the banner when zero records are hidden (including empty lists) unless include_failed=true, and use neutral lower-bound copy when next_cursor is present and client-side hiding contributes to the count. Zero new fetches or list-contract changes.",
+    "required_review": "Codex2 independently reviews the resulting exact PR #1191 head."
   },
   "reviewed_source_sha256": {
-    "src/management/pages/meetings/MeetingsCenterPage.tsx": "a389876faa91efea118605bc2bf9ccf719a12823f43ec90a6f1f7f641a1ce01b",
+    "src/management/pages/meetings/MeetingsCenterPage.tsx": "80d3db7ace6e0c230a57fb20dcf433f40eca479733f93f4ff08aa48960335d2e",
     "src/management/pages/meetings/MeetingDetailPage.tsx": "8f5e0429a230508ecc2c27256476ad7eb34f469fa0f5d761af579cf993d9802d",
-    "src/management/pages/meetings/meetingDisplay.ts": "261adc152f7b199750bfdc44b5bfd8740a8e773db204adc92c259a0cde6c6a96",
-    "src/management/pages/meetings/meetings.test.tsx": "e7321c021cad66669719a657fba01f79c561abd024b15d495c8e36e56b3a8a55",
-    "src/i18n/locales/zh-TW.ts": "df622c343cb09ce9ae956db0d9a5db03584cdfb9e9d3285259c053aa6ad1aeda",
-    "src/i18n/locales/en-US.ts": "b489a768fffd862052857bf3cc084ac0137cd551033258b7b57cb745886b6b9e"
+    "src/management/pages/meetings/meetingDisplay.ts": "3965754cfbe21637a24b49bd465189963a7b81c77285d7ee8c6b197095b76a8f",
+    "src/management/pages/meetings/meetings.test.tsx": "ebbccb76686047a601a16677722e5843b86ca64e069d292911a4668caf457e70",
+    "src/i18n/locales/zh-TW.ts": "30ca0e5158a40f3266905153802b4aa851a7f5e484040a26cc49b4d8910ef3b4",
+    "src/i18n/locales/en-US.ts": "28849cb281cfafce4caa0e22366ff7292fafeed71a926c0c3c61bf4894775a54"
   },
   "changes": [
-    "Neutral execution-failed labels in both locales, including hidden/expanded filter messages.",
+    "Neutral execution-failed labels in both locales, including hidden/expanded and paginated lower-bound filter messages.",
+    "Accurate Center hidden-failed count combining disjoint owner-excluded dead_letter_count and client-filtered active failed rows under active filters; hides banner when 0 are hidden unless include_failed=true; no extra fetches or list-contract changes.",
     "Preserve known round zero/late rounds; absent/invalid rounds remain unknown.",
     "Label frozen Search excerpts as meeting-time evidence without a current verification assertion.",
     "Respect existing unavailable status; keep raw diagnostics and archived text inside existing source details.",
@@ -38,13 +38,9 @@
   },
   "validation": [
     {
-      "command": "npm ci --no-audit --no-fund",
-      "exit_code": 0
-    },
-    {
-      "command": "npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts",
+      "command": "npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts",
       "exit_code": 0,
-      "result": "3 files, 126 tests passed; 21 focused R2 cases included"
+      "result": "4 files, 147 tests passed; includes actual dead_letter_count=0/two-returned, MT-2 filtered one-row, empty-list, owner-excluded, gate_panel, and paginated lower-bound cases in en-US and zh-TW, plus global i18n key parity."
     },
     {
       "command": "npm run typecheck",
@@ -53,7 +49,7 @@
     {
       "command": "npx eslint src/management/pages/meetings/MeetingsCenterPage.tsx src/management/pages/meetings/MeetingDetailPage.tsx src/management/pages/meetings/meetingDisplay.ts src/management/pages/meetings/meetings.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
       "exit_code": 0,
-      "notes": "Two existing only-export-components warnings in MeetingsCenterPage; zero errors."
+      "notes": "Two pre-existing only-export-components warnings in MeetingsCenterPage; zero errors."
     },
     {
       "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
@@ -63,7 +59,7 @@
     {
       "command": "node docs/deployment/evidence/FE-MEETING-RECORD-READABILITY-R2-20261204/browser-check.mjs",
       "exit_code": 0,
-      "result": "4 built Chromium sessions; 12 original detail visits; one detail GET per visit; zero writes; no horizontal overflow.",
+      "result": "4 built Chromium sessions (en-US/zh-TW x 1440/390px): verified zero-summary/2-returned count (2), MT-2 filtered count (1), toggle reveal, 12 original detail visits, one detail GET per visit, zero writes, no horizontal overflow.",
       "evidence": "browser/readback.json"
     },
     {
@@ -73,6 +69,7 @@
   ],
   "fixtures": {
     "observation": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47248920073/original-meeting-history-cards/operator-cards-and-owner-fields.json",
+    "center_filter_counts": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47274656383/original-card-candidate-1191/original-live-filter-counts.json",
     "scope": "Reduced historical shapes; synthetic scaffolding explicitly described in original-shapes.json. No current owner eligibility/provenance is inferred."
   },
   "hosted_acceptance": {

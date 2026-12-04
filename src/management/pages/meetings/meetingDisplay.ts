@@ -7,6 +7,7 @@ import type {
   MeetingGatePanelReviewer,
   MeetingParticipant,
   MeetingRoundPosition,
+  MeetingsListData,
   MeetingSummaryItem,
 } from "@/lib/bff-v1/meetings";
 import { readCaseFileView, type CaseFileClaim } from "@/lib/bff-v1/caseFile";
@@ -123,6 +124,47 @@ export function matchesMeetingTypeFilter(
     return false;
   }
   return String(meeting.meeting_type ?? "").trim().toLowerCase() === clean.toLowerCase();
+}
+
+export interface HiddenFailedMeetingsSummary {
+  count: number;
+  isPartial: boolean;
+  ownerExcludedCount: number;
+  clientFilteredCount: number;
+}
+
+/**
+ * Count failed meetings hidden under the active list filters without issuing an
+ * extra list request.
+ *
+ * `summary.dead_letter_count` reports rows omitted server-side by the owner
+ * (not present in `items`), while `clientFilteredCount` counts returned failed
+ * rows matching `typeFilter` that the Center hides locally until
+ * `include_failed=true`. When `next_cursor` is present and client-side hiding
+ * contributes to `count`, `isPartial` marks the count as a lower bound.
+ */
+export function summarizeHiddenFailedMeetings(
+  data: Pick<MeetingsListData, "items" | "next_cursor" | "summary">,
+  typeFilter = "",
+): HiddenFailedMeetingsSummary {
+  const rawOwnerExcluded = data.summary?.dead_letter_count;
+  const ownerExcludedCount =
+    !isGatePanelTypeFilter(typeFilter) &&
+    typeof rawOwnerExcluded === "number" &&
+    Number.isInteger(rawOwnerExcluded) &&
+    rawOwnerExcluded > 0
+      ? rawOwnerExcluded
+      : 0;
+  const clientFilteredCount = data.items.filter(
+    (m) => matchesMeetingTypeFilter(m, typeFilter) && isFailedMeeting(m),
+  ).length;
+  const hasNextPage = typeof data.next_cursor === "string" && data.next_cursor.trim().length > 0;
+  return {
+    count: ownerExcludedCount + clientFilteredCount,
+    isPartial: hasNextPage && clientFilteredCount > 0,
+    ownerExcludedCount,
+    clientFilteredCount,
+  };
 }
 
 export function isGatePanelHistoryItem(meeting: MeetingSummaryItem): boolean {

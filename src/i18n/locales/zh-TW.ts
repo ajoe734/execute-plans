@@ -247,7 +247,9 @@ export default {
     executionFailed: "執行失敗",
     failureReason: "原因：{{reason}}",
     hiddenFailedWithCount: "預設已隱藏 {{count}} 場執行失敗的會議。",
+    hiddenFailedAtLeastWithCount: "預設已隱藏至少 {{count}} 場執行失敗的會議（尚有更多頁面）。",
     showFailedWithCount: "顯示執行失敗會議（{{count}}）",
+    showFailedAtLeastWithCount: "顯示執行失敗會議（{{count}}+）",
     showingFailed: "目前包含執行失敗的會議。",
     hideFailed: "隱藏執行失敗會議",
     topicSummary: {

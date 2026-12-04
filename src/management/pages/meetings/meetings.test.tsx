@@ -24,7 +24,7 @@ import {
 } from "../../../../scripts/lib/management-routes.mjs";
 import { MeetingsCenterPage } from "./MeetingsCenterPage";
 import { MeetingDetailPage } from "./MeetingDetailPage";
-import { knownMeetingRound } from "./meetingDisplay";
+import { knownMeetingRound, summarizeHiddenFailedMeetings } from "./meetingDisplay";
 import { ConsultRulesPage } from "../governance/ConsultRulesPage";
 import { HumanInboxPage } from "../oversight/_core";
 
@@ -4914,4 +4914,153 @@ describe("meeting historical record readability R2", () => {
       : i18n.t("meetingsCenter.detail.roundLabel", { round: expected }));
     if (expected === null || expected === 0) expect(heading).not.toHaveTextContent(i18n.t("meetingsCenter.detail.evidenceRound"));
   });
+
+  it.each(["en-US", "zh-TW"])(
+    "counts actual locally hidden failed rows when server dead_letter_count is 0 across unfiltered (2) and MT-2 (1) views in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const allItems = [
+        originalMeeting(originals[0]), // MT-2 active execution_failed (Qinghe)
+        {
+          ...originalMeeting(originals[0]),
+          meeting_id: "mtg-7087ea03a30a391a",
+          meeting_type: "MT-1",
+          status: "convened",
+          effective_status: "execution_failed",
+          execution_state: { status: "dead_letter" },
+        },
+        originalMeeting(originals[1]), // MT-2 closed
+        originalMeeting(originals[2]), // MT-2 closed
+      ];
+      on("GET", "/bff/management/meetings", (req) => {
+        const type = (req.query.type ?? "").trim();
+        const filtered = type
+          ? allItems.filter((item) => item.meeting_type === type)
+          : allItems;
+        return json({
+          status: "ok",
+          data: {
+            items: filtered,
+            next_cursor: null,
+            summary: { dead_letter_count: 0 },
+          },
+        });
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+
+      renderCenter("/management/meetings?tab=upcoming");
+      const bannerText = await screen.findByTestId("meetings-failed-text");
+      const toggle = screen.getByTestId("meetings-toggle-failed");
+      expect(bannerText).toHaveTextContent(i18n.t("meetingsCenter.hiddenFailedWithCount", { count: 2 }));
+      expect(toggle).toHaveTextContent(i18n.t("meetingsCenter.showFailedWithCount", { count: 2 }));
+      expect(bannerText).not.toHaveTextContent(/未開成|did not convene/);
+      expect(screen.queryByTestId(`meeting-execution-failed-${originals[0].id}`)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-execution-failed-mtg-7087ea03a30a391a")).not.toBeInTheDocument();
+
+      // Switch to type=MT-2: all-status response has dead_letter_count=0 and 1 active failed MT-2 row.
+      fireEvent.click(screen.getByTestId("meetings-type-filter-MT-2"));
+      await waitFor(() =>
+        expect(screen.getByTestId("meetings-failed-text")).toHaveTextContent(
+          i18n.t("meetingsCenter.hiddenFailedWithCount", { count: 1 }),
+        ),
+      );
+      expect(screen.getByTestId("meetings-toggle-failed")).toHaveTextContent(
+        i18n.t("meetingsCenter.showFailedWithCount", { count: 1 }),
+      );
+
+      // Reveal failed rows under type=MT-2: only Qinghe appears with neutral execution-failed badge.
+      fireEvent.click(screen.getByTestId("meetings-toggle-failed"));
+      await waitFor(() =>
+        expect(screen.getByTestId("meetings-failed-text")).toHaveTextContent(
+          i18n.t("meetingsCenter.showingFailed"),
+        ),
+      );
+      expect(await screen.findByTestId(`meeting-execution-failed-${originals[0].id}`)).toHaveTextContent(
+        i18n.t("meetingsCenter.executionFailed"),
+      );
+      expect(screen.queryByTestId("meeting-execution-failed-mtg-7087ea03a30a391a")).not.toBeInTheDocument();
+
+      // Hide again and switch to MT-6 (zero matching failed rows): banner disappears rather than saying 0.
+      fireEvent.click(screen.getByTestId("meetings-toggle-failed"));
+      fireEvent.click(screen.getByTestId("meetings-type-filter-MT-6"));
+      await waitFor(() => expect(screen.queryByTestId("meetings-failed-banner")).not.toBeInTheDocument());
+
+      // Never issues a separate status=upcoming fetch or any write.
+      expect(calls.every((c) => c.method === "GET")).toBe(true);
+      expect(calls.filter((c) => c.path === "/bff/management/meetings").every((c) => !c.query.status)).toBe(true);
+    },
+  );
+
+  it.each(["en-US", "zh-TW"])(
+    "respects empty lists, owner-excluded counts and paginated lower-bound copy in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const failedMt2 = originalMeeting(originals[0]);
+      const failedMt1 = {
+        ...failedMt2,
+        meeting_id: "mtg-7087ea03a30a391a",
+        meeting_type: "MT-1",
+        status: "convened",
+      };
+      const closedMt2 = originalMeeting(originals[1]);
+
+      // Pure helper coverage for owner-excluded vs client-filtered, pagination, empty list & gate_panel.
+      expect(
+        summarizeHiddenFailedMeetings({ items: [failedMt2, failedMt1, closedMt2], next_cursor: null, summary: { dead_letter_count: 0 } }),
+      ).toEqual({ count: 2, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 2 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [failedMt2, failedMt1, closedMt2], next_cursor: null, summary: { dead_letter_count: 0 } }, "MT-2"),
+      ).toEqual({ count: 1, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 1 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [], next_cursor: null, summary: { dead_letter_count: 2 } }),
+      ).toEqual({ count: 2, isPartial: false, ownerExcludedCount: 2, clientFilteredCount: 0 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [], next_cursor: null, summary: { dead_letter_count: 0 } }),
+      ).toEqual({ count: 0, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 0 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [], next_cursor: null }),
+      ).toEqual({ count: 0, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 0 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [failedMt2], next_cursor: null, summary: { dead_letter_count: 2 } }),
+      ).toEqual({ count: 3, isPartial: false, ownerExcludedCount: 2, clientFilteredCount: 1 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [failedMt2, failedMt1], next_cursor: "50", summary: { dead_letter_count: 0 } }),
+      ).toEqual({ count: 2, isPartial: true, ownerExcludedCount: 0, clientFilteredCount: 2 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [closedMt2], next_cursor: "50", summary: { dead_letter_count: 3 } }),
+      ).toEqual({ count: 3, isPartial: false, ownerExcludedCount: 3, clientFilteredCount: 0 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [closedMt2], next_cursor: "50", summary: { dead_letter_count: 0 } }),
+      ).toEqual({ count: 0, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 0 });
+      expect(
+        summarizeHiddenFailedMeetings({ items: [failedMt2], next_cursor: null, summary: { dead_letter_count: 2 } }, "gate_panel"),
+      ).toEqual({ count: 0, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 0 });
+
+      // Component: empty list with dead_letter_count=0 renders no hidden-failed banner.
+      on("GET", "/bff/management/meetings", { status: "ok", data: { items: [], next_cursor: null, summary: { dead_letter_count: 0 } } });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+      renderCenter("/management/meetings?tab=upcoming");
+      await screen.findByTestId("meetings-upcoming-empty");
+      expect(screen.queryByTestId("meetings-failed-banner")).not.toBeInTheDocument();
+      cleanup();
+
+      // Component: paginated response with locally hidden rows uses lower-bound copy instead of claiming a complete total.
+      routes = [];
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: { items: [failedMt2, failedMt1, closedMt2], next_cursor: "cursor-page-2", summary: { dead_letter_count: 0 } },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+      renderCenter("/management/meetings?tab=upcoming");
+      const partialText = await screen.findByTestId("meetings-failed-text");
+      expect(partialText).toHaveTextContent(i18n.t("meetingsCenter.hiddenFailedAtLeastWithCount", { count: 2 }));
+      expect(screen.getByTestId("meetings-toggle-failed")).toHaveTextContent(
+        i18n.t("meetingsCenter.showFailedAtLeastWithCount", { count: 2 }),
+      );
+      expect(partialText).not.toHaveTextContent(/未開成|did not convene/);
+    },
+  );
 });

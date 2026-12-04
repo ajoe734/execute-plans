@@ -254,7 +254,9 @@ export default {
     executionFailed: "Execution failed",
     failureReason: "Reason: {{reason}}",
     hiddenFailedWithCount: "{{count}} meetings with execution failures are hidden by default.",
+    hiddenFailedAtLeastWithCount: "At least {{count}} meetings with execution failures are hidden by default (more pages available).",
     showFailedWithCount: "Show failed meetings ({{count}})",
+    showFailedAtLeastWithCount: "Show failed meetings ({{count}}+)",
     showingFailed: "Including meetings with execution failures.",
     hideFailed: "Hide failed meetings",
     topicSummary: {

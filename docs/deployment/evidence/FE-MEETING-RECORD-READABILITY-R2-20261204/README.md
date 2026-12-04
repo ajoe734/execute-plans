@@ -1,10 +1,10 @@
 # Meeting historical record readability R2
 
-Task: FE-MEETING-RECORD-READABILITY-R2-20261204. Owner: Codex. Reviewer: Codex2.
+Task: FE-MEETING-RECORD-READABILITY-R2-20261204. Owner: Antigravity (reassigned from Codex after durable quota exhaustion; preserves original Codex source trail). Reviewer: Codex2.
 
-Review re-handoff: existing PR #1191 retains original source commit `adf10c9a4281bef5729e53cd0269bbdd4d0e37e7` and its author trail. An additive evidence-only commit updates reviewer metadata for the operator-required Codex2 review. Product and test files, source digests, and the original validation evidence remain intact. Codex2 must independently review the resulting exact head; the earlier review does not approve this re-handoff.
+Reopen fix (`DEC04_ACTUAL_CENTER_HIDDEN_FAILED_COUNT`): on the live all-status BFF list response (`GET /bff/management/meetings`), `summary.dead_letter_count=0` reports zero server-excluded rows while active `execution_failed` rows are returned in `items` and locally hidden by the Center until `include_failed=true`. Previously the Center unconditionally preferred numeric `0`, showing "0 hidden" before toggling. `summarizeHiddenFailedMeetings` now counts hidden failed rows under the active filters by combining disjoint owner-excluded counts (`summary.dead_letter_count > 0`, ignored for `gate_panel`) with locally hidden failed rows matching `typeFilter`, hides the banner when zero records are hidden (including empty lists) unless `include_failed=true`, and uses neutral lower-bound copy (`hiddenFailedAtLeastWithCount` / `showFailedAtLeastWithCount`) when `next_cursor` is present and client-side hiding contributes to the count. No new fetch or list-contract change is introduced. Codex2 must independently review the resulting exact PR #1191 head.
 
-Execution failures now use a neutral bilingual label in the row/detail badge and both failed-filter messages. Saved rounds remain readable; no failure-round number is inferred from the last saved position. Explicit round zero is preserved, and absent/invalid round numbers say that the round was not recorded. The existing failed category, count and list grouping stay intact.
+Execution failures now use a neutral bilingual label in the row/detail badge and failed-filter messages. Saved rounds remain readable; no failure-round number is inferred from the last saved position. Explicit round zero is preserved, and absent/invalid round numbers say that the round was not recorded. The existing failed category, list grouping and one-read behavior stay intact.
 
 Closed/failed meeting Search excerpts identify themselves as evidence received at meeting time and state that this record does not include current source verification. Existing unavailable status remains authoritative. Unavailable-reference diagnostics and retained source text live inside the existing source details; excerpt citations remain accessible, including HTTP(S) links. No wording, ID, locale, source name or 404 classifies evidence as test data. Current Search eligibility and formal model admission continue to be decided by their owners.
 
@@ -17,13 +17,13 @@ Only existing frontend render paths and translations change. No new API request,
 Reproduce after `npm ci --no-audit --no-fund`:
 
 ```sh
-npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts
+npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts
 npm run typecheck
 VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build
 node docs/deployment/evidence/FE-MEETING-RECORD-READABILITY-R2-20261204/browser-check.mjs
 ```
 
-The browser runner owns and closes its local preview server and Chromium. It uses contained loopback auth and intercepted responses, blocks writes, and asserts one detail GET per visit. `browser/readback.json` contains four completed sessions (en-US/zh-TW × 390/1440px); screenshots show the opened historical sources. These results do not establish hosted acceptance or current source eligibility.
+The browser runner owns and closes its local preview server and Chromium. It uses contained loopback auth and intercepted responses, blocks writes, verifies the actual zero-summary/two-returned unfiltered hidden count (`2`) and filtered `type=MT-2` hidden count (`1`) before toggling, and asserts one detail GET per visit. `browser/readback.json` contains four completed sessions (en-US/zh-TW × 390/1440px); screenshots show the opened historical sources. These results do not establish hosted acceptance or current source eligibility.
 
 ## Handoff to existing Persona/meetings hosted acceptance
 
