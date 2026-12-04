@@ -538,6 +538,15 @@ export default {
         ownerKind: { persona: "Persona execution", human: "Human execution" },
         deliverables: { research_artifact: "Research artifact" },
         relativeReview: "At {{actor}}’s next {{type}} ({{scope}}; date not specified)",
+        relativeReviewAfter: "At {{actor}}’s next {{type}} after the {{period}} review ({{scope}}; date not specified)",
+        reviewScope: {
+          pool_evolution: "pool evolution",
+          optimisation: "optimisation",
+          strategy_ideation: "strategy ideation",
+          performance_attribution: "performance attribution",
+          regime_interpretation: "regime interpretation",
+          quarterly: "quarterly",
+        },
         capabilityReasons: {
           owner_access_and_daily_workflow_verified: "Access and daily execution workflow verified",
           persona_not_enrolled_for_daily_execution: "Not enrolled in daily execution, so can only advise",

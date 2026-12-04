@@ -1,0 +1,109 @@
+{
+  "task_id": "FE-MEETING-TICKET-RELATIVE-REVIEW-WEEK-20261204",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "8f1ad63466512afbe73f6aa7e398a76e11a9e3e0"
+  },
+  "predecessors": {
+    "FE-MEETING-ACTION-CURRENT-STATUS-20261202": "PR #1177 merged at ade17797baa4a8a188ccc20c1dbd438d4d23409d",
+    "FE-RESEARCH-MEETING-TICKET-READABILITY-20261203": "PR #1179 head cf4b7cb2669ce37eee344106f14f6df042b35680, merged at effefaf5f911397dfd34a3fa1447d5635a5018ce",
+    "FE-MEETING-ACTION-DUPLICATE-STATUS-20261203": "PR #1183 head cac9d637fd4201e3f73a8a3c6a408b2c0e76d10c, merged at c0ef37a6b6768ea32179d1d5507e6841721becf3",
+    "FE-RESEARCH-RETIRED-MEETING-TICKET-20261203": "PR #1185 head 0e35028581b4c869f40df4d33ffc0cfe06a9ed95, merged at 5f307711e3b53b808527cfbb1205682fdf2546f6",
+    "FE-MEETING-ACTION-ORIGINAL-REVIEW-READABILITY-20261203": "PR #1186 head 6c40ec845c695c891fb9be38caf65671d9e2d3ba, merged at d15772a346e97d31e5305788cf2093a6703fb6dd"
+  },
+  "reproduced_baseline": {
+    "frontend_sha": "8f1ad63466512afbe73f6aa7e398a76e11a9e3e0",
+    "bilingual_timing_readback": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/qinghe-original-review-timing-8f1ad634/original-bilingual-timing.json",
+    "bilingual_timing_test": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/qinghe-original-review-timing-8f1ad634/OriginalQingheTiming.test.ts",
+    "hosted_screenshot": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47182018543/zh-TW/research-list-hosted.png",
+    "original_tickets_source": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/ordinary-20261203-47058752143/qinghe-dec3-two-ticket-requirements.json",
+    "tickets": [
+      {
+        "ticket_id": "rt-action-978778a2e816de5292558b64c31fb79e",
+        "origin_meeting_id": "mtg-dab680d691cfab61",
+        "state": "returned",
+        "raw_next_review": "Next MT-1 pool evolution review for persona-2448c7053e33ea48da47 after the 2026-W48 review.",
+        "defect_in_zh_tw": "下次檢視：Next MT-1 pool evolution review for 青禾｜2330 台股 Paper 學習 R3 after the 2026-W48 review."
+      },
+      {
+        "ticket_id": "rt-action-5ee04f8ab2ab649d87a377035cdac83e",
+        "origin_meeting_id": "mtg-1c19d48e07b2e695",
+        "state": "open",
+        "raw_next_review": "Next MT-1 pool evolution review for persona-2448c7053e33ea48da47 after the 2026-W49 review.",
+        "defect_in_zh_tw": "下次檢視：Next MT-1 pool evolution review for 青禾｜2330 台股 Paper 學習 R3 after the 2026-W49 review."
+      }
+    ]
+  },
+  "bilingual_outputs_after_fix": {
+    "rt-action-978778a2e816de5292558b64c31fb79e": {
+      "zh-TW": {
+        "research_list": "下次檢視：於 2026-W48 檢視後，青禾｜2330 台股 Paper 學習 R3 的下一次池子演進會議檢視（策略池演進；尚未指定日期）",
+        "meeting_card": "下次檢視：於 2026-W48 檢視後，青禾｜2330 台股 Paper 學習 R3 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
+      },
+      "en-US": {
+        "research_list": "Next review: At 青禾｜2330 台股 Paper 學習 R3’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)",
+        "meeting_card": "Next review: At 青禾｜2330 台股 Paper 學習 R3’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)"
+      }
+    },
+    "rt-action-5ee04f8ab2ab649d87a377035cdac83e": {
+      "zh-TW": {
+        "research_list": "下次檢視：於 2026-W49 檢視後，青禾｜2330 台股 Paper 學習 R3 的下一次池子演進會議檢視（策略池演進；尚未指定日期）",
+        "meeting_card": "下次檢視：於 2026-W49 檢視後，青禾｜2330 台股 Paper 學習 R3 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
+      },
+      "en-US": {
+        "research_list": "Next review: At 青禾｜2330 台股 Paper 學習 R3’s next Pool Evolution Review after the 2026-W49 review (pool evolution; date not specified)",
+        "meeting_card": "Next review: At 青禾｜2330 台股 Paper 學習 R3’s next Pool Evolution Review after the 2026-W49 review (pool evolution; date not specified)"
+      }
+    }
+  },
+  "changes": [
+    "1. src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added symmetric `meetingsCenter.detail.followThrough.relativeReviewAfter` and `meetingsCenter.detail.followThrough.reviewScope` (`pool_evolution`, `optimisation`, `strategy_ideation`, `performance_attribution`, `regime_interpretation`, `quarterly`) so structured post-week/post-quarter relative reviews explicitly convey AFTER a recorded period without inventing a calendar/due date and without leaving English boilerplate after the Chinese label.",
+    "2. src/management/pages/meetings/meetingDisplay.ts: Added shared `parseRelativeMeetingReview` and updated `formatMeetingActionWhen` to handle `Next MT-<n> <canonical scope> review for <actor> after the YYYY-Www|Q[1-4] review.` in both opted-in (`personaNameMap` passed) and no-map (`personaNameMap` omitted, period-terminated) callers. Requires known meeting type (`MT-1`..`MT-6`), valid ISO week (`W01`..`W53`) or quarter (`Q1`..`Q4`), and canonical scope phrase for the `after` branch so externally authored/unknown prose stays verbatim. Protects anonymous tokens (`#?`, `#1`) and unrevealed meetings (`anonymised_labels_revealed: false`) from private-name lookup, and preserves prior dated, undated, outside-roster, and no-map period-less behavior.",
+    "3. src/management/pages/researchPresentation.ts: Updated `formatMeetingTicketTiming` to reuse `parseRelativeMeetingReview` from `meetingDisplay.ts` (preventing regex drift between the Research list and meeting cards), normalize case-insensitive leading `next mt-<n>`, preserve anonymous/unrevealed isolation, and support system persona names (`persona-risk-officer`, `persona-red-team`) in revealed non-anonymous list rows.",
+    "4. src/management/pages/researchPresentation.test.ts & src/management/pages/meetings/MeetingActionCards.test.tsx: Added focused bilingual (`zh-TW` and `en-US`) unit and DOM component tests on both authentic Qinghe tickets (`rt-action-978778a2e816de5292558b64c31fb79e` returned W48 and `rt-action-5ee04f8ab2ab649d87a377035cdac83e` open W49) asserting full localized timing text across both `MeetingResearchTicketsSection` and `AdoptedActionsSection`/`MeetingActionRow`, AFTER vs DURING contrast, zero English boilerplate after `下次檢視：`, original links/state/criteria/deliverables/next actor preservation, anonymous/unrevealed redaction, no-map Human Gate reuse, unknown/external prose passthrough, and prior dated/undated/absent/system-persona schedules."
+  ],
+  "scoped_files": [
+    "src/management/pages/meetings/meetingDisplay.ts",
+    "src/management/pages/researchPresentation.ts",
+    "src/management/pages/researchPresentation.test.ts",
+    "src/management/pages/meetings/MeetingActionCards.test.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-MEETING-TICKET-RELATIVE-REVIEW-WEEK-20261204/evidence.json"
+  ],
+  "tests": {
+    "added": [
+      "src/management/pages/researchPresentation.test.ts › relative review week timing (after recorded week) across Research list and meeting formatter in zh-TW and en-US (4 tests): verifies both authentic Qinghe W48/W49 inputs across formatMeetingTicketTiming, describeMeetingResearchTicket, and formatMeetingActionWhen, AFTER vs DURING distinction, zero English boilerplate after zh-TW label, no calendar/due date invention, preserved state/criteria/deliverable/return reason/next actor, anonymous #?/#1/isAnonymous isolation, unknown/external prose and invalid period passthrough, and dated/undated/absent/system-persona schedules.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › aligns original Qinghe returned W48 and open W49 relative-after-week review timing between original meeting cards and Research list in zh-TW and en-US (2 tests): verifies actual rendered `<dd>` timing element text on AdoptedActionsSection/MeetingActionRow matches rendered `research-ticket-when` on MeetingResearchTicketsSection verbatim, verifies original links in both views, preserves state/deliverable/criterion/review reason/next actor, checks anonymous/unrevealed viewer protection, verifies no-map MeetingActionResponseCard role fallback and period-less verbatim contract, and confirms input DTO immutability."
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "eslint": "exit 0 (0 errors, 0 warnings across all 6 modified TS/TSX files)",
+    "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
+    "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
+    "vitest_researchPresentation": "20 passed (16 existing + 4 added)",
+    "vitest_MeetingActionCards": "51 passed (49 existing + 2 added)",
+    "vitest_ResearchList": "25 passed",
+    "vitest_meetings": "33 passed",
+    "vitest_HumanGateDetail": "23 passed",
+    "vitest_HumanInboxPage": "16 passed",
+    "vitest_bff_meetings": "21 passed",
+    "vitest_i18nParity": "17 passed (en-US 7927 keys == zh-TW 7927 keys, 0 drift)",
+    "vitest_enumLabels": "25 passed",
+    "vitest_i18n_guard": "8 passed",
+    "vitest_combined_10_suites": "239/239 passed across 10 test files (exit 0)",
+    "git_diff_check": "exit 0"
+  },
+  "runtime_budget": "Zero changes to product network requests, scheduled jobs, persistent writers, or persistent bytes/rows per day.",
+  "hosted_verification": {
+    "status": "pending_exact_paired_dev_release",
+    "required_probe": "After independent Codex review, merge to dev, and healthy exact paired dev release, run the existing read-only browser acceptance on /management/experiments and through both original meeting links (/management/meetings/mtg-dab680d691cfab61?action=rt-action-978778a2e816de5292558b64c31fb79e and /management/meetings/mtg-1c19d48e07b2e695?action=rt-action-5ee04f8ab2ab649d87a377035cdac83e) in both zh-TW and en-US (plus anonymous/viewer check), verifying full visible timing element text (AFTER recorded week, zero remaining English boilerplate after zh-TW label, identical across Research list and original meeting card) and recording exact paired FE/BFF commit SHAs and status before handing the readback to the existing acceptance owner.",
+    "dev_deployment_claimed": false
+  },
+  "residual_findings": []
+}

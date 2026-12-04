@@ -531,6 +531,15 @@ export default {
         ownerKind: { persona: "Persona 執行", human: "人類執行" },
         deliverables: { research_artifact: "研究產物" },
         relativeReview: "於 {{actor}} 的下一次{{type}}檢視（{{scope}}；尚未指定日期）",
+        relativeReviewAfter: "於 {{period}} 檢視後，{{actor}} 的下一次{{type}}檢視（{{scope}}；尚未指定日期）",
+        reviewScope: {
+          pool_evolution: "策略池演進",
+          optimisation: "優化",
+          strategy_ideation: "新策略發想",
+          performance_attribution: "績效歸因",
+          regime_interpretation: "盤勢研判",
+          quarterly: "季度檢討",
+        },
         capabilityReasons: {
           owner_access_and_daily_workflow_verified: "已確認存取權限與日常執行流程",
           persona_not_enrolled_for_daily_execution: "未加入日常執行流程，因此只能提供建議",
