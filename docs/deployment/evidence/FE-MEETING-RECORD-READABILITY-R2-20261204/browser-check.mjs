@@ -1,0 +1,100 @@
+// Local, intercepted browser regression. Never supplies credentials to a hosted BFF.
+import { chromium, expect } from '@playwright/test';
+import { tsImport } from 'tsx/esm/api';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../../../../', import.meta.url);
+const { installContainedLoopbackAuth, installContainedLoopbackAuthAuthority } = await tsImport(new URL('e2e/helpers/auth.ts', root).href, import.meta.url);
+const fixtures = JSON.parse(readFileSync(new URL('original-shapes.json', import.meta.url), 'utf8')).meetings;
+const base = 'http://127.0.0.1:4189';
+const server = spawn(process.execPath, [fileURLToPath(new URL('node_modules/vite/bin/vite.js', root)), 'preview', '--host', '127.0.0.1', '--port', '4189', '--strictPort'], {
+  cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'pipe'], env: {
+    ...process.env, VITE_BFF_MODE: 'live', VITE_BFF_BASE_URL: 'https://api.dev.mvl-cap.tw',
+    VITE_BFF_FALLBACK: 'strict', VITE_BFF_REAL_WRITES: 'false',
+    VITE_GCP_IDENTITY_API_KEY: 'AIza01234567890123456789012345678901234',
+    VITE_GCP_IDENTITY_PROJECT_ID: 'pantheon-dev-20260902',
+    VITE_GCP_IDENTITY_AUTH_DOMAIN: 'pantheon-dev-20260902.firebaseapp.com',
+  },
+});
+let serverOutput = '';
+server.stdout.on('data', (v) => { serverOutput += v; });
+server.stderr.on('data', (v) => { serverOutput += v; });
+const stop = () => server.kill('SIGTERM');
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+let browser;
+const results = [];
+try {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    try { if ((await fetch(base)).ok) break; } catch {}
+    if (server.exitCode !== null) throw new Error(serverOutput);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (attempt === 79) throw new Error(`Preview did not start: ${serverOutput}`);
+  }
+  browser = await chromium.launch({ headless: true });
+  for (const locale of ['en-US', 'zh-TW']) for (const width of [1440, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 1000 } });
+    const page = await context.newPage();
+    const reads = [];
+    const writes = [];
+    await page.addInitScript((language) => localStorage.setItem('pantheon.locale', language), locale);
+    await installContainedLoopbackAuth(page, { pageBaseUrl: base });
+    await page.route('**/*', async (route) => {
+      const p = new URL(route.request().url()).pathname;
+      if (!p.startsWith('/bff/') && !p.startsWith('/api/')) return route.fallback();
+      const method = route.request().method();
+      const json = (body) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': route.request().headers().origin ?? '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*' }, body: JSON.stringify(body) });
+      if (method === 'OPTIONS') return json({});
+      if (method !== 'GET') { writes.push(p); return route.abort(); }
+      if (p.startsWith('/bff/management/meetings')) reads.push(p);
+      const found = fixtures.find((m) => p === `/bff/management/meetings/${m.meeting_id}`);
+      if (found) return json({ status: 'ok', owner: 'consultation', data: found });
+      if (p === '/bff/management/meetings') return json({ status: 'ok', data: { items: fixtures, summary: { dead_letter_count: 1 } } });
+      if (p === '/bff/events/stream') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': connected\n\n' });
+      return json({ status: 'ok', data: { items: [] } });
+    });
+    await installContainedLoopbackAuthAuthority(page, { pageBaseUrl: base });
+    await page.goto(`${base}/management/meetings?tab=upcoming&include_failed=true`);
+    await expect(page.getByTestId(`meeting-execution-failed-${fixtures[0].meeting_id}`)).toHaveText(locale === 'zh-TW' ? '執行失敗' : 'Execution failed');
+    await expect(page.getByTestId('meetings-failed-text')).not.toContainText(/未開成|did not convene/);
+    // Normal list navigation, followed by the two original direct URLs.
+    for (const [index, m] of fixtures.entries()) {
+      const before = reads.filter((p) => p === `/bff/management/meetings/${m.meeting_id}`).length;
+      if (index === 0) await page.getByTestId(`meeting-link-${m.meeting_id}`).click();
+      else await page.goto(`${base}/management/meetings/${m.meeting_id}`);
+      await expect(page.getByTestId('meeting-detail-header')).toBeVisible();
+      await expect(page.getByTestId('meeting-detail-header')).not.toContainText(/未開成|did not convene/);
+      await expect(page.getByTestId('meeting-round-1')).toContainText('Saved discussion position');
+      await page.getByTestId('meeting-round-1').getByRole('link').first().click();
+      const source = page.getByTestId(`case-file-item-${m.case_file_items[0].item_id}`);
+      await expect(source).toBeVisible();
+      if (index === 1) {
+        await expect(source).toContainText(locale === 'zh-TW' ? '引用的內容目前無法取得' : 'The cited content is unavailable');
+        await expect(source.locator('details')).not.toHaveAttribute('open');
+        await expect(source.locator('details')).toContainText('http_404');
+      } else {
+        await expect(page.getByTestId('meeting-historical-search-source')).toHaveCount(3);
+        await expect(source).toContainText(locale === 'zh-TW' ? '未附目前的來源驗證' : 'does not include current source verification');
+      }
+      await expect(source).not.toContainText(/測試資料|test data|ineligible/i);
+      expect(reads.filter((p) => p === `/bff/management/meetings/${m.meeting_id}`).length - before).toBe(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      if (index === 0) {
+        mkdirSync(new URL('browser/', import.meta.url), { recursive: true });
+        await page.screenshot({ path: fileURLToPath(new URL(`browser/${locale}-${width}.png`, import.meta.url)), fullPage: true });
+      }
+    }
+    expect(writes).toEqual([]);
+    results.push({ locale, width, outcome: 'passed', reads, writes });
+    await context.close();
+  }
+  writeFileSync(new URL('browser/readback.json', import.meta.url), JSON.stringify({ boundary: 'local built frontend; intercepted historical shape fixtures; no hosted acceptance claim', results }, null, 2) + '\n');
+  console.log('Passed four browser sessions: list navigation, three original detail shapes, 390/1440px, en-US/zh-TW, one detail GET, zero writes.');
+} finally {
+  await browser?.close();
+  stop();
+  if (server.exitCode === null) await once(server, 'exit');
+}

@@ -1,0 +1,75 @@
+{
+  "task_id": "FE-MEETING-RECORD-READABILITY-R2-20261204",
+  "owner": "Codex",
+  "reviewer": "Antigravity2",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-MEETING-RECORD-READABILITY-R2-20261204",
+  "base_branch": "dev",
+  "base_sha": "026a5f390453147c5df348cb3c2f795c525d0715",
+  "anchor_commit": "b77e3d79e6118500674f3b2baa06070eefd803c6",
+  "review_state": "owner validation complete; independent exact-head approval pending",
+  "reviewed_source_sha256": {
+    "src/management/pages/meetings/MeetingsCenterPage.tsx": "a389876faa91efea118605bc2bf9ccf719a12823f43ec90a6f1f7f641a1ce01b",
+    "src/management/pages/meetings/MeetingDetailPage.tsx": "8f5e0429a230508ecc2c27256476ad7eb34f469fa0f5d761af579cf993d9802d",
+    "src/management/pages/meetings/meetingDisplay.ts": "261adc152f7b199750bfdc44b5bfd8740a8e773db204adc92c259a0cde6c6a96",
+    "src/management/pages/meetings/meetings.test.tsx": "e7321c021cad66669719a657fba01f79c561abd024b15d495c8e36e56b3a8a55",
+    "src/i18n/locales/zh-TW.ts": "df622c343cb09ce9ae956db0d9a5db03584cdfb9e9d3285259c053aa6ad1aeda",
+    "src/i18n/locales/en-US.ts": "b489a768fffd862052857bf3cc084ac0137cd551033258b7b57cb745886b6b9e"
+  },
+  "changes": [
+    "Neutral execution-failed labels in both locales, including hidden/expanded filter messages.",
+    "Preserve known round zero/late rounds; absent/invalid rounds remain unknown.",
+    "Label frozen Search excerpts as meeting-time evidence without a current verification assertion.",
+    "Respect existing unavailable status; keep raw diagnostics and archived text inside existing source details.",
+    "Preserve citations; no test-origin inference, additional requests, timers or product storage."
+  ],
+  "coordination": {
+    "active_writers_checked": "Canonical active tasks and open execute-plans dev PRs checked before edits; no overlapping meeting FE writer.",
+    "declared_dependencies": "All three canonical dependencies satisfied; no dependency blocker.",
+    "merge_authority": "Supervisor integration runner after independent Antigravity2 exact-head approval."
+  },
+  "validation": [
+    {
+      "command": "npm ci --no-audit --no-fund",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts",
+      "exit_code": 0,
+      "result": "3 files, 126 tests passed; 21 focused R2 cases included"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "npx eslint src/management/pages/meetings/MeetingsCenterPage.tsx src/management/pages/meetings/MeetingDetailPage.tsx src/management/pages/meetings/meetingDisplay.ts src/management/pages/meetings/meetings.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_code": 0,
+      "notes": "Two existing only-export-components warnings in MeetingsCenterPage; zero errors."
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "notes": "Standard bundle-size advisory remains."
+    },
+    {
+      "command": "node docs/deployment/evidence/FE-MEETING-RECORD-READABILITY-R2-20261204/browser-check.mjs",
+      "exit_code": 0,
+      "result": "4 built Chromium sessions; 12 original detail visits; one detail GET per visit; zero writes; no horizontal overflow.",
+      "evidence": "browser/readback.json"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "fixtures": {
+    "observation": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47248920073/original-meeting-history-cards/operator-cards-and-owner-fields.json",
+    "scope": "Reduced historical shapes; synthetic scaffolding explicitly described in original-shapes.json. No current owner eligibility/provenance is inferred."
+  },
+  "hosted_acceptance": {
+    "status": "pending served reviewed source and coordinator paired reread",
+    "instructions": "README.md#handoff-to-existing-personameetings-hosted-acceptance",
+    "deployed_by_this_task": false
+  }
+}

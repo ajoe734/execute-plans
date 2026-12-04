@@ -1387,6 +1387,7 @@ export const MeetingDetailPage = () => {
                         : undefined;
                       const rawSourceText =
                         item.raw_text ||
+                        (item.status === "unavailable" ? item.excerpt : undefined) ||
                         (displayedItemContent !== itemContent ? itemContent : undefined);
                       return (
                         <li

@@ -24,6 +24,7 @@ import {
 } from "../../../../scripts/lib/management-routes.mjs";
 import { MeetingsCenterPage } from "./MeetingsCenterPage";
 import { MeetingDetailPage } from "./MeetingDetailPage";
+import { knownMeetingRound } from "./meetingDisplay";
 import { ConsultRulesPage } from "../governance/ConsultRulesPage";
 import { HumanInboxPage } from "../oversight/_core";
 
@@ -4770,5 +4771,147 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
     }
 
     await i18n.changeLanguage("en-US");
+  });
+});
+
+
+describe("meeting historical record readability R2", () => {
+  // Bounded projections of the three original November 30 shapes observed on
+  // Root 47248920073. These are historical fixtures, not current owner reads.
+  const evidenceIds = [
+    "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+    "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+    "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+  ];
+  const originals = [
+    { id: "mtg-4aa14e1dff8715bf", status: "in_round", effective: "execution_failed", execution: "dead_letter", rounds: [1], unavailable: false },
+    { id: "mtg-b6daec0bc86b1651", status: "closed", effective: "closed", execution: "completed", rounds: [1, 2], unavailable: true },
+    { id: "mtg-c7bc36c4e4522551", status: "closed", effective: "closed", execution: "completed", rounds: [1, 2], unavailable: false },
+  ];
+  function originalMeeting(record: typeof originals[number]) {
+    return {
+      meeting_id: record.id, meeting_type: "MT-2", status: record.status,
+      effective_status: record.effective, execution_state: { status: record.execution },
+      current_round: null, // No precise failure-round projection in the original.
+      topic: "Historical optimisation review", chair_persona_id: "persona-qinghe",
+      chair_persona_display_name: "青禾", anonymised_labels_revealed: false,
+      participants: [{ persona_id: "persona-qinghe", role: "chair" }, { persona_id: "persona-risk-officer", role: "risk_reviewer" }],
+      outcome: record.status === "closed" ? "completed_no_proposal" : null,
+      case_file_items: evidenceIds.map((id, index) => ({
+        item_id: `original-source-${index}`, source_id: id, source_owner: "knowledge",
+        kind: record.unavailable ? "registry_entry" : "search_excerpt",
+        ...(record.unavailable ? { status: "unavailable", unavailable_reason: `http_404:Registry entry not found: evidence:search_excerpt:${id}` } : {}),
+        excerpt: record.unavailable ? id : "Controlled research evidence for the deployed owner chain. run_token=archived",
+        citations: ["https://example.org/original-research"],
+      })),
+      rounds: record.rounds.map((round) => ({ round, positions: [
+        { label: "chair", role: "chair", rationale: "Original saved chair position", citations: [evidenceIds[0]] },
+        { label: "risk", role: "risk_reviewer", rationale: "Original saved risk position", citations: [evidenceIds[1]] },
+      ] })),
+    };
+  }
+
+  afterEach(async () => { await i18n.changeLanguage("en-US"); });
+
+  it.each(["en-US", "zh-TW"])("keeps failed filters/count, badges and closed/REVIEW cards truthful in %s", async (locale) => {
+    await i18n.changeLanguage(locale);
+    on("GET", "/bff/management/meetings", (req) => json({ status: "ok", data: {
+      items: [
+        ...originals.filter((r) => req.query.include_failed === "true" || r.effective !== "execution_failed").map(originalMeeting),
+        { ...originalMeeting(originals[2]), meeting_id: "mtg-review", outcome: "REVIEW" },
+      ], summary: { dead_letter_count: 1 },
+    } }));
+    on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+    on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+    renderCenter("/management/meetings?tab=history");
+    const message = await screen.findByTestId("meetings-failed-text");
+    expect(message).toHaveTextContent(i18n.t("meetingsCenter.hiddenFailedWithCount", { count: 1 }));
+    expect(message).not.toHaveTextContent(/未開成|did not convene/);
+    expect(screen.queryByTestId(`meeting-execution-failed-${originals[0].id}`)).not.toBeInTheDocument();
+    for (const id of [originals[1].id, originals[2].id, "mtg-review"]) {
+      expect(screen.getByTestId(`meeting-link-${id}`)).toBeInTheDocument();
+    }
+    // Missing list round remains unknown, even on a closed record.
+    expect(screen.getByTestId(`meeting-history-row-${originals[1].id}`)).toHaveTextContent(i18n.t("meetingsCenter.detail.roundUnknown"));
+    fireEvent.click(screen.getByTestId("meetings-toggle-failed"));
+    await waitFor(() => expect(message).toHaveTextContent(i18n.t("meetingsCenter.showingFailed")));
+    fireEvent.mouseDown(screen.getByTestId("meetings-tab-upcoming"), { button: 0, ctrlKey: false });
+    expect(await screen.findByTestId(`meeting-execution-failed-${originals[0].id}`)).toHaveTextContent(i18n.t("meetingsCenter.executionFailed"));
+    expect(message).not.toHaveTextContent(/未開成|did not convene/);
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
+    expect(new Set(calls.map((c) => c.path))).toEqual(new Set([
+      "/bff/management/meetings", "/bff/management/meetings/proposals", "/bff/management/meetings/catalogue",
+    ]));
+  });
+
+  for (const locale of ["en-US", "zh-TW"]) {
+    for (const record of originals) {
+      it.each([false, true])(`reads original ${record.id} in ${locale} with viewer=%s, preserving historical sources and one GET`, async (viewer) => {
+        await i18n.changeLanguage(locale);
+        access.value.writeAllowed = !viewer;
+        access.value.interactionAllowed = !viewer;
+        on("GET", `/bff/management/meetings/${record.id}`, { status: "ok", data: originalMeeting(record) });
+        renderDetail(`/management/meetings/${record.id}`);
+        const header = await screen.findByTestId("meeting-detail-header");
+        expect(header).not.toHaveTextContent(/未開成|did not convene/);
+        if (record.execution === "dead_letter") expect(header).toHaveTextContent(i18n.t("meetingsCenter.executionFailed"));
+        for (const round of record.rounds) {
+          const discussion = screen.getByTestId(`meeting-round-${round}`);
+          expect(discussion).toHaveTextContent("Original saved chair position");
+          expect(discussion).toHaveTextContent("Original saved risk position");
+        }
+        fireEvent.click(within(screen.getByTestId("meeting-round-1")).getAllByRole("link")[0]);
+        const item = screen.getByTestId("case-file-item-original-source-0");
+        expect(item.closest("details")).toHaveAttribute("open");
+        const diagnostics = within(item).getByTestId("case-file-source-details-original-source-0");
+        expect(diagnostics).not.toHaveAttribute("open");
+        if (record.unavailable) {
+          expect(item).toHaveTextContent(i18n.t("meetingsCenter.detail.caseUnavailable"));
+          expect(diagnostics).toHaveTextContent("http_404:Registry entry not found");
+          expect(Array.from(item.children).filter((c) => c.tagName !== "DETAILS").map((c) => c.textContent).join(" ")).not.toMatch(/http_404|Registry entry|ko-evi/);
+          expect(screen.queryByTestId("meeting-historical-search-source")).not.toBeInTheDocument();
+        } else {
+          expect(screen.getAllByTestId("meeting-historical-search-source")).toHaveLength(3);
+          expect(item).toHaveTextContent(i18n.t("meetingsCenter.detail.historicalSearchExcerpt"));
+          expect(item).toHaveTextContent(i18n.t("meetingsCenter.detail.currentSourceVerificationUnrecorded"));
+          expect(item).toHaveTextContent("Controlled research evidence for the deployed owner chain. run_token=archived");
+        }
+        fireEvent.click(within(diagnostics).getByText(i18n.t("meetingsCenter.detail.referenceDetails")));
+        expect(within(diagnostics).getByRole("link")).toHaveAttribute("href", "https://example.org/original-research");
+        expect(item).not.toHaveTextContent(/測試資料|test data|ineligible/i);
+        expect(screen.queryByTestId("meeting-label-reveal-toggle")).not.toBeInTheDocument();
+        expect(calls.map((c) => [c.method, c.path])).toEqual([["GET", `/bff/management/meetings/${record.id}`]]);
+      });
+    }
+  }
+
+  it("does not classify a legitimate same-phrase source as test data or infer a failure round", async () => {
+    const record = originalMeeting(originals[2]);
+    record.meeting_id = "mtg-legitimate-same-phrase";
+    record.case_file_items = record.case_file_items.map((item) => ({ ...item, source_id: "ordinary-source" }));
+    on("GET", `/bff/management/meetings/${record.meeting_id}`, { status: "ok", data: record });
+    renderDetail(`/management/meetings/${record.meeting_id}`);
+    const item = await screen.findByTestId("case-file-item-original-source-0");
+    expect(item).toHaveTextContent("Controlled research evidence for the deployed owner chain.");
+    expect(item).toHaveTextContent(i18n.t("meetingsCenter.detail.historicalSearchExcerpt"));
+    expect(item).not.toHaveTextContent(/test data|測試資料|ineligible/i);
+  });
+
+  it.each([0, 5, undefined, null, -1, "unknown"])("preserves known round %s and leaves unknown numbers unknown", async (round) => {
+    const expected = typeof round === "number" && round >= 0 ? round : null;
+    expect(knownMeetingRound(round)).toBe(expected);
+    const id = "mtg-round-boundary";
+    on("GET", `/bff/management/meetings/${id}`, { status: "ok", data: {
+      ...originalMeeting(originals[0]), meeting_id: id,
+      rounds: [{ round, positions: [{ label: "chair", role: "chair", rationale: "Saved discussion remains readable" }] }],
+    } });
+    renderDetail(`/management/meetings/${id}`);
+    const discussion = await screen.findByTestId("meeting-detail-rounds");
+    expect(discussion).toHaveTextContent("Saved discussion remains readable");
+    const heading = within(discussion).getByRole("heading", { level: 3 });
+    expect(heading).toHaveTextContent(expected === null
+      ? i18n.t("meetingsCenter.detail.roundUnknown")
+      : i18n.t("meetingsCenter.detail.roundLabel", { round: expected }));
+    if (expected === null || expected === 0) expect(heading).not.toHaveTextContent(i18n.t("meetingsCenter.detail.evidenceRound"));
   });
 });
