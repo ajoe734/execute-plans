@@ -12,6 +12,7 @@ import {
   formatMeetingActor,
   formatMeetingDeliverable,
   formatMeetingSystemPersonaName,
+  parseRelativeMeetingReview,
   replaceMeetingPersonaIds,
 } from "./meetings/meetingDisplay";
 
@@ -165,7 +166,6 @@ const SUBMITTED_OR_REVIEW_STATES = new Set<MeetingActionItem["state"]>([
 ]);
 const ISO_DATE_PREFIX_RE = /^\d{4}-\d\d-\d\d(?:T|$)/;
 const SCHEDULED_WEEK_REVIEW_RE = /^(\d{4}-W\d{2})\s+(MT-\d+)\s+(.+?)\s+review for\s+(\S+?)\.?$/i;
-const RELATIVE_REVIEW_RE = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/i;
 const EMPTY_PERSONA_NAME_MAP: ReadonlyMap<string, string> = new Map();
 const UNREVEALED_MEETING_CONTEXT = { anonymised_labels_revealed: false } as MeetingDetail;
 
@@ -718,17 +718,33 @@ export function formatMeetingTicketTiming(
       }
     }
 
-    const normalizedReview = /^next (MT-\d+\b)/i.test(reviewRaw)
-      ? `Next ${reviewRaw.slice(5)}`
+    const normalizedReview = /^next (mt-\d+\b)/i.test(reviewRaw)
+      ? `Next ${reviewRaw.slice(5).replace(/^mt-/i, "MT-")}`
       : reviewRaw;
-    const relative = RELATIVE_REVIEW_RE.exec(normalizedReview);
+    const relative = parseRelativeMeetingReview(normalizedReview, true);
     const useUnrevealedContext =
-      isAnonymous || Boolean(relative && isAnonymousTicketActor(relative[3], relative[3]));
+      isAnonymous || Boolean(relative && isAnonymousTicketActor(relative.actorId, relative.actorId));
+    let effectiveMap: ReadonlyMap<string, string> = useUnrevealedContext
+      ? EMPTY_PERSONA_NAME_MAP
+      : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP);
+    if (
+      !useUnrevealedContext &&
+      relative &&
+      !effectiveMap.has(relative.actorId) &&
+      SYSTEM_PERSONA_IDS.has(relative.actorId.toLowerCase())
+    ) {
+      const systemName = formatMeetingSystemPersonaName(relative.actorId, null, false, t);
+      if (systemName) {
+        const extended = new Map(effectiveMap);
+        extended.set(relative.actorId, systemName);
+        effectiveMap = extended;
+      }
+    }
     const formatted = formatMeetingActionWhen(
       normalizedReview,
       useUnrevealedContext ? UNREVEALED_MEETING_CONTEXT : undefined,
       t,
-      useUnrevealedContext ? EMPTY_PERSONA_NAME_MAP : (personaNameMap ?? EMPTY_PERSONA_NAME_MAP),
+      effectiveMap,
     );
     if (formatted) {
       return t("meetingsCenter.detail.followThrough.nextReviewAt", { when: formatted });

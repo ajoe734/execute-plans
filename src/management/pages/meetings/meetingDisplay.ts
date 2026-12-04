@@ -490,6 +490,123 @@ export function formatMeetingDeliverable(value: string | null | undefined, t: TF
   });
 }
 
+const KNOWN_MEETING_TYPES = new Set(["MT-1", "MT-2", "MT-3", "MT-4", "MT-5", "MT-6"]);
+const CANONICAL_REVIEW_SCOPE_KEYS: Readonly<Record<string, string>> = {
+  "pool evolution": "pool_evolution",
+  optimisation: "optimisation",
+  optimization: "optimisation",
+  "strategy ideation": "strategy_ideation",
+  "performance attribution": "performance_attribution",
+  "regime interpretation": "regime_interpretation",
+  quarterly: "quarterly",
+};
+const MEETING_TYPE_CANONICAL_SCOPE_KEY: Readonly<Record<string, string>> = {
+  "MT-1": "pool_evolution",
+  "MT-2": "optimisation",
+  "MT-3": "strategy_ideation",
+  "MT-4": "performance_attribution",
+  "MT-5": "regime_interpretation",
+  "MT-6": "quarterly",
+};
+const ANONYMOUS_MEETING_ACTOR_TOKEN_RE = /^#(?:\d+|\?)$/;
+const RELATIVE_REVIEW_OPT_IN_RE =
+  /^Next (MT-\d+) (.+?) review for (\S+?)(?:\s+after the (\d{4}-(?:W(?:0[1-9]|[1-4]\d|5[0-3])|Q[1-4])) review)?\.?$/;
+const RELATIVE_REVIEW_NO_MAP_RE =
+  /^Next (MT-\d+) (.+?) review for (\S+?)(?:\s+after the (\d{4}-(?:W(?:0[1-9]|[1-4]\d|5[0-3])|Q[1-4])) review)?\.$/;
+const UNREVEALED_ACTION_MEETING_CONTEXT = { anonymised_labels_revealed: false } as MeetingDetail;
+
+function normalizeReviewScope(scope: string): string {
+  return scope.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function parseRelativeMeetingReview(
+  value: string,
+  allowPeriodLess: boolean,
+): { meetingType: string; scope: string; actorId: string; afterPeriod?: string } | null {
+  const match = (allowPeriodLess ? RELATIVE_REVIEW_OPT_IN_RE : RELATIVE_REVIEW_NO_MAP_RE).exec(
+    allowPeriodLess ? value.trim() : value,
+  );
+  if (!match) return null;
+  const [, meetingType, rawScope, actorId, afterPeriod] = match;
+  if (afterPeriod) {
+    const normalizedType = meetingType.toUpperCase();
+    const normalizedScope = normalizeReviewScope(rawScope);
+    if (!KNOWN_MEETING_TYPES.has(normalizedType) || !(normalizedScope in CANONICAL_REVIEW_SCOPE_KEYS)) {
+      return null;
+    }
+  }
+  return {
+    meetingType,
+    scope: rawScope,
+    actorId,
+    afterPeriod,
+  };
+}
+
+function isRedundantCanonicalReviewScope(meetingTypeKey: string, scope: string): boolean {
+  const canonicalKey = CANONICAL_REVIEW_SCOPE_KEYS[normalizeReviewScope(scope)];
+  return Boolean(canonicalKey && MEETING_TYPE_CANONICAL_SCOPE_KEY[meetingTypeKey] === canonicalKey);
+}
+
+function localizeReviewScope(
+  scope: string,
+  t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
+  replacePersonaIds = false,
+): string {
+  const canonicalKey = CANONICAL_REVIEW_SCOPE_KEYS[normalizeReviewScope(scope)];
+  if (canonicalKey) {
+    return t(`meetingsCenter.detail.followThrough.reviewScope.${canonicalKey}`, {
+      defaultValue: scope,
+    });
+  }
+  return replacePersonaIds && personaNameMap
+    ? replaceMeetingPersonaIds(scope, personaNameMap)
+    : scope;
+}
+
+function formatLocalizedRelativeReview(
+  params: {
+    typeKey: string;
+    type: string;
+    actor: string;
+    scope: string;
+    afterPeriod?: string;
+    personaNameMap?: ReadonlyMap<string, string>;
+    replacePersonaIds?: boolean;
+  },
+  t: TFunction,
+): string {
+  const { typeKey, type, actor, scope, afterPeriod, personaNameMap, replacePersonaIds = false } = params;
+  const omitRedundantScope = isRedundantCanonicalReviewScope(typeKey, scope);
+  if (afterPeriod) {
+    if (omitRedundantScope) {
+      return t("meetingsCenter.detail.followThrough.relativeReviewAfterWithoutScope", {
+        period: afterPeriod,
+        type,
+        actor,
+      });
+    }
+    return t("meetingsCenter.detail.followThrough.relativeReviewAfter", {
+      period: afterPeriod,
+      type,
+      actor,
+      scope: localizeReviewScope(scope, t, personaNameMap, replacePersonaIds),
+    });
+  }
+  if (omitRedundantScope) {
+    return t("meetingsCenter.detail.followThrough.relativeReviewWithoutScope", {
+      type,
+      actor,
+    });
+  }
+  return t("meetingsCenter.detail.followThrough.relativeReview", {
+    type,
+    actor,
+    scope: localizeReviewScope(scope, t, personaNameMap, replacePersonaIds),
+  });
+}
+
 export function formatMeetingActionWhen(
   value: string | null | undefined,
   meeting: MeetingDetail | undefined,
@@ -507,31 +624,75 @@ export function formatMeetingActionWhen(
   // pre-task behavior for no-map callers such as Human Gate detail reuse.
   if (personaNameMap !== undefined) {
     const revealed = meeting?.anonymised_labels_revealed !== false;
-    const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
+    const relative = parseRelativeMeetingReview(value, true);
     if (relative) {
-      const actorId = relative[3];
-      const resolvedName = revealed ? personaNameMap.get(actorId) : undefined;
-      if (!revealed || resolvedName) {
-        const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
-        return t("meetingsCenter.detail.followThrough.relativeReview", {
-          type,
-          actor:
-            resolvedName ??
-            formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
-          scope: revealed ? replaceMeetingPersonaIds(relative[2], personaNameMap) : relative[2],
-        });
+      const { meetingType, scope, actorId, afterPeriod } = relative;
+      const actorIsAnonymousToken = ANONYMOUS_MEETING_ACTOR_TOKEN_RE.test(actorId);
+      const effectiveRevealed = revealed && !actorIsAnonymousToken;
+      const resolvedName = effectiveRevealed ? personaNameMap.get(actorId) : undefined;
+      if (!effectiveRevealed || resolvedName) {
+        const typeKey = meetingType.toUpperCase();
+        const type = t(`meetingsCenter.typeName.${typeKey}`, { defaultValue: typeKey });
+        const actor =
+          resolvedName ??
+          formatMeetingActor(
+            { id: actorId, label: actorId, kind: "persona" },
+            effectiveRevealed
+              ? meeting
+              : meeting?.anonymised_labels_revealed === false
+                ? meeting
+                : UNREVEALED_ACTION_MEETING_CONTEXT,
+            t,
+            effectiveRevealed ? personaNameMap : new Map(),
+          );
+        return formatLocalizedRelativeReview(
+          {
+            typeKey,
+            type,
+            actor,
+            scope,
+            afterPeriod,
+            personaNameMap,
+            replacePersonaIds: effectiveRevealed,
+          },
+          t,
+        );
       }
-      return replaceMeetingPersonaIds(value, personaNameMap);
+      return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
     }
     return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
   }
-  const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
+  const relative = parseRelativeMeetingReview(value, false);
   if (relative) {
-    const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+    const { meetingType, scope, actorId, afterPeriod } = relative;
+    const actorIsAnonymousToken = ANONYMOUS_MEETING_ACTOR_TOKEN_RE.test(actorId);
+    const typeKey = meetingType.toUpperCase();
+    const type = t(`meetingsCenter.typeName.${typeKey}`, { defaultValue: typeKey });
+    const actor = formatMeetingActor(
+      { id: actorId, label: actorId, kind: "persona" },
+      actorIsAnonymousToken
+        ? meeting?.anonymised_labels_revealed === false
+          ? meeting
+          : UNREVEALED_ACTION_MEETING_CONTEXT
+        : meeting,
+      t,
+    );
+    if (afterPeriod) {
+      return formatLocalizedRelativeReview(
+        {
+          typeKey,
+          type,
+          actor,
+          scope,
+          afterPeriod,
+        },
+        t,
+      );
+    }
     return t("meetingsCenter.detail.followThrough.relativeReview", {
       type,
-      actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
-      scope: value.slice(`Next ${relative[1]} `.length, value.lastIndexOf(" review for ")),
+      actor,
+      scope,
     });
   }
   return value;

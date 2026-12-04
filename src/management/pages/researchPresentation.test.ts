@@ -5,10 +5,12 @@ import {
   demandReasonText,
   describeMeetingResearchTicket,
   formatMeetingActionNextStep,
+  formatMeetingTicketTiming,
   isControllerActor,
   KNOWN_REASON_TOKENS,
   resolveMeetingWorkPresentation,
 } from "./researchPresentation";
+import { formatMeetingActionWhen } from "./meetings/meetingDisplay";
 
 const refusal = "template_search_unavailable:survivorship_unattested:includes_delisted,includes_suspended";
 // Backend detail lists contain colons and can be cut mid-JSON at 2048 characters.
@@ -412,6 +414,290 @@ describe.each(["zh-TW", "en-US"] as const)(
       const closedSummary = describeMeetingResearchTicket(genericClosed, t, personaNames);
       expect(closedSummary.isTerminal).toBe(false);
       expect(closedSummary.nextStepText).toBe(t("research.tickets.next.unknown"));
+    });
+  },
+);
+
+describe.each(["zh-TW", "en-US"] as const)(
+  "relative review week timing (after recorded week) across Research list and meeting formatter in %s (FE-MEETING-TICKET-RELATIVE-REVIEW-WEEK-20261204)",
+  (language) => {
+    const t = i18n.getFixedT(language);
+    const isZh = language === "zh-TW";
+    const QINGHE_ID = "persona-2448c7053e33ea48da47";
+    const QINGHE_NAME = "青禾｜2330 台股 Paper 學習 R3";
+    const personaNames = new Map<string, string>([[QINGHE_ID, QINGHE_NAME]]);
+
+    it("localizes both authentic Qinghe returned W48 and open W49 relative-after-week timings identically on Research list and meeting formatter with AFTER vs DURING distinction", () => {
+      const w48Criterion =
+        "Submit a read-only note for artifact-persona-paper-06d4775a9b6a8f63b311. Compare coverage with the required pool-health window. Do not substitute backtest data for observed history or change trading state.";
+      const w48ReturnReason =
+        "Its observed-history section reports five observations, whereas the December 2 snapshot reports six. Amend the same ticket.";
+      const w49Deliverable =
+        "Amend the read-only research note on the original ticket for artifact-persona-paper-06d4775a9b6a8f63b311. Do not open a duplicate ticket.";
+      const w49Criterion =
+        "Cite each observation snapshot's source, version if available, and as-of time; reconcile five versus six or explain why reconciliation is not possible.";
+
+      const w48Returned = normalizeMeetingAction({
+        ticket_id: "rt-action-978778a2e816de5292558b64c31fb79e",
+        action_id: "rt-action-978778a2e816de5292558b64c31fb79e",
+        source_action_id: "mtg-dab680d691cfab61:pool-v8:baseline-health-research-note",
+        origin_meeting_id: "mtg-dab680d691cfab61",
+        owner: QINGHE_ID,
+        assignee: QINGHE_ID,
+        assignee_kind: "persona",
+        required_actor: QINGHE_ID,
+        status: "open",
+        action_state: "returned",
+        revision: 2,
+        due_at: null,
+        deliverable: "research_note",
+        acceptance_criterion: w48Criterion,
+        next_review: `Next MT-1 pool evolution review for ${QINGHE_ID} after the 2026-W48 review.`,
+        review_decision: {
+          decision: "return",
+          reason: w48ReturnReason,
+          review_source: "mtg-1c19d48e07b2e695",
+        },
+      })!;
+
+      const w49Open = normalizeMeetingAction({
+        ticket_id: "rt-action-5ee04f8ab2ab649d87a377035cdac83e",
+        action_id: "rt-action-5ee04f8ab2ab649d87a377035cdac83e",
+        source_action_id: "rt-action-978778a2e816de5292558b64c31fb79e",
+        origin_meeting_id: "mtg-1c19d48e07b2e695",
+        owner: QINGHE_ID,
+        assignee: QINGHE_ID,
+        assignee_kind: "persona",
+        required_actor: QINGHE_ID,
+        status: "open",
+        action_state: "open",
+        revision: 0,
+        due_at: null,
+        deliverable: w49Deliverable,
+        acceptance_criterion: w49Criterion,
+        next_review: `Next MT-1 pool evolution review for ${QINGHE_ID} after the 2026-W49 review.`,
+      })!;
+
+      for (const [ticket, week] of [
+        [w48Returned, "2026-W48"],
+        [w49Open, "2026-W49"],
+      ] as const) {
+        const expectedCore = isZh
+          ? `於 ${week} 檢視後，${QINGHE_NAME} 的下一次池子演進會議檢視（尚未指定日期）`
+          : `At ${QINGHE_NAME}’s next Pool Evolution Review after the ${week} review (date not specified)`;
+        const expectedFull = isZh ? `下次檢視：${expectedCore}` : `Next review: ${expectedCore}`;
+
+        const listSummary = describeMeetingResearchTicket(ticket, t, personaNames);
+        const directList = formatMeetingTicketTiming(
+          { due_at: ticket.due_at, next_review: ticket.next_review },
+          t,
+          personaNames,
+        );
+        const cardCore = formatMeetingActionWhen(ticket.next_review, undefined, t, personaNames);
+        const cardFull = t("meetingsCenter.detail.followThrough.nextReviewAt", { when: cardCore });
+
+        expect(cardCore).toBe(expectedCore);
+        expect(directList).toBe(expectedFull);
+        expect(listSummary.whenText).toBe(expectedFull);
+        expect(listSummary.whenText).toBe(cardFull);
+        expect(listSummary.whenText).toContain(week);
+        expect(listSummary.whenText).not.toMatch(/\d{4}[-/]\d{2}[-/]\d{2}/);
+        expect(listSummary.whenText).not.toContain(isZh ? "前完成" : "Due ");
+        if (isZh) {
+          expect(listSummary.whenText).toContain(`${week} 檢視後`);
+          expect(listSummary.whenText).not.toContain("策略池演進");
+          expect(listSummary.whenText).not.toMatch(
+            /Next MT-1|pool evolution|review for|after the|\breview\./i,
+          );
+        } else {
+          expect(listSummary.whenText).toContain(`after the ${week} review`);
+          expect(listSummary.whenText).not.toContain("(pool evolution;");
+        }
+
+        // Contrast AFTER vs DURING (scheduled week review)
+        const duringReview = formatMeetingTicketTiming(
+          { due_at: null, next_review: `${week} MT-1 pool evolution review for ${QINGHE_ID}` },
+          t,
+          personaNames,
+        );
+        expect(duringReview).not.toBe(listSummary.whenText);
+        if (isZh) {
+          expect(duringReview).toBe(
+            `下次檢視：${week} ${QINGHE_NAME} 的池子演進會議檢視（pool evolution）`,
+          );
+          expect(duringReview).not.toContain("檢視後");
+        } else {
+          expect(duringReview).toBe(
+            `Next review: ${week} Pool Evolution Review for ${QINGHE_NAME} (pool evolution)`,
+          );
+          expect(duringReview).not.toContain("after the");
+        }
+      }
+
+      // Preserve ticket state, criteria, chair-authored work text, return reason, and next actor
+      const w48Summary = describeMeetingResearchTicket(w48Returned, t, personaNames);
+      expect(w48Summary.stateLabel).toBe(isZh ? "退回修正" : "Returned for correction");
+      expect(w48Summary.primaryLabel).toBe(isZh ? "研究筆記" : "Research note");
+      expect(w48Summary.acceptanceCriterion).toBe(w48Criterion);
+      expect(w48Summary.reviewReason).toBe(w48ReturnReason);
+      expect(w48Summary.nextStepText).toBe(
+        t("research.tickets.next.returned", { actor: QINGHE_NAME }),
+      );
+
+      const w49Summary = describeMeetingResearchTicket(w49Open, t, personaNames);
+      expect(w49Summary.stateLabel).toBe(isZh ? "待處理" : "Open");
+      expect(w49Summary.primaryLabel).toBe(isZh ? "會議研究工作" : "Meeting research work");
+      expect(w49Summary.authoredDeliverable).toBe(w49Deliverable);
+      expect(w49Summary.acceptanceCriterion).toBe(w49Criterion);
+      expect(w49Summary.nextStepText).toBe(
+        t("research.tickets.next.execute", { actor: QINGHE_NAME }),
+      );
+    });
+
+    it("protects anonymous views, keeps unknown/external prose and distinct scopes intact, deduplicates canonical scopes including Chengchuan undated MT-2, and preserves dated, absent, and system-persona schedules", () => {
+      // 1. Anonymous actors (#?, #1, and isAnonymous=true with a populated personaNameMap) never leak private names
+      const anonQ = formatMeetingTicketTiming(
+        { due_at: null, next_review: `Next MT-1 pool evolution review for #? after the 2026-W48 review.` },
+        t,
+        personaNames,
+      );
+      expect(anonQ).toBe(
+        isZh
+          ? "下次檢視：於 2026-W48 檢視後，匿名參與者 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At Anonymous participant’s next Pool Evolution Review after the 2026-W48 review (date not specified)",
+      );
+      expect(anonQ).not.toContain(QINGHE_NAME);
+      expect(anonQ).not.toContain(QINGHE_ID);
+
+      const anonSeat = formatMeetingTicketTiming(
+        { due_at: null, next_review: `Next MT-1 pool evolution review for #1 after the 2026-W49 review.` },
+        t,
+        personaNames,
+      );
+      expect(anonSeat).toBe(
+        isZh
+          ? "下次檢視：於 2026-W49 檢視後，#1 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At #1’s next Pool Evolution Review after the 2026-W49 review (date not specified)",
+      );
+
+      const anonFlagged = formatMeetingTicketTiming(
+        {
+          due_at: null,
+          next_review: `Next MT-1 pool evolution review for ${QINGHE_ID} after the 2026-W48 review.`,
+        },
+        t,
+        personaNames,
+        true,
+      );
+      expect(anonFlagged).toBe(anonQ);
+      expect(anonFlagged).not.toContain(QINGHE_NAME);
+      expect(anonFlagged).not.toContain(QINGHE_ID);
+
+      // 2. Externally authored or unknown prose / non-canonical scopes / invalid periods stay verbatim (no guessed time)
+      for (const externalProse of [
+        "After the 2026-W48 review, wait for broker settlement confirmation.",
+        "Next MT-1 pool evolution review for persona-outside-roster-999 after the 2026-W48 review.",
+        "Next MT-9 pool evolution review for persona-outside-roster-999 after the 2026-W48 review.",
+        "Next MT-1 custom fee audit review for persona-outside-roster-999 after the 2026-W48 review.",
+        "Next MT-1 pool evolution review for persona-outside-roster-999 after the 2026-W99 review.",
+        "W48-MT1",
+      ]) {
+        const expected = isZh ? `下次檢視：${externalProse}` : `Next review: ${externalProse}`;
+        expect(formatMeetingTicketTiming({ due_at: null, next_review: externalProse }, t, personaNames)).toBe(
+          expected,
+        );
+      }
+
+      // Non-canonical scope with known persona still preserves the prose without inventing a structured translation
+      const customScopeKnown = `Next MT-1 custom fee audit review for ${QINGHE_ID} after the 2026-W48 review.`;
+      expect(
+        formatMeetingActionWhen(customScopeKnown, undefined, t, personaNames),
+      ).toBe(`Next MT-1 custom fee audit review for ${QINGHE_NAME} after the 2026-W48 review.`);
+
+      // Distinct authored scope without after-period is preserved intact; distinct canonical scope is localized
+      const distinctAuthoredUndated = `Next MT-2 custom fee audit review for ${QINGHE_ID}`;
+      expect(
+        formatMeetingTicketTiming({ due_at: null, next_review: distinctAuthoredUndated }, t, personaNames),
+      ).toBe(
+        isZh
+          ? `下次檢視：於 ${QINGHE_NAME} 的下一次優化會議檢視（custom fee audit；尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Optimisation Review (custom fee audit; date not specified)`,
+      );
+      expect(
+        formatMeetingTicketTiming(
+          { due_at: null, next_review: `Next MT-1 optimisation review for ${QINGHE_ID} after the 2026-W48 review.` },
+          t,
+          personaNames,
+        ),
+      ).toBe(
+        isZh
+          ? `下次檢視：於 2026-W48 檢視後，${QINGHE_NAME} 的下一次池子演進會議檢視（優化；尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Pool Evolution Review after the 2026-W48 review (optimisation; date not specified)`,
+      );
+
+      // 3. Authentic Chengchuan Nov24 submitted ticket (undated MT-2 optimisation) renders meeting once without raw English scope
+      const CHENGCHUAN_ID = "persona-6507750312870d03a241";
+      const CHENGCHUAN_NAME = "澄川｜2317 台股 Paper 學習 R2";
+      const chengchuanMap = new Map<string, string>([[CHENGCHUAN_ID, CHENGCHUAN_NAME]]);
+      const chengchuanRaw = `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`;
+      const chengchuanCard = formatMeetingActionWhen(chengchuanRaw, undefined, t, chengchuanMap);
+      const chengchuanList = formatMeetingTicketTiming(
+        { due_at: null, next_review: chengchuanRaw },
+        t,
+        chengchuanMap,
+      );
+      const expectedChengchuanCard = isZh
+        ? `於 ${CHENGCHUAN_NAME} 的下一次優化會議檢視（尚未指定日期）`
+        : `At ${CHENGCHUAN_NAME}’s next Optimisation Review (date not specified)`;
+      const expectedChengchuanList = isZh
+        ? `下次檢視：${expectedChengchuanCard}`
+        : `Next review: ${expectedChengchuanCard}`;
+      expect(chengchuanCard).toBe(expectedChengchuanCard);
+      expect(chengchuanList).toBe(expectedChengchuanList);
+      if (isZh) {
+        expect(chengchuanList).not.toMatch(/optimisation|optimization/i);
+        expect(chengchuanCard).not.toMatch(/optimisation|optimization/i);
+      }
+
+      // 4. Prior dated, undated, absent, and system-persona schedules stay intact
+      expect(
+        formatMeetingTicketTiming(
+          { due_at: "2026-12-01T00:00:00Z", next_review: `Next MT-1 pool evolution review for ${QINGHE_ID} after the 2026-W48 review.` },
+          t,
+          personaNames,
+        ),
+      ).toContain(isZh ? "前完成" : "Due ");
+
+      expect(
+        formatMeetingTicketTiming({ due_at: null, next_review: null }, t, personaNames),
+      ).toBe(isZh ? "期限未記錄" : "Due date not recorded");
+
+      expect(
+        formatMeetingTicketTiming(
+          { due_at: null, next_review: `Next MT-2 optimisation review for ${QINGHE_ID}` },
+          t,
+          personaNames,
+        ),
+      ).toBe(
+        isZh
+          ? `下次檢視：於 ${QINGHE_NAME} 的下一次優化會議檢視（尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Optimisation Review (date not specified)`,
+      );
+
+      expect(
+        formatMeetingTicketTiming(
+          {
+            due_at: null,
+            next_review: "Next MT-2 optimisation review for persona-risk-officer after the 2026-W49 review.",
+          },
+          t,
+          new Map(),
+        ),
+      ).toBe(
+        isZh
+          ? "下次檢視：於 2026-W49 檢視後，風控官 的下一次優化會議檢視（尚未指定日期）"
+          : "Next review: At Risk Officer’s next Optimisation Review after the 2026-W49 review (date not specified)",
+      );
     });
   },
 );
