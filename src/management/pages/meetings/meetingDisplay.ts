@@ -13,6 +13,11 @@ import { readCaseFileView, type CaseFileClaim } from "@/lib/bff-v1/caseFile";
 
 const FAILED_EXECUTION_STATES = new Set(["dead_letter", "execution_failed"]);
 
+/** A missing round is not evidence that round one (or zero) occurred. */
+export function knownMeetingRound(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 export const GATE_PANEL_TERMINAL_STATUSES = new Set([
   "published",
   "completed",

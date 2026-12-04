@@ -58,6 +58,7 @@ import {
   isGatePanelOperatorDecisionRequired,
   isGatePanelTypeFilter,
   isOperatorConvenedMeeting,
+  knownMeetingRound,
   matchesMeetingTypeFilter,
   meetingCardTopicText,
   meetingLastError,
@@ -422,7 +423,7 @@ function MeetingRowCard({
         ) : null}
         {failed || isRefusedWithoutRounds ? null : (
           <span>
-            {t("meetingsCenter.card.roundLabel")}: <code className="text-foreground">{meeting.round ?? 1}</code>
+            {t("meetingsCenter.card.roundLabel")}: <code className="text-foreground">{knownMeetingRound(meeting.round) ?? t("meetingsCenter.detail.roundUnknown")}</code>
           </span>
         )}
         <span>

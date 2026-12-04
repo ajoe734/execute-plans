@@ -1407,12 +1407,12 @@ describe("MeetingsCenterPage failed meetings (FE-RISK-STRATEGY-RESEARCH-UI-20261
     await i18n.changeLanguage("en-US");
   });
 
-  it("include_failed toggle shows 執行失敗（未開成） with the localized last_error instead of Round 0", async () => {
+  it("include_failed toggle shows 執行失敗 with the localized last_error instead of Round 0", async () => {
     await i18n.changeLanguage("zh-TW");
     mountRoutes();
     renderCenter("/management/meetings?tab=upcoming&include_failed=true");
     const row = await screen.findByTestId("meeting-row-mtg-dead-1");
-    expect(screen.getByTestId("meeting-execution-failed-mtg-dead-1")).toHaveTextContent("執行失敗（未開成）");
+    expect(screen.getByTestId("meeting-execution-failed-mtg-dead-1")).toHaveTextContent("執行失敗");
     expect(screen.getByTestId("meeting-last-error-mtg-dead-1")).toBeInTheDocument();
     expect(row.textContent ?? "").not.toMatch(/Round:\s*0/);
     expect(calls.some((c) => c.path === "/bff/management/meetings" && c.query?.include_failed === "true")).toBe(true);

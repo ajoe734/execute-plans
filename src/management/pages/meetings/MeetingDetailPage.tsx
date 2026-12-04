@@ -53,6 +53,7 @@ import {
   formatGatePanelTitle,
   isFailedMeeting,
   isGatePanelMeeting,
+  knownMeetingRound,
   meetingLastError,
   meetingTopicText,
   replaceMeetingPersonaIds,
@@ -285,7 +286,8 @@ export const MeetingDetailPage = () => {
   const preReadItems = extractPreReadList(m.pre_read).filter(
     (item) => item.text?.trim() || item.summary?.trim() || item.citations?.length,
   );
-  const rounds = [...m.rounds].sort((a, b) => a.round - b.round);
+  const rounds = [...m.rounds].sort((a, b) =>
+    (knownMeetingRound(a.round) ?? Infinity) - (knownMeetingRound(b.round) ?? Infinity));
   const speakerRoles = meetingSpeakerRoles(m);
   const participantRoles = [...new Set(m.participants.map((participant) => participant.role).filter(Boolean))];
   const labelForRole = (role?: string) => t(`meetingsCenter.detail.roles.${role ?? "participant"}`, {
@@ -325,6 +327,7 @@ export const MeetingDetailPage = () => {
   const isReviewed = operatorReview?.status === "reviewed";
   const shownDate = m.completed_at ?? m.closed_at ?? m.created_at;
   const failed = isFailedMeeting(m);
+  const historicalSources = failed || ["closed", "completed", "review"].includes(String(m.status).toLowerCase());
   const executionError = meetingLastError(m);
   const rawOutcome = m.synthesis?.outcome ?? m.outcome;
   const gateConclusion = isGatePanel ? asGatePanelConclusion(m.conclusion) : null;
@@ -1078,13 +1081,17 @@ export const MeetingDetailPage = () => {
               <p className="text-sm text-muted-foreground">{t("meetingsCenter.detail.noRounds")}</p>
             ) : (
               <ol className="space-y-5">
-                {rounds.map((round) => (
-                  <li key={round.round} data-testid={`meeting-round-${round.round}`} className="space-y-3 border-l-2 border-primary/30 pl-3 sm:pl-4">
+                {rounds.map((round, roundIndex) => (
+                  <li key={`${round.round}-${roundIndex}`} data-testid={`meeting-round-${round.round}`} className="space-y-3 border-l-2 border-primary/30 pl-3 sm:pl-4">
                     <div>
                       <h3 className="font-semibold">
-                        {t("meetingsCenter.detail.roundLabel", { round: round.round })}
-                        {" · "}
-                        {t(`meetingsCenter.detail.${round.round === 1 ? "independentRound" : round.round === 2 ? "responseRound" : "evidenceRound"}`)}
+                        {knownMeetingRound(round.round) === null
+                          ? t("meetingsCenter.detail.roundUnknown")
+                          : t("meetingsCenter.detail.roundLabel", { round: round.round })}
+                        {knownMeetingRound(round.round) !== null && round.round > 0 ? <>
+                          {" · "}
+                          {t(`meetingsCenter.detail.${round.round === 1 ? "independentRound" : round.round === 2 ? "responseRound" : "evidenceRound"}`)}
+                        </> : null}
                       </h3>
                       {round.evidence_note ? <p className="break-words text-sm text-muted-foreground">{renderPersonaText(round.evidence_note)}</p> : null}
                     </div>
@@ -1390,22 +1397,35 @@ export const MeetingDetailPage = () => {
                           className="space-y-1 rounded-md border border-border p-3 text-sm target:border-primary"
                         >
                           <h3 className="font-medium">{t("meetingsCenter.detail.citationLink", { number: index + 1 })}</h3>
+                          {historicalSources && item.kind === "search_excerpt" ? (
+                            <div className="space-y-1 text-xs text-muted-foreground" data-testid="meeting-historical-search-source">
+                              <p className="font-medium">{t("meetingsCenter.detail.historicalSearchExcerpt")}</p>
+                              <p>{t("meetingsCenter.detail.currentSourceVerificationUnrecorded")}</p>
+                            </div>
+                          ) : null}
                           {displayedItemContent ? (
                             <p className="whitespace-pre-wrap break-words">{displayedItemContent}</p>
                           ) : (
                             <p>{item.status === "unavailable" ? t("meetingsCenter.detail.caseUnavailable") : t("meetingsCenter.detail.referenceOnlyNote")}</p>
                           )}
-                          {item.unavailable_reason ? (
-                            <p className="break-words">
-                              {renderPersonaText(reasonCodeDisplay(item.unavailable_reason, t).text)}
-                            </p>
-                          ) : null}
                           <details
                             className="text-xs text-muted-foreground"
                             data-testid={`case-file-source-details-${item.item_id}`}
                           >
                             <summary className="cursor-pointer">{t("meetingsCenter.detail.referenceDetails")}</summary>
                             <p className="break-all font-mono">{[item.item_id, item.source_id, item.kind, item.source_owner, item.relevance_scope].filter(Boolean).join(" · ")}</p>
+                            {item.unavailable_reason ? <p className="break-all font-mono">{item.unavailable_reason}</p> : null}
+                            {Array.isArray(item.citations) ? (
+                              <ul className="space-y-1 break-all">
+                                {item.citations.filter((citation): citation is string => typeof citation === "string").map((citation, citationIndex) => (
+                                  <li key={citationIndex}>
+                                    {/^https?:\/\//i.test(citation)
+                                      ? <a href={citation} className="text-primary underline underline-offset-4">{citation}</a>
+                                      : citation}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
                             {rawSourceText && rawSourceText !== displayedItemContent ? (
                               <p className="whitespace-pre-wrap break-words">{rawSourceText}</p>
                             ) : null}
