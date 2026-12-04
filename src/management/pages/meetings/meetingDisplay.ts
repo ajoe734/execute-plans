@@ -7,11 +7,29 @@ import type {
   MeetingGatePanelReviewer,
   MeetingParticipant,
   MeetingRoundPosition,
+  MeetingsListData,
   MeetingSummaryItem,
 } from "@/lib/bff-v1/meetings";
 import { readCaseFileView, type CaseFileClaim } from "@/lib/bff-v1/caseFile";
 
 const FAILED_EXECUTION_STATES = new Set(["dead_letter", "execution_failed"]);
+
+export const TERMINAL_MEETING_STATUSES = new Set([
+  "closed",
+  "completed",
+  "refused",
+  "cancelled",
+  "canceled",
+]);
+
+export function isTerminalMeetingStatus(status: unknown): boolean {
+  return TERMINAL_MEETING_STATUSES.has(String(status ?? "").trim().toLowerCase());
+}
+
+/** A missing round is not evidence that round one (or zero) occurred. */
+export function knownMeetingRound(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
 
 export const GATE_PANEL_TERMINAL_STATUSES = new Set([
   "published",
@@ -54,7 +72,7 @@ export function asGatePanelConclusion(
   return conclusion as MeetingGatePanelConclusion;
 }
 
-function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
+export function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
   const state = meeting.execution_state;
   const raw = state && typeof state === "object" ? state.status : state;
   return String(raw ?? "").trim().toLowerCase();
@@ -68,19 +86,31 @@ export function meetingLastError(
   return String(nested ?? meeting.last_error ?? "").trim();
 }
 
+/**
+ * Mirrors Consultation `_effective_status`: only non-terminal deliberative
+ * meetings are failed. When Consultation supplies `effective_status`, trust it
+ * over raw `execution_state.status` (so a closed meeting with a lingering
+ * `dead_letter` background job stays closed); when `effective_status` is absent
+ * in legacy responses, fall back to `execution_state` only for non-terminal
+ * meetings.
+ */
 export function isFailedMeeting(
   meeting: Pick<
     MeetingSummaryItem,
     "execution_state" | "effective_status" | "session_class" | "meeting_type" | "consultation_type"
-  >,
+  > & { status?: string | null },
 ): boolean {
   if (isGatePanelMeeting(meeting)) {
     return false;
   }
-  return (
-    FAILED_EXECUTION_STATES.has(meetingExecutionStatus(meeting)) ||
-    FAILED_EXECUTION_STATES.has(String(meeting.effective_status ?? "").trim().toLowerCase())
-  );
+  if (isTerminalMeetingStatus(meeting.status)) {
+    return false;
+  }
+  const effectiveStatus = String(meeting.effective_status ?? "").trim().toLowerCase();
+  if (effectiveStatus) {
+    return FAILED_EXECUTION_STATES.has(effectiveStatus);
+  }
+  return FAILED_EXECUTION_STATES.has(meetingExecutionStatus(meeting));
 }
 
 export function isGatePanelMeeting(
@@ -118,6 +148,47 @@ export function matchesMeetingTypeFilter(
     return false;
   }
   return String(meeting.meeting_type ?? "").trim().toLowerCase() === clean.toLowerCase();
+}
+
+export interface HiddenFailedMeetingsSummary {
+  count: number;
+  isPartial: boolean;
+  ownerExcludedCount: number;
+  clientFilteredCount: number;
+}
+
+/**
+ * Count failed meetings hidden under the active list filters without issuing an
+ * extra list request.
+ *
+ * `summary.dead_letter_count` reports rows omitted server-side by the owner
+ * (not present in `items`), while `clientFilteredCount` counts returned failed
+ * rows matching `typeFilter` that the Center hides locally until
+ * `include_failed=true`. When `next_cursor` is present and client-side hiding
+ * contributes to `count`, `isPartial` marks the count as a lower bound.
+ */
+export function summarizeHiddenFailedMeetings(
+  data: Pick<MeetingsListData, "items" | "next_cursor" | "summary">,
+  typeFilter = "",
+): HiddenFailedMeetingsSummary {
+  const rawOwnerExcluded = data.summary?.dead_letter_count;
+  const ownerExcludedCount =
+    !isGatePanelTypeFilter(typeFilter) &&
+    typeof rawOwnerExcluded === "number" &&
+    Number.isInteger(rawOwnerExcluded) &&
+    rawOwnerExcluded > 0
+      ? rawOwnerExcluded
+      : 0;
+  const clientFilteredCount = data.items.filter(
+    (m) => matchesMeetingTypeFilter(m, typeFilter) && isFailedMeeting(m),
+  ).length;
+  const hasNextPage = typeof data.next_cursor === "string" && data.next_cursor.trim().length > 0;
+  return {
+    count: ownerExcludedCount + clientFilteredCount,
+    isPartial: hasNextPage && clientFilteredCount > 0,
+    ownerExcludedCount,
+    clientFilteredCount,
+  };
 }
 
 export function isGatePanelHistoryItem(meeting: MeetingSummaryItem): boolean {

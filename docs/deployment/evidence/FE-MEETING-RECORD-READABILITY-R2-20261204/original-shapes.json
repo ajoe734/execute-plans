@@ -1,0 +1,267 @@
+{
+  "source": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47248920073/original-meeting-history-cards/operator-cards-and-owner-fields.json",
+  "scope": "Bounded historical shape projection; round counts, source kinds/status/reasons and visible archived excerpts come from the observation. Roster, topic and discussion text are synthetic scaffolding. This is not a fresh hosted read.",
+  "meetings": [
+    {
+      "meeting_id": "mtg-4aa14e1dff8715bf",
+      "meeting_type": "MT-2",
+      "status": "in_round",
+      "effective_status": "execution_failed",
+      "execution_state": {
+        "status": "dead_letter"
+      },
+      "current_round": null,
+      "participants": [
+        {
+          "persona_id": "persona-qinghe",
+          "role": "chair"
+        },
+        {
+          "persona_id": "persona-risk-officer",
+          "role": "risk_reviewer"
+        }
+      ],
+      "chair_persona_id": "persona-qinghe",
+      "chair_persona_display_name": "青禾",
+      "topic": "Historical optimisation review",
+      "anonymised_labels_revealed": false,
+      "outcome": null,
+      "rounds": [
+        {
+          "round": 1,
+          "positions": [
+            {
+              "label": "chair",
+              "role": "chair",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-04275e27f59d0886-15f6d52a7ec6"
+              ]
+            },
+            {
+              "label": "risk",
+              "role": "risk_reviewer",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-7cc5f89d925599f2-8a53b61dd533"
+              ]
+            }
+          ]
+        }
+      ],
+      "case_file_items": [
+        {
+          "item_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "source_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-claude-20261027-4923"
+        },
+        {
+          "item_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "source_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-01a11-20261026-d834"
+        },
+        {
+          "item_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "source_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-01a11-20261023-9aeb"
+        }
+      ]
+    },
+    {
+      "meeting_id": "mtg-b6daec0bc86b1651",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "effective_status": "closed",
+      "execution_state": {
+        "status": "completed"
+      },
+      "current_round": null,
+      "participants": [
+        {
+          "persona_id": "persona-qinghe",
+          "role": "chair"
+        },
+        {
+          "persona_id": "persona-risk-officer",
+          "role": "risk_reviewer"
+        }
+      ],
+      "chair_persona_id": "persona-qinghe",
+      "chair_persona_display_name": "青禾",
+      "topic": "Historical optimisation review",
+      "anonymised_labels_revealed": false,
+      "outcome": "completed_no_proposal",
+      "rounds": [
+        {
+          "round": 1,
+          "positions": [
+            {
+              "label": "chair",
+              "role": "chair",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-04275e27f59d0886-15f6d52a7ec6"
+              ]
+            },
+            {
+              "label": "risk",
+              "role": "risk_reviewer",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-7cc5f89d925599f2-8a53b61dd533"
+              ]
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "positions": [
+            {
+              "label": "chair",
+              "role": "chair",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-04275e27f59d0886-15f6d52a7ec6"
+              ]
+            },
+            {
+              "label": "risk",
+              "role": "risk_reviewer",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-7cc5f89d925599f2-8a53b61dd533"
+              ]
+            }
+          ]
+        }
+      ],
+      "case_file_items": [
+        {
+          "item_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "source_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "kind": "registry_entry",
+          "status": "unavailable",
+          "unavailable_reason": "http_404:Registry entry not found: evidence:search_excerpt:ko-evi-04275e27f59d0886-15f6d5"
+        },
+        {
+          "item_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "source_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "kind": "registry_entry",
+          "status": "unavailable",
+          "unavailable_reason": "http_404:Registry entry not found: evidence:search_excerpt:ko-evi-7cc5f89d925599f2-8a53b6"
+        },
+        {
+          "item_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "source_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "kind": "registry_entry",
+          "status": "unavailable",
+          "unavailable_reason": "http_404:Registry entry not found: evidence:search_excerpt:ko-evi-1217cd1c8ccc7274-94a73e"
+        }
+      ]
+    },
+    {
+      "meeting_id": "mtg-c7bc36c4e4522551",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "effective_status": "closed",
+      "execution_state": {
+        "status": "completed"
+      },
+      "current_round": null,
+      "participants": [
+        {
+          "persona_id": "persona-qinghe",
+          "role": "chair"
+        },
+        {
+          "persona_id": "persona-risk-officer",
+          "role": "risk_reviewer"
+        }
+      ],
+      "chair_persona_id": "persona-qinghe",
+      "chair_persona_display_name": "青禾",
+      "topic": "Historical optimisation review",
+      "anonymised_labels_revealed": false,
+      "outcome": "completed_no_proposal",
+      "rounds": [
+        {
+          "round": 1,
+          "positions": [
+            {
+              "label": "chair",
+              "role": "chair",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-7cc5f89d925599f2-8a53b61dd533"
+              ]
+            },
+            {
+              "label": "risk",
+              "role": "risk_reviewer",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-04275e27f59d0886-15f6d52a7ec6"
+              ]
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "positions": [
+            {
+              "label": "chair",
+              "role": "chair",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-7cc5f89d925599f2-8a53b61dd533"
+              ]
+            },
+            {
+              "label": "risk",
+              "role": "risk_reviewer",
+              "rationale": "Saved discussion position (fixture text)",
+              "citations": [
+                "ko-evi-04275e27f59d0886-15f6d52a7ec6"
+              ]
+            }
+          ]
+        }
+      ],
+      "case_file_items": [
+        {
+          "item_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "source_id": "ko-evi-7cc5f89d925599f2-8a53b61dd533",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-01a11-20261026-d834"
+        },
+        {
+          "item_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "source_id": "ko-evi-04275e27f59d0886-15f6d52a7ec6",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-claude-20261027-4923"
+        },
+        {
+          "item_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "source_id": "ko-evi-1217cd1c8ccc7274-94a73ebc0814",
+          "kind": "search_excerpt",
+          "status": null,
+          "unavailable_reason": null,
+          "excerpt": "Controlled research evidence for the deployed owner chain. run_token=h12-01a11-20261023-9aeb"
+        }
+      ]
+    }
+  ]
+}

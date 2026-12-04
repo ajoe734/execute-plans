@@ -1,0 +1,82 @@
+{
+  "task_id": "FE-MEETING-RECORD-READABILITY-R2-20261204",
+  "owner": "Antigravity",
+  "reviewer": "Codex2",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-MEETING-RECORD-READABILITY-R2-20261204",
+  "base_branch": "dev",
+  "base_sha": "026a5f390453147c5df348cb3c2f795c525d0715",
+  "anchor_commit": "b77e3d79e6118500674f3b2baa06070eefd803c6",
+  "review_state": "owner validation complete; independent exact-head approval pending",
+  "reopen_fix": {
+    "reason": "DEC04_CLOSED_MEETING_WRONGLY_HIDDEN",
+    "pr": 1191,
+    "previous_reviewed_head": "288917a1a574de42da1cad47588280ca2796b561",
+    "summary": "Unify isFailedMeeting and isTerminalMeetingStatus in meetingDisplay.ts with Consultation's _effective_status / stored terminal contract so closed/terminal meetings (such as MT-1 mtg-ce73f5966e7f23be with status=effective_status=closed and raw execution_state.status=dead_letter) stay in History with their real conclusion, never inflate hidden-failed counts (all 2, MT-2 1, MT-6 0) or appear in Upcoming, and keep background execution state readable inside the existing collapsed Record details disclosure. Preserves active dead_letter rows, legacy responses missing effective_status, gate panels, pagination lower-bound copy, reruns, and all saved rounds with one detail read and zero backend changes.",
+    "required_review": "Codex2 independently reviews the resulting exact PR #1191 head."
+  },
+  "reviewed_source_sha256": {
+    "src/management/pages/meetings/MeetingsCenterPage.tsx": "b1abd4de444582514d3e03aeeb400ecc2d5be276c3ede3ede25d32f479928acc",
+    "src/management/pages/meetings/MeetingDetailPage.tsx": "43df30d596973efcbfca7d33aef0c31865378bee35dbc0510ea74bfb60ff4f29",
+    "src/management/pages/meetings/meetingDisplay.ts": "f0b093ab66b19ac30df759ee27ca16462d5edcb26e1a0e210bd8f1b205ff833c",
+    "src/management/pages/meetings/meetings.test.tsx": "fc93b29672aa43c4953954ba79343241daaaf21fe3892f57ce307d8d85232c83",
+    "src/i18n/locales/zh-TW.ts": "c896291607b610597175ef3433a163ef63850568d7c93b719bf70602098aeed4",
+    "src/i18n/locales/en-US.ts": "3541148ef3288e938fe93b9129be85518617e48a1c8c465689e9005bf9c99a0f"
+  },
+  "changes": [
+    "Unified isFailedMeeting and isTerminalMeetingStatus in meetingDisplay.ts with Consultation effective_status / stored terminal rules, preserving legacy missing-effective_status fallback for active rows, redriven rows, and gate_panel exclusion.",
+    "Kept closed meetings with raw dead_letter background execution (e.g., mtg-ce73f5966e7f23be) in History with their real conclusion while surfacing background execution state inside the existing collapsed Record details disclosure.",
+    "Neutral execution-failed labels in both locales, including hidden/expanded and paginated lower-bound filter messages.",
+    "Accurate Center hidden-failed count combining disjoint owner-excluded dead_letter_count and client-filtered active failed rows under active filters (all 2, MT-2 1, MT-6 0); hides banner when 0 are hidden unless include_failed=true; no extra fetches or list-contract changes.",
+    "Preserve known round zero/late rounds; absent/invalid rounds remain unknown.",
+    "Label frozen Search excerpts as meeting-time evidence without a current verification assertion; respect existing unavailable status; keep raw diagnostics and archived text inside existing source details.",
+    "Preserve citations; no test-origin inference, additional requests, timers or product storage."
+  ],
+  "coordination": {
+    "active_writers_checked": "Canonical active tasks and open execute-plans dev PRs checked before edits; no overlapping meeting FE writer.",
+    "declared_dependencies": "All three canonical dependencies satisfied; no dependency blocker.",
+    "merge_authority": "Supervisor integration runner after independent Codex2 exact-head approval."
+  },
+  "validation": [
+    {
+      "command": "npm run test -- src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/bff-v1/meetings.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 0,
+      "result": "4 files, 151 tests passed; includes mixed closed+raw dead_letter mtg-ce73f5966e7f23be list/detail (operator/viewer, en-US/zh-TW, 1 GET), Consultation effective_status/stored terminal/legacy fallback/redriven/gate_panel helper checks, all(2)/MT-2(1)/MT-6(0) hidden counts, empty-list, owner-excluded, paginated lower-bound cases, and global i18n key parity."
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "npx eslint src/management/pages/meetings/MeetingsCenterPage.tsx src/management/pages/meetings/MeetingDetailPage.tsx src/management/pages/meetings/meetingDisplay.ts src/management/pages/meetings/meetings.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_code": 0,
+      "notes": "Two pre-existing only-export-components warnings in MeetingsCenterPage; zero errors."
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "notes": "Standard bundle-size advisory remains."
+    },
+    {
+      "command": "node docs/deployment/evidence/FE-MEETING-RECORD-READABILITY-R2-20261204/browser-check.mjs",
+      "exit_code": 0,
+      "result": "4 built Chromium sessions (en-US/zh-TW x 1440/390px): verified all(2)/MT-2(1)/MT-6(0) hidden counts, closed+raw dead_letter mtg-ce73f5966e7f23be stays in History before/after toggle and out of Upcoming, 16 detail visits (3 original shapes + mtg-ce73f5966e7f23be across 4 sessions), one detail GET per visit, zero writes, no horizontal overflow.",
+      "evidence": "browser/readback.json"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  ],
+  "fixtures": {
+    "observation": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47248920073/original-meeting-history-cards/operator-cards-and-owner-fields.json",
+    "center_filter_counts": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47274656383/original-card-candidate-1191/original-live-filter-counts.json",
+    "closed_mixed_dead_letter": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47274656383/original-card-candidate-1191/288917a1-closed-meeting-browser.json",
+    "scope": "Reduced historical shapes; synthetic scaffolding explicitly described in original-shapes.json. No current owner eligibility/provenance is inferred."
+  },
+  "hosted_acceptance": {
+    "status": "pending served reviewed source and coordinator paired reread",
+    "instructions": "README.md#handoff-to-existing-personameetings-hosted-acceptance",
+    "deployed_by_this_task": false
+  }
+}
