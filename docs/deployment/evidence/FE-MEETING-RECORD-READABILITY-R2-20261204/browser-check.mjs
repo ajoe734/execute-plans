@@ -51,7 +51,22 @@ try {
       if (method === 'OPTIONS') return json({});
       if (method !== 'GET') { writes.push(p); return route.abort(); }
       if (p.startsWith('/bff/management/meetings')) reads.push(`${p}${url.search}`);
-      const found = fixtures.find((m) => p === `/bff/management/meetings/${m.meeting_id}`);
+      const closedDeadLetterMt1 = {
+        ...fixtures[2],
+        meeting_id: 'mtg-ce73f5966e7f23be',
+        meeting_type: 'MT-1',
+        status: 'closed',
+        effective_status: 'closed',
+        execution_state: { status: 'dead_letter' },
+        round: 2,
+        closed_at: '2026-11-22T13:39:47Z',
+        outcome: 'proposals_issued',
+        conclusion: { proposal_count: 1, adopted_action_count: 0, rejected_action_count: 0, has_dissent_memo: true, convened_by_kind: 'persona' },
+        proposals: [{ proposal_id: 'prop-ce73-1', kind: 'pool_adjustment', sponsor_persona_id: 'persona-qinghe', downstream: { status: 'pending_review' } }],
+        synthesis: { outcome: 'proposals_issued', dissent_memo_id: 'memo-dissent-ce73', proposals: [{ proposal_id: 'prop-ce73-1', kind: 'pool_adjustment', sponsor_persona_id: 'persona-qinghe', downstream: { status: 'pending_review' } }] },
+      };
+      const detailFixtures = [...fixtures, closedDeadLetterMt1];
+      const found = detailFixtures.find((m) => p === `/bff/management/meetings/${m.meeting_id}`);
       if (found) return json({ status: 'ok', owner: 'consultation', data: found });
       if (p === '/bff/management/meetings') {
         const extraFailedMt1 = {
@@ -62,7 +77,7 @@ try {
           effective_status: 'execution_failed',
           execution_state: { status: 'dead_letter' },
         };
-        const allItems = [fixtures[0], extraFailedMt1, fixtures[1], fixtures[2]];
+        const allItems = [fixtures[0], extraFailedMt1, closedDeadLetterMt1, fixtures[1], fixtures[2]];
         const typeParam = (url.searchParams.get('type') ?? '').trim();
         const items = typeParam ? allItems.filter((item) => item.meeting_type === typeParam) : allItems;
         return json({ status: 'ok', data: { items, next_cursor: null, summary: { dead_letter_count: 0 } } });
@@ -71,22 +86,36 @@ try {
       return json({ status: 'ok', data: { items: [] } });
     });
     await installContainedLoopbackAuthAuthority(page, { pageBaseUrl: base });
-    await page.goto(`${base}/management/meetings?tab=upcoming`);
+    await page.goto(`${base}/management/meetings?tab=history`);
     const bannerText = page.getByTestId('meetings-failed-text');
     const toggle = page.getByTestId('meetings-toggle-failed');
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await expect(bannerText).toHaveText(locale === 'zh-TW' ? '預設已隱藏 2 場執行失敗的會議。' : '2 meetings with execution failures are hidden by default.');
     await expect(toggle).toHaveText(locale === 'zh-TW' ? '顯示執行失敗會議（2）' : 'Show failed meetings (2)');
     await expect(bannerText).not.toContainText(/未開成|did not convene/);
+    await expect(page.getByTestId('meeting-history-row-mtg-ce73f5966e7f23be')).toBeVisible();
+    await expect(page.getByTestId('meeting-execution-failed-mtg-ce73f5966e7f23be')).toHaveCount(0);
+    await expect(page.getByTestId('meeting-outcome-mtg-ce73f5966e7f23be')).toContainText(locale === 'zh-TW' ? '已提出提案' : 'Proposals issued');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('meeting-history-row-mtg-ce73f5966e7f23be')).toBeVisible();
+    await page.getByTestId('meetings-tab-upcoming').click();
+    await expect(page.getByTestId('meeting-row-mtg-ce73f5966e7f23be')).toHaveCount(0);
+    await expect(page.getByTestId(`meeting-execution-failed-${fixtures[0].meeting_id}`)).toHaveText(locale === 'zh-TW' ? '執行失敗' : 'Execution failed');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     await page.getByTestId('meetings-type-filter-MT-2').click();
     await expect(bannerText).toHaveText(locale === 'zh-TW' ? '預設已隱藏 1 場執行失敗的會議。' : '1 meetings with execution failures are hidden by default.');
     await expect(toggle).toHaveText(locale === 'zh-TW' ? '顯示執行失敗會議（1）' : 'Show failed meetings (1)');
+    await page.getByTestId('meetings-type-filter-MT-6').click();
+    await expect(page.getByTestId('meetings-failed-banner')).toHaveCount(0);
+    await page.getByTestId('meetings-type-filter-MT-2').click();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId(`meeting-execution-failed-${fixtures[0].meeting_id}`)).toHaveText(locale === 'zh-TW' ? '執行失敗' : 'Execution failed');
     await expect(bannerText).not.toContainText(/未開成|did not convene/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-    // Normal list navigation, followed by the two original direct URLs.
+    // Normal list navigation, followed by the two original direct URLs and the real closed + raw dead_letter case.
     for (const [index, m] of fixtures.entries()) {
       const before = reads.filter((p) => p === `/bff/management/meetings/${m.meeting_id}`).length;
       if (index === 0) await page.getByTestId(`meeting-link-${m.meeting_id}`).click();
@@ -113,6 +142,17 @@ try {
         await page.screenshot({ path: fileURLToPath(new URL(`browser/${locale}-${width}.png`, import.meta.url)), fullPage: true });
       }
     }
+    const ceBefore = reads.filter((p) => p === '/bff/management/meetings/mtg-ce73f5966e7f23be').length;
+    await page.goto(`${base}/management/meetings/mtg-ce73f5966e7f23be`);
+    await expect(page.getByTestId('meeting-detail-header')).toBeVisible();
+    await expect(page.getByTestId('meeting-detail-header')).not.toContainText(locale === 'zh-TW' ? '執行失敗' : 'Execution failed');
+    await expect(page.getByTestId('meeting-detail-outcome')).toContainText(locale === 'zh-TW' ? '已提出提案' : 'Proposals issued');
+    await expect(page.getByTestId('meeting-round-1')).toBeVisible();
+    await expect(page.getByTestId('meeting-round-2')).toBeVisible();
+    await expect(page.getByTestId('detail-proposal-prop-ce73-1')).toBeVisible();
+    await expect(page.getByTestId('meeting-detail-execution-state')).toContainText('dead_letter');
+    expect(reads.filter((p) => p === '/bff/management/meetings/mtg-ce73f5966e7f23be').length - ceBefore).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     expect(writes).toEqual([]);
     results.push({ locale, width, outcome: 'passed', reads, writes });
     await context.close();

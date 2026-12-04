@@ -425,6 +425,7 @@ export default {
       noPrivateMemoryNote: "私人記憶原文永不進入會議輪次或管理畫面，此處僅記錄寫回編號。",
       recordTitle: "會議紀錄",
       recordDetails: "紀錄詳情",
+      executionStateLabel: "背景執行狀態",
       originalTopicLabel: "原始議題",
       sections: "會議紀錄導覽",
       participantCount_one: "{{count}} 位出席者",

@@ -24,7 +24,11 @@ import {
 } from "../../../../scripts/lib/management-routes.mjs";
 import { MeetingsCenterPage } from "./MeetingsCenterPage";
 import { MeetingDetailPage } from "./MeetingDetailPage";
-import { knownMeetingRound, summarizeHiddenFailedMeetings } from "./meetingDisplay";
+import {
+  isFailedMeeting,
+  knownMeetingRound,
+  summarizeHiddenFailedMeetings,
+} from "./meetingDisplay";
 import { ConsultRulesPage } from "../governance/ConsultRulesPage";
 import { HumanInboxPage } from "../oversight/_core";
 
@@ -4915,8 +4919,47 @@ describe("meeting historical record readability R2", () => {
     if (expected === null || expected === 0) expect(heading).not.toHaveTextContent(i18n.t("meetingsCenter.detail.evidenceRound"));
   });
 
+  const closedDeadLetterMt1 = {
+    ...originalMeeting(originals[2]),
+    meeting_id: "mtg-ce73f5966e7f23be",
+    meeting_type: "MT-1",
+    status: "closed",
+    effective_status: "closed",
+    execution_state: { status: "dead_letter" },
+    round: 2,
+    closed_at: "2026-11-22T13:39:47Z",
+    outcome: "proposals_issued",
+    conclusion: {
+      proposal_count: 1,
+      adopted_action_count: 0,
+      rejected_action_count: 0,
+      has_dissent_memo: true,
+      convened_by_kind: "persona" as const,
+    },
+    proposals: [
+      {
+        proposal_id: "prop-ce73-1",
+        kind: "pool_adjustment",
+        sponsor_persona_id: "persona-qinghe",
+        downstream: { status: "pending_review" },
+      },
+    ],
+    synthesis: {
+      outcome: "proposals_issued",
+      dissent_memo_id: "memo-dissent-ce73",
+      proposals: [
+        {
+          proposal_id: "prop-ce73-1",
+          kind: "pool_adjustment",
+          sponsor_persona_id: "persona-qinghe",
+          downstream: { status: "pending_review" },
+        },
+      ],
+    },
+  };
+
   it.each(["en-US", "zh-TW"])(
-    "counts actual locally hidden failed rows when server dead_letter_count is 0 across unfiltered (2) and MT-2 (1) views in %s",
+    "counts actual locally hidden failed rows when server dead_letter_count is 0 across unfiltered (2), MT-2 (1), and MT-6 (0) while keeping closed raw dead_letter in history in %s",
     async (locale) => {
       await i18n.changeLanguage(locale);
       const allItems = [
@@ -4929,6 +4972,7 @@ describe("meeting historical record readability R2", () => {
           effective_status: "execution_failed",
           execution_state: { status: "dead_letter" },
         },
+        closedDeadLetterMt1, // MT-1 closed + effective_status=closed + raw execution_state=dead_letter
         originalMeeting(originals[1]), // MT-2 closed
         originalMeeting(originals[2]), // MT-2 closed
       ];
@@ -4949,16 +4993,45 @@ describe("meeting historical record readability R2", () => {
       on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
       on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
 
-      renderCenter("/management/meetings?tab=upcoming");
+      // Default History view: closed + raw dead_letter meeting stays visible with real conclusion, banner counts 2 (not 3).
+      renderCenter("/management/meetings?tab=history");
       const bannerText = await screen.findByTestId("meetings-failed-text");
       const toggle = screen.getByTestId("meetings-toggle-failed");
       expect(bannerText).toHaveTextContent(i18n.t("meetingsCenter.hiddenFailedWithCount", { count: 2 }));
       expect(toggle).toHaveTextContent(i18n.t("meetingsCenter.showFailedWithCount", { count: 2 }));
       expect(bannerText).not.toHaveTextContent(/未開成|did not convene/);
+      const historyRow = screen.getByTestId("meeting-history-row-mtg-ce73f5966e7f23be");
+      expect(historyRow).not.toHaveAttribute("data-execution-failed");
+      expect(screen.queryByTestId("meeting-execution-failed-mtg-ce73f5966e7f23be")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-outcome-mtg-ce73f5966e7f23be")).toHaveTextContent(
+        i18n.t("meetingsCenter.detail.outcomes.proposals_issued"),
+      );
+      expect(screen.getByTestId("meeting-conclusion-mtg-ce73f5966e7f23be")).toHaveTextContent(
+        i18n.t("meetingsCenter.conclusion.dissentRecorded"),
+      );
       expect(screen.queryByTestId(`meeting-execution-failed-${originals[0].id}`)).not.toBeInTheDocument();
       expect(screen.queryByTestId("meeting-execution-failed-mtg-7087ea03a30a391a")).not.toBeInTheDocument();
 
-      // Switch to type=MT-2: all-status response has dead_letter_count=0 and 1 active failed MT-2 row.
+      // Toggling include_failed keeps the closed + raw dead_letter meeting in History and never moves it to Upcoming.
+      fireEvent.click(toggle);
+      await waitFor(() =>
+        expect(screen.getByTestId("meetings-failed-text")).toHaveTextContent(
+          i18n.t("meetingsCenter.showingFailed"),
+        ),
+      );
+      expect(screen.getByTestId("meeting-history-row-mtg-ce73f5966e7f23be")).toBeInTheDocument();
+      fireEvent.mouseDown(screen.getByTestId("meetings-tab-upcoming"), { button: 0, ctrlKey: false });
+      expect(await screen.findByTestId(`meeting-execution-failed-${originals[0].id}`)).toHaveTextContent(
+        i18n.t("meetingsCenter.executionFailed"),
+      );
+      expect(screen.getByTestId("meeting-execution-failed-mtg-7087ea03a30a391a")).toHaveTextContent(
+        i18n.t("meetingsCenter.executionFailed"),
+      );
+      expect(screen.queryByTestId("meeting-row-mtg-ce73f5966e7f23be")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-execution-failed-mtg-ce73f5966e7f23be")).not.toBeInTheDocument();
+
+      // Hide failed again and switch to type=MT-2: hidden failed count is 1.
+      fireEvent.click(screen.getByTestId("meetings-toggle-failed"));
       fireEvent.click(screen.getByTestId("meetings-type-filter-MT-2"));
       await waitFor(() =>
         expect(screen.getByTestId("meetings-failed-text")).toHaveTextContent(
@@ -4992,8 +5065,41 @@ describe("meeting historical record readability R2", () => {
     },
   );
 
+  for (const locale of ["en-US", "zh-TW"]) {
+    it.each([false, true])(
+      `keeps closed raw dead_letter meeting mtg-ce73f5966e7f23be truthful in ${locale} detail (viewer=%s) with one GET`,
+      async (viewer) => {
+        await i18n.changeLanguage(locale);
+        access.value.writeAllowed = !viewer;
+        access.value.interactionAllowed = !viewer;
+        on("GET", "/bff/management/meetings/mtg-ce73f5966e7f23be", {
+          status: "ok",
+          data: closedDeadLetterMt1,
+        });
+        renderDetail("/management/meetings/mtg-ce73f5966e7f23be");
+        const header = await screen.findByTestId("meeting-detail-header");
+        expect(header).not.toHaveTextContent(i18n.t("meetingsCenter.executionFailed"));
+        expect(header).not.toHaveTextContent(/未開成|did not convene/);
+        expect(screen.getByTestId("meeting-detail-outcome")).toHaveTextContent(
+          i18n.t("meetingsCenter.detail.outcomes.proposals_issued"),
+        );
+        expect(screen.getByTestId("meeting-round-1")).toHaveTextContent("Original saved chair position");
+        expect(screen.getByTestId("meeting-round-2")).toHaveTextContent("Original saved risk position");
+        expect(screen.getByTestId("detail-proposal-prop-ce73-1")).toBeInTheDocument();
+        // Background workflow state remains readable inside the existing collapsed Record details disclosure.
+        const execState = screen.getByTestId("meeting-detail-execution-state");
+        expect(execState.closest("details")).not.toHaveAttribute("open");
+        expect(execState).toHaveTextContent("dead_letter");
+        expect(screen.getByTestId("meeting-dissent-memo")).toHaveTextContent("memo-dissent-ce73");
+        expect(calls.map((c) => [c.method, c.path])).toEqual([
+          ["GET", "/bff/management/meetings/mtg-ce73f5966e7f23be"],
+        ]);
+      },
+    );
+  }
+
   it.each(["en-US", "zh-TW"])(
-    "respects empty lists, owner-excluded counts and paginated lower-bound copy in %s",
+    "respects Consultation effective_status/stored terminal, legacy fallback, empty lists, owner-excluded counts and pagination in %s",
     async (locale) => {
       await i18n.changeLanguage(locale);
       const failedMt2 = originalMeeting(originals[0]);
@@ -5005,13 +5111,59 @@ describe("meeting historical record readability R2", () => {
       };
       const closedMt2 = originalMeeting(originals[1]);
 
-      // Pure helper coverage for owner-excluded vs client-filtered, pagination, empty list & gate_panel.
+      // Unified Consultation effective_status / stored terminal helper coverage:
+      expect(isFailedMeeting(failedMt2)).toBe(true);
+      expect(isFailedMeeting(failedMt1)).toBe(true);
+      expect(isFailedMeeting(closedDeadLetterMt1)).toBe(false);
+      // Legacy responses missing effective_status: active dead_letter stays failed; terminal statuses stay non-failed.
+      expect(isFailedMeeting({ meeting_type: "MT-2", status: "in_round", execution_state: { status: "dead_letter" } })).toBe(true);
+      expect(isFailedMeeting({ meeting_type: "MT-2", status: "convened", execution_state: "dead_letter" })).toBe(true);
+      expect(isFailedMeeting({ meeting_type: "MT-2", execution_state: { status: "dead_letter" } })).toBe(true);
+      for (const terminal of ["closed", "completed", "refused", "cancelled", "canceled"]) {
+        expect(isFailedMeeting({ meeting_type: "MT-1", status: terminal, execution_state: { status: "dead_letter" } })).toBe(false);
+      }
+      // Redriven / non-failed effective_status overrides stale raw execution_state; gate_panel stays excluded.
       expect(
-        summarizeHiddenFailedMeetings({ items: [failedMt2, failedMt1, closedMt2], next_cursor: null, summary: { dead_letter_count: 0 } }),
+        isFailedMeeting({
+          meeting_type: "MT-2",
+          status: "in_round",
+          effective_status: "in_round",
+          execution_state: { status: "dead_letter" },
+        }),
+      ).toBe(false);
+      expect(
+        isFailedMeeting({
+          status: "open",
+          effective_status: "execution_failed",
+          execution_state: { status: "dead_letter" },
+          session_class: "gate_panel",
+          meeting_type: "gate_panel",
+        }),
+      ).toBe(false);
+
+      // Pure helper coverage for mixed closed+dead_letter, owner-excluded vs client-filtered, pagination, empty list & gate_panel.
+      expect(
+        summarizeHiddenFailedMeetings({
+          items: [failedMt2, failedMt1, closedDeadLetterMt1, closedMt2],
+          next_cursor: null,
+          summary: { dead_letter_count: 0 },
+        }),
       ).toEqual({ count: 2, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 2 });
       expect(
-        summarizeHiddenFailedMeetings({ items: [failedMt2, failedMt1, closedMt2], next_cursor: null, summary: { dead_letter_count: 0 } }, "MT-2"),
+        summarizeHiddenFailedMeetings(
+          {
+            items: [failedMt2, failedMt1, closedDeadLetterMt1, closedMt2],
+            next_cursor: null,
+            summary: { dead_letter_count: 0 },
+          },
+          "MT-2",
+        ),
       ).toEqual({ count: 1, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 1 });
+      expect(
+        summarizeHiddenFailedMeetings(
+          { items: [closedDeadLetterMt1], next_cursor: "50", summary: { dead_letter_count: 0 } },
+        ),
+      ).toEqual({ count: 0, isPartial: false, ownerExcludedCount: 0, clientFilteredCount: 0 });
       expect(
         summarizeHiddenFailedMeetings({ items: [], next_cursor: null, summary: { dead_letter_count: 2 } }),
       ).toEqual({ count: 2, isPartial: false, ownerExcludedCount: 2, clientFilteredCount: 0 });
@@ -5050,7 +5202,7 @@ describe("meeting historical record readability R2", () => {
       routes = [];
       on("GET", "/bff/management/meetings", {
         status: "ok",
-        data: { items: [failedMt2, failedMt1, closedMt2], next_cursor: "cursor-page-2", summary: { dead_letter_count: 0 } },
+        data: { items: [failedMt2, failedMt1, closedDeadLetterMt1, closedMt2], next_cursor: "cursor-page-2", summary: { dead_letter_count: 0 } },
       });
       on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
       on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });

@@ -58,6 +58,7 @@ import {
   isGatePanelOperatorDecisionRequired,
   isGatePanelTypeFilter,
   isOperatorConvenedMeeting,
+  isTerminalMeetingStatus,
   knownMeetingRound,
   matchesMeetingTypeFilter,
   meetingCardTopicText,
@@ -79,9 +80,6 @@ export const FILTERABLE_MEETING_TYPES = [
   "MT-6",
   "gate_panel",
 ] as const;
-
-const CLOSED_STATUSES = new Set(["closed", "completed", "refused", "cancelled", "canceled"]);
-const TERMINAL_NON_OPEN = CLOSED_STATUSES;
 
 export function normalizeMeetingsTab(value: string | null): "upcoming" | "history" | "proposals" | "rules" {
   const v = (value ?? "").trim().toLowerCase();
@@ -719,10 +717,7 @@ export const MeetingsCenterPage = () => {
         if (isGatePanelMeeting(m)) {
           return !isGatePanelHistoryItem(m);
         }
-        return (
-          !TERMINAL_NON_OPEN.has(String(m.status ?? "").trim().toLowerCase()) ||
-          isFailedMeeting(m)
-        );
+        return !isTerminalMeetingStatus(m.status) || isFailedMeeting(m);
       }),
     [visibleMeetings],
   );
@@ -733,10 +728,7 @@ export const MeetingsCenterPage = () => {
         if (isGatePanelMeeting(m)) {
           return isGatePanelHistoryItem(m);
         }
-        return (
-          CLOSED_STATUSES.has(String(m.status ?? "").trim().toLowerCase()) &&
-          !isFailedMeeting(m)
-        );
+        return isTerminalMeetingStatus(m.status) && !isFailedMeeting(m);
       }),
     [visibleMeetings],
   );

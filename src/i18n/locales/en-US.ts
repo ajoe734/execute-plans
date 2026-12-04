@@ -432,6 +432,7 @@ export default {
       noPrivateMemoryNote: "Private memory text never enters a round or console view; only writeback IDs are recorded.",
       recordTitle: "Meeting record",
       recordDetails: "Record details",
+      executionStateLabel: "Background execution state",
       originalTopicLabel: "Original topic",
       sections: "Meeting sections",
       participantCount_one: "{{count}} participant",

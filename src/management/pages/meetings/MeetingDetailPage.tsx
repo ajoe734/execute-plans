@@ -54,6 +54,7 @@ import {
   isFailedMeeting,
   isGatePanelMeeting,
   knownMeetingRound,
+  meetingExecutionStatus,
   meetingLastError,
   meetingTopicText,
   replaceMeetingPersonaIds,
@@ -328,6 +329,7 @@ export const MeetingDetailPage = () => {
   const shownDate = m.completed_at ?? m.closed_at ?? m.created_at;
   const failed = isFailedMeeting(m);
   const historicalSources = failed || ["closed", "completed", "review"].includes(String(m.status).toLowerCase());
+  const executionStatus = meetingExecutionStatus(m);
   const executionError = meetingLastError(m);
   const rawOutcome = m.synthesis?.outcome ?? m.outcome;
   const gateConclusion = isGatePanel ? asGatePanelConclusion(m.conclusion) : null;
@@ -1488,6 +1490,12 @@ export const MeetingDetailPage = () => {
           <div className="mt-4 space-y-4">
             <div className="space-y-1 break-all font-mono text-xs text-muted-foreground">
               <p>{[m.meeting_id, m.meeting_type, m.status, rawOutcome].filter(Boolean).join(" · ")}</p>
+              {executionStatus || executionError ? (
+                <p data-testid="meeting-detail-execution-state">
+                  {t("meetingsCenter.detail.executionStateLabel")}:{" "}
+                  {[executionStatus, executionError].filter(Boolean).join(" · ")}
+                </p>
+              ) : null}
               {m.topic?.trim() && m.topic.trim() !== topic ? (
                 <p data-testid="meeting-detail-raw-topic">
                   {t("meetingsCenter.detail.originalTopicLabel")}: {m.topic.trim()}
