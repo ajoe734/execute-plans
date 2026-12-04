@@ -1,34 +1,36 @@
 // MGMT-PERF-IA-001/005 — canonical Governance Decisions shell.
 //
-// Wave 0 (IA-001) mounted the existing capital-pool/rebalance and
-// ranking-formula list components as the `capital` and `policy` tabs.
+// Tabs: `capital` (default) and `policy`. `capital` shows the Human Inbox
+// queue scoped to capital/access decisions above the existing pool and
+// rebalance lists; `policy` mounts the ranking-formula list. Neither tab
+// ever renders an apply/approve control: every decision and its receipt
+// lives on the linked Human Gate detail page (HumanGateDetail.tsx), never
+// here — see the shared-product constraint "no analysis or ranking page
+// directly mutates live state".
 //
-// Wave 1 (this task, IA-005) builds the real recommendations queue:
-// `recommendations` now shows the live Human Inbox items that can change
-// ranking-driven capital/promotion state (GovernanceDecisionQueue). Per the
-// gap doc decision ("Governance Decisions may show a recommendation's rank
-// snapshot and evidence link, but cannot host a second sortable ranking
-// table" / "references immutable ranking snapshots instead of embedding a
-// live ranking table"), this deliberately does NOT re-embed the legacy
-// Promotion Allocation `real-ranking` panel (a live-computed, server-scored
-// target-weight table — see the now-deleted RealRankingPanel): each queue
-// item's own "View decision receipt" link is the per-recommendation
-// snapshot/evidence reference, and the link below points to the one place
-// that owns the full ranking table (Rankings Center). `capital` adds the
-// same queue scoped to capital/access decisions above the existing
-// pool/rebalance lists. Neither tab ever renders an apply/approve control:
-// every decision and its receipt lives on the linked Human Gate detail page
-// (HumanGateDetail.tsx), never here — see the shared-product constraint "no
-// analysis or ranking page directly mutates live state".
-import { useSearchParams } from "react-router-dom";
+// FE-GOV-DECISIONS-DROP-RECS-20261201 — why there is no `recommendations`
+// tab any more. The 2026-07-11 IA spec (Pantheon docs/04/
+// pantheon_management_performance_ranking_ia_gap_2026-07-11 and
+// MGMT-PERF-IA-005) gave this page's `recommendations` tab the
+// recommendation -> Human Review -> apply-receipt lifecycle that followed a
+// ranking. Since 2026-10-03 (PERSONA-OWNER-READBACK-20261002) the
+// persona-evaluator agent writes the recommendations itself and a
+// Governance ApprovalDecision is the only approval record; the Rankings
+// Center quarterly tab shows each persona's recommendation with its
+// proposal status, and Human Inbox (`approval:<decision_id>`) holds the
+// pending decisions. The tab filtered Human Inbox kinds
+// (`ranking_recommendation`, `promotion_review`) that no BFF source emits,
+// so it was always empty and duplicated those two pages. The operator
+// removed it on 2026-12-01 so that one page answers each question. Old
+// `?tab=recommendations` links are resolved by RETIRED_CENTER_TABS in
+// managementRouteManifest.ts (Rankings Center quarterly tab, or the
+// approval's Human Inbox detail when `item=` is present).
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
-import { Trophy } from "lucide-react";
-import { CANONICAL_CENTERS, canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
+import { CANONICAL_CENTERS, resolveLegacyRedirect } from "@/management/navigation/managementRouteManifest";
 import { CapitalPoolsList, RankingFormulasList, RebalancesList } from "@/management/pages/Lists";
+import { ManagementCanonicalRedirect } from "@/routes/management/managementCanonicalRedirect";
 import { GovernanceDecisionQueue } from "./GovernanceDecisionQueue";
 
 const CENTER = CANONICAL_CENTERS["governance-decisions"];
@@ -37,31 +39,6 @@ const TAB_IDS = CENTER.tabs.map((tab) => tab.id);
 function normalizeTab(value: string | null): string {
   return value && (TAB_IDS as string[]).includes(value) ? value : CENTER.defaultTab;
 }
-
-const RecommendationsQueueTab = () => {
-  const { t } = useTranslation();
-  return (
-    <div className="space-y-6">
-      <GovernanceDecisionQueue
-        kinds={["ranking_recommendation", "promotion_review"]}
-        titleKey="governanceDecisions.queue.recommendationsTitle"
-        subtitleKey="governanceDecisions.queue.recommendationsSubtitle"
-      />
-      <Card className="p-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">{t("governanceDecisions.recommendationsImpact.title")}</h2>
-          <p className="text-xs text-muted-foreground">{t("governanceDecisions.recommendationsImpact.subtitle")}</p>
-        </div>
-        <Button asChild size="sm" variant="outline">
-          <Link to={canonicalCenterUrl("rankings", "rolling")}>
-            <Trophy className="mr-1 h-3.5 w-3.5" />
-            {t("governanceDecisions.recommendationsImpact.openRankingsCenter")}
-          </Link>
-        </Button>
-      </Card>
-    </div>
-  );
-};
 
 const CapitalTab = () => (
   <div className="space-y-6">
@@ -76,6 +53,14 @@ const CapitalTab = () => (
 );
 
 export const GovernanceDecisionsPage = () => {
+  const { pathname, search } = useLocation();
+  // A retired tab (`?tab=recommendations`) is forwarded by the manifest
+  // instead of silently falling back to the default tab.
+  if (resolveLegacyRedirect(pathname, search)) return <ManagementCanonicalRedirect />;
+  return <GovernanceDecisionsTabs />;
+};
+
+const GovernanceDecisionsTabs = () => {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const activeTab = normalizeTab(params.get("tab"));
@@ -102,9 +87,6 @@ export const GovernanceDecisionsPage = () => {
           ))}
         </TabsList>
 
-        <TabsContent value="recommendations" className="m-0">
-          <RecommendationsQueueTab />
-        </TabsContent>
         <TabsContent value="capital" className="m-0">
           <CapitalTab />
         </TabsContent>

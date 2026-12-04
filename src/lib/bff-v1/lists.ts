@@ -329,6 +329,7 @@ function strictLivePaginatedListLoader<T extends { id?: string }>(
   cls: ListClass,
   adaptItem?: (value: unknown, index: number) => T | undefined,
   pageSize: number = PAGINATED_LIST_PAGE_SIZE,
+  query?: Record<string, string>,
 ): () => Promise<ListEnvelope<T>> {
   const adaptItems = (items: unknown[]): T[] => adaptItem
     ? items.map((item, index) => adaptItem(item, index)).filter((item): item is T => Boolean(item))
@@ -340,6 +341,7 @@ function strictLivePaginatedListLoader<T extends { id?: string }>(
     const allItems = await collectPaginatedListPages<T>({
       helperName: `lists:${path}`,
       path,
+      ...(query ? { query } : {}),
       pageSize,
       maxPages: MAX_PAGINATED_LIST_PAGES,
       fetchPage: (req) => bffFetch<unknown>(req),
@@ -416,6 +418,16 @@ function strictLiveRuntimeListLoader(
     cls,
     (item, index) => adaptRuntimeRow(item, index) ?? undefined,
   );
+}
+
+/** FE-RISK-RUNTIME-CAPABILITY-TABS-20261201 — one row per runtime binding.
+ *  Several bindings share a runtime_id (a retired binding and its current
+ *  successor), so the summary rows are keyed by binding id; keying by
+ *  runtime_id would let the paginated de-duplication drop the current row. */
+export function adaptRuntimeSummaryRow(value: unknown, index: number): RuntimeListItem | undefined {
+  const row = adaptRuntimeRow(value, index);
+  if (!row) return undefined;
+  return row.runtimeBindingId ? { ...row, id: row.runtimeBindingId } : row;
 }
 
 /** Per-entity list-class map (Pack D D22).
@@ -498,6 +510,14 @@ export const lists = {
   channels:        strictLiveListLoader(paths.channels(),           LIST_CLASS_BY_KEY.channels, normalizeBaseObjectFields),
   jobs:            strictLivePagedQueryListLoader(paths.jobs(),     LIST_CLASS_BY_KEY.jobs, normalizeJobFields),
   runtimes:        strictLiveRuntimeListLoader(paths.runtimes(),    LIST_CLASS_BY_KEY.runtimes),
+  /** GET /bff/runtimes?view=summary — every scope; rows carry list_scope and the pause reason. */
+  runtimeSummary:  strictLivePaginatedListLoader<RuntimeListItem>(
+    paths.runtimes(),
+    LIST_CLASS_BY_KEY.runtimes,
+    adaptRuntimeSummaryRow,
+    PAGINATED_LIST_PAGE_SIZE,
+    { view: "summary" },
+  ),
   alerts:          strictLiveAlertListLoader(paths.alerts(),        LIST_CLASS_BY_KEY.alerts),
   incidents:       strictLivePagedQueryListLoader<Incident>(paths.incidents(), LIST_CLASS_BY_KEY.incidents, undefined, normalizeIncidentListResponse),
   approvals:       strictLiveListLoader(paths.approvals(),          LIST_CLASS_BY_KEY.approvals, normalizeBaseObjectFields),

@@ -19,6 +19,9 @@ import {
   type Persona,
   type Runtime,
   type Strategy,
+  lists,
+  adaptRuntimeSummaryRow,
+  type ListEnvelope,
 } from "@/lib/bff-v1";
 import { liveStatus } from "@/lib/bff-v1/liveStatus";
 import { LiveStatusBanner } from "@/components/layout/LiveStatusBanner";
@@ -27,6 +30,21 @@ import { EvolutionDetail } from "./EvolutionDetail";
 import { IncidentDetail } from "./IncidentDetail";
 import { DRAWDOWN_BREACH_THRESHOLD, isDrawdownBreach, RiskCenter } from "./RiskCenter";
 import { StrategyDetail } from "./StrategyDetail";
+
+type EnvelopeListKey = "runtimeSummary" | "tools" | "mcpServers" | "skills";
+
+function listEnvelope<T>(items: T[], meta?: unknown): ListEnvelope<T> {
+  return { items, cursor: {}, pageSize: items.length, totalCountExact: true, ...(meta ? { meta } : {}) };
+}
+
+/** RiskCenter reads these four lists as envelopes so it can see meta.surfaces. */
+function spyListEnvelope(key: EnvelopeListKey) {
+  const spy = vi.spyOn(lists, key);
+  return Object.assign(spy, {
+    mockResolvedValue: (items: unknown[], meta?: unknown) =>
+      spy.mockImplementation(async () => listEnvelope(items, meta) as never),
+  });
+}
 
 function renderRiskCenter() {
   return render(
@@ -161,12 +179,12 @@ describe("RiskCenter", () => {
     const listNonDraftSpy = vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue(strategies);
     const personasSpy = vi.spyOn(bffV1.personas, "list").mockResolvedValue(personas);
     const poolsSpy = vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue(pools);
-    const runtimesSpy = vi.spyOn(bffV1.runtimes, "list").mockResolvedValue(runtimes);
+    const runtimesSpy = spyListEnvelope("runtimeSummary").mockResolvedValue(runtimes);
     const incidentsSpy = vi.spyOn(bffV1.incidents, "list").mockResolvedValue(incidents);
     vi.spyOn(bffV1.alerts, "list").mockResolvedValue(alerts);
-    vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+    spyListEnvelope("tools").mockResolvedValue([]);
+    spyListEnvelope("mcpServers").mockResolvedValue([]);
+    spyListEnvelope("skills").mockResolvedValue([]);
 
     renderRiskCenter();
 
@@ -205,11 +223,11 @@ describe("RiskCenter", () => {
     vi.spyOn(bffV1.alerts, "list").mockReturnValue(new Promise(() => {}));
     vi.spyOn(bffV1.strategies, "listNonDraft").mockReturnValue(new Promise(() => {}));
     vi.spyOn(bffV1.capitalPools, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(bffV1.runtimes, "list").mockReturnValue(new Promise(() => {}));
+    spyListEnvelope("runtimeSummary").mockReturnValue(new Promise(() => {}));
     vi.spyOn(bffV1.personas, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(bffV1.tools, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(bffV1.mcpServers, "list").mockReturnValue(new Promise(() => {}));
-    vi.spyOn(bffV1.skills, "list").mockReturnValue(new Promise(() => {}));
+    spyListEnvelope("tools").mockReturnValue(new Promise(() => {}));
+    spyListEnvelope("mcpServers").mockReturnValue(new Promise(() => {}));
+    spyListEnvelope("skills").mockReturnValue(new Promise(() => {}));
 
     renderRiskCenter();
 
@@ -230,9 +248,9 @@ describe("RiskCenter", () => {
     vi.spyOn(bffV1.strategies, "listNonDraft").mockRejectedValue(new Error("strategies down"));
     vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
     vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+    spyListEnvelope("tools").mockResolvedValue([]);
+    spyListEnvelope("mcpServers").mockResolvedValue([]);
+    spyListEnvelope("skills").mockResolvedValue([]);
     vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue([
       {
         id: "pool-util-breach",
@@ -247,7 +265,7 @@ describe("RiskCenter", () => {
         riskBudget: 0.05,
       },
     ]);
-    vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([
+    spyListEnvelope("runtimeSummary").mockResolvedValue([
       {
         id: "rt-degraded-1",
         name: "rt-degraded-1",
@@ -354,10 +372,10 @@ describe("RiskCenter", () => {
     ]);
     vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
     vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+    spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+    spyListEnvelope("tools").mockResolvedValue([]);
+    spyListEnvelope("mcpServers").mockResolvedValue([]);
+    spyListEnvelope("skills").mockResolvedValue([]);
     vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
 
     renderRiskCenter();
@@ -464,10 +482,10 @@ describe("RiskCenter", () => {
           riskBudget: 0.05,
         },
       ]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([
         {
           id: "inc-open-1",
@@ -569,10 +587,10 @@ describe("RiskCenter", () => {
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
       vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
       vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([
         {
           id: "inc-open-1",
@@ -764,7 +782,7 @@ describe("RiskCenter", () => {
         timeline: [],
       } as Incident);
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
 
       const incRender = render(
         <I18nextProvider i18n={i18n}>
@@ -907,10 +925,10 @@ describe("RiskCenter", () => {
       const poolsSpy = vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue(normalizedPools);
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
       vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
 
@@ -1014,10 +1032,10 @@ describe("RiskCenter", () => {
       vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue(poolsForView);
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
       vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
 
@@ -1083,10 +1101,10 @@ describe("RiskCenter", () => {
       vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue(normalizedPools);
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
       vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
 
@@ -1132,10 +1150,10 @@ describe("RiskCenter", () => {
     it("shows loading state on pending pool read and unavailable state on failed pool read without ever showing 0", async () => {
       vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
       vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-      vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+      spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+      spyListEnvelope("tools").mockResolvedValue([]);
+      spyListEnvelope("mcpServers").mockResolvedValue([]);
+      spyListEnvelope("skills").mockResolvedValue([]);
       vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
       vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
 
@@ -1210,12 +1228,12 @@ describe("RiskCenter strategies slice hides stub rows by default", () => {
     await i18n.changeLanguage("zh-TW");
     vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
     vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.runtimes, "list").mockResolvedValue([]);
+    spyListEnvelope("runtimeSummary").mockResolvedValue([]);
     vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
     vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.tools, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.mcpServers, "list").mockResolvedValue([]);
-    vi.spyOn(bffV1.skills, "list").mockResolvedValue([]);
+    spyListEnvelope("tools").mockResolvedValue([]);
+    spyListEnvelope("mcpServers").mockResolvedValue([]);
+    spyListEnvelope("skills").mockResolvedValue([]);
   });
   afterEach(async () => {
     vi.restoreAllMocks();
@@ -1254,5 +1272,285 @@ describe("RiskCenter strategies slice hides stub rows by default", () => {
     expect(await screen.findByText(realStrategy.name)).toBeInTheDocument();
     expect(screen.queryByText("strat-tw-official")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("risk-strategies-hidden-text")).toHaveTextContent("1"));
+  });
+});
+
+// FE-RISK-RUNTIME-CAPABILITY-TABS-20261201 — hosted read 2026-12-01T06:52Z
+// (FE 84ab15494 / BFF 974ba2921): 171 bindings, three live trading personas all
+// paused on market_input_stale, a paused and three failed release-validation
+// bindings, and retired release-probe bindings without names.
+const PAUSED_AT = "2026-12-01T05:30:19Z";
+const MARKET_AS_OF = "2026-11-30T00:00:00Z";
+
+function summaryRow(row: Record<string, unknown>) {
+  return {
+    binding_id: row.id,
+    deployment_stage: "paper",
+    execution_mode: "paper",
+    effective_at: "2026-11-28T01:00:00Z",
+    pause_reason_code: null,
+    paused_at: null,
+    market_input_as_of: null,
+    ...row,
+  };
+}
+
+const LIVE_RUNTIMES = [
+  ["rb-3252fa75", "rt-3252fa75", "persona-chengchuan", "澄川｜2317 台股 Paper 學習 R2"],
+  ["rb-ad81501b", "rt-ad81501b", "persona-qinghe", "青禾｜2330 台股 Paper 學習 R3"],
+  ["rb-3b65a843", "rt-3b65a843", "persona-hengyue", "衡岳｜0050 台股 Paper 學習 R2"],
+] as const;
+
+function hostedRuntimeSummaryRows() {
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < 164; i += 1) {
+    const hex = (0xe4c604cb + i * 7919).toString(16).slice(-8);
+    rows.push(summaryRow({ id: `rb-probe-${i}`, runtime_id: `rt-${hex}`, persona_id: `persona-probe-${i}`, status: "retired", list_scope: "retired" }));
+  }
+  for (const [id, runtimeId, personaId, name] of LIVE_RUNTIMES) {
+    rows.push(summaryRow({
+      id, runtime_id: runtimeId, persona_id: personaId, persona_display_name: name,
+      strategy_display_name: `${name} Paper Strategy`, status: "paused", list_scope: "current",
+      pause_reason_code: "market_input_stale", paused_at: PAUSED_AT, market_input_as_of: MARKET_AS_OF,
+    }));
+  }
+  rows.push(summaryRow({
+    id: "rb-release-paused", runtime_id: "rt-release-paused", persona_id: "persona-release-1",
+    persona_display_name: "Pantheon Dev Paper Release 42345302114 Attempt 1", status: "paused", list_scope: "test",
+    pause_reason_code: "market_input_stale", paused_at: PAUSED_AT, market_input_as_of: MARKET_AS_OF,
+  }));
+  for (let i = 0; i < 3; i += 1) {
+    rows.push(summaryRow({
+      id: `rb-release-failed-${i}`, runtime_id: `rt-release-failed-${i}`, persona_id: `persona-release-f${i}`,
+      persona_display_name: `Pantheon Dev Paper Release 4100000${i} Attempt 1`, status: "failed", list_scope: "test",
+      effective_at: `2026-09-1${i}T08:00:00Z`,
+    }));
+  }
+  return rows;
+}
+
+const adaptRows = (rows: Record<string, unknown>[]) =>
+  rows.map((row, index) => adaptRuntimeSummaryRow(row, index)).filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+const CATALOG_SNAPSHOT = "2026-12-01T06:52:00Z";
+const TOOL_ROWS = [
+  { id: "read", tool_id: "read", name: "read", description: "Read files available within the persona gateway workspace.", category: "gateway_builtin", side_effect: "read_only", risk: "low", status: "active", usedBy: 3 },
+  { id: "persona_proposal_submit", tool_id: "persona_proposal_submit", name: "persona_proposal_submit", description: "Record a proposal for owner review; never apply it or place an order.", category: "brokered_persona_tool", side_effect: "records_proposal_never_applied", risk: "medium", status: "active", usedBy: 3 },
+  { id: "persona_memory_recall", tool_id: "persona_memory_recall", name: "persona_memory_recall", description: "Recall the persona's permitted memory through the adapter.", category: "brokered_persona_tool", side_effect: "read_only", risk: "low", status: "active", usedBy: 3 },
+  { id: "persona_mental_model_read", tool_id: "persona_mental_model_read", name: "persona_mental_model_read", description: "Read the persona's standing questions and mental model.", category: "brokered_persona_tool", side_effect: "read_only", risk: "low", status: "active", usedBy: 3 },
+];
+const TOOLS_META_OK = {
+  snapshot_at: CATALOG_SNAPSHOT, source: "code_catalog", total: 4,
+  surfaces: { tool_list: { status: "ok", source: "code_catalog", dataset: "tools", snapshot_at: CATALOG_SNAPSHOT } },
+  denied_tools: {
+    deny: ["exec", "process", "write", "edit", "apply_patch", "browser", "web_fetch", "web_search"],
+    exec: { security: "deny", ask: "always" },
+  },
+};
+const SKILL_ROWS = [
+  { id: "trading_room_workspace", skill_id: "trading_room_workspace", name: "trading_room_workspace", description: "Prepare the shared trading-room workspace and its discussion context.", caller: "services/control-plane/bff/agora/trading_room/routes/common.py", status: "active" },
+  { id: "expert_consult", skill_id: "expert_consult", name: "expert_consult", description: "Prepare a scoped expert consultation with privacy controls.", caller: null, status: "dormant" },
+];
+const SKILLS_META_OK = {
+  snapshot_at: CATALOG_SNAPSHOT, source: "code_catalog", total: 2,
+  surfaces: { skill_list: { status: "ok", source: "code_catalog", dataset: "skills", snapshot_at: CATALOG_SNAPSHOT } },
+};
+const MCP_META_OK = { surfaces: { mcp_server_list: { status: "ok", source: "canonical" } } };
+
+describe("RiskCenter runtime and capability tabs (FE-RISK-RUNTIME-CAPABILITY-TABS-20261201)", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en-US");
+    vi.spyOn(bffV1.strategies, "listNonDraft").mockResolvedValue([]);
+    vi.spyOn(bffV1.strategies, "nonDraftHiddenCounts").mockResolvedValue({});
+    vi.spyOn(bffV1.personas, "list").mockResolvedValue([]);
+    vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue([]);
+    vi.spyOn(bffV1.incidents, "list").mockResolvedValue([]);
+    vi.spyOn(bffV1.alerts, "list").mockResolvedValue([]);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    liveStatus._reset();
+  });
+
+  const openTab = async (name: RegExp) => {
+    const tab = await screen.findByRole("tab", { name });
+    fireEvent.mouseDown(tab);
+    fireEvent.click(tab);
+  };
+
+  it("requests view=summary and opens on the three current personas by name with the pause reason, counting hidden rows and no warnings", async () => {
+    spyListEnvelope("runtimeSummary").mockResolvedValue(adaptRows(hostedRuntimeSummaryRows()));
+    spyListEnvelope("tools").mockResolvedValue(TOOL_ROWS, TOOLS_META_OK);
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockResolvedValue(SKILL_ROWS, SKILLS_META_OK);
+
+    renderRiskCenter();
+    const warningCard = await screen.findByTestId("risk-card-degraded");
+    await waitFor(() => expect(within(warningCard).getByText("0")).toBeInTheDocument());
+    await waitFor(() => {
+      const row = screen.getByTestId("breach-matrix-row-runtime");
+      expect(within(row).queryByText("Unavailable")).not.toBeInTheDocument();
+      expect(within(row).getByText("3")).toBeInTheDocument();
+    });
+
+    await openTab(/^Runtime$/);
+    const names = await screen.findAllByTestId("risk-runtime-name");
+    expect(names).toHaveLength(3);
+    for (const [, runtimeId, , name] of LIVE_RUNTIMES) {
+      expect(screen.getByText(name)).toBeInTheDocument();
+      expect(screen.queryByText(runtimeId)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/^rt-/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Market data is stale")).toHaveLength(3);
+    expect(screen.getAllByTestId("risk-runtime-pause-reason")[0]).toHaveTextContent(/market data as of/);
+    expect(screen.queryByRole("columnheader", { name: /CPU|p95|Utili/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("—%")).not.toBeInTheDocument();
+    expect(screen.getByTestId("risk-runtimes-hidden-text")).toHaveTextContent("164 retired and 4 test runtimes are hidden");
+
+    fireEvent.click(screen.getByTestId("risk-runtimes-toggle-hidden"));
+    await waitFor(() => expect(screen.getAllByTestId("risk-runtime-name")).toHaveLength(171));
+    expect(screen.getByText("Pantheon Dev Paper Release 42345302114 Attempt 1")).toBeInTheDocument();
+    // Hidden rows join the table but never the warning card.
+    expect(within(screen.getByTestId("risk-card-degraded")).getByText("0")).toBeInTheDocument();
+  });
+
+  it("runtimeSummary GETs /bff/runtimes?view=summary and keys rows by binding so a retired binding cannot hide its current successor", async () => {
+    vi.stubEnv("MODE", "development");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
+    const fetchUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      fetchUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+      return new Response(JSON.stringify({
+        items: [
+          summaryRow({ id: "old", runtime_id: "rt-live", persona_id: "live", status: "retired", list_scope: "retired" }),
+          summaryRow({ id: "paused", runtime_id: "rt-live", persona_id: "live", status: "paused", list_scope: "current", pause_reason_code: "market_input_stale" }),
+        ],
+        meta: { surfaces: { runtimes: { status: "ok" } } },
+        page_info: { next_page_token: null },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const env = await lists.runtimeSummary();
+    expect(fetchUrls[0]).toMatch(/^\/bff\/runtimes\?view=summary&page_size=\d+$/);
+    expect(env.items.map((r) => [r.id, r.list_scope, r.pause_reason_code])).toEqual([
+      ["old", "retired", null],
+      ["paused", "current", "market_input_stale"],
+    ]);
+  });
+
+  it("names fall back to the strategy, then a generic label with the runtime id as secondary text; an unknown reason keeps the raw code in a tooltip; a row opens the persona", async () => {
+    spyListEnvelope("runtimeSummary").mockResolvedValue(adaptRows([
+      summaryRow({ id: "rb-strategy-only", runtime_id: "rt-aaaa1111", persona_id: "persona-s", strategy_display_name: "Momentum Paper Strategy", status: "active", list_scope: "current" }),
+      summaryRow({ id: "rb-nameless", runtime_id: "rt-bbbb2222", persona_id: "persona-n", status: "paused", list_scope: "current", pause_reason_code: "broker_session_closed", paused_at: PAUSED_AT }),
+    ]));
+    spyListEnvelope("tools").mockResolvedValue([], TOOLS_META_OK);
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockResolvedValue([], SKILLS_META_OK);
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/management/risk"]}>
+          <Routes>
+            <Route path="/management/risk" element={<RiskCenter />} />
+            <Route path="/management/personas/:id" element={<div data-testid="persona-page">persona page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    await openTab(/^Runtime$/);
+    expect(await screen.findByText("Momentum Paper Strategy")).toBeInTheDocument();
+    expect(screen.queryByText("rt-aaaa1111")).not.toBeInTheDocument();
+    expect(screen.getByText("Unnamed runtime")).toBeInTheDocument();
+    expect(screen.getByText("rt-bbbb2222")).toBeInTheDocument();
+    const generic = screen.getByText("Paused", { selector: "[data-pause-reason-code]" });
+    expect(generic).toHaveAttribute("title", "broker_session_closed");
+
+    fireEvent.click(screen.getByText("Momentum Paper Strategy"));
+    expect(await screen.findByTestId("persona-page")).toBeInTheDocument();
+  });
+
+  it("counts only current failed or warning runtimes on the warning card", async () => {
+    spyListEnvelope("runtimeSummary").mockResolvedValue(adaptRows([
+      summaryRow({ id: "rb-cur-failed", runtime_id: "rt-1", persona_id: "p1", persona_display_name: "Current failed", status: "failed", list_scope: "current" }),
+      summaryRow({ id: "rb-cur-warn", runtime_id: "rt-2", persona_id: "p2", persona_display_name: "Current warning", status: "warning", list_scope: "current" }),
+      summaryRow({ id: "rb-test-failed", runtime_id: "rt-3", persona_id: "p3", persona_display_name: "Test failed", status: "failed", list_scope: "test" }),
+      summaryRow({ id: "rb-ret-failed", runtime_id: "rt-4", persona_id: "p4", status: "failed", list_scope: "retired" }),
+    ]));
+    spyListEnvelope("tools").mockResolvedValue([], TOOLS_META_OK);
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockResolvedValue([], SKILLS_META_OK);
+    renderRiskCenter();
+    const card = await screen.findByTestId("risk-card-degraded");
+    await waitFor(() => expect(within(card).getByText("2")).toBeInTheDocument());
+  });
+
+  it("shows tool and skill catalog rows, what persona agents cannot do, and labels a dormant skill", async () => {
+    spyListEnvelope("runtimeSummary").mockResolvedValue([]);
+    spyListEnvelope("tools").mockResolvedValue(TOOL_ROWS, TOOLS_META_OK);
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockResolvedValue(SKILL_ROWS, SKILLS_META_OK);
+    renderRiskCenter();
+    await openTab(/Tools \/ MCP \/ Skills/);
+
+    expect(await screen.findByText("persona_proposal_submit")).toBeInTheDocument();
+    expect(screen.getByText("Records a proposal for review; never applies it")).toBeInTheDocument();
+    expect(screen.getAllByText("Pantheon brokered tool")).toHaveLength(3);
+    expect(screen.getByText("Gateway built-in")).toBeInTheDocument();
+    expect(screen.getAllByTestId("risk-tool-used-by").map((el) => el.textContent)).toEqual(["3", "3", "3", "3"]);
+    const denied = screen.getByTestId("risk-tools-denied");
+    expect(denied).toHaveTextContent("What persona agents cannot do");
+    expect(denied).toHaveTextContent("Run shell commands");
+    expect(denied).toHaveTextContent("Search the web");
+    expect(denied).toHaveTextContent("Command execution is locked for every persona agent");
+
+    expect(screen.getByText("trading_room_workspace")).toBeInTheDocument();
+    expect(screen.getByTestId("risk-skill-dormant")).toHaveTextContent("Not used by any live service");
+    // MCP answered ok with zero rows: that is the only "No results".
+    expect(screen.getAllByText("No results found.")).toHaveLength(1);
+  });
+
+  it("shows unavailable with the BFF reason for a 200 unavailable tools read, and No results only for the ok empty MCP read", async () => {
+    spyListEnvelope("runtimeSummary").mockResolvedValue([], {
+      surfaces: { runtimes: { status: "degraded", source: "canonical", message: "persona directory unreadable" } },
+    });
+    spyListEnvelope("tools").mockResolvedValue([], {
+      surfaces: { tool_list: { status: "unavailable", source: "missing" } },
+    });
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockRejectedValue(new Error("skills down"));
+    renderRiskCenter();
+
+    await openTab(/Tools \/ MCP \/ Skills/);
+    expect(await screen.findByText("Unavailable — unavailable · source missing")).toBeInTheDocument();
+    expect(screen.getAllByText("No results found.")).toHaveLength(1);
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(1);
+    await waitFor(() => {
+      const toolsRow = screen.getByTestId("breach-matrix-row-tools");
+      expect(within(toolsRow).getAllByText("Unavailable")).toHaveLength(4);
+    });
+
+    await openTab(/^Runtime$/);
+    expect(await screen.findByText("Unavailable — persona directory unreadable")).toBeInTheDocument();
+    expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
+  });
+
+  it("uses plain Traditional Chinese for the pause reason and the hidden-runtime control", async () => {
+    await i18n.changeLanguage("zh-TW");
+    spyListEnvelope("runtimeSummary").mockResolvedValue(adaptRows(hostedRuntimeSummaryRows()));
+    spyListEnvelope("tools").mockResolvedValue([], { surfaces: { tool_list: { status: "unavailable", source: "missing" } } });
+    spyListEnvelope("mcpServers").mockResolvedValue([], MCP_META_OK);
+    spyListEnvelope("skills").mockResolvedValue(SKILL_ROWS, SKILLS_META_OK);
+    renderRiskCenter();
+    await openTab(/執行環境/);
+    expect(await screen.findAllByText("行情資料過舊")).toHaveLength(3);
+    expect(screen.getByTestId("risk-runtimes-hidden-text")).toHaveTextContent("已隱藏 164 筆已退役與 4 筆測試執行環境");
+    await openTab(/工具/);
+    expect(await screen.findByText("無法取得 — unavailable · source missing")).toBeInTheDocument();
+    expect(screen.getAllByText("查無結果。")).toHaveLength(1);
+    expect(screen.getByTestId("risk-skill-dormant")).toHaveTextContent("沒有任何現行服務使用");
+    await i18n.changeLanguage("en-US");
   });
 });

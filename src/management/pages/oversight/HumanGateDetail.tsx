@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { mgmt } from "@/lib/bff-v1";
 import { MeetingActionResponseCard } from "@/management/pages/meetings/MeetingActionCards";
+import { formatMeetingDeliverable } from "@/management/pages/meetings/meetingDisplay";
 import {
   MEETING_OPERATOR_REVIEW_NOTE_MAX_CHARS,
   collectMeetingEvidenceRefs,
@@ -71,13 +72,22 @@ function synthesizeDetailFromCanonicalTicket(
       (ticket.state === "open" || ticket.state === "in_progress" || ticket.state === "returned"));
   const responseAction =
     ticket.next_transition ??
-    retainedItem?.meetingAction?.responseAction ??
-    (ticket.owner_kind === "human" ? "submit" : "provide_input");
+    (actionable
+      ? retainedItem?.meetingAction?.responseAction ??
+        (ticket.owner_kind === "human" ? "submit" : "provide_input")
+      : undefined);
   const work: HumanInboxMeetingAction = {
     ...(retainedItem?.meetingAction ?? {}),
     ticketId: ticket.ticket_id ?? ticket.action_id,
     meetingId: meetingId ?? undefined,
     title: ticket.title ?? retainedItem?.meetingAction?.title,
+    owner: ticket.owner_id ?? undefined,
+    assignee: ticket.owner_id ?? undefined,
+    assigneeKind: ticket.owner_kind ?? undefined,
+    ownerDisplayName: ticket.owner_label ?? undefined,
+    ownerRole: ticket.owner_role ?? undefined,
+    requiredActorDisplayName: ticket.required_actor_label ?? undefined,
+    requiredActorRole: ticket.required_actor_role ?? undefined,
     deliverable: ticket.deliverable ?? retainedItem?.meetingAction?.deliverable,
     requestedMaterial: ticket.deliverable ?? retainedItem?.meetingAction?.requestedMaterial,
     acceptanceCriterion:
@@ -204,7 +214,7 @@ export const HumanGateDetailPage = () => {
       ? synthesizeDetailFromCanonicalTicket(id, canonicalTicket, retainedActionItem)
       : undefined);
   const isMeetingReview = item?.kind === "meeting_review";
-  const meetingId = item && isMeetingReview ? meetingIdFromInboxItem(item) : undefined;
+  const meetingId = item?.kind === "meeting_action" ? item.meetingAction?.meetingId : item && isMeetingReview ? meetingIdFromInboxItem(item) : undefined;
   const meetingHref = item && isMeetingReview ? meetingReviewHrefFromInboxItem(item) : undefined;
   const notFound = Boolean(error) && isNotFoundError(error) && !item;
   const hasLoadError = Boolean(error) && !notFound && !item;
@@ -215,7 +225,7 @@ export const HumanGateDetailPage = () => {
     setMeetingReviewNote("");
     setMeetingReviewError(null);
     meetingReviewIdemRef.current = null;
-    if (!isMeetingReview || !meetingId) return;
+    if (!meetingId) return;
     void getMeetingDetail(meetingId).then((res) => {
       if (live) setMeetingRead(res);
     });
@@ -265,11 +275,13 @@ export const HumanGateDetailPage = () => {
     );
   }
 
-  const hasConsequences = Boolean(
+  const isMeetingAction = item.kind === "meeting_action";
+  const work = isMeetingAction ? item.meetingAction : undefined;
+  const hasConsequences = !isMeetingAction && Boolean(
     item.consequenceIfApproved || item.consequenceIfRejected || item.consequenceIfIgnored,
   );
-  const hasSignatures = item.signatures.length > 0;
-  const hasDecisionHistory = item.decisionHistory.length > 0;
+  const hasSignatures = !isMeetingAction && item.signatures.length > 0;
+  const hasDecisionHistory = !isMeetingAction && item.decisionHistory.length > 0;
   const meetingDetail = meetingRead?.state === "ok" ? meetingRead.data : null;
   const meetingEvidenceRefs = meetingDetail
     ? collectMeetingEvidenceRefs(meetingDetail as unknown as Record<string, unknown>)
@@ -413,11 +425,23 @@ export const HumanGateDetailPage = () => {
   };
 
   return (
-    <section className="p-6 space-y-4" aria-label={t("mgmt.inbox.title")}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{item.title}</h1>
-          {item.kind === "incident" ? (
+    <section className="min-w-0 p-6 space-y-4 [overflow-wrap:anywhere]" aria-label={t("mgmt.inbox.title")}>
+      <header className="flex flex-wrap items-center justify-between gap-2" data-testid="inbox-detail-header">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold text-foreground">
+            {isMeetingAction
+              ? t("meetingsCenter.detail.followThrough.taskHeading", {
+                  title: formatMeetingDeliverable(work?.title || work?.deliverable || item.title, t),
+                })
+              : item.title}
+          </h1>
+          {isMeetingAction ? (
+            <p className="text-sm text-muted-foreground">
+              {t(`meetingsCenter.detail.followThrough.state.${work?.state || "unknown"}`, {
+                defaultValue: t("meetingsCenter.detail.followThrough.state.unknown"),
+              })}
+            </p>
+          ) : item.kind === "incident" ? (
             item.requiredRole ? (
               <p className="text-sm text-muted-foreground">
                 {t("mgmt.inbox.requiredRoleFmt", { role: item.requiredRole })}
@@ -434,7 +458,24 @@ export const HumanGateDetailPage = () => {
         </Button>
       </header>
 
-      <Card className="p-4">
+      {isMeetingAction ? (
+        <details className="rounded-md border border-border p-4 text-xs" data-testid="inbox-action-source-details">
+          <summary className="cursor-pointer text-muted-foreground">
+            {t("meetingsCenter.detail.followThrough.technicalDetails")}
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap font-mono">{JSON.stringify({
+            id: item.id,
+            title: item.title,
+            // Keep source work identity, not the generic gate role/decision
+            // defaults synthesized for Inbox. Match the shared identity boundary.
+            ...(meetingDetail?.anonymised_labels_revealed !== false ? {
+              summary: item.summary,
+              owner: work?.assignee || work?.owner,
+              required_actor: work?.requiredActor,
+            } : {}),
+          }, null, 2)}</pre>
+        </details>
+      ) : <Card className="p-4">
         <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
           <div>
             <dt className="text-muted-foreground">Gate ID</dt>
@@ -458,9 +499,9 @@ export const HumanGateDetailPage = () => {
             <dd className="text-foreground">{summaryValue || "—"}</dd>
           </div>
         </dl>
-      </Card>
+      </Card>}
 
-      {!item.canProceed && !isMeetingReviewed && (
+      {!isMeetingAction && !item.canProceed && !isMeetingReviewed && (
         <Card className="border-status-failed/40 bg-status-failed/5 p-3">
           <h2 className="text-sm font-semibold text-status-failed">{t("mgmt.inbox.cannotProceedTitle")}</h2>
           <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
@@ -489,6 +530,7 @@ export const HumanGateDetailPage = () => {
       {item.kind === "meeting_action" && item.meetingAction ? (
         <MeetingActionResponseCard
           work={item.meetingAction}
+          meeting={meetingRead?.state === "ok" ? meetingRead.data : undefined}
           meetingHref={
             item.meetingAction.meetingHref ??
             (item.meetingAction.meetingId

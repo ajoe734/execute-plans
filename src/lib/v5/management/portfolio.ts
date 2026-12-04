@@ -162,6 +162,10 @@ export interface PortfolioHoldingMonitorRow {
   realizedPnl?: number;
   markStatus?: PortfolioMarkStatus;
   lastMarkAt?: string | null;
+  /** Valuation failure code (or status fallback) when the quote is stale or unavailable; null when the BFF does not send it. */
+  markUnavailableReason?: string | null;
+  /** Last quote the runtime saw before the mark went stale or unavailable; display only, never used to derive value. */
+  lastKnownMarkPrice?: number | null;
   deploymentStage: string;
   sourceStatus: PortfolioSourceStatus;
   telemetryStale: boolean;

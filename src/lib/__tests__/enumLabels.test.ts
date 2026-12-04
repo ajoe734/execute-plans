@@ -28,6 +28,8 @@ import {
   outcomeLabel,
   postmortemStatusLabel,
   reasonCodeDisplay,
+  isMeetingReviewOutcome,
+  meetingReviewOutcomeDisplay,
   rebalanceWorkflowLabel,
   resolveEnumLabel,
   resolveLineageNodeLabel,
@@ -541,5 +543,94 @@ describe("FE-STRATEGY-DETAIL-PLAIN-WORDS-20261125 strategy triple state, transit
     expect(reasonCodeDisplay("no_panel_transcript", tZh).text).toBe("尚未記錄審查面板對話紀錄");
     expect(reasonCodeDisplay("no_case_file_recorded", tZh).text).toBe("未記錄決策卷宗");
     expect(reasonCodeDisplay("claim_uncited", tZh).text).toBe("主張未附卷宗引用");
+  });
+});
+
+describe("meetingReviewOutcomeDisplay (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201)", () => {
+  // Hosted GET /bff/management/meetings/<id> shapes read 2026-12-01.
+  const hostedMt2 = {
+    meeting_id: "mtg-c7bc36c4e4522551",
+    meeting_type: "MT-2",
+    status: "closed",
+    outcome: "REVIEW",
+    synthesis_unreadable_reason: "model_output_missing",
+    operator_review: null,
+    proposals: [],
+  };
+  const hostedMt1 = {
+    meeting_id: "mtg-2c016da5651a0dc4",
+    meeting_type: "MT-1",
+    status: "closed",
+    outcome: "REVIEW",
+    operator_review: null,
+  };
+  const recordedDisposition = {
+    status: "reviewed",
+    disposition: "closed_no_proposal",
+    note: "Closed after reading the transcript",
+    reviewed_by: "op-reviewer-1",
+    reviewed_at: "2026-11-21T14:40:00Z",
+    cause: "model_output_missing",
+  };
+
+  it("recognises only the REVIEW outcome token", () => {
+    expect(isMeetingReviewOutcome(hostedMt2.outcome)).toBe(true);
+    expect(isMeetingReviewOutcome(" review ")).toBe(true);
+    expect(isMeetingReviewOutcome("PROPOSALS_ISSUED")).toBe(false);
+    expect(isMeetingReviewOutcome(null)).toBe(false);
+  });
+
+  it("reads the waiting label with the REVIEW code for hosted rows without operator_review", () => {
+    for (const row of [hostedMt2, hostedMt1]) {
+      const zh = meetingReviewOutcomeDisplay(row.outcome, row.operator_review, tZh);
+      expect(zh).toMatchObject({
+        text: "結論無法讀取，待操作員處置",
+        code: "REVIEW",
+        state: "awaiting_disposition",
+        disposition: null,
+        reviewedAt: null,
+      });
+      const en = meetingReviewOutcomeDisplay(row.outcome, row.operator_review, tEn);
+      expect(en.text).toBe("Chair conclusion unreadable; awaiting operator disposition");
+      expect(en.code).toBe("REVIEW");
+      for (const text of [zh.text, en.text]) {
+        expect(text).not.toMatch(/治理|轉交|送交|governance|routed/i);
+      }
+    }
+    expect(meetingReviewOutcomeDisplay("REVIEW", null).text).toBe(
+      "Chair conclusion unreadable; awaiting operator disposition",
+    );
+  });
+
+  it("treats a pending operator_review as still awaiting disposition", () => {
+    const pending = meetingReviewOutcomeDisplay("REVIEW", { status: "pending" }, tZh);
+    expect(pending.state).toBe("awaiting_disposition");
+    expect(pending.text).toBe("結論無法讀取，待操作員處置");
+  });
+
+  it("shows the recorded disposition with its time instead of the waiting label", () => {
+    const zh = meetingReviewOutcomeDisplay("REVIEW", recordedDisposition, tZh);
+    expect(zh).toMatchObject({
+      text: "審畢無提案（2026-11-21T14:40:00Z）",
+      code: "REVIEW",
+      state: "disposed",
+      disposition: "closed_no_proposal",
+      dispositionText: "審畢無提案",
+      reviewedAt: "2026-11-21T14:40:00Z",
+    });
+    const en = meetingReviewOutcomeDisplay("REVIEW", recordedDisposition, tEn);
+    expect(en.text).toBe("Reviewed and closed with no proposal (2026-11-21T14:40:00Z)");
+    const noTime = meetingReviewOutcomeDisplay("REVIEW", { ...recordedDisposition, reviewed_at: null }, tZh);
+    expect(noTime.text).toBe("審畢無提案");
+  });
+
+  it("leaves the shared review labels used by other pages unchanged", () => {
+    expect(reasonCodeDisplay("review", tZh).text).toBe("已轉交治理審查");
+    expect(reasonCodeDisplay("review", tEn).text).toBe("Routed to governance review");
+    expect(outcomeLabel("review", tZh)).toBe("已送交審查");
+    expect(zhTW.meetingsCenter.reviewOutcome.awaitingDisposition).toBe("結論無法讀取，待操作員處置");
+    expect(enUS.meetingsCenter.reviewOutcome.awaitingDisposition).toBe(
+      "Chair conclusion unreadable; awaiting operator disposition",
+    );
   });
 });

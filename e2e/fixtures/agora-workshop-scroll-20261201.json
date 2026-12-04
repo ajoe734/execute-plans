@@ -1,0 +1,3999 @@
+{
+ "task_id": "FE-AGORA-SCROLL-OWNERS-20261201",
+ "source": "hosted_bff_responses_workshop_20261201.json (read-only capture on hosted dev as admintest, 2026-12-01; /bff/auth/* excluded at capture)",
+ "captured_at": "2026-12-01T06:37:47.940Z",
+ "workshop_id": "ws_9f26d17086274312491dc559",
+ "note": "Last recorded response per method+path+query for the four Agora pages. Streams and /bff/me are omitted: streams are answered empty and the session comes from e2e/helpers/auth installOidcDevLogin. No tokens are present.",
+ "responses": [
+  {
+   "method": "GET",
+   "path": "/bff/agora/capabilities",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "manifest_version": "1.0",
+     "frozen_at": "2026-06-20",
+     "frozen_by": "AG-XR-001",
+     "description": "Agora v1 BFF capability manifest. Lists the 7 agora.*.v1 capabilities and the schemas they are associated with. Frozen as of AG-XR-001; downstream tasks must not rename or remove entries.",
+     "capabilities": [
+      {
+       "name": "agora.identity.v1",
+       "description": "Operator identity, access scope, and servant (persona) profile surfaces.",
+       "schemas": [
+        "agora_user_scope.schema.json",
+        "servant_profile.schema.json"
+       ],
+       "bff_route_families": [
+        "agora-core"
+       ],
+       "bff_path_prefixes": [
+        "/bff/agora/me",
+        "/bff/agora/capabilities"
+       ],
+       "auth_level": "operator"
+      },
+      {
+       "name": "agora.workshop.v1",
+       "description": "Strategy workshop sessions, completeness assessments, committee sessions, evaluation runs, training examples, and persona-lab runs.",
+       "schemas": [
+        "strategy_workshop.schema.json",
+        "strategy_completeness.schema.json"
+       ],
+       "bff_route_families": [
+        "agora-core",
+        "agora-extended"
+       ],
+       "bff_path_prefixes": [
+        "/bff/agora/workshops"
+       ],
+       "auth_level": "operator"
+      },
+      {
+       "name": "agora.research.v1",
+       "description": "Research plans, research run summaries, and candidate artifact pools.",
+       "schemas": [
+        "research_plan.schema.json",
+        "research_run_summary.schema.json",
+        "candidate_pool.schema.json"
+       ],
+       "bff_route_families": [
+        "agora-core"
+       ],
+       "bff_path_prefixes": [
+        "/bff/agora/research"
+       ],
+       "auth_level": "operator"
+      },
+      {
+       "name": "agora.trading.v1",
+       "description": "Trading events (observation-only), trading intents, signal observations, signal feedback, and shadow decisions.",
+       "schemas": [
+        "trading_event.schema.json",
+        "trading_intent.schema.json",
+        "shadow_decision.schema.json"
+       ],
+       "bff_route_families": [
+        "agora-core"
+       ],
+       "bff_path_prefixes": [
+        "/bff/agora/trading-intents",
+        "/bff/agora/trading-room"
+       ],
+       "auth_level": "operator",
+       "safety_notes": [
+        "No route in this capability may route live orders.",
+        "TradingEvent.no_order_route_proof must be present on all persisted events.",
+        "ShadowDecision.no_order_route_proof must be 'shadow_learn_only'."
+       ]
+      },
+      {
+       "name": "agora.dashboard.v1",
+       "description": "Dashboard layout recipes, widget specifications, daily briefing, market notes, watchlist, postmortems, decision journal, alerts triage, journal entries, and notes.",
+       "schemas": [
+        "dashboard_recipe.schema.json",
+        "widget_spec.schema.json"
+       ],
+       "bff_route_families": [
+        "agora-core"
+       ],
+       "bff_path_prefixes": [
+        "/bff/agora/postmortems",
+        "/bff/agora/journal",
+        "/bff/agora/decision-journal"
+       ],
+       "auth_level": "operator"
+      }
+     ],
+     "schema_bundle_index": "services/control-plane/specs/agora/bundle_index.json",
+     "openapi_ref": "services/control-plane/openapi/agora_v1.openapi.yaml",
+     "scope": {
+      "scope_id": "agora-scope-9f1881f4d86b5b3e",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "read_predicate": {
+       "tenant_id": "tenant-dev",
+       "user_id": "pantheon-dev-admin-test",
+       "required_fields": [
+        "tenant_id",
+        "user_id"
+       ],
+       "fail_closed": true
+      }
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:37Z",
+     "capability": "agora.identity.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/committee/meetings",
+   "query": "",
+   "status": 200,
+   "body": {
+    "status": "unavailable",
+    "reason": "no_trader_meetings",
+    "owner": "consultation",
+    "data": [],
+    "fallback_used": false,
+    "environment_ceiling": "paper",
+    "execution_authority": "none"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/interactions",
+   "query": "?page_size=100&workshop_id=ws_9f26d17086274312491dc559",
+   "status": 200,
+   "body": {
+    "data": [],
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:49Z",
+     "capability": "agora.persona.interaction.daily.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "authoritative_store": "agora_interaction_postgres",
+     "next_page_token": null
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/me",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "spec_version": "1.0",
+     "scope_id": "agora-scope-9f1881f4d86b5b3e",
+     "tenant_id": "tenant-dev",
+     "user_id": "pantheon-dev-admin-test",
+     "operator_id": "pantheon-dev-admin-test",
+     "granted_capabilities": [
+      "agora.identity.v1",
+      "agora.session.v1",
+      "agora.workshop.v1",
+      "agora.research.v1",
+      "agora.trading.v1",
+      "agora.dashboard.v1",
+      "agora.personalization.v1"
+     ],
+     "capabilities": [
+      "agora.identity.v1",
+      "agora.session.v1",
+      "agora.workshop.v1",
+      "agora.research.v1",
+      "agora.trading.v1",
+      "agora.dashboard.v1",
+      "agora.personalization.v1"
+     ],
+     "roles": [
+      "admin",
+      "approver",
+      "governance_reviewer",
+      "operator",
+      "reviewer",
+      "reviewer_on_duty",
+      "risk_owner"
+     ],
+     "denied_capabilities": [],
+     "surfaces": [
+      "agora"
+     ],
+     "persona_ids": [],
+     "read_predicate": {
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "required_fields": [
+       "tenant_id",
+       "user_id"
+      ],
+      "fail_closed": true
+     },
+     "servant_policy": {
+      "persona_class": "agora_servant",
+      "owner_scope": "user_private",
+      "visibility_scope": "private",
+      "memory_scope": "private_user",
+      "persona_registry_backed": true,
+      "execution_authority": "none",
+      "prohibited_authority": [
+       "runtime_binding",
+       "broker_order",
+       "capital_binding"
+      ]
+     },
+     "created_at": "2026-12-01T06:37:36Z",
+     "expires_at": "2026-12-01T07:06:09Z",
+     "policy_refs": [
+      "docs/04/pantheon_agora_cross_repo_2026-06-20/SD_2026-06-20.md#5.1",
+      "docs/04/pantheon_agora_cross_repo_2026-06-20/design-closure/C2_persona_schema_normalization_plan.md"
+     ],
+     "metadata": {
+      "auth_mode": "jwt",
+      "allowed_tenant_ids": [
+       "tenant-dev",
+       "pantheon-dev",
+       "pantheon-local"
+      ]
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:36Z",
+     "capability": "agora.identity.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/operational-readiness",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "status": "not_configured",
+     "source": {
+      "snapshot_id": null,
+      "source_instance_id": null,
+      "source_timestamp": null,
+      "age_seconds": null,
+      "sla_seconds": 86400,
+      "freshness": "not_configured",
+      "desired_state": "not_configured",
+      "observed_state": "not_configured",
+      "last_failure": null
+     },
+     "signal_producer": {
+      "status": "not_configured",
+      "producer_id": "paper-signal-producer",
+      "active_binding": null,
+      "consumed_snapshot_id": null,
+      "last_success_at": null,
+      "enqueued": 0,
+      "reason": "no_workshop_strategies"
+     },
+     "surfaces": {
+      "decision_events": {
+       "status": "not_configured",
+       "count": 0,
+       "reason": "no_workshop_strategies",
+       "freshness": "not_configured",
+       "cursor": null
+      },
+      "journal": {
+       "status": "not_configured",
+       "count": 0,
+       "reason": "no_workshop_strategies",
+       "freshness": "not_configured",
+       "cursor": null
+      },
+      "candidates": {
+       "status": "not_configured",
+       "count": 0,
+       "reason": "no_workshop_strategies",
+       "freshness": "not_configured",
+       "cursor": null
+      },
+      "interactions": {
+       "status": "not_configured",
+       "count": 0,
+       "reason": "no_workshop_strategies",
+       "freshness": "not_configured",
+       "cursor": null
+      },
+      "performance": {
+       "status": "not_configured",
+       "count": 0,
+       "reason": "no_workshop_strategies",
+       "freshness": "not_configured",
+       "cursor": null
+      }
+     },
+     "deployment": {
+      "service": "pantheon-bff",
+      "environment": "dev",
+      "source_commit_sha": "974ba2921ae1b8c8d31388fd7a7fdd74c26a23d4",
+      "bundle_version": "v1.13"
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:12Z",
+     "capability": "agora.operational_readiness.v1",
+     "requiredForAuthentication": false,
+     "no_order_route_proof": "agora_operational_readiness_read_only",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/servant",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "spec_version": "1.0",
+     "persona_id": "agora-servant-799a3ce8c021b91cbb54",
+     "display_name": "Agora Servant",
+     "status": "paper_only",
+     "tenant_id": "tenant-dev",
+     "agora_user_id": "pantheon-dev-admin-test",
+     "persona_class": "agora_servant",
+     "owner_scope": "user_private",
+     "visibility_scope": "private",
+     "memory_scope": "private_user",
+     "capability_summary": {
+      "can_ask": true,
+      "can_research": true,
+      "can_workshop": true,
+      "can_shadow": false,
+      "asset_classes": [],
+      "strategy_families": [],
+      "allowed_agora_capabilities": [
+       "agora.identity.v1",
+       "agora.session.v1",
+       "agora.workshop.v1",
+       "agora.research.v1",
+       "agora.trading.v1",
+       "agora.dashboard.v1",
+       "agora.personalization.v1"
+      ]
+     },
+     "policy": {
+      "persona_class": "agora_servant",
+      "owner_scope": "user_private",
+      "visibility_scope": "private",
+      "memory_scope": "private_user",
+      "persona_registry_backed": true,
+      "execution_authority": "none",
+      "prohibited_authority": [
+       "runtime_binding",
+       "broker_order",
+       "capital_binding"
+      ]
+     },
+     "description": null,
+     "avatar_ref": null,
+     "last_active_at": null,
+     "metadata": {
+      "identity_key": {
+       "tenant_id": "tenant-dev",
+       "agora_user_id": "pantheon-dev-admin-test",
+       "persona_class": "agora_servant"
+      },
+      "openclaw_agent": {
+       "model": "anthropic/claude-opus-4-8",
+       "status": "created",
+       "agent_id": "agora-servant-799a3ce8c021b91cbb54",
+       "model_id": "openclaw/agora-servant-799a3ce8c021b91cbb54",
+       "workspace_ref": "/home/node/.openclaw/workspaces/agora-servant-799a3ce8c021b91cbb54",
+       "last_synced_at": "2026-11-27T01:16:31Z"
+      },
+      "policy_refs": [
+       "docs/04/pantheon_agora_cross_repo_2026-06-20/contract-closure/03_servant_and_workshop_contracts.md"
+      ],
+      "starting_capital": {
+       "as_of": "2026-11-27T09:42:20Z",
+       "amount": 10000000,
+       "source": "operator_setting_default",
+       "currency": "TWD",
+       "configured": false,
+       "source_ref": "default:PANTHEON_TRADER_PAPER_STARTING_CAPITAL",
+       "setting_name": "PANTHEON_TRADER_PAPER_STARTING_CAPITAL",
+       "notional_only": true,
+       "capital_pool_id": "pool-persona-paper-3ca8da543bef6ede0a07",
+       "currency_source": "operator_setting_default",
+       "execution_context": "paper",
+       "currency_configured": false,
+       "currency_source_ref": "default:PANTHEON_TRADER_PAPER_STARTING_CAPITAL_CURRENCY",
+       "currency_setting_name": "PANTHEON_TRADER_PAPER_STARTING_CAPITAL_CURRENCY",
+       "owner_readback_verified": true
+      },
+      "paper_book": {
+       "plan_id": "plan-persona-paper-3ca8da543bef6ede0a07",
+       "book_kind": "trader_servant_paper_book",
+       "runtime_id": "rt-persona-paper-3ca8da543bef6ede0a07",
+       "strategy_id": "strategy-persona-3ca8da543bef6ede0a07",
+       "capital_pool_id": "pool-persona-paper-3ca8da543bef6ede0a07",
+       "deployment_stage": "paper",
+       "starting_capital": {
+        "as_of": "2026-11-27T09:42:20Z",
+        "amount": 10000000,
+        "source": "operator_setting_default",
+        "currency": "TWD",
+        "configured": false,
+        "source_ref": "default:PANTHEON_TRADER_PAPER_STARTING_CAPITAL",
+        "setting_name": "PANTHEON_TRADER_PAPER_STARTING_CAPITAL",
+        "notional_only": true,
+        "capital_pool_id": "pool-persona-paper-3ca8da543bef6ede0a07",
+        "currency_source": "operator_setting_default",
+        "execution_context": "paper",
+        "currency_configured": false,
+        "currency_source_ref": "default:PANTHEON_TRADER_PAPER_STARTING_CAPITAL_CURRENCY",
+        "currency_setting_name": "PANTHEON_TRADER_PAPER_STARTING_CAPITAL_CURRENCY",
+        "owner_readback_verified": true
+       },
+       "runtime_binding_id": "rb-77d962be4e324032808324109f2c154e",
+       "environment_ceiling": "paper",
+       "execution_authority": "none",
+       "strategy_artifact_id": "artifact-persona-paper-3ca8da543bef6ede0a07",
+       "strategy_artifact_version": "1.0.0",
+       "persona_capital_binding_id": "pcb-persona-paper-3ca8da543bef6ede0a07"
+      }
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:36Z",
+     "capability": "agora.servant.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/servant/reports",
+   "query": "?strategy_id=26037823-b24e-43c5-ab67-90098c555a6c&limit=10",
+   "status": 200,
+   "body": {
+    "status": "ok",
+    "data": {
+     "items": [],
+     "total": 0,
+     "servant_persona_id": "agora-servant-799a3ce8c021b91cbb54",
+     "on_demand_daily_used": 0,
+     "on_demand_daily_cap": 3,
+     "weekly_history_cap": 26,
+     "runtime_budget": {
+      "writer_id": "agora.trader_reports",
+      "table": "agora.trader_reports",
+      "owner": "agora",
+      "recurring_job": "ServantTurnWorker.maybe_run_weekly_tick in scripts/run_agora_interaction_worker.py (checks every 3600s, idempotent per tenant_id + ISO week, scans <= 50 active trader/strategy scopes, requests POST /api/attribution/runs via HttpAttributionPort once per tenant per ISO week, and writes at most 1 weekly report per active trader and strategy per ISO week)",
+      "cadence": "Weekly recurring tick (3600s check interval, fires at most once per tenant + ISO week) producing 1 weekly report per active trader and strategy after weekly attribution + at most 3 on-demand reports per trader per day",
+      "max_row_bytes": 20480,
+      "hosted_scale_weekly_rows": 30,
+      "hosted_scale_ondemand_daily_rows": 30,
+      "growth_bytes_per_day": 686000,
+      "weekly_cap_per_trader_strategy": 26,
+      "ondemand_daily_cap_per_trader": 3,
+      "ondemand_retention_days": 7,
+      "weekly_tick_interval_seconds": 3600,
+      "weekly_tick_max_trader_scopes": 50,
+      "max_total_rows_hosted": 780,
+      "max_total_bytes_hosted": 16384000,
+      "cleanup": "AgoraWriteService.prune_trader_reports on each write (26 weekly cap per trader+strategy, 7-day retention for on-demand) + AgoraWriteService.purge_expired_trader_reports in ServantTurnWorker.maybe_purge"
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:38Z",
+     "capability": "agora.servant.reports.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "read_only": true,
+     "advice_only": true,
+     "execution_authority": "none",
+     "environment_ceiling": "paper",
+     "no_order_route_proof": "agora_trader_report_advice_only",
+     "runtime_budget": {
+      "writer_id": "agora.trader_reports",
+      "table": "agora.trader_reports",
+      "owner": "agora",
+      "recurring_job": "ServantTurnWorker.maybe_run_weekly_tick in scripts/run_agora_interaction_worker.py (checks every 3600s, idempotent per tenant_id + ISO week, scans <= 50 active trader/strategy scopes, requests POST /api/attribution/runs via HttpAttributionPort once per tenant per ISO week, and writes at most 1 weekly report per active trader and strategy per ISO week)",
+      "cadence": "Weekly recurring tick (3600s check interval, fires at most once per tenant + ISO week) producing 1 weekly report per active trader and strategy after weekly attribution + at most 3 on-demand reports per trader per day",
+      "max_row_bytes": 20480,
+      "hosted_scale_weekly_rows": 30,
+      "hosted_scale_ondemand_daily_rows": 30,
+      "growth_bytes_per_day": 686000,
+      "weekly_cap_per_trader_strategy": 26,
+      "ondemand_daily_cap_per_trader": 3,
+      "ondemand_retention_days": 7,
+      "weekly_tick_interval_seconds": 3600,
+      "weekly_tick_max_trader_scopes": 50,
+      "max_total_rows_hosted": 780,
+      "max_total_bytes_hosted": 16384000,
+      "cleanup": "AgoraWriteService.prune_trader_reports on each write (26 weekly cap per trader+strategy, 7-day retention for on-demand) + AgoraWriteService.purge_expired_trader_reports in ServantTurnWorker.maybe_purge"
+     }
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room",
+   "query": "",
+   "status": 200,
+   "body": {
+    "spec_version": "1.0",
+    "user_scope_ref": "operator:pantheon-dev-admin-test",
+    "strategies": [],
+    "queue_summary": {
+     "entry": 0,
+     "add": 0,
+     "reduce": 0,
+     "exit": 0,
+     "review": 0
+    },
+    "top_decision_events": [],
+    "position_summaries": [],
+    "risk_summary": {
+     "state": "normal",
+     "alerts": []
+    },
+    "snapshot_at": "2026-12-01T06:37:36Z",
+    "data_cutoff": "2026-12-01T06:37:36Z"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/decision-events",
+   "query": "",
+   "status": 200,
+   "body": {
+    "items": [],
+    "page_info": {
+     "next_page_token": null,
+     "page_size": 0,
+     "has_more": false
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:38Z",
+     "capability": "agora.trading.v1"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/imitation-comparison",
+   "query": "?strategy_id=26037823-b24e-43c5-ab67-90098c555a6c",
+   "status": 200,
+   "body": {
+    "status": "empty",
+    "empty": true,
+    "owner": "agora",
+    "comparison_state": "not_enough_decisions",
+    "data": {
+     "comparison_state": "not_enough_decisions",
+     "status_label_zh": "決策數不足（至少需 30 筆決策才啟動僕人模仿訓練）",
+     "tenant_id": "tenant-dev",
+     "user_id": "pantheon-dev-admin-test",
+     "strategy_id": "26037823-b24e-43c5-ab67-90098c555a6c",
+     "decision_count": 0,
+     "minimum_decisions_required": 30,
+     "remaining_decisions_needed": 30,
+     "training_approved": false,
+     "compared_decision_count": 0,
+     "settled_comparison_count": 0,
+     "agreement_rate": null,
+     "agreement_count": 0,
+     "disagreement_count": 0,
+     "agreement_interval": {
+      "low": null,
+      "high": null,
+      "mean": null,
+      "level": 0.9,
+      "resamples": 0,
+      "sample_size": 0,
+      "zero_inside": true,
+      "is_luck_candidate": true,
+      "label": "luck",
+      "label_zh": "可能是運氣",
+      "unavailable_reason": "empty_sample"
+     },
+     "agreement_label": "luck",
+     "agreement_label_zh": "可能是運氣",
+     "outcome_gap": null,
+     "outcome_gap_interval": {
+      "low": null,
+      "high": null,
+      "mean": null,
+      "level": 0.9,
+      "resamples": 0,
+      "sample_size": 0,
+      "zero_inside": true,
+      "is_luck_candidate": true,
+      "label": "luck",
+      "label_zh": "可能是運氣",
+      "unavailable_reason": "empty_sample"
+     },
+     "outcome_gap_label": "luck",
+     "outcome_gap_label_zh": "可能是運氣",
+     "finding_stated": false,
+     "differences": [],
+     "decisions": [],
+     "candidate": null,
+     "candidates": [],
+     "candidate_count": 0,
+     "max_candidates_kept": 3,
+     "computation_mode": "deterministic_python_math_only",
+     "snapshot_at": "2026-12-01T06:37:38Z"
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:38Z",
+     "capability": "agora.trading.v1",
+     "sources": {
+      "agora": "ok",
+      "policy_learning": "policy_learning",
+      "attribution": "idle"
+     }
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/paper-book",
+   "query": "",
+   "status": 404,
+   "body": {
+    "error": {
+     "code": "RESOURCE_NOT_FOUND",
+     "i18nKey": "errors.RESOURCE_NOT_FOUND",
+     "message": "Trader paper book not found",
+     "retryable": false,
+     "userActionable": true,
+     "details": {
+      "reason": "paper_book_not_found",
+      "precondition_failed": null,
+      "suggestion": null
+     }
+    },
+    "meta": {
+     "correlationId": "bc192f57-1d5b-4329-88b5-bff5c05a43a2"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/paper-book",
+   "query": "?strategy_id=26037823-b24e-43c5-ab67-90098c555a6c",
+   "status": 404,
+   "body": {
+    "error": {
+     "code": "RESOURCE_NOT_FOUND",
+     "i18nKey": "errors.RESOURCE_NOT_FOUND",
+     "message": "Trader paper book not found",
+     "retryable": false,
+     "userActionable": true,
+     "details": {
+      "reason": "paper_book_not_found",
+      "precondition_failed": null,
+      "suggestion": null
+     }
+    },
+    "meta": {
+     "correlationId": "09f9f9eb-92cd-43f4-9126-6da67a037cf6"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/performance-attribution/by-strategy",
+   "query": "?period=latest&page_size=50",
+   "status": 200,
+   "body": {
+    "data": {
+     "id": "agora-trading-room-performance-attribution-by-strategy",
+     "period": "latest",
+     "dimensions": [
+      "strategy"
+     ],
+     "items": [
+      {
+       "id": "agora-perf-strat-26037823-b24e-43c5-ab67-90098c555a6c",
+       "dimension": "strategy",
+       "dimension_key": "26037823-b24e-43c5-ab67-90098c555a6c",
+       "label": "台股關鍵分點連買動能波段策略（AC5驗收）",
+       "period": "latest",
+       "rank": 1,
+       "metrics": {
+        "runtime_count": 0,
+        "telemetry_runtime_count": 0,
+        "holding_count": 0,
+        "total_pnl": null,
+        "unrealized_pnl": null,
+        "realized_pnl": null,
+        "total_notional": null,
+        "total_market_value": null,
+        "total_exposure": null,
+        "worst_drawdown": null,
+        "average_fill_rate": null,
+        "average_slippage_bps": null,
+        "total_trades": 0,
+        "latest_telemetry_at": null,
+        "pnl_contribution_pct": null,
+        "notional_weight": null,
+        "data_confidence": "unavailable"
+       },
+       "total_pnl": null,
+       "pnl_contribution_pct": null,
+       "notional_weight": null,
+       "runtime_count": 0,
+       "holding_count": 0,
+       "data_confidence": "unavailable",
+       "source_status": "unavailable",
+       "source_refs": {
+        "strategy_ids": [
+         "26037823-b24e-43c5-ab67-90098c555a6c"
+        ],
+        "runtime_ids": [],
+        "capital_pool_ids": [],
+        "persona_ids": []
+       },
+       "links": {
+        "strategy": "/agora/strategies/26037823-b24e-43c5-ab67-90098c555a6c",
+        "performance": "/bff/agora/trading-room/strategies/26037823-b24e-43c5-ab67-90098c555a6c/performance"
+       }
+      },
+      {
+       "id": "agora-perf-strat-2de155f9-30bd-43e9-abff-d1587193165c",
+       "dimension": "strategy",
+       "dimension_key": "2de155f9-30bd-43e9-abff-d1587193165c",
+       "label": "[走查] 籌碼大戶部位建立（2026-11-27）",
+       "period": "latest",
+       "rank": 2,
+       "metrics": {
+        "runtime_count": 0,
+        "telemetry_runtime_count": 0,
+        "holding_count": 0,
+        "total_pnl": null,
+        "unrealized_pnl": null,
+        "realized_pnl": null,
+        "total_notional": null,
+        "total_market_value": null,
+        "total_exposure": null,
+        "worst_drawdown": null,
+        "average_fill_rate": null,
+        "average_slippage_bps": null,
+        "total_trades": 0,
+        "latest_telemetry_at": null,
+        "pnl_contribution_pct": null,
+        "notional_weight": null,
+        "data_confidence": "unavailable"
+       },
+       "total_pnl": null,
+       "pnl_contribution_pct": null,
+       "notional_weight": null,
+       "runtime_count": 0,
+       "holding_count": 0,
+       "data_confidence": "unavailable",
+       "source_status": "unavailable",
+       "source_refs": {
+        "strategy_ids": [
+         "2de155f9-30bd-43e9-abff-d1587193165c"
+        ],
+        "runtime_ids": [],
+        "capital_pool_ids": [],
+        "persona_ids": []
+       },
+       "links": {
+        "strategy": "/agora/strategies/2de155f9-30bd-43e9-abff-d1587193165c",
+        "performance": "/bff/agora/trading-room/strategies/2de155f9-30bd-43e9-abff-d1587193165c/performance"
+       }
+      },
+      {
+       "id": "agora-perf-strat-7e6b07de-2621-4165-9950-5c94e523d797",
+       "dimension": "strategy",
+       "dimension_key": "7e6b07de-2621-4165-9950-5c94e523d797",
+       "label": "[走查] 重建驗收 長描述（2026-11-27）",
+       "period": "latest",
+       "rank": 3,
+       "metrics": {
+        "runtime_count": 0,
+        "telemetry_runtime_count": 0,
+        "holding_count": 0,
+        "total_pnl": null,
+        "unrealized_pnl": null,
+        "realized_pnl": null,
+        "total_notional": null,
+        "total_market_value": null,
+        "total_exposure": null,
+        "worst_drawdown": null,
+        "average_fill_rate": null,
+        "average_slippage_bps": null,
+        "total_trades": 0,
+        "latest_telemetry_at": null,
+        "pnl_contribution_pct": null,
+        "notional_weight": null,
+        "data_confidence": "unavailable"
+       },
+       "total_pnl": null,
+       "pnl_contribution_pct": null,
+       "notional_weight": null,
+       "runtime_count": 0,
+       "holding_count": 0,
+       "data_confidence": "unavailable",
+       "source_status": "unavailable",
+       "source_refs": {
+        "strategy_ids": [
+         "7e6b07de-2621-4165-9950-5c94e523d797"
+        ],
+        "runtime_ids": [],
+        "capital_pool_ids": [],
+        "persona_ids": []
+       },
+       "links": {
+        "strategy": "/agora/strategies/7e6b07de-2621-4165-9950-5c94e523d797",
+        "performance": "/bff/agora/trading-room/strategies/7e6b07de-2621-4165-9950-5c94e523d797/performance"
+       }
+      },
+      {
+       "id": "agora-perf-strat-d6d9bded-2101-4ebc-870a-86b5ece15d77",
+       "dimension": "strategy",
+       "dimension_key": "d6d9bded-2101-4ebc-870a-86b5ece15d77",
+       "label": "[走查] 完整度快照驗收（2026-11-27 晚）",
+       "period": "latest",
+       "rank": 4,
+       "metrics": {
+        "runtime_count": 0,
+        "telemetry_runtime_count": 0,
+        "holding_count": 0,
+        "total_pnl": null,
+        "unrealized_pnl": null,
+        "realized_pnl": null,
+        "total_notional": null,
+        "total_market_value": null,
+        "total_exposure": null,
+        "worst_drawdown": null,
+        "average_fill_rate": null,
+        "average_slippage_bps": null,
+        "total_trades": 0,
+        "latest_telemetry_at": null,
+        "pnl_contribution_pct": null,
+        "notional_weight": null,
+        "data_confidence": "unavailable"
+       },
+       "total_pnl": null,
+       "pnl_contribution_pct": null,
+       "notional_weight": null,
+       "runtime_count": 0,
+       "holding_count": 0,
+       "data_confidence": "unavailable",
+       "source_status": "unavailable",
+       "source_refs": {
+        "strategy_ids": [
+         "d6d9bded-2101-4ebc-870a-86b5ece15d77"
+        ],
+        "runtime_ids": [],
+        "capital_pool_ids": [],
+        "persona_ids": []
+       },
+       "links": {
+        "strategy": "/agora/strategies/d6d9bded-2101-4ebc-870a-86b5ece15d77",
+        "performance": "/bff/agora/trading-room/strategies/d6d9bded-2101-4ebc-870a-86b5ece15d77/performance"
+       }
+      },
+      {
+       "id": "agora-perf-strat-ws_9f26d17086274312491dc559",
+       "dimension": "strategy",
+       "dimension_key": "ws_9f26d17086274312491dc559",
+       "label": "ws_9f26d17086274312491dc559",
+       "period": "latest",
+       "rank": 5,
+       "metrics": {
+        "runtime_count": 0,
+        "telemetry_runtime_count": 0,
+        "holding_count": 0,
+        "total_pnl": null,
+        "unrealized_pnl": null,
+        "realized_pnl": null,
+        "total_notional": null,
+        "total_market_value": null,
+        "total_exposure": null,
+        "worst_drawdown": null,
+        "average_fill_rate": null,
+        "average_slippage_bps": null,
+        "total_trades": 0,
+        "latest_telemetry_at": null,
+        "pnl_contribution_pct": null,
+        "notional_weight": null,
+        "data_confidence": "unavailable"
+       },
+       "total_pnl": null,
+       "pnl_contribution_pct": null,
+       "notional_weight": null,
+       "runtime_count": 0,
+       "holding_count": 0,
+       "data_confidence": "unavailable",
+       "source_status": "unavailable",
+       "source_refs": {
+        "strategy_ids": [
+         "ws_9f26d17086274312491dc559"
+        ],
+        "runtime_ids": [],
+        "capital_pool_ids": [],
+        "persona_ids": []
+       },
+       "links": {
+        "strategy": "/agora/strategies/ws_9f26d17086274312491dc559",
+        "performance": "/bff/agora/trading-room/strategies/ws_9f26d17086274312491dc559/performance"
+       }
+      }
+     ],
+     "summary": {
+      "period": "latest",
+      "dimensions": [
+       "strategy"
+      ],
+      "supported_dimensions": [
+       "strategy"
+      ],
+      "row_count": 5,
+      "returned_row_count": 5,
+      "runtime_count": 0,
+      "telemetry_runtime_count": 0,
+      "holding_count": 0,
+      "total_pnl": null,
+      "total_notional": null,
+      "total_exposure": null,
+      "worst_drawdown": null,
+      "average_fill_rate": null,
+      "average_slippage_bps": null,
+      "total_trades": 0,
+      "latest_telemetry_at": null,
+      "basis": "owner_scoped_strategy_attribution",
+      "direction_hit_rate": null,
+      "instrument_regret": null,
+      "margin_use": null
+     },
+     "page_info": {
+      "next_page_token": null,
+      "total": 5,
+      "page_size": 50
+     }
+    },
+    "page_info": {
+     "next_page_token": null,
+     "total": 5,
+     "page_size": 50
+    },
+    "meta": {
+     "scope": {
+      "tenant_id": "tenant-dev",
+      "owner_user_id": "pantheon-dev-admin-test",
+      "environment": "paper"
+     },
+     "period": "latest",
+     "snapshot_at": "2026-12-01T06:37:36Z",
+     "availability": "available",
+     "unavailable_sources": [
+      "telemetry"
+     ],
+     "composition_sources": [
+      "strategy_directory",
+      "telemetry",
+      "trade_journeys"
+     ],
+     "surfaces": {
+      "strategy_directory": {
+       "status": "available",
+       "as_of": "2026-12-01T06:37:36Z",
+       "source_ids": [
+        "26037823-b24e-43c5-ab67-90098c555a6c",
+        "2de155f9-30bd-43e9-abff-d1587193165c",
+        "7e6b07de-2621-4165-9950-5c94e523d797",
+        "d6d9bded-2101-4ebc-870a-86b5ece15d77",
+        "ws_9f26d17086274312491dc559"
+       ],
+       "reason": null
+      },
+      "telemetry": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [],
+       "reason": "no_current_rows"
+      },
+      "trade_journeys": {
+       "status": "available",
+       "as_of": "2026-12-01T06:37:36Z",
+       "source_ids": [],
+       "reason": null
+      }
+     },
+     "policy": "read_only_performance_attribution",
+     "no_order_route_proof": "agora_performance_read_only"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/trading-room/strategies/26037823-b24e-43c5-ab67-90098c555a6c/performance",
+   "query": "?period=latest&environment=paper",
+   "status": 200,
+   "body": {
+    "data": {
+     "strategy_id": "26037823-b24e-43c5-ab67-90098c555a6c",
+     "period": "latest",
+     "environment": "paper",
+     "availability": "unavailable",
+     "freshness": {
+      "status": "unavailable",
+      "snapshot_at": "2026-12-01T06:37:38Z",
+      "as_of": null,
+      "source_watermarks": {
+       "source_high_watermark": "14201176",
+       "last_successful_publish_at": "2026-12-01T06:37:29.644435Z"
+      },
+      "projection_revision": null,
+      "projection_generation": 2811989,
+      "unavailable_sources": [
+       "adjustment_suggestions",
+       "compliance",
+       "execution_history",
+       "interventions",
+       "warnings"
+      ]
+     },
+     "compliance": {
+      "availability": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [],
+       "reason": "compliance_metrics_unavailable"
+      },
+      "metrics": []
+     },
+     "interventions": {
+      "availability": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [],
+       "reason": "intervention_records_unavailable"
+      },
+      "aggregate": null,
+      "items": []
+     },
+     "execution_history": {
+      "availability": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [
+        "canonical_trade_journey_projector"
+       ],
+       "reason": "execution_history_unavailable"
+      },
+      "items": []
+     },
+     "warnings": {
+      "availability": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [],
+       "reason": "warning_source_unavailable"
+      },
+      "items": []
+     },
+     "adjustment_suggestions": {
+      "availability": {
+       "status": "unavailable",
+       "as_of": null,
+       "source_ids": [],
+       "reason": "governed_suggestions_unavailable"
+      },
+      "items": []
+     },
+     "no_order_route_proof": "agora_performance_read_only"
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:37:38Z",
+     "capability": "agora.performance.truth.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "authoritative_store": "agora_performance_sqlite",
+     "idempotent_replay": false,
+     "execution_authority": "none"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "workshop_id": "2de155f9-30bd-43e9-abff-d1587193165c",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "servant_persona_id": null,
+      "openclaw_session_id": null,
+      "strategy_id": null,
+      "active_strategy_spec_registry_id": null,
+      "selected_version_id": null,
+      "active_workshop_version_id": null,
+      "final_strategy_spec_registry_id": null,
+      "final_workshop_version_id": null,
+      "status": "open",
+      "lock_version": 6,
+      "created_at": "2026-11-27 01:18:46+00",
+      "updated_at": "2026-11-27 22:52:14.164079+00",
+      "concluded_at": null,
+      "title": "[走查] 籌碼大戶部位建立（2026-11-27）",
+      "metadata": {
+       "title": "[走查] 籌碼大戶部位建立（2026-11-27）"
+      }
+     },
+     {
+      "workshop_id": "7e6b07de-2621-4165-9950-5c94e523d797",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "servant_persona_id": null,
+      "openclaw_session_id": null,
+      "strategy_id": null,
+      "active_strategy_spec_registry_id": null,
+      "selected_version_id": null,
+      "active_workshop_version_id": null,
+      "final_strategy_spec_registry_id": null,
+      "final_workshop_version_id": null,
+      "status": "open",
+      "lock_version": 2,
+      "created_at": "2026-11-27 09:40:15+00",
+      "updated_at": "2026-11-27 09:40:46.429451+00",
+      "concluded_at": null,
+      "title": "[走查] 重建驗收 長描述（2026-11-27）",
+      "metadata": {
+       "title": "[走查] 重建驗收 長描述（2026-11-27）"
+      }
+     },
+     {
+      "workshop_id": "26037823-b24e-43c5-ab67-90098c555a6c",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "servant_persona_id": null,
+      "openclaw_session_id": null,
+      "strategy_id": null,
+      "active_strategy_spec_registry_id": null,
+      "selected_version_id": null,
+      "active_workshop_version_id": null,
+      "final_strategy_spec_registry_id": null,
+      "final_workshop_version_id": null,
+      "status": "open",
+      "lock_version": 3,
+      "created_at": "2026-11-27 22:52:14+00",
+      "updated_at": "2026-11-27 22:53:01.111337+00",
+      "concluded_at": null,
+      "title": "台股關鍵分點連買動能波段策略（AC5驗收）",
+      "metadata": {
+       "title": "台股關鍵分點連買動能波段策略（AC5驗收）"
+      }
+     },
+     {
+      "workshop_id": "d6d9bded-2101-4ebc-870a-86b5ece15d77",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "servant_persona_id": null,
+      "openclaw_session_id": null,
+      "strategy_id": null,
+      "active_strategy_spec_registry_id": null,
+      "selected_version_id": null,
+      "active_workshop_version_id": null,
+      "final_strategy_spec_registry_id": null,
+      "final_workshop_version_id": null,
+      "status": "open",
+      "lock_version": 2,
+      "created_at": "2026-11-27 22:53:46+00",
+      "updated_at": "2026-11-27 22:54:18.340421+00",
+      "concluded_at": null,
+      "title": "[走查] 完整度快照驗收（2026-11-27 晚）",
+      "metadata": {
+       "title": "[走查] 完整度快照驗收（2026-11-27 晚）"
+      }
+     },
+     {
+      "workshop_id": "ws_9f26d17086274312491dc559",
+      "tenant_id": "tenant-dev",
+      "user_id": "pantheon-dev-admin-test",
+      "servant_persona_id": null,
+      "openclaw_session_id": null,
+      "strategy_id": null,
+      "active_strategy_spec_registry_id": null,
+      "selected_version_id": null,
+      "active_workshop_version_id": null,
+      "final_strategy_spec_registry_id": null,
+      "final_workshop_version_id": null,
+      "status": "open",
+      "lock_version": 1,
+      "created_at": "2026-12-01 06:26:57+00",
+      "updated_at": "2026-12-01 06:26:57+00",
+      "concluded_at": null,
+      "title": null
+     }
+    ],
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:47Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "next_cursor": null
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "workshop_id": "ws_9f26d17086274312491dc559",
+     "tenant_id": "tenant-dev",
+     "user_id": "pantheon-dev-admin-test",
+     "servant_persona_id": null,
+     "openclaw_session_id": null,
+     "strategy_id": null,
+     "active_strategy_spec_registry_id": null,
+     "selected_version_id": null,
+     "active_workshop_version_id": null,
+     "final_strategy_spec_registry_id": null,
+     "final_workshop_version_id": null,
+     "status": "open",
+     "lock_version": 1,
+     "created_at": "2026-12-01 06:26:57+00",
+     "updated_at": "2026-12-01 06:26:57+00",
+     "concluded_at": null,
+     "title": null
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:48Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "etag": "W/\"workshop:ws_9f26d17086274312491dc559:v1\""
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/cards",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": [
+     {
+      "spec_version": "1.0",
+      "card_id": "card_readiness_ready_ws_9f26d17086274312491dc559_1",
+      "card_type": "readiness_gate",
+      "workshop_id": "ws_9f26d17086274312491dc559",
+      "sequence_no": 1,
+      "workshop_version_id": "unbound-ws_9f26d17086274312491dc559",
+      "strategy_spec_registry_id": "unbound-ws_9f26d17086274312491dc559",
+      "status": "action_required",
+      "title": "Strategy readiness gates",
+      "summary": "Highest ready gate: none",
+      "payload": {
+       "gates": [
+        {
+         "gate": "preliminary_research",
+         "state": "not_assessed",
+         "requirements": [
+          {
+           "requirement_id": "state_map_present",
+           "title": "Strategy completeness state map is present",
+           "hardness": "soft",
+           "state": "missing"
+          },
+          {
+           "requirement_id": "workshop_evidence_present",
+           "title": "Workshop event evidence exists in scoped store",
+           "hardness": "hard",
+           "state": "missing"
+          },
+          {
+           "requirement_id": "research_blockers_clear",
+           "title": "No research gate hard blockers",
+           "hardness": "hard",
+           "state": "satisfied"
+          }
+         ],
+         "blocking_requirement_ids": [
+          "workshop_evidence_present"
+         ],
+         "evaluated_at": "2026-12-01T06:36:49Z"
+        },
+        {
+         "gate": "full_validation",
+         "state": "not_assessed",
+         "requirements": [
+          {
+           "requirement_id": "preliminary_research_ready",
+           "title": "Preliminary research gate is ready",
+           "hardness": "hard",
+           "state": "partial"
+          },
+          {
+           "requirement_id": "validation_blockers_clear",
+           "title": "No validation gate hard blockers",
+           "hardness": "hard",
+           "state": "satisfied"
+          }
+         ],
+         "blocking_requirement_ids": [
+          "preliminary_research_ready"
+         ],
+         "evaluated_at": "2026-12-01T06:36:49Z"
+        },
+        {
+         "gate": "trading_room",
+         "state": "not_assessed",
+         "requirements": [
+          {
+           "requirement_id": "strategy_registry_ref_present",
+           "title": "Strategy Registry reference exists in scoped workshop session",
+           "hardness": "hard",
+           "state": "missing"
+          },
+          {
+           "requirement_id": "full_validation_ready",
+           "title": "Full validation gate is ready",
+           "hardness": "hard",
+           "state": "partial"
+          },
+          {
+           "requirement_id": "trading_room_blockers_clear",
+           "title": "No Trading Room hard blockers",
+           "hardness": "hard",
+           "state": "satisfied"
+          }
+         ],
+         "blocking_requirement_ids": [
+          "strategy_registry_ref_present",
+          "full_validation_ready"
+         ],
+         "evaluated_at": "2026-12-01T06:36:49Z"
+        }
+       ],
+       "hard_blockers": [
+        "Workshop event evidence exists in scoped store",
+        "Preliminary research gate is ready",
+        "Strategy Registry reference exists in scoped workshop session",
+        "Full validation gate is ready"
+       ],
+       "staleness_reasons": [
+        "strategy_completeness_snapshot_missing"
+       ],
+       "assessed_at": "2026-12-01T06:36:49Z"
+      },
+      "allowed_actions": {
+       "reassess_readiness": true
+      },
+      "created_at": "2026-12-01T06:36:49Z"
+     }
+    ],
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:49Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "total": 1
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/completeness",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": null,
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:48Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/events",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": [],
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:49Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/readiness",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "spec_version": "1.0",
+     "assessment_id": "ready_ws_9f26d17086274312491dc559_1",
+     "workshop_id": "ws_9f26d17086274312491dc559",
+     "strategy_id": "unbound-ws_9f26d17086274312491dc559",
+     "workshop_version_id": "unbound-ws_9f26d17086274312491dc559",
+     "strategy_spec_registry_id": "unbound-ws_9f26d17086274312491dc559",
+     "assessment_version": 1,
+     "gates": [
+      {
+       "gate": "preliminary_research",
+       "state": "not_assessed",
+       "requirements": [
+        {
+         "requirement_id": "state_map_present",
+         "title": "Strategy completeness state map is present",
+         "hardness": "soft",
+         "state": "missing"
+        },
+        {
+         "requirement_id": "workshop_evidence_present",
+         "title": "Workshop event evidence exists in scoped store",
+         "hardness": "hard",
+         "state": "missing"
+        },
+        {
+         "requirement_id": "research_blockers_clear",
+         "title": "No research gate hard blockers",
+         "hardness": "hard",
+         "state": "satisfied"
+        }
+       ],
+       "blocking_requirement_ids": [
+        "workshop_evidence_present"
+       ],
+       "evaluated_at": "2026-12-01T06:36:49Z"
+      },
+      {
+       "gate": "full_validation",
+       "state": "not_assessed",
+       "requirements": [
+        {
+         "requirement_id": "preliminary_research_ready",
+         "title": "Preliminary research gate is ready",
+         "hardness": "hard",
+         "state": "partial"
+        },
+        {
+         "requirement_id": "validation_blockers_clear",
+         "title": "No validation gate hard blockers",
+         "hardness": "hard",
+         "state": "satisfied"
+        }
+       ],
+       "blocking_requirement_ids": [
+        "preliminary_research_ready"
+       ],
+       "evaluated_at": "2026-12-01T06:36:49Z"
+      },
+      {
+       "gate": "trading_room",
+       "state": "not_assessed",
+       "requirements": [
+        {
+         "requirement_id": "strategy_registry_ref_present",
+         "title": "Strategy Registry reference exists in scoped workshop session",
+         "hardness": "hard",
+         "state": "missing"
+        },
+        {
+         "requirement_id": "full_validation_ready",
+         "title": "Full validation gate is ready",
+         "hardness": "hard",
+         "state": "partial"
+        },
+        {
+         "requirement_id": "trading_room_blockers_clear",
+         "title": "No Trading Room hard blockers",
+         "hardness": "hard",
+         "state": "satisfied"
+        }
+       ],
+       "blocking_requirement_ids": [
+        "strategy_registry_ref_present",
+        "full_validation_ready"
+       ],
+       "evaluated_at": "2026-12-01T06:36:49Z"
+      }
+     ],
+     "staleness_reasons": [
+      "strategy_completeness_snapshot_missing"
+     ],
+     "assessed_at": "2026-12-01T06:36:49Z"
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:49Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/research-plans",
+   "query": "",
+   "status": 200,
+   "body": {
+    "items": [],
+    "page_info": {
+     "next_page_token": null,
+     "page_size": 0,
+     "has_more": false,
+     "total": 0
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:48Z",
+     "capability": "agora.research.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/bff/agora/workshops/ws_9f26d17086274312491dc559/versions",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "versions": [],
+     "selected_version_id": null,
+     "active_strategy_spec_registry_id": null
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:49Z",
+     "capability": "agora.workshop.v1",
+     "audience": "tenant:tenant-dev:user:pantheon-dev-admin-test",
+     "request_id": "req_mx4bqkrq_s0rycq2v",
+     "canonical_authority": "strategy_registry",
+     "etag": "W/\"workshop:ws_9f26d17086274312491dc559:v1\"",
+     "no_direct_action": {
+      "deployment_triggered": false,
+      "order_submitted": false,
+      "live_capital_changed": false
+     }
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/bff/agora/interactions/context:resolve",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "verified": true,
+     "environment": "research",
+     "resolved_at": "2026-12-01T06:36:50Z",
+     "workshop_id": "ws_9f26d17086274312491dc559",
+     "context_refs": [
+      {
+       "id": "ws_9f26d17086274312491dc559",
+       "type": "workshop",
+       "version_id": null
+      },
+      {
+       "id": "agora-servant-799a3ce8c021b91cbb54",
+       "type": "persona",
+       "version_id": null
+      },
+      {
+       "id": "persona-2448c7053e33ea48da47",
+       "type": "persona",
+       "version_id": null
+      },
+      {
+       "id": "persona-6507750312870d03a241",
+       "type": "persona",
+       "version_id": null
+      }
+     ],
+     "context_digest": "05ef64601286ab73b963ab66c32dd207be79aa7c0c95f21226be8c5a5fbdc7c9",
+     "context_binding": {
+      "tenant_id": "tenant-dev",
+      "binding_id": "ctxb-05ef64601286ab73b963ab66",
+      "journal_ref": null,
+      "resolved_at": "2026-12-01T06:36:50Z",
+      "workshop_id": "ws_9f26d17086274312491dc559",
+      "context_refs": [
+       {
+        "id": "ws_9f26d17086274312491dc559",
+        "kind": "workshop",
+        "version": null
+       },
+       {
+        "id": "agora-servant-799a3ce8c021b91cbb54",
+        "kind": "persona",
+        "version": null
+       },
+       {
+        "id": "persona-2448c7053e33ea48da47",
+        "kind": "persona",
+        "version": null
+       },
+       {
+        "id": "persona-6507750312870d03a241",
+        "kind": "persona",
+        "version": null
+       }
+      ],
+      "decision_ref": null,
+      "initial_mode": "ask",
+      "return_route": "/agora/strategy-workshop/ws_9f26d17086274312491dc559",
+      "source_route": "/agora/strategy-workshop/ws_9f26d17086274312491dc559",
+      "strategy_ref": null,
+      "context_digest": "05ef64601286ab73b963ab66c32dd207be79aa7c0c95f21226be8c5a5fbdc7c9",
+      "focused_object": {
+       "id": "ws_9f26d17086274312491dc559",
+       "kind": "workshop",
+       "version": null
+      },
+      "evidence_cutoff": "2026-12-01T06:36:50Z",
+      "advice_environment": "research",
+      "selected_persona_ids": [
+       "agora-servant-799a3ce8c021b91cbb54",
+       "persona-2448c7053e33ea48da47",
+       "persona-6507750312870d03a241"
+      ],
+      "position_risk_snapshot_refs": []
+     }
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:51Z",
+     "capability": "agora.persona.interaction.v1"
+    }
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/bff/agora/interactions/participants:eligible",
+   "query": "",
+   "status": 200,
+   "body": {
+    "data": {
+     "included": [
+      {
+       "persona_id": "agora-servant-799a3ce8c021b91cbb54",
+       "display_name": "Agora Servant",
+       "eligible": true,
+       "reasons": [],
+       "recommended": false,
+       "capability_snapshot_id": "cap-servant-1c777293911916a49e93",
+       "participant_snapshot": {
+        "persona_id": "agora-servant-799a3ce8c021b91cbb54",
+        "persona_version": "2026-11-29T03:57:47.458721Z",
+        "session_persona_id": "session-persona:agora-servant-799a3ce8c021b91cbb54:2026-11-29T03:57:47.458721Z",
+        "display_name": "Agora Servant",
+        "provider_agent_id": "persona-opinion-0bb93e9b4b374a8a9bf25dcd",
+        "workspace_id": "/home/node/.openclaw/workspaces/persona-opinion-0bb93e9b4b374a8a9bf25dcd",
+        "environment_ceiling": "paper",
+        "capability_snapshot": [
+         "persona_opinion"
+        ],
+        "captured_at": "2026-12-01T06:36:27Z"
+       }
+      },
+      {
+       "persona_id": "persona-2448c7053e33ea48da47",
+       "display_name": "青禾｜2330 台股 Paper 學習 R3",
+       "eligible": true,
+       "reasons": [],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-2448c7053e33ea48da47",
+       "participant_snapshot": {
+        "persona_id": "persona-2448c7053e33ea48da47",
+        "persona_version": "2026-11-30T10:12:30.161921Z",
+        "session_persona_id": "session-persona:persona-2448c7053e33ea48da47:2026-11-30T10:12:30.161921Z",
+        "display_name": "青禾｜2330 台股 Paper 學習 R3",
+        "provider_agent_id": "persona-opinion-d94a0056faca301f0e820258",
+        "workspace_id": "/home/node/.openclaw/workspaces/persona-opinion-d94a0056faca301f0e820258",
+        "environment_ceiling": "paper",
+        "capability_snapshot": [
+         "persona_opinion"
+        ],
+        "captured_at": "2026-12-01T06:36:27Z"
+       }
+      },
+      {
+       "persona_id": "persona-6507750312870d03a241",
+       "display_name": "澄川｜2317 台股 Paper 學習 R2",
+       "eligible": true,
+       "reasons": [],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-6507750312870d03a241",
+       "participant_snapshot": {
+        "persona_id": "persona-6507750312870d03a241",
+        "persona_version": "2026-11-30T10:12:30.540901Z",
+        "session_persona_id": "session-persona:persona-6507750312870d03a241:2026-11-30T10:12:30.540901Z",
+        "display_name": "澄川｜2317 台股 Paper 學習 R2",
+        "provider_agent_id": "persona-opinion-1e7c665942b4c2625ba5d2ed",
+        "workspace_id": "/home/node/.openclaw/workspaces/persona-opinion-1e7c665942b4c2625ba5d2ed",
+        "environment_ceiling": "paper",
+        "capability_snapshot": [
+         "persona_opinion"
+        ],
+        "captured_at": "2026-12-01T06:36:27Z"
+       }
+      },
+      {
+       "persona_id": "persona-ee7112a829d38b9135ac",
+       "display_name": "衡岳｜0050 台股 Paper 學習 R2",
+       "eligible": true,
+       "reasons": [],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-ee7112a829d38b9135ac",
+       "participant_snapshot": {
+        "persona_id": "persona-ee7112a829d38b9135ac",
+        "persona_version": "2026-11-30T10:12:30.761024Z",
+        "session_persona_id": "session-persona:persona-ee7112a829d38b9135ac:2026-11-30T10:12:30.761024Z",
+        "display_name": "衡岳｜0050 台股 Paper 學習 R2",
+        "provider_agent_id": "persona-opinion-1dae2d733c74d77ddcc55948",
+        "workspace_id": "/home/node/.openclaw/workspaces/persona-opinion-1dae2d733c74d77ddcc55948",
+        "environment_ceiling": "paper",
+        "capability_snapshot": [
+         "persona_opinion"
+        ],
+        "captured_at": "2026-12-01T06:36:27Z"
+       }
+      }
+     ],
+     "excluded": [
+      {
+       "persona_id": "agora-servant-4eef59cbdf80a6b9fea0",
+       "display_name": "Agora Servant",
+       "eligible": false,
+       "reasons": [
+        "persona_user_mismatch"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": "cap-servant-dddcb6b73f8fbd704402",
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "agora-servant-fbeaee01e8f34c786555",
+       "display_name": "Agora Servant",
+       "eligible": false,
+       "reasons": [
+        "persona_user_mismatch"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": "cap-servant-c21950f5bca525c40a99",
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-02fc6ca929d84dc0e71a",
+       "display_name": "Pantheon Dev Paper Release 38055178182 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-034dad74863c32a796a4",
+       "display_name": "Pantheon Dev Paper Release 42397678868 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-04cf4c32f3b08a5400b2",
+       "display_name": "Pantheon Dev Paper Release 40159464256 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-070a7b24589fb129f052",
+       "display_name": "Pantheon Dev Paper Release 36453027488 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-0a1283ddf9a0fdb7ad33",
+       "display_name": "Pantheon Dev Paper Release 35853609038 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-0d712edaf22c45beffc4",
+       "display_name": "Pantheon Dev Paper Release 39176622695 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-0ecc7096d5b64302ade9",
+       "display_name": "Pantheon Dev Paper Release 37305076917 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-0f94f05389a7e092b469",
+       "display_name": "Pantheon Dev Paper Release 36941309903 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-1057366659b64bf05ee6",
+       "display_name": "Pantheon Dev Paper Release 40772967418 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-10948e484776211f785b",
+       "display_name": "Pantheon Dev Paper Release 40168868213 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-11ccac4a5599af1f85f1",
+       "display_name": "Pantheon Dev Paper Release 41336192166 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-132519698e6199e80326",
+       "display_name": "Pantheon Dev Paper Release 38790003355 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-149c69e81d3f12c7be08",
+       "display_name": "Pantheon Dev Paper Release 39158664258 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-162fd16c910a96e1ebcc",
+       "display_name": "Pantheon Dev Paper Release 42148708959 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-1892f1f1627728797829",
+       "display_name": "Pantheon Dev Paper Release 37905571457 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-1bb38f1d2c50b3430c27",
+       "display_name": "Pantheon Dev Paper Release 38406522993 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-1c03ecdc53d146dfc20a",
+       "display_name": "Pantheon Dev Paper Release 38027568953 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-1f752ba975fed2efef19",
+       "display_name": "Pantheon Dev Paper Release 42416671176 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2103d10ed4c21c6092cc",
+       "display_name": "Pantheon Dev Paper Release 38502061978 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-21cdbed183c80cf371df",
+       "display_name": "Pantheon Dev Paper Release 34596927306 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-22582e56e0ad8a4f0ca7",
+       "display_name": "Pantheon Dev Paper Release 42345302114 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-23b3ad86ee78be92c7bf",
+       "display_name": "Pantheon Dev Paper Release 41733044231 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-252f1ff17a1e8dd5ea32",
+       "display_name": "Pantheon Dev Paper Release 42101129257 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-27445707e61c1fb987b4",
+       "display_name": "Pantheon Dev Paper Release 39736956758 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2744fc203ec354d9fb0f",
+       "display_name": "Pantheon Dev Paper Release 40120927235 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-28c22ba301b0b5c1eac4",
+       "display_name": "Pantheon Dev Paper Release 37614660335 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2ae89593e301902eabe3",
+       "display_name": "Pantheon Dev Paper Release 41430756299 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2bd3c6df7cdf5ab31495",
+       "display_name": "Pantheon Dev Paper Release 42181697809 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2cc049a04aac389246cd",
+       "display_name": "Pantheon Dev Paper Release 41988080438 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2d91a82136191fba4270",
+       "display_name": "Pantheon Dev Paper Release 41947653837 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-2f87b8a8d3a7d9c52e40",
+       "display_name": "Pantheon Dev Paper Release 39393453740 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-325979a0177bc948366d",
+       "display_name": "背景推進驗證｜2330 台股 Paper canary",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-34c856860d59d103760c",
+       "display_name": "Pantheon Dev Paper Release 40431016336 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-371589151c6af3f14288",
+       "display_name": "Pantheon Dev Paper Release 37192819630 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3a386f372d410c0a6e77",
+       "display_name": "Pantheon Dev Paper Release 43569948128 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3d47ba698b04bd04dd63",
+       "display_name": "Pantheon Dev Paper Release 40226368878 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3d4dbb3471758a4a67fa",
+       "display_name": "Pantheon Dev Paper Release 42731056862 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3e444956e4340fd09aad",
+       "display_name": "Pantheon Dev Paper Release 42115244240 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3e782372a1dfdaf6f5ba",
+       "display_name": "Pantheon Dev Paper Release 38686111416 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-3fee1fc69089f7d4d101",
+       "display_name": "Pantheon Dev Paper Release 38189974301 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-41ca37699cd59d0cce03",
+       "display_name": "Pantheon Dev Paper Release 40604046609 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-424eaea5443e1578bc70",
+       "display_name": "Pantheon Dev Paper Release 42069435023 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-42a49d11fb6b6a95b242",
+       "display_name": "Pantheon Dev Paper Release 42364851577 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-42a98f84de33e2f56b0b",
+       "display_name": "Pantheon Dev Paper Release 35332947461 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-4344fa9c809dd473c603",
+       "display_name": "Pantheon Dev Paper Release 38693781373 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-440958e93317f8cdc69c",
+       "display_name": "澄川｜台股 Paper 操盤學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-449df3119ecf0f4c4a1e",
+       "display_name": "Pantheon Dev Paper Release 40726695311 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-47d17c87f0fe7705aedc",
+       "display_name": "Pantheon Dev Paper Release 40154014580 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-4900b20b038a885dec38",
+       "display_name": "Pantheon Dev Paper Release 34740973730 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-4a8781087a376181a167",
+       "display_name": "Pantheon Dev Paper Release 38283337890 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-508d9aa2024895f80230",
+       "display_name": "Pantheon Dev Paper Release 38705291459 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-53c8761f5da0925552a1",
+       "display_name": "Pantheon Dev Paper Release 41521365946 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-53cdbb1b52c802c8e1ce",
+       "display_name": "Pantheon Dev Paper Release 37378585654 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-57cf4c426b41f3acba51",
+       "display_name": "Pantheon Dev Paper Release 42539546455 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-582946999880f4bd89c6",
+       "display_name": "Pantheon Dev Paper Release 42663987948 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-59ab0950d35ba2f0a4f1",
+       "display_name": "Pantheon Dev Paper Release 41621635076 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-5aaabd9ea70d56117b1c",
+       "display_name": "Pantheon Dev Paper Release 39026302001 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-5d2fd2c7d3a8b111a0aa",
+       "display_name": "Pantheon Dev Paper Release 43718489118 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-5db421c9dd0503bdc3a4",
+       "display_name": "Pantheon Dev Paper Release 37553990288 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-5f5ebb0c72c8a76c5340",
+       "display_name": "Pantheon Dev Paper Release 43818008084 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-62b01faadc3a071c7697",
+       "display_name": "Pantheon Dev Paper Release 39243498780 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6850ff548d6368ccc520",
+       "display_name": "Pantheon Dev Paper Release 38741907220 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6a7efd252adbdbfb694f",
+       "display_name": "Pantheon Dev Paper Release 38470273444 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6aa5c91b11d07378b4ff",
+       "display_name": "Pantheon Dev Paper Release 37402405442 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6d6040d5f750d07b597e",
+       "display_name": "Pantheon Dev Paper Release 38038892596 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6e0e6e51e442cd21d1e2",
+       "display_name": "Pantheon Dev Paper Release 37091125623 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-6f4c2c5d3c344efa0834",
+       "display_name": "Pantheon Dev Paper Release 41279853249 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-72f7acb5d0c3c27a99a1",
+       "display_name": "Pantheon Dev Paper Release 36447679930 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-73dbb636c9b6243585c7",
+       "display_name": "Pantheon Dev Paper Release 40133870081 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-742f4abb6054b6875ad1",
+       "display_name": "Pantheon Dev Paper Release 41544133483 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-768098b545ad04699cf5",
+       "display_name": "Pantheon Dev Paper Release 42685389066 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-775ddebca05d8412861a",
+       "display_name": "Pantheon Dev Paper Release 37691874700 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7930c1c2998e41f593bc",
+       "display_name": "Pantheon Dev Paper Release 38904179425 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-79459591354fa57cecc2",
+       "display_name": "Pantheon Dev Paper Release 38198576249 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-79b251495cc1d1c48680",
+       "display_name": "Pantheon Dev Paper Release 38176179301 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-79cf73f571e32d848bcc",
+       "display_name": "Pantheon Dev Paper Release 34926312378 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-79d90cc28aa7c8e1e53e",
+       "display_name": "Pantheon Dev Paper Release 38074967128 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-79f86ea79327527ede3a",
+       "display_name": "Pantheon Dev Paper Release 37848874102 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7bb9cd078901dbef42ee",
+       "display_name": "Pantheon Dev Paper Release 38102321809 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7bf0200d6f5471989028",
+       "display_name": "Pantheon Dev Paper Release 42379584176 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7df21cca1b969c9a26cb",
+       "display_name": "Pantheon Dev Paper Release 42788400465 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7e21f56f3d0b9988ebfe",
+       "display_name": "Pantheon Dev Paper Release 42389893848 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-7f4cd7f87611f66cd083",
+       "display_name": "Pantheon Dev Paper Release 39498776317 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-812b1f82559e5af52b86",
+       "display_name": "Pantheon Dev Paper Release 39291977891 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-839a3016a40783f4dbbc",
+       "display_name": "hosted-acceptance-20261003-capital-fwd",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-863dc3fbea5c86e2fdbb",
+       "display_name": "Pantheon Dev Paper Release 38022534873 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-8bd9bdf27d470e8321bc",
+       "display_name": "INVENTORY CLOSEOUT PAPER Capital 20261004 1115",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-8d4f1c1c8a6f4632a070",
+       "display_name": "Pantheon Dev Paper Release 42806011305 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-922730fe9d6ae8a3f5ac",
+       "display_name": "Pantheon Dev Paper Release 37750152669 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-927e0368618a8dd521bf",
+       "display_name": "Pantheon Dev Paper Release 42774607596 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-95a79aa840d361eefce5",
+       "display_name": "Pantheon Dev Paper Release 35966049608 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-97b6c39a479c3a458ba7",
+       "display_name": "Pantheon Dev Paper Release 38450035666 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-98e2f843d829665c2cd0",
+       "display_name": "Pantheon Dev Paper Release 39365530162 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-99ff93a7710682dc7bbe",
+       "display_name": "Pantheon Dev Paper Release 37123107209 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9b7a77fd7c432fe923cf",
+       "display_name": "Pantheon Dev Paper Release 39217134646 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9bc44570c2eeef68f259",
+       "display_name": "Pantheon Dev Paper Release 34736489137 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9d4fb3f44cbc5e7cb84f",
+       "display_name": "衡岳｜0050 台股 Paper 學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-9d4fb3f44cbc5e7cb84f",
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9e2a17ce62380f17b3d4",
+       "display_name": "Pantheon Dev Paper Release 35234532249 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9e85805df5154fd5af7b",
+       "display_name": "Pantheon Dev Paper Release 37453836628 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9f32c45acc8773d18762",
+       "display_name": "Pantheon Dev Paper Release 41646728566 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-9f3621f2c6e0fe0e0833",
+       "display_name": "Pantheon Dev Paper Release 38609110269 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a12343c3a6616691aa05",
+       "display_name": "Pantheon Dev Paper Release 42579393176 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a1d7cbb8ccff5e6bb8f9",
+       "display_name": "Pantheon Dev Paper Release 35325335098 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a1ef29db0d7c1f482324",
+       "display_name": "Pantheon Dev Paper Release 43676967789 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a3cbf64485cc74200158",
+       "display_name": "Pantheon Dev Paper Release 43665112192 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a523b26ef62a51e2637f",
+       "display_name": "Pantheon Dev Paper Release 37860047965 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a6d24e9aae650f7ee947",
+       "display_name": "Pantheon Dev Paper Release 37563827831 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a7098d93f96ab8953c89",
+       "display_name": "Pantheon Dev Paper Release 42502558089 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-a85720ce179dce771367",
+       "display_name": "Pantheon Dev Paper Release 38569825116 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-aa72f581c620f0d89700",
+       "display_name": "Pantheon Dev Paper Release 37105169338 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-ae7b97a96e92acd86682",
+       "display_name": "Pantheon Dev Paper Release 36954831846 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b0691d7de9c5aaa455da",
+       "display_name": "Pantheon Dev Paper Release 41627668658 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b09ed5e153524f257144",
+       "display_name": "Pantheon Dev Paper Release 42189951083 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b1609121812e22e323fb",
+       "display_name": "Pantheon Dev Paper Release 37326049995 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b52db9473b6e0396f4d9",
+       "display_name": "Pantheon Dev Paper Release 35842520262 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b55ea6d39cc9b908b280",
+       "display_name": "Pantheon Dev Paper Release 38526467538 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b682322da74b31b41ecc",
+       "display_name": "Pantheon Dev Paper Release 40664417424 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-b74d2d121d01589eb9c8",
+       "display_name": "Pantheon Dev Paper Release 39325350799 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-bd0a3cfbf3851700744f",
+       "display_name": "Pantheon Dev Paper Release 40035859151 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-bd4ba9062ea05c737a5e",
+       "display_name": "Pantheon Dev Paper Release 42123862167 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-bdaa2c8bc371fffb4918",
+       "display_name": "Pantheon Dev Paper Release 39057282435 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-be19a1fac471247f2b2a",
+       "display_name": "青禾｜2330 台股 Paper 學習 R2",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-be19a1fac471247f2b2a",
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-c13ec3425c67805c8f32",
+       "display_name": "Pantheon Dev Paper Release 42324124112 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-c346771b25ed7e90ed26",
+       "display_name": "Pantheon Dev Paper Release 42747427456 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-c5f206af82206aaf4157",
+       "display_name": "青禾｜台股 Paper 操盤學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-c8569df11fb380528d15",
+       "display_name": "Pantheon Dev Paper Release 41758658026 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-c9b07e3f1d38fffd42dc",
+       "display_name": "Pantheon Dev Paper Release 38935978769 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-cb8e9df6c5e90cf0eab3",
+       "display_name": "Pantheon Dev Paper Release 38054439764 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-cd0fcfc3240c27b5f239",
+       "display_name": "Pantheon Dev Paper Release 43123219914 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d343b4d3312541ae5922",
+       "display_name": "Pantheon Dev Paper Release 40174770788 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d356f372d5a8e7a08b90",
+       "display_name": "Pantheon Dev Paper Release 42300282648 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d3c90a0d7cf28ceca530",
+       "display_name": "Pantheon Dev Paper Release 39073302399 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d42265c7699f65735335",
+       "display_name": "Pantheon Dev Paper Release 39266905540 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d516525ce9053bc3b6bb",
+       "display_name": "Pantheon Dev Paper Release 39463093606 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d57f6d76254c20418a9e",
+       "display_name": "Pantheon Dev Paper Baseline 3",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d58dcaab5fc367455985",
+       "display_name": "Pantheon Dev Paper Release 43632969621 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d64835a203ce276b8fbb",
+       "display_name": "Pantheon Dev Paper Release 43688794313 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d890e7cc83a6987dc2e0",
+       "display_name": "背景推進驗證 R2｜2330 台股 Paper canary",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-d9363cffc0efbbbcbeb9",
+       "display_name": "澄川｜2317 台股 Paper 學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": "cap-advisory-persona-d9363cffc0efbbbcbeb9",
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-dbb5d3f406f29fa36f80",
+       "display_name": "背景推進驗證 R3｜2330 台股 Paper canary",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-ddeaf4b21b5ce5ae8d51",
+       "display_name": "Pantheon Dev Paper Release 39048572249 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-de993458431bfd59b693",
+       "display_name": "Pantheon Dev Paper Release 37885008558 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-dead37b66ca2c657b686",
+       "display_name": "Pantheon Dev Paper Release 41684312106 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-dev-lifecycle-39057282435",
+       "display_name": "DEV ACCEPTANCE ONLY: Persona lifecycle JWT 39057282435",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e0adc03618cfbb4b78c3",
+       "display_name": "Pantheon Dev Paper Release 38835128564 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e1903fd43a5df8112592",
+       "display_name": "Pantheon Dev Paper Release 42424516761 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e20def8bcd72042f615e",
+       "display_name": "Pantheon Dev Paper Release 42674934567 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e2ff3f604a4852648bab",
+       "display_name": "Pantheon Dev Paper Release 41321931266 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e3375f2f59c89158b0af",
+       "display_name": "Pantheon Dev Paper Release 35312054524 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e5ad9e16fb02b3cb994a",
+       "display_name": "Pantheon Dev Paper Release 42641160467 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e699d78447a97f876560",
+       "display_name": "衡岳｜台股 Paper 操盤學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-e86c50a787a659fb51f5",
+       "display_name": "Pantheon Dev Paper Release 37890394662 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-eafa4e684b022449a2fe",
+       "display_name": "Pantheon Dev Paper Release 38167902596 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-ebd1661a577ffeb3b831",
+       "display_name": "Pantheon Dev Paper Release 38886242681 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-ed21aa2ab7e760891b04",
+       "display_name": "Pantheon Dev Paper Release 38124492288 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-edae1c896bc07daa3d64",
+       "display_name": "Pantheon Dev Paper Release 38180670594 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-eea60f107b8df76bfec9",
+       "display_name": "Pantheon Dev Paper Release 37647100516 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f10a7bde4eea7c6ee79e",
+       "display_name": "Pantheon Dev Paper Release 37743441701 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f157083b2b8cc5b8b98a",
+       "display_name": "Pantheon Dev Paper Release 38993144359 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f258b4a5c3af546933fc",
+       "display_name": "Pantheon Dev Paper Release 37035071230 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f53892bd88d08b49d240",
+       "display_name": "Pantheon Dev Paper Release 38976194960 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f54471c9e1dd65bf4517",
+       "display_name": "Pantheon Dev Paper Release 42836803401 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f915e4ff1147e9e473b7",
+       "display_name": "青禾｜2330 台股 Paper 學習",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-f9254b01097fe0cab35c",
+       "display_name": "背景推進驗證 R4｜2330 台股 Paper canary",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-fbb03ab8a4d7a235361b",
+       "display_name": "Pantheon Dev Paper Release 38311510130 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-ff9a0defde33528a3985",
+       "display_name": "Pantheon Dev Paper Release 42240661464 Attempt 1",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-red-team",
+       "display_name": "Red Team",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-risk-officer",
+       "display_name": "Risk Officer",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-strat-hosted-all12-h12-01a11-20261023-9aeb-src-e018ff6d0eb8",
+       "display_name": "L12 Research Persona h12-01a11-20261023-9aeb",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-strat-hosted-all12-h12-claude-20261027-4923-src-106b4057d07a",
+       "display_name": "L12 Research Persona h12-claude-20261027-4923",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      },
+      {
+       "persona_id": "persona-strat-tw-official:tw_price_daily:TWSE:2330:e4b598d99f084c19-60f9c8a78715",
+       "display_name": "Source15 2330 Alpha research handoff",
+       "eligible": false,
+       "reasons": [
+        "persona_not_active",
+        "capability_snapshot_unavailable",
+        "environment_ceiling_exceeded"
+       ],
+       "recommended": false,
+       "capability_snapshot_id": null,
+       "participant_snapshot": null
+      }
+     ]
+    },
+    "meta": {
+     "snapshot_at": "2026-12-01T06:36:50Z",
+     "capability": "agora.persona.interaction.v1"
+    }
+   }
+  }
+ ]
+}

@@ -3,8 +3,10 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import hostedShape from "../../../../docs/deployment/evidence/FE-MEETING-ACTION-READABILITY-20261130/w48-redacted.json";
 import {
   normalizeMeetingAction,
+  type MeetingDetail,
   normalizePriorActions,
   resolveMeetingActionEvidenceHref,
   validateMeetingActionResponse,
@@ -24,6 +26,7 @@ vi.mock("@/lib/bff-v1/meetings", async (orig) => ({
 
 import {
   AdoptedActionsSection,
+  MeetingActionRow,
   MeetingActionResponseCard,
   ParticipantCapabilities,
   PriorActionsSection,
@@ -315,6 +318,88 @@ describe("meeting action follow-through", () => {
     expect(screen.getByTestId("meeting-capabilities")).toHaveTextContent("Alpha Secret");
   });
 
+  for (const locale of ["en-US", "zh-TW"]) {
+    it(`renders the redacted hosted owner, source requirements and relative review in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const meeting = hostedShape.operator as unknown as MeetingDetail;
+      const action = normalizeMeetingAction(hostedShape.ticket)!;
+      const chair = locale === "zh-TW" ? "主席" : "Chair";
+      wrap(<ul><MeetingActionRow action={action} meeting={meeting} /></ul>);
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chair);
+      const requirement = screen.getByTestId("meeting-action-criterion");
+      expect(requirement.querySelectorAll("li")).toHaveLength(7);
+      expect(requirement.querySelector("details p")).toHaveTextContent(action.acceptance_criterion!);
+      expect(requirement).toHaveTextContent("without imputation");
+      expect(requirement).toHaveTextContent("not the evidence requirement");
+      expect(requirement).toHaveTextContent("Do not change trading state or run a new backtest.");
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(locale === "zh-TW" ? "尚未執行" : "Not executed yet");
+      expect(screen.getByTestId(`meeting-action-${action.action_id}`)).toHaveTextContent(locale === "zh-TW" ? "尚未指定日期" : "date not specified");
+      expect(screen.getByRole("link")).toHaveAttribute("href", `/management/human-inbox/${encodeURIComponent(`meeting_action:${action.ticket_id}`)}`);
+      cleanup();
+      // Same original work order and role in Inbox, with the existing denial of writes.
+      wrap(<MeetingActionResponseCard work={work({ owner: action.owner_id!, assigneeKind: "persona",
+        deliverable: action.deliverable!, requestedMaterial: action.deliverable!, acceptanceCriterion: action.acceptance_criterion!,
+        nextReview: action.next_review!, requiredActor: action.required_actor!, canRespond: false, responseAction: undefined })}
+        meeting={meeting} initialContinuation={action} />);
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+    });
+  }
+
+  it("prefers an authorized returned name and preserves distinct same-role participants", () => {
+    const meeting = structuredClone(hostedShape.operator) as unknown as MeetingDetail;
+    meeting.participants.push({ persona_id: "persona-second-chair", role: "chair" });
+    meeting.label_reveal = { ...meeting.label_reveal, "second-chair": "persona-second-chair" };
+    meeting.rounds[0].positions.push({ label: "second-chair", role: "chair" });
+    const first = normalizeMeetingAction(hostedShape.ticket)!;
+    const second = normalizeMeetingAction({ ...hostedShape.ticket, ticket_id: "second", assignee: "persona-second-chair" })!;
+    wrap(<ul><MeetingActionRow action={first} meeting={meeting} /><MeetingActionRow action={second} meeting={meeting} /></ul>);
+    expect(screen.getAllByTestId("meeting-action-owner").map((el) => el.textContent)).toEqual(["Chair 1", "Chair 2"]);
+    cleanup();
+    wrap(<ul><MeetingActionRow action={{ ...first, owner_label: "Authorized chair name" }} meeting={meeting} /></ul>);
+    expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Authorized chair name");
+  });
+
+  it("keeps owner and next actor anonymous even in expanded technical details and canonical Inbox continuation", () => {
+    const meeting = hostedShape.viewer as unknown as MeetingDetail;
+    const action = normalizeMeetingAction({ ...hostedShape.ticket, owner_display_name: "SECRET_NAME" })!;
+    const { container } = wrap(<MeetingActionResponseCard work={work({ canRespond: false })}
+      meeting={meeting} initialContinuation={action} />);
+    for (const el of container.querySelectorAll("details")) el.open = true;
+    expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Anonymous participant");
+    expect(container).not.toHaveTextContent("SECRET_NAME");
+    expect(container).not.toHaveTextContent("persona-redacted-chair");
+  });
+
+  for (const locale of ["en-US", "zh-TW"]) {
+    it(`keeps Persona ownership while a human supplies input and returns to the same Persona in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const meeting = hostedShape.operator as unknown as MeetingDetail;
+      const pid = hostedShape.ticket.assignee;
+      const continuation = normalizeMeetingAction({ ...hostedShape.ticket, action_state: "in_progress", required_actor: pid })!;
+      mocks.submit.mockResolvedValue({ state: "ok", action: continuation, replayed: false });
+      mocks.getTicket.mockResolvedValue({ state: "ok", data: continuation });
+      wrap(<MeetingActionResponseCard meeting={meeting} work={work({ owner: pid, assignee: pid,
+        assigneeKind: "persona", state: "waiting_for_input", responseAction: "provide_input",
+        requiredActor: "operator", resumesWith: pid, humanRequirement: "Only the account holder can supply licensed observations" })} />);
+      const chair = locale === "zh-TW" ? "主席" : "Chair";
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(locale === "zh-TW" ? "人類負責人" : "Human owner");
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toHaveTextContent(chair);
+      const form = screen.getByTestId("inbox-meeting-action-form");
+      fireEvent.change(form.querySelector("input")!, { target: { value: "Licensed observations" } });
+      fireEvent.change(form.querySelector("textarea")!, { target: { value: "Account holder supplied scoped inputs" } });
+      fireEvent.click(screen.getByTestId("inbox-meeting-action-submit"));
+      await waitFor(() => expect(screen.getByTestId("inbox-meeting-action-saved")).toBeInTheDocument());
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order" })).toBeInTheDocument();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(mocks.submit.mock.calls[0][0]).toMatchObject({ ticketId: work().ticketId, transition: "provide_input", revision: 3 });
+      expect(screen.getByTestId("inbox-meeting-action-next-actor")).toHaveTextContent(chair);
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+    });
+  }
+
   it("validates fields before any write", async () => {
     expect(
       validateMeetingActionResponse({
@@ -511,9 +596,19 @@ describe("meeting action follow-through", () => {
     });
   });
 
-  it("renders view-only without a form when the source denies response (can_respond=false)", () => {
-    wrap(<MeetingActionResponseCard work={work({ canRespond: false })} />);
-    expect(screen.getByTestId("inbox-meeting-action-view-only")).toBeInTheDocument();
+  for (const locale of ["en-US", "zh-TW"]) {
+    it.each(["submit", "provide_input"])(`keeps a denied %s response neutral in ${locale}`, async (transition) => {
+      await i18n.changeLanguage(locale);
+      wrap(<MeetingActionResponseCard work={work({ canRespond: false, responseAction: transition })} />);
+      expect(screen.getByTestId("inbox-meeting-action-view-only")).toBeInTheDocument();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      expect(screen.getByRole("heading", { name: locale === "zh-TW" ? "會議工作" : "Meeting work order" })).toBeInTheDocument();
+    });
+  }
+
+  it("keeps the heading neutral when no permitted response transition is available", () => {
+    wrap(<MeetingActionResponseCard work={work({ responseAction: "accept" })} />);
+    expect(screen.getByRole("heading", { name: "Meeting work order" })).toBeInTheDocument();
     expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
   });
 

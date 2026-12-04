@@ -594,6 +594,22 @@ describe("ResearchDetail hosted template search run cards", () => {
     { run_id: "rrun-20261127-032", created_at: "2026-11-27T10:07:58Z", status: "completed", rejection: null,
       outcome: "template_search_completed", template_search: { reason: "search_completed", attempts: {}, excluded: checksumRows } },
   ];
+  const survivorship = "template_search_unavailable:survivorship_unattested:includes_delisted,includes_suspended";
+  const memory = "market_evaluation_over_memory:339406848+257949696:402653184";
+  const limit = "market_evaluation_over_limit:60x485:5200";
+  const newerHostedRuns = [
+    { run_id: "rrun-20261128-034", created_at: "2026-11-28T23:12:32Z", status: "completed", rejection: null,
+      template_search: { reason: memory, templates_attempted: 0, excluded_by_reason: {} } },
+    { run_id: "rrun-20261129-036", created_at: "2026-11-29T00:54:47Z", status: "completed", rejection: null,
+      template_search: { reason: limit, templates_attempted: 0, excluded_by_reason: {} } },
+    ...[
+      ["rrun-20261129-038", "2026-11-29T07:59:28Z"],
+      ["rrun-20261129-040", "2026-11-29T08:01:30Z"],
+      ["rrun-20261130-042", "2026-11-30T10:08:52Z"],
+    ].map(([run_id, created_at]) => ({ run_id, created_at, status: "failed",
+      rejection: { reason: "retrain_failed", detail: survivorship },
+      template_search: { reason: survivorship, templates_attempted: 0, excluded_by_reason: {}, attempts: {} } })),
+  ];
   const loadRuns = (runs: unknown[]) => {
     mocks.researchGet.mockResolvedValue(normalizeResearchTask({
       id: "rtask-20261125-014", title: "Search registered templates for rd-796e24e24bf2055d3c42", status: "completed", runs,
@@ -602,6 +618,50 @@ describe("ResearchDetail hosted template search run cards", () => {
     mocks.personaFleetGet.mockResolvedValue([]);
     return renderDetail();
   };
+
+  it.each(["en-US", "zh-TW"])("explains nine hosted runs plus detailed and suspended-only refusals in %s", async (language) => {
+    vi.useRealTimers();
+    await i18n.changeLanguage(language);
+    const detailCode = (survivorship + ';delisted.reasons=["6 weekday(s) inside the window have no stored session (2026-02-16..): cannot be accounted for without the calendar dataset"];delisted.gaps=[{"session":"2026-02-16","reason":"missing:session"}];suspended.reasons=["' + "coverage: ".repeat(250)).slice(0, 2048);
+    const suspendedCode = "template_search_unavailable:survivorship_unattested:includes_suspended";
+    const extras = [detailCode, suspendedCode, "template_search_unavailable:" + memory, "template_search_unavailable:" + limit].map((code, index) => ({
+      run_id: `refusal-${index}`, status: "failed", rejection: { detail: code },
+      template_search: { reason: code, templates_attempted: 0, excluded_by_reason: {}, attempts: {} },
+    }));
+    const { unmount } = loadRuns([...hostedRuns, ...newerHostedRuns, ...extras,
+      ...[memory, limit].map((code, index) => ({ run_id: `attempted-${index}`, status: "completed", template_search: { reason: code, templates_attempted: 1 } })),
+    ]);
+    const runs = await screen.findByTestId("research-task-runs");
+    const t = i18n.getFixedT(language);
+    expect(runs.textContent).not.toMatch(/template_search_unavailable|survivorship_unattested|includes_delisted|includes_suspended|market_evaluation_over_memory|market_evaluation_over_limit/);
+    expect(runs).not.toHaveTextContent(t("research.demand.reasons.template_search_unavailable"));
+    for (const run of [...hostedRuns, ...newerHostedRuns, ...extras].filter((run) => run.status === "failed")) {
+      const card = within(screen.getByTestId(`research-task-run-${run.run_id}`));
+      expect(card.getByTestId("research-task-run-reason").textContent).toBeTruthy();
+      expect(card.queryByTestId("research-reason-raw")).not.toBeInTheDocument();
+    }
+    for (const id of ["rrun-20261129-038", "rrun-20261129-040", "rrun-20261130-042", "refusal-0"]) {
+      expect(screen.getByTestId(`research-task-run-${id}`)).toHaveTextContent(t("research.demand.reasons.survivorship_unattested", {
+        coverage: [t("research.demand.reasons.coverageDelisted"), t("research.demand.reasons.coverageSuspended")].join(t("research.demand.reasons.coverageJoin")),
+      }));
+    }
+    const suspended = screen.getByTestId("research-task-run-refusal-1");
+    expect(suspended).toHaveTextContent(t("research.demand.reasons.coverageSuspended"));
+    expect(suspended).not.toHaveTextContent(t("research.demand.reasons.coverageDelisted"));
+    for (const [id, token] of [["rrun-20261128-034", "market_evaluation_over_memory"], ["rrun-20261129-036", "market_evaluation_over_limit"]]) {
+      const card = screen.getByTestId(`research-task-run-${id}`);
+      const stop = within(card).getByTestId("research-task-run-stop-reason");
+      expect(stop).toHaveTextContent(t(`research.demand.reasons.${token}`, { symbols: "60", days: "485", cap: "5200" }));
+      expect(stop).toHaveClass("text-muted-foreground");
+      expect(card.querySelector('[class*="status-failed"]')).toBeNull();
+      expect(within(card).queryByTestId("research-task-run-reason")).not.toBeInTheDocument();
+    }
+    for (const id of ["rrun-20261127-032", "attempted-0", "attempted-1"]) {
+      expect(within(screen.getByTestId(`research-task-run-${id}`)).queryByTestId("research-task-run-stop-reason")).not.toBeInTheDocument();
+    }
+    unmount();
+    await i18n.changeLanguage("en-US");
+  });
 
   it.each(["en-US", "zh-TW"])("explains all four hosted runs and new run-local counts in %s", async (language) => {
     vi.useRealTimers();

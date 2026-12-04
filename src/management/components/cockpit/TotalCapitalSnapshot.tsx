@@ -1,51 +1,74 @@
-// 2026-05-22 PM12-009 — Total Capital Snapshot card for Cockpit.
+// FE-COCKPIT-TRADING-OVERVIEW-20261201 — capital overview for the trading scope (TWD).
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import type { CockpitCapitalSummary } from "@/lib/v5/management/portfolio";
+import type { TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
+import { fmtMoney, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
-const UNKNOWN = "—";
-const fmtUsd = (n: number | null) =>
-  n === null ? UNKNOWN : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
-const fmtCount = (n: number | null) => (n === null ? UNKNOWN : String(n));
-// total_pnl carries no currency from the owner: show the bare number, never a symbol.
-const fmtUnitless = (n: number | null) =>
-  n === null ? UNKNOWN : new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
-const toneOf = (n: number | null): "ok" | "bad" | undefined => (n === null ? undefined : n < 0 ? "bad" : "ok");
+export interface TotalCapitalSnapshotProps {
+  capital: TradingCapital | undefined;
+  loading: boolean;
+  failed: boolean;
+  stale?: boolean;
+}
 
-export const TotalCapitalSnapshot = ({ summary }: { summary: CockpitCapitalSummary }) => {
+const KNOWN_REASONS = new Set(["no_current_session_valuation", "no_valued_ledger_sample", "currency_mismatch", "unavailable"]);
+
+export const TotalCapitalSnapshot = ({ capital, loading, failed, stale }: TotalCapitalSnapshotProps) => {
   const { t } = useTranslation();
-  return (
-    <Card className="p-4">
-      <header className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold text-foreground">{t("mgmt.cockpit.totalCapital")}</h3>
-        <Link to={canonicalCenterUrl("performance", "overview")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>
-      </header>
-      <div className="grid grid-cols-2 gap-2 text-xs">
-        <Stat label={t("mgmt.portfolio.totalNav")} value={fmtUsd(summary.totalNav)} />
-        <Stat label={t("mgmt.portfolio.totalCash")} value={fmtUsd(summary.totalCash)} />
-        <Stat label={t("mgmt.portfolio.grossExposure")} value={fmtUsd(summary.grossExposure)} />
-        <Stat label={t("mgmt.portfolio.leverage")} value={summary.leverage === null ? UNKNOWN : `${summary.leverage.toFixed(2)}×`} />
-        <Stat label={t("mgmt.portfolio.unrealizedPnl")} value={fmtUsd(summary.unrealizedPnl)} tone={toneOf(summary.unrealizedPnl)} />
-        <Stat label={t("mgmt.portfolio.pnlToday")} value={fmtUsd(summary.pnlToday)} tone={toneOf(summary.pnlToday)} />
-        <Stat label={t("mgmt.cockpit.activePools")} value={fmtCount(summary.activeCapitalPools)} />
-        <Stat label={t("mgmt.cockpit.highestRiskPool")} value={summary.highestRiskPoolId ?? "·"} />
-        <Stat label="Active runtimes" value={fmtCount(summary.activeRuntimeCount)} />
-        <Stat label="Paper / live runtimes" value={`${fmtCount(summary.paperRuntimeCount)} / ${fmtCount(summary.liveRuntimeCount)}`} />
-        <Stat label="Total trades" value={fmtCount(summary.totalTrades)} />
-        <Stat label="Total PnL (currency not supplied)" value={fmtUnitless(summary.totalPnl)} tone={toneOf(summary.totalPnl)} />
+  const reasonText = (reason: string | null) =>
+    reason && KNOWN_REASONS.has(reason) ? t(`mgmt.cockpit.capital.reason.${reason}`) : t("mgmt.cockpit.capital.reason.other");
+  const cell = (label: string, v: TradingCapitalValue, signed = false) => {
+    const text = signed ? fmtSignedMoney(v.value, capital?.currency ?? null) : fmtMoney(v.value, capital?.currency ?? null);
+    return (
+      <div className="flex justify-between gap-2 text-sm" key={label}>
+        <span className="text-muted-foreground">{label}</span>
+        {text !== null ? (
+          <span className={`font-mono ${signed ? toneClass(v.value) : "text-foreground"}`}>{text}</span>
+        ) : (
+          <span className="text-xs text-status-warning">{t("mgmt.cockpit.capital.unavailable", { reason: reasonText(v.reason) })}</span>
+        )}
       </div>
+    );
+  };
+  return (
+    <Card className="p-4" data-testid="cockpit-capital">
+      <header className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-foreground">{t("mgmt.cockpit.totalCapital")}</h2>
+        <Link to={canonicalCenterUrl("performance", "overview")} className="text-xs text-primary hover:underline">
+          {t("mgmt.actions.openDetail")} →
+        </Link>
+      </header>
+      {!capital ? (
+        <p className="text-sm text-muted-foreground">
+          {loading && !failed ? t("mgmt.cockpit.capital.loading") : t("mgmt.cockpit.capital.failed")}
+        </p>
+      ) : (
+        <div className="space-y-1">
+          {cell(t("mgmt.cockpit.capital.nav"), capital.nav)}
+          {cell(t("mgmt.cockpit.capital.cash"), capital.cash)}
+          {cell(t("mgmt.cockpit.capital.holdings"), capital.holdings)}
+          {cell(t("mgmt.cockpit.capital.pnlToday"), capital.pnlToday, true)}
+          {cell(t("mgmt.cockpit.capital.totalPnl"), capital.totalPnl, true)}
+          {capital.personas.length > 0 && (
+            <ul className="mt-2 space-y-0.5 border-t border-border pt-2 text-xs" data-testid="cockpit-capital-personas">
+              {capital.personas.map((p) => (
+                <li key={p.personaId} className="flex justify-between gap-2">
+                  <span>{p.personaName ?? t("mgmt.cockpit.unnamedPersona")}</span>
+                  <span className="font-mono text-muted-foreground">
+                    {fmtMoney(p.nav, capital.currency) ?? t("mgmt.cockpit.unavailableValue")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {capital.asOf && (
+            <p className="pt-1 text-xs text-muted-foreground">{t("mgmt.cockpit.asOf", { time: fmtTaipei(capital.asOf) })}</p>
+          )}
+        </div>
+      )}
+      {stale && <p className="mt-1 text-xs text-status-warning" data-testid="capital-stale">{t("mgmt.cockpit.staleNote")}</p>}
     </Card>
   );
 };
-
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" | "bad" }) {
-  const color = tone === "bad" ? "text-status-failed" : tone === "ok" ? "text-status-success" : "text-foreground";
-  return (
-    <div className="flex justify-between">
-      <span className="text-muted-foreground">{label}</span>
-      <span className={`font-mono ${color}`}>{value}</span>
-    </div>
-  );
-}

@@ -11,6 +11,7 @@ import {
   normalizeAlertListResponse,
   normalizeIncidentListResponse,
   normalizeRuntimeListResponse,
+  adaptRuntimeSummaryRow,
   type ListEnvelope,
 } from "@/lib/bff-v1";
 import { TopBar } from "@/platform/components/TopBar";
@@ -126,6 +127,24 @@ describe("VI-1 lists facade", () => {
       openedAt: "2026-07-01T08:10:00Z",
       timeline: [{ ts: "2026-07-01T08:11:00Z", actor: "sentinel", note: "triaged" }],
     });
+  });
+
+  it("keys runtime summary rows by binding and keeps list_scope and the pause reason (FE-RISK-RUNTIME-CAPABILITY-TABS-20261201)", () => {
+    const row = adaptRuntimeSummaryRow({
+      id: "paused", binding_id: "paused", runtime_id: "rt-3252fa75", persona_id: "persona-chengchuan",
+      persona_display_name: "澄川｜2317 台股 Paper 學習 R2", status: "paused", list_scope: "current",
+      pause_reason_code: "market_input_stale", paused_at: "2026-12-01T05:30:19Z", market_input_as_of: "2026-11-30T00:00:00Z",
+    }, 0);
+    expect(row).toMatchObject({
+      id: "paused",
+      runtimeId: "rt-3252fa75",
+      personaDisplayName: "澄川｜2317 台股 Paper 學習 R2",
+      list_scope: "current",
+      pause_reason_code: "market_input_stale",
+      paused_at: "2026-12-01T05:30:19Z",
+      market_input_as_of: "2026-11-30T00:00:00Z",
+    });
+    expect(adaptRuntimeSummaryRow(null, 0)).toBeUndefined();
   });
 
   it("normalizes live runtime binding rows without inventing telemetry zeros", () => {

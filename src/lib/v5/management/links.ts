@@ -90,7 +90,11 @@ export function resolveManagementHref(
     case "capital_pool_live":
       return `/management/governance-decisions?tab=capital${opts.poolId ? `&capital_id=${encodeURIComponent(opts.poolId)}` : ""}`;
     case "approval":
-      return safeId ? `/management/governance-decisions?tab=recommendations&item=${safeId}` : "/management/governance-decisions?tab=recommendations";
+      // FE-GOV-DECISIONS-DROP-RECS-20261201: a Governance ApprovalDecision is
+      // the Human Inbox item `approval:<decision_id>` (same encoding as
+      // ProposalCell in QuarterlyRanking.tsx); Governance Decisions no longer
+      // has a recommendations tab.
+      return id ? `/management/human-inbox/${encodeURIComponent(`approval:${id}`)}` : "/management/approvals";
     case "human_gate":
       return safeId ? `/management/human-inbox/${safeId}` : "/management/human-inbox";
     case "deployment":

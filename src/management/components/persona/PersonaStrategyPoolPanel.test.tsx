@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import i18n from "@/i18n";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { PersonaStrategyPoolPanel } from "./PersonaStrategyPoolPanel";
-import type { PersonaManagementEnvelope } from "@/lib/bff-v1/personas";
+import type { PersonaManagementEnvelope, PersonaStrategyPoolView, PoolVersionRecord } from "@/lib/bff-v1/personas";
 
 const CS = "sha256:" + "a".repeat(64);
 const CS2 = "sha256:" + "b".repeat(64);
@@ -48,7 +49,118 @@ const envelope = (over: Record<string, unknown> = {}, surfaces: Record<string, u
     ...surfaces } as never },
 });
 
+// Owner shape recorded in the 2026-12-01 task brief. Only the two endpoint
+// refusal dates were supplied; intermediate dates below fill that same range.
+const refusalCodes = [
+  "virtual_book_source_missing", "virtual_book_source_missing",
+  "virtual_book_history_missing", "virtual_book_history_missing",
+  "virtual_book_high_water_history_missing", "virtual_book_high_water_history_missing",
+  "virtual_book_high_water_history_missing", "virtual_book_source_missing",
+  "virtual_book_high_water_history_missing",
+];
+const refusalDays = ["17", "18", "19", "20", "21", "22", "23", "29", "30"];
+const chengchuanPool = (): PersonaStrategyPoolView => {
+  const first: PoolVersionRecord = {
+    tenant_id: "t", persona_id: "persona-6507750312870d03a241", pool_version: 1,
+    digest: CS, created_at: "2026-11-16T00:00:00Z", decision: null,
+    change_reason: "first member derived from the persona's approved paper artifact (owner records)",
+    members: [member("artifact-persona-paper-039ad01f8bcd2b4aa466", CS, "active", 1)],
+  };
+  const versions = [first, ...refusalCodes.map((code, i): PoolVersionRecord => ({
+    ...first, pool_version: i + 2, created_at: `2026-11-${refusalDays[i]}T00:00:00Z`,
+    change_reason: `paper pool reweight: refused; ${code}`,
+    decision: { status: "refused", reasons: [code] },
+  }))];
+  const unknown = { status: "unknown", value: null, reason: "health_window_missing_or_invalid" };
+  return {
+    current: versions[9], versions, memberVirtualBooks: null, memberRules: null,
+    health: { pool_version: 9, window_start: null, window_end: null,
+      gross_utilisation: unknown, drawdown_utilisation: unknown, idle_day_share: unknown,
+      effective_bets: unknown, demand_reasons: ["health_inputs_unknown"] },
+    cycles: [], openDemands: [],
+  };
+};
+
 describe("PersonaStrategyPoolPanel", () => {
+  it.each(["zh-TW", "en-US"])("separates the hosted Chengchuan refusals from applied versions in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    try {
+      const pool = chengchuanPool();
+      // Deliberately scramble the response order: dates and latest reason must
+      // come from the records rather than the position in the owner's list.
+      pool.versions = [...pool.versions!].reverse();
+      const before = JSON.stringify(pool);
+      const { container } = render(<PersonaStrategyPoolPanel management={envelope({ ...pool })} />);
+      const t = i18n.getFixedT(language);
+      expect(screen.getAllByTestId("pool-version")).toHaveLength(1);
+      expect(screen.getByTestId("pool-version")).toHaveTextContent("v1");
+      const summary = screen.getByTestId("pool-refused-summary");
+      expect(screen.getAllByTestId("pool-refused-summary")).toHaveLength(1);
+      expect(summary).toHaveTextContent(t("persona.pool.refusedSummary", {
+        count: 9, first: "2026-11-17", last: "2026-11-30",
+        reason: t("persona.pool.reasons.virtual_book_high_water_history_missing"),
+      }));
+      const disclosure = screen.getByTestId("pool-refused-attempts");
+      expect(disclosure).not.toHaveAttribute("open");
+      fireEvent.click(summary);
+      expect(disclosure).toHaveAttribute("open");
+      const attempts = within(screen.getByTestId("pool-refused-list")).getAllByRole("listitem");
+      expect(attempts).toHaveLength(9);
+      expect(attempts[0]).toHaveTextContent("2026-11-30");
+      expect(attempts[8]).toHaveTextContent("2026-11-17");
+      expect(screen.getByTestId("pool-refused-list")).toHaveTextContent(t("persona.pool.reasons.virtual_book_source_missing"));
+      expect(screen.getByTestId("pool-refused-list")).toHaveTextContent(t("persona.pool.reasons.virtual_book_history_missing"));
+      fireEvent.click(summary);
+      expect(disclosure).not.toHaveAttribute("open");
+      const health = within(screen.getByTestId("pool-health"));
+      expect(health.getAllByText(t("persona.pool.measureUnknown"))).toHaveLength(4);
+      expect(health.getAllByText(t("persona.pool.reasons.health_window_missing_or_invalid"))).toHaveLength(4);
+      for (const code of [...refusalCodes, "health_inputs_unknown", "health_window_missing_or_invalid"]) {
+        expect(container.textContent).not.toContain(code);
+      }
+      expect(JSON.stringify(pool)).toBe(before);
+    } finally {
+      cleanup();
+      await i18n.changeLanguage("zh-TW");
+    }
+  });
+
+  it("lists the newest applied version first, retaining legacy null and absent decisions", () => {
+    const pool = chengchuanPool();
+    const latest: PoolVersionRecord = { ...pool.versions![0], pool_version: 11, decision: { status: "applied" } };
+    pool.versions!.push(latest, { ...latest, pool_version: 12, decision: undefined });
+    render(<PersonaStrategyPoolPanel management={envelope({ ...pool })} />);
+    const cards = screen.getAllByTestId("pool-version");
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toHaveTextContent("v12");
+    expect(cards[1]).toHaveTextContent("v11");
+    expect(cards[2]).toHaveTextContent("v1");
+  });
+
+  it.each(["zh-TW", "en-US"])("explains health input reasons and preserves an unknown refusal code in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    try {
+      const pool = chengchuanPool();
+      pool.versions = [{ ...pool.versions![9], decision: { status: "refused", reasons: ["future_pool_reason"] } }];
+      pool.health!.effective_bets = { status: "unknown", value: null, reason: "health_inputs_unknown" };
+      const { container } = render(<PersonaStrategyPoolPanel management={envelope({ ...pool })} />);
+      const t = i18n.getFixedT(language);
+      expect(screen.queryByTestId("pool-version")).toBeNull();
+      expect(screen.getByTestId("pool-refused-summary")).toHaveTextContent(t("persona.pool.reasonOther", { code: "future_pool_reason" }));
+      expect(screen.getByTestId("pool-health")).toHaveTextContent(t("persona.pool.reasons.health_inputs_unknown"));
+      expect(container.textContent).not.toContain("health_inputs_unknown");
+    } finally {
+      cleanup();
+      await i18n.changeLanguage("zh-TW");
+    }
+  });
+
+  it("does not show a refusal disclosure for an applied-only pool", () => {
+    render(<PersonaStrategyPoolPanel management={envelope()} />);
+    expect(screen.queryByTestId("pool-refused-attempts")).toBeNull();
+    expect(screen.getAllByTestId("pool-version")).toHaveLength(2);
+  });
+
   it("shows members, stage, weight, book vs baseline, health, cycles and demands", () => {
     render(<PersonaStrategyPoolPanel management={envelope()} />);
     const row = screen.getByTestId("pool-member-artifact-momentum");
@@ -165,6 +277,23 @@ describe("PersonaStrategyPoolPanel", () => {
       expect(screen.getByTestId("observed-pool-version-pool_health").textContent).toContain("v1");
       expect(screen.queryByTestId("observed-pool-version-member_virtual_books")).toBeNull();
     });
+  });
+
+  it.each(["zh-TW", "en-US"])("shows a survivorship refusal without raw codes in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const { unmount } = render(<PersonaStrategyPoolPanel management={envelope({ openDemands: [{
+      demand_id: "rd-796e24e24bf2055d3c42", persona_id: "persona-ee7112a829d38b9135ac",
+      short_measure: "effective_bets", status: "open", tried_families: [],
+      discovery: { template_search: { reason: "template_search_unavailable:survivorship_unattested:includes_delisted,includes_suspended" } },
+    }] })} />);
+    const t = i18n.getFixedT(language);
+    const outcome = screen.getByTestId("pool-demand-outcome");
+    expect(outcome).toHaveTextContent(t("research.demand.reasons.survivorship_unattested", {
+      coverage: [t("research.demand.reasons.coverageDelisted"), t("research.demand.reasons.coverageSuspended")].join(t("research.demand.reasons.coverageJoin")),
+    }));
+    expect(outcome.textContent).not.toMatch(/template_search_unavailable|survivorship_unattested|includes_delisted|includes_suspended/);
+    unmount();
+    await i18n.changeLanguage("zh-TW");
   });
 
   it("shows what an open demand lacks, what was tried, expiry and the plain failed-search reason", () => {

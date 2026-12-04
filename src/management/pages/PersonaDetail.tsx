@@ -3,24 +3,27 @@ import { safeDateTime } from "@/lib/utils";
 import { useLocation, useNavigate, useParams, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { bffV1, idempotencyKey } from "@/lib/bff-v1";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import {
+  extractPaperTradingHumanGateError,
   getPersonaManagement,
   patchPersonaRisk,
+  resolvePersonaPaperTradingControl,
   runPersonaAction,
-  testPersonaPrompt,
+  setPaperRuntimePaused,
+  waitForPaperRuntimeReadback,
   type PaperRiskTier,
   type PersonaManagementEnvelope,
 } from "@/lib/bff-v1/personas";
-import { interaction, type EligibilityResponse } from "@/lib/bff-v1/agora/interaction";
 import { commandReceiptDescription } from "@/lib/bff-v1/commandReceipt";
 import { useT } from "@/platform/hooks";
 import { usePermissions } from "@/lib/usePermissions";
 import { useMe } from "@/lib/v4/session/me";
 import type { Persona, Strategy, AuditEvent } from "@/lib/bff-v1";
-import { ArrowLeft, Pause, Edit, Beaker, Trophy, Lock, Archive, Inbox, MessageSquare, GitCompare, Lightbulb, History } from "lucide-react";
+import { ArrowLeft, Pause, Play, Edit, Archive, Inbox, MoreHorizontal, Loader2 } from "lucide-react";
 import { ObjectDetailLayout, Section, Field } from "./ObjectDetailLayout";
 import { DataTable } from "@/platform/components/DataTable";
 import { StatusBadge } from "@/platform/components/StatusBadge";
@@ -75,70 +78,6 @@ export function resolvePersonaTradingPulseReturnHref(state: unknown): string | n
 export const personaHumanInboxUrl = (personaId: string) =>
   `/management/human-inbox?persona=${encodeURIComponent(personaId)}`;
 
-export function personaWorkshopEntryUrl(input: {
-  workshopId: string;
-  mode: "ask" | "challenge" | "compare" | "propose_action" | "reflect";
-  participantIds: string[];
-  picker: "named" | "recommended" | "eligible-one" | "eligible-two" | "eligible-three";
-  returnTo: string;
-  returnLabel: string;
-  source: { kind: "persona"; id: string; version?: string };
-  targetStrategy?: { id: string; version: string };
-  environment: "research" | "paper";
-  evidenceCutoff: string;
-}): string {
-  const params = new URLSearchParams({
-    mode: input.mode,
-    participants: input.participantIds.join(","),
-    picker: input.picker,
-    return_to: input.returnTo,
-    return_label: input.returnLabel,
-    source_kind: input.source.kind,
-    source_id: input.source.id,
-    advice_environment: input.environment,
-    evidence_cutoff: input.evidenceCutoff,
-  });
-  if (input.source.version) params.set("source_version", input.source.version);
-  if (input.targetStrategy) {
-    params.set("target_strategy_id", input.targetStrategy.id);
-    params.set("target_strategy_version", input.targetStrategy.version);
-  }
-  return `/agora/strategy-workshop/${encodeURIComponent(input.workshopId)}?${params.toString()}`;
-}
-
-interface ImmutableStrategyTarget {
-  id: string;
-  name: string;
-  version: string;
-}
-
-function immutableStrategyTarget(strategy: Strategy): ImmutableStrategyTarget | null {
-  const record = strategy as Strategy & Record<string, unknown>;
-  const version = [
-    record.strategy_spec_registry_id,
-    record.active_strategy_spec_registry_id,
-    record.version_id,
-    record.version,
-  ].find((value): value is string => typeof value === "string" && Boolean(value.trim()));
-  return version ? { id: strategy.id, name: strategy.name, version } : null;
-}
-
-function selectPersonaEntryParticipants(
-  personaId: string,
-  eligibility: EligibilityResponse,
-  compare: boolean,
-): string[] {
-  const eligibleIds = eligibility.included.map((item) => item.persona_id);
-  if (!eligibleIds.includes(personaId)) return [];
-  if (!compare) return [personaId];
-  const comparison = eligibility.included.find((item) => item.persona_id !== personaId);
-  return comparison ? [personaId, comparison.persona_id] : [];
-}
-
-function sameOrderedIds(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((id, index) => id === right[index]);
-}
-
 export const PersonaDetail = () => {
   const { id } = useParams();
   const t = useT();
@@ -157,9 +96,15 @@ export const PersonaDetail = () => {
   const [managementState, setManagementState] = useState<"loading" | "ready" | "error">("loading");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [retireOpen, setRetireOpen] = useState(false);
-  const [interactionBusy, setInteractionBusy] = useState<string | null>(null);
-  const [interactionError, setInteractionError] = useState<string | null>(null);
-  const [proposalStrategyKey, setProposalStrategyKey] = useState("");
+  // Each opened confirmation gets its own session; a dialog callback can only
+  // close the session it was rendered for, so a stale completion from a
+  // previous persona cannot close a newer confirmation.
+  const [tradingConfirm, setTradingConfirm] = useState<{ mode: "pause" | "resume"; session: number } | null>(null);
+  const tradingConfirmSessionRef = useRef(0);
+  const [tradingPending, setTradingPending] = useState<"pausing" | "resuming" | null>(null);
+  const tradingPendingRef = useRef<"pausing" | "resuming" | null>(null);
+  const tradingWaitAbortRef = useRef<AbortController | null>(null);
+  const [tradingError, setTradingError] = useState<string | null>(null);
   const [riskEditorOpen, setRiskEditorOpen] = useState(false);
   const [selectedRiskTier, setSelectedRiskTier] = useState<PaperRiskTier>("low");
   const [riskSaving, setRiskSaving] = useState(false);
@@ -168,6 +113,7 @@ export const PersonaDetail = () => {
   const riskIdemKeyRef = useRef<string>(idempotencyKey());
   const riskIdemTierRef = useRef<PaperRiskTier | null>(null);
   const riskOperationRef = useRef({ personaId: id, generation: 0 });
+  const tradingOperationRef = useRef({ personaId: id, generation: 0 });
   const { can } = usePermissions();
   const { me, loading: meLoading, error: meError } = useMe();
   const writeAccess = useAgoraWriteAccess();
@@ -183,8 +129,19 @@ export const PersonaDetail = () => {
     riskSavingRef.current = false;
     riskIdemKeyRef.current = idempotencyKey();
     riskIdemTierRef.current = null;
+    tradingOperationRef.current = { personaId: id, generation: tradingOperationRef.current.generation + 1 };
+    tradingWaitAbortRef.current?.abort();
+    tradingWaitAbortRef.current = null;
+    tradingPendingRef.current = null;
+    setTradingPending(null);
+    setTradingConfirm(null);
+    setTradingError(null);
     return () => {
       riskOperationRef.current = { personaId: undefined, generation: riskOperationRef.current.generation + 1 };
+      tradingOperationRef.current = { personaId: undefined, generation: tradingOperationRef.current.generation + 1 };
+      tradingWaitAbortRef.current?.abort();
+      tradingWaitAbortRef.current = null;
+      tradingPendingRef.current = null;
     };
   }, [id]);
 
@@ -283,115 +240,6 @@ export const PersonaDetail = () => {
   const personaReceipt = (receipt: Record<string, unknown>, action: string) =>
     commandReceiptDescription(receipt, { fallback: `Persona ${p.id} · ${action}` });
 
-  const openPersonaInteraction = async (mode: "ask" | "challenge" | "compare" | "propose_action" | "reflect") => {
-    if (!writeAccess.interactionAllowed) {
-      setInteractionError(writeAccess.interactionDisabledReason ?? "Persona interaction is not permitted.");
-      return;
-    }
-    setInteractionBusy(mode);
-    setInteractionError(null);
-    try {
-      const strategyTargets = routed.map(immutableStrategyTarget).filter((item): item is ImmutableStrategyTarget => Boolean(item));
-      const targetStrategy = mode === "propose_action"
-        ? strategyTargets.find((item) => `${item.id}:${item.version}` === proposalStrategyKey)
-        : undefined;
-      if (mode === "propose_action" && !targetStrategy) {
-        throw new Error("Select a routed strategy with an immutable version before proposing a measure.");
-      }
-      const contextRefs = [
-        { type: "persona" as const, id: p.id },
-        ...(targetStrategy ? [{ type: "strategy" as const, id: targetStrategy.id, version_id: targetStrategy.version }] : []),
-      ];
-      const returnTo = `${location.pathname}${location.search}`;
-      const resolved = await interaction.resolveContext({
-        context_refs: contextRefs,
-        environment: "research",
-        source_route: returnTo,
-        focused_object: { kind: "persona", id: p.id },
-        evidence_cutoff: p.updatedAt,
-        selected_persona_ids: [p.id],
-        initial_mode: mode,
-        return_route: returnTo,
-      });
-      const initialBinding = resolved.data.context_binding;
-      if (!resolved.data.verified || !initialBinding || initialBinding.workshop_id !== resolved.data.workshop_id) {
-        throw new Error("The canonical Workshop context was not verified.");
-      }
-      const eligibility = await interaction.participants({
-        workshop_id: initialBinding.workshop_id,
-        mode: mode === "compare" ? "consult" : mode,
-        environment: initialBinding.advice_environment,
-        required_capability: "persona_opinion",
-      });
-      const participantIds = selectPersonaEntryParticipants(p.id, eligibility.data, mode === "compare");
-      if (participantIds.length === 0) {
-        const excluded = eligibility.data.excluded.find((item) => item.persona_id === p.id);
-        throw new Error(excluded
-          ? `This Persona is not eligible: ${excluded.reasons.join(", ")}.`
-          : mode === "compare"
-            ? "No second eligible Persona is available for comparison."
-            : "This Persona is not available in the canonical eligibility snapshot.");
-      }
-      // The first resolver receipt already contains the exact participant set
-      // for the common single-Persona entry. Reusing it avoids a second
-      // resolver round-trip (and a second durable binding) when eligibility did
-      // not change the selection. Compare still re-resolves after adding its
-      // second participant.
-      const bindingResponse = sameOrderedIds(initialBinding.selected_persona_ids, participantIds)
-        ? resolved.data
-        : (await interaction.resolveContext({
-          workshop_id: initialBinding.workshop_id,
-          context_refs: contextRefs,
-          environment: initialBinding.advice_environment,
-          source_route: initialBinding.source_route,
-          focused_object: initialBinding.focused_object,
-          evidence_cutoff: initialBinding.evidence_cutoff,
-          selected_persona_ids: participantIds,
-          initial_mode: mode,
-          return_route: initialBinding.return_route,
-        })).data;
-      const binding = bindingResponse.context_binding;
-      if (!bindingResponse.verified || !binding
-        || binding.focused_object.kind !== "persona" || binding.focused_object.id !== p.id
-        || binding.selected_persona_ids.length !== participantIds.length
-        || binding.selected_persona_ids.some((id, index) => id !== participantIds[index])) {
-        throw new Error("The resolver changed the Persona interaction binding.");
-      }
-      if (binding.advice_environment !== "research" && binding.advice_environment !== "paper") {
-        throw new Error(`The BFF resolved an unsupported Persona advice environment: ${binding.advice_environment}.`);
-      }
-      if (!binding.evidence_cutoff || Number.isNaN(Date.parse(binding.evidence_cutoff))) {
-        throw new Error("The BFF did not return an authoritative context resolution cutoff.");
-      }
-      if (targetStrategy && (binding.strategy_ref?.strategy_id !== targetStrategy.id
-        || binding.strategy_ref.version_id !== targetStrategy.version
-        || binding.context_refs.filter((ref) => ref.kind === "strategy").length !== 1)) {
-        throw new Error("The resolver changed or ambiguously expanded the selected strategy id/version.");
-      }
-      navigate(personaWorkshopEntryUrl({
-        workshopId: binding.workshop_id,
-        mode,
-        participantIds,
-        picker: mode === "compare" ? "recommended" : "named",
-        returnTo: binding.return_route,
-        returnLabel: `Persona ${p.name}`,
-        source: { kind: "persona", id: binding.focused_object.id, version: binding.focused_object.version ?? undefined },
-        targetStrategy: binding.strategy_ref
-          ? { id: binding.strategy_ref.strategy_id, version: binding.strategy_ref.version_id }
-          : undefined,
-        environment: binding.advice_environment,
-        evidenceCutoff: binding.evidence_cutoff,
-      }));
-    } catch (error) {
-      setInteractionError(error instanceof Error ? error.message : "Unable to open the canonical Workshop.");
-    } finally {
-      setInteractionBusy(null);
-    }
-  };
-
-  const immutableStrategyTargets = routed
-    .map(immutableStrategyTarget)
-    .filter((item): item is ImmutableStrategyTarget => Boolean(item));
   const headerState = p.lifecycleStatus?.trim() || p.state;
   const headerObject = p.riskPolicyChange
     ? {
@@ -558,6 +406,120 @@ export const PersonaDetail = () => {
     setRiskSaving(false);
   };
 
+  const tradingControl = resolvePersonaPaperTradingControl(p);
+  const tradingDisabledReason: string | null = !writeAccess.writeAllowed
+    ? (writeAccess.writeDisabledReason ?? t("persona.ops.pauseUnavailable.readOnly"))
+    : tradingControl.kind === "unavailable"
+      ? t(`persona.ops.pauseUnavailable.${tradingControl.reason}`)
+      : tradingControl.kind === "market_paused"
+        ? t("persona.ops.marketPausedNote")
+        : null;
+  const tradingPausedNote =
+    tradingControl.kind === "operator_paused"
+      ? t("persona.ops.pausedNote", {
+          who: tradingControl.pausedBy ? t("persona.ops.pausedNoteBy", { name: tradingControl.pausedBy }) : "",
+          when: tradingControl.pausedAt ? t("persona.ops.pausedNoteAt", { time: safeDateTime(tradingControl.pausedAt) }) : "",
+        }).trim()
+      : null;
+
+  // Send the command, then re-read the persona with bounded waits until
+  // paperRuntime reaches the requested state. Only the re-read decides the
+  // button state; the command response alone never flips it.
+  const handleTradingCommand = async (pause: boolean, memo: string, token?: string) => {
+    if (
+      tradingPendingRef.current !== null ||
+      tradingControl.kind === "unavailable" ||
+      tradingControl.kind === "market_paused" ||
+      p.id !== id
+    ) {
+      return;
+    }
+    const personaId = p.id;
+    // A route change or unmount bumps the generation; a stale command or
+    // re-read must not touch the page that replaced it.
+    const generation = ++tradingOperationRef.current.generation;
+    const isCurrentOperation = () =>
+      tradingOperationRef.current.personaId === personaId && tradingOperationRef.current.generation === generation;
+    const actionLabel = pause ? t("persona.ops.pauseTrading") : t("persona.ops.resumeTrading");
+    const pendingMode: "pausing" | "resuming" = pause ? "pausing" : "resuming";
+    tradingWaitAbortRef.current?.abort();
+    tradingWaitAbortRef.current = null;
+    tradingPendingRef.current = pendingMode;
+    setTradingPending(pendingMode);
+    setTradingError(null);
+    let receipt: Record<string, unknown>;
+    try {
+      receipt = await setPaperRuntimePaused(tradingControl.runtimeId, pause, { memo, confirmToken: token });
+    } catch (err) {
+      if (!isCurrentOperation()) return;
+      tradingPendingRef.current = null;
+      setTradingPending(null);
+      const humanGate = extractPaperTradingHumanGateError(err);
+      if (humanGate) {
+        if (humanGate.reason) {
+          setTradingError(
+            t(pause ? "persona.ops.pauseApprovalRequired" : "persona.ops.resumeApprovalRequired", {
+              reason: humanGate.reason,
+            }),
+          );
+        } else {
+          setTradingError(
+            t(pause ? "persona.ops.pauseApprovalRequiredNoReason" : "persona.ops.resumeApprovalRequiredNoReason"),
+          );
+        }
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      setTradingError(t("persona.ops.commandFailed", { action: actionLabel, message }));
+      return;
+    }
+    if (!isCurrentOperation()) return;
+
+    const abortController = new AbortController();
+    tradingWaitAbortRef.current = abortController;
+    void (async () => {
+      const result = await waitForPaperRuntimeReadback({
+        paused: pause,
+        receipt,
+        readPersona: () => resolvePersonaForDetail(personaId),
+        isCurrent: isCurrentOperation,
+        signal: abortController.signal,
+      });
+      if (!isCurrentOperation() || result.status === "cancelled") return;
+      if (tradingWaitAbortRef.current === abortController) {
+        tradingWaitAbortRef.current = null;
+      }
+      tradingPendingRef.current = null;
+      setTradingPending(null);
+      if (result.status === "error") {
+        const message = result.error instanceof Error ? result.error.message : String(result.error);
+        setTradingError(t("persona.ops.refetchFailed", { message }));
+        return;
+      }
+      if (result.status === "not_found") {
+        setTradingError(
+          t("persona.ops.refetchFailed", {
+            message: t("errors.RESOURCE_NOT_FOUND", { defaultValue: "Persona not found on readback" }),
+          }),
+        );
+        return;
+      }
+      setP(result.persona);
+      if (result.status === "applied") {
+        toast.success(pause ? t("persona.ops.paused") : t("persona.ops.resumed"));
+      } else {
+        setTradingError(
+          t("persona.ops.notApplied", {
+            state:
+              result.control.kind === "unavailable"
+                ? t(`persona.ops.pauseUnavailable.${result.control.reason}`)
+                : result.control.kind,
+          }),
+        );
+      }
+    })();
+  };
+
   return (
     <>
       <ObjectDetailLayout
@@ -575,36 +537,6 @@ export const PersonaDetail = () => {
                 </Link>
               </Button>
             )}
-            <Button aria-label={`Talk with ${p.name}`} disabled={interactionBusy !== null || !writeAccess.interactionAllowed} title={writeAccess.interactionDisabledReason ?? undefined} onClick={() => void openPersonaInteraction("ask")} size="sm" variant="outline">
-              <MessageSquare className="h-4 w-4 mr-1" />Talk
-            </Button>
-            <Button aria-label={`Challenge ${p.name}`} disabled={interactionBusy !== null || !writeAccess.interactionAllowed} title={writeAccess.interactionDisabledReason ?? undefined} onClick={() => void openPersonaInteraction("challenge")} size="sm" variant="outline">
-              <MessageSquare className="h-4 w-4 mr-1" />Challenge
-            </Button>
-            <Button aria-label={`Compare ${p.name} with another Persona`} disabled={interactionBusy !== null || !writeAccess.interactionAllowed} title={writeAccess.interactionDisabledReason ?? undefined} onClick={() => void openPersonaInteraction("compare")} size="sm" variant="outline">
-              <GitCompare className="h-4 w-4 mr-1" />Compare
-            </Button>
-            <Button aria-label={`Ask ${p.name} for a candidate measure`} disabled={interactionBusy !== null || !writeAccess.interactionAllowed || !proposalStrategyKey} title={!proposalStrategyKey ? "Select an immutable strategy target below." : writeAccess.interactionDisabledReason ?? undefined} onClick={() => void openPersonaInteraction("propose_action")} size="sm" variant="outline">
-              <Lightbulb className="h-4 w-4 mr-1" />Propose
-            </Button>
-            <label className="sr-only" htmlFor="persona-proposal-strategy">Strategy target for proposal</label>
-            <select
-              aria-label="Strategy target for Persona proposal"
-              className="h-9 max-w-64 rounded-md border border-input bg-background px-2 text-xs"
-              id="persona-proposal-strategy"
-              onChange={(event) => setProposalStrategyKey(event.target.value)}
-              value={proposalStrategyKey}
-            >
-              <option value="">Select strategy for Propose</option>
-              {immutableStrategyTargets.map((strategy) => (
-                <option key={`${strategy.id}:${strategy.version}`} value={`${strategy.id}:${strategy.version}`}>
-                  {strategy.name} · {strategy.version}
-                </option>
-              ))}
-            </select>
-            <Button aria-label={`Reflect with ${p.name} on thesis versus outcome`} disabled={interactionBusy !== null || !writeAccess.interactionAllowed} title={writeAccess.interactionDisabledReason ?? undefined} onClick={() => void openPersonaInteraction("reflect")} size="sm" variant="outline">
-              <History className="h-4 w-4 mr-1" />Reflect
-            </Button>
             <Button asChild size="sm" variant="outline">
               <Link to={personaHumanInboxUrl(p.id)}>
                 <Inbox className="h-4 w-4 mr-1" />{t("mgmt.inbox.openForPersona")}
@@ -620,7 +552,7 @@ export const PersonaDetail = () => {
                 disabled={riskSaving}
                 onClick={handleToggleRiskEditor}
               >
-                <Edit className="h-4 w-4 mr-1" />{t("actions.edit")}
+                <Edit className="h-4 w-4 mr-1" />{t("persona.ops.adjustRiskTier")}
               </Button>
             ) : (
               <NonProductionActionButton
@@ -629,42 +561,58 @@ export const PersonaDetail = () => {
                 data-testid="persona-risk-edit-button"
                 reason={t(riskEditAccess.reasonKey || "persona.riskPolicy.unsupportedPersonaReason")}
               >
-                <Edit className="h-4 w-4 mr-1" />{t("actions.edit")}
+                <Edit className="h-4 w-4 mr-1" />{t("persona.ops.adjustRiskTier")}
               </NonProductionActionButton>
             )}
-            <Button size="sm" variant="outline" onClick={async () => {
-              const receipt = await testPersonaPrompt(p.id, "manual test");
-              toast.success(t("persona.ops.testToast", { name: p.name }), {
-                description: personaReceipt(receipt, "test_prompt"),
-              });
-            }}>
-              <Beaker className="h-4 w-4 mr-1" />{t("persona.ops.testAs")}
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link to={canonicalCenterUrl("rankings", "quarterly", { persona: p.id })}>
-                <Trophy className="h-4 w-4 mr-1" />{t("nav.rankingsCenter")}
-              </Link>
-            </Button>
-            <Button size="sm" variant="outline" onClick={async () => {
-              const receipt = await runPersonaAction(p.id, "restrict_tools", { memo: "temporary restriction" });
-              toast.success(t("persona.ops.restrictToast"), {
-                description: personaReceipt(receipt, "restrict_tools"),
-              });
-            }}>
-              <Lock className="h-4 w-4 mr-1" />{t("persona.ops.restrictTools")}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setConfirmOpen(true)}>
-              <Pause className="h-4 w-4 mr-1" />{t("actions.suspend")}
-            </Button>
             <Button
               size="sm"
-              variant="destructive"
-              disabled={!canRetire}
-              onClick={() => setRetireOpen(true)}
-              title={canRetire ? t("persona.ops.retireHint", { defaultValue: "封存後進入 retired 終態，保留稽核軌跡；不可物理刪除。" }) : t("permission.requireAction", { action: "archive" })}
+              variant="outline"
+              data-testid="persona-trading-toggle"
+              disabled={tradingPending !== null || tradingDisabledReason !== null || tradingControl.kind === "unavailable"}
+              title={
+                tradingPending === "pausing"
+                  ? t("persona.ops.pausingTrading")
+                  : tradingPending === "resuming"
+                    ? t("persona.ops.resumingTrading")
+                    : (tradingDisabledReason ?? undefined)
+              }
+              onClick={() => {
+                if (tradingPendingRef.current !== null) return;
+                setTradingConfirm({
+                  mode: tradingControl.kind === "active" ? "pause" : "resume",
+                  session: ++tradingConfirmSessionRef.current,
+                });
+              }}
             >
-              <Archive className="h-4 w-4 mr-1" />{t("actions.retire")}
+              {tradingPending === "pausing" ? (
+                <><Loader2 className="h-4 w-4 mr-1 animate-spin" />{t("persona.ops.pausingTrading")}</>
+              ) : tradingPending === "resuming" ? (
+                <><Loader2 className="h-4 w-4 mr-1 animate-spin" />{t("persona.ops.resumingTrading")}</>
+              ) : tradingControl.kind === "operator_paused" ? (
+                <><Play className="h-4 w-4 mr-1" />{t("persona.ops.resumeTrading")}</>
+              ) : tradingControl.kind === "market_paused" ? (
+                <><Pause className="h-4 w-4 mr-1" />{t("persona.ops.pausedMarketData")}</>
+              ) : (
+                <><Pause className="h-4 w-4 mr-1" />{t("persona.ops.pauseTrading")}</>
+              )}
             </Button>
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" data-testid="persona-more-menu">
+                  <MoreHorizontal className="h-4 w-4 mr-1" />{t("persona.ops.more")}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  data-testid="persona-retire-item"
+                  disabled={!canRetire}
+                  title={canRetire ? t("persona.ops.retireHint", { defaultValue: "封存後進入 retired 終態，保留稽核軌跡；不可物理刪除。" }) : t("permission.requireAction", { action: "archive" })}
+                  onSelect={() => setRetireOpen(true)}
+                >
+                  <Archive className="h-4 w-4 mr-1" />{t("actions.retire")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
         tabs={[
@@ -702,7 +650,12 @@ export const PersonaDetail = () => {
                   <Field label={t("table.winRate")} value={personaWinRateDisplay(p.successRate, t("common.noData"))} mono />
                   <Field label={t("table.owner")} value={p.owner} mono />
                 </div>
-                <div className="flex justify-end pt-2">
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={canonicalCenterUrl("rankings", "quarterly", { persona: p.id })}>
+                      {t("persona.ops.quarterlyRankingLink")} →
+                    </Link>
+                  </Button>
                   <Button asChild variant="outline" size="sm">
                     <Link aria-label={`${p.id} trade journeys`} to={tradeJourneyHref(location, { personaId: p.id }, `Persona ${p.id}`)}>
                       {t("detail.tradeJourneys.viewTradeJourneys", { defaultValue: "View Trade Journeys" })} →
@@ -884,33 +837,40 @@ export const PersonaDetail = () => {
           />
         </DialogContent>
       </Dialog>
-      {writeAccess.interactionDisabledReason ? (
-        <p className="px-6 pb-2 text-xs font-semibold text-amber-700" data-testid="persona-interaction-disabled-reason">
-          {writeAccess.interactionDisabledReason}
+      {tradingDisabledReason || tradingPausedNote ? (
+        <p className="px-6 pb-2 text-xs font-semibold text-amber-700" data-testid="persona-trading-note">
+          {tradingDisabledReason ?? tradingPausedNote}
         </p>
       ) : null}
-      {interactionError ? (
-        <div className="mx-6 mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800" data-testid="persona-interaction-error" role="alert">
-          {interactionError}
+      {tradingError ? (
+        <div className="mx-6 mb-4 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800" data-testid="persona-trading-error" role="alert">
+          {tradingError}
         </div>
       ) : null}
 
-      <HighRiskConfirm
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title={`Suspend persona — ${p.name}`}
-        description={t("detail.confirm.suspendPersona")}
-        actionId="persona.suspend"
-        confirmEntity={{ type: "persona", id: p.id }}
-        target={{ type: "Persona", id: p.id, name: p.name }}
-        risk="high"
-        onConfirm={async (memo, token) => {
-          const receipt = await runPersonaAction(p.id, "suspend", { memo, confirmToken: token });
-          toast.success(t("toast.saved"), {
-            description: personaReceipt(receipt, "suspend"),
-          });
-        }}
-      />
+      {tradingControl.kind === "active" || tradingControl.kind === "operator_paused" ? (
+        <HighRiskConfirm
+          key={tradingConfirm ? `${tradingConfirm.mode}-${tradingConfirm.session}` : "closed"}
+          open={tradingConfirm !== null}
+          onOpenChange={(open) => {
+            if (open) return;
+            const session = tradingConfirm?.session;
+            setTradingConfirm((current) => (current !== null && current.session === session ? null : current));
+          }}
+          title={t(tradingConfirm?.mode === "resume" ? "persona.ops.resumeTitle" : "persona.ops.pauseTitle", { name: p.name })}
+          description={t(tradingConfirm?.mode === "resume" ? "persona.ops.resumeDesc" : "persona.ops.pauseDesc")}
+          actionId={tradingConfirm?.mode === "resume" ? "runtime.resume_paper" : "runtime.pause_paper"}
+          canonicalCommand={{
+            actionId: tradingConfirm?.mode === "resume" ? "ResumePaperRuntime" : "PausePaperRuntime",
+            entityType: "Runtime",
+            entityId: tradingControl.runtimeId,
+          }}
+          confirmEntity={{ type: "Runtime", id: tradingControl.runtimeId }}
+          target={{ type: "Runtime", id: tradingControl.runtimeId, name: p.name }}
+          risk="high"
+          onConfirm={(memo, token) => handleTradingCommand(tradingConfirm?.mode !== "resume", memo, token)}
+        />
+      ) : null}
 
       <HighRiskConfirm
         open={retireOpen}
@@ -918,6 +878,7 @@ export const PersonaDetail = () => {
         title={t("persona.ops.retireTitle", { name: p.name, defaultValue: `Retire persona — ${p.name}` })}
         description={t("persona.ops.retireDesc", { defaultValue: "Persona 將進入 retired 終態，從預設列表移除，但保留審計軌跡 7 年。Persona 為審計實體，無法物理刪除；若需替換請使用 Fork from Retired。" })}
         actionId="persona.retire"
+        canonicalCommand={{ actionId: "RetirePaperPersonaCase", entityType: "Persona", entityId: p.id }}
         confirmEntity={{ type: "persona", id: p.id }}
         target={{ type: "Persona", id: p.id, name: p.name }}
         risk="high"

@@ -1,34 +1,24 @@
+// FE-COCKPIT-TRADING-OVERVIEW-20261201 — system health reduced to one line with links.
 import { Link } from "react-router-dom";
-import { Card } from "@/components/ui/card";
-import type { SystemStateStripModel } from "@/lib/v5/management/cockpit";
+import { useTranslation } from "react-i18next";
+import type { CockpitSystemHealth } from "@/lib/v5/management/cockpit";
 
-const toneClass = (tone?: "ok" | "warn" | "bad") =>
-  tone === "bad"  ? "text-status-failed" :
-  tone === "warn" ? "text-status-warning" :
-                    "text-foreground";
-
-export const SystemStateStrip = ({ model }: { model: SystemStateStripModel }) => (
-  <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9" aria-label="System state">
-    {model.fields.map((f) => {
-      const body = (
-        <>
-          <div className="text-xs text-muted-foreground">{f.label}</div>
-          <div className={"text-lg font-semibold " + toneClass(f.tone)}>{String(f.value)}</div>
-        </>
-      );
-      return (
-        <Card key={f.key} className="p-3">
-          {f.href ? (
-            <Link
-              to={f.href}
-              className="block focus:outline-none focus:ring-2 focus:ring-ring rounded-sm"
-              aria-label={`${f.label}: ${f.value}`}
-            >
-              {body}
-            </Link>
-          ) : body}
-        </Card>
-      );
-    })}
-  </div>
-);
+export const SystemStateStrip = ({ health }: { health: CockpitSystemHealth | null | undefined }) => {
+  const { t } = useTranslation();
+  const known = health && (health.status === "ok" || health.status === "degraded");
+  const statusText = known ? t(`mgmt.cockpit.health.${health.status}`) : t("mgmt.cockpit.health.unavailable");
+  const runtimes = health && health.running !== null && health.total !== null
+    ? t("mgmt.cockpit.health.runtimes", { running: health.running, total: health.total })
+    : null;
+  const session = health?.sessionState === "in_session" ? t("mgmt.cockpit.health.inSession")
+    : health?.sessionState === "outside_session" ? t("mgmt.cockpit.health.outsideSession") : null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="cockpit-health-line">
+      <span className="font-medium text-foreground">{t("mgmt.cockpit.health.label")}：{statusText}</span>
+      {runtimes && <span>{runtimes}</span>}
+      {session && <span>{session}</span>}
+      <Link to="/management/readiness/bff-ha" className="text-primary hover:underline">{t("mgmt.cockpit.health.linkHealth")}</Link>
+      <Link to="/management/llm-provider-auth" className="text-primary hover:underline">{t("mgmt.cockpit.health.linkProvider")}</Link>
+    </p>
+  );
+};

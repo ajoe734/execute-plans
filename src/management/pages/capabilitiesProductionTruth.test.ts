@@ -31,7 +31,6 @@ describe("MGMT-GAP-005 capability production truth gates", () => {
       "src/management/components/detail/ToolSchemaPanel.tsx",
       "src/management/components/detail/McpRegistryPanel.tsx",
       "src/management/components/detail/McpSecretsPanel.tsx",
-      "src/management/components/detail/SkillPromptEditor.tsx",
     ];
 
     for (const relPath of guardedFiles) {

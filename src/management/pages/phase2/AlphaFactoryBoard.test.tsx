@@ -443,6 +443,29 @@ describe("AlphaFactoryBoardPage pipeline truth (FE-ALPHA-FACTORY-PIPELINE-TRUTH-
     }
   });
 
+  it.each(["en-US", "zh-TW"])("shares parameterised refusal explanations using the detailed BFF reason in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const codes = [
+      ["survivorship_unattested", "includes_delisted,includes_suspended"],
+      ["market_evaluation_over_memory", "339406848+257949696:402653184"],
+      ["market_evaluation_over_limit", "60x485:5200"],
+    ];
+    mockFetch(buildBffAlphaFactoryPayload({ scaffolded: codes.map(([token, parameters]) => ({
+      ...SEARCH_FAILED_KNOWN, id: `template-search:${token}`, demand_id: token, reason_code: token,
+      reason: `template_search_unavailable:${token}:${parameters};delisted.reasons=["coverage: unconfirmed"];suspended.gaps=[]`,
+    })) }));
+    renderBoard();
+    const t = i18n.getFixedT(language);
+    for (const [token] of codes) {
+      const reason = await screen.findByTestId(`alpha-factory-item-reason-template-search:${token}`);
+      expect(reason).toHaveTextContent(t(`research.demand.reasons.${token}`, {
+        coverage: [t("research.demand.reasons.coverageDelisted"), t("research.demand.reasons.coverageSuspended")].join(t("research.demand.reasons.coverageJoin")),
+        symbols: "60", days: "485", cap: "5200",
+      }));
+      expect(screen.queryByTestId(`alpha-factory-item-reason-template-search:${token}-raw`)).not.toBeInTheDocument();
+    }
+  });
+
   it("populated: reads only GET /bff/alpha-factory and shows stage counts, plain titles, links and a real pass", async () => {
     const nonReplicatedStrategy: Strategy = {
       id: "strategy-persona-fd1281847a3b1c6a9735",

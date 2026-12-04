@@ -1,0 +1,133 @@
+{
+  "task_id": "FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "f5a9a327710ed9a9e0623ba37043face84fa5f9a"
+  },
+  "register_class": "RC6 WP6.1 (Meeting Center history cards)",
+  "operator_decision": {
+    "recorded_at": "2026-12-02T08:1xZ",
+    "coordinator_conversation": "e181450a",
+    "observed_hosted_fe": "7761fc619",
+    "observed_artifacts": [
+      "~/claude-evidence/meetings-center-20261201/browser_2086a3aa7/history_text.txt",
+      "~/claude-evidence/meetings-center-20261201/browser_2086a3aa7/two_cards.png"
+    ],
+    "overrides": "FE-MEETING-REVIEW-OUTCOME-LABEL-20261201 (commit cba229a5e) raw REVIEW code chip on Meeting Center cards only",
+    "summary": "Remove the small raw REVIEW code next to REVIEW outcome wording and remove parenthesized persona IDs from named personas across all four tabs of /management/meetings; keep unknown outcome raw code fallback, missing-name persona fallback (id + name-missing badge), strategy subject IDs, and MeetingDetailPage unchanged."
+  },
+  "defects_fixed": [
+    "1. MeetingRowCard on MeetingsCenterPage now passes code: null for REVIEW outcomes from meetingReviewOutcomeDisplay so both awaiting_disposition and disposed REVIEW cards render only localized wording in zh-TW and en-US with no raw REVIEW code chip. Known non-REVIEW outcomes continue to return code: null via formatMeetingOutcomeDisplay (meetingDisplay.ts unchanged), and unknown outcomes still render the generic phrase followed by the raw code.",
+    "2. Added showSecondaryId?: boolean (default true) to page-local BffSubjectInline in MeetingsCenterPage.tsx and passed showSecondaryId={false} for all persona surfaces on /management/meetings: chair, other participants, proposal sponsor, and rules tab schedule/refusal rows (also normalizing system persona names consistently via formatMeetingSystemPersonaName). Persona IDs remain in data-testid and link targets only.",
+    "3. Personas without a display name (name_missing: true) keep the existing fallback (raw ID as primary text plus the name-missing badge). Strategy subjects on MeetingRowCard and ProposalRowCard keep showSecondaryId=true unchanged, and MeetingDetailPage.tsx is completely untouched."
+  ],
+  "scoped_files": [
+    "src/management/pages/meetings/MeetingsCenterPage.tsx",
+    "src/management/pages/meetings/meetings.test.tsx",
+    "docs/deployment/evidence/FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202/evidence.json"
+  ],
+  "hosted_shapes_used": [
+    {
+      "meeting_id": "mtg-c7bc36c4e4522551",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "REVIEW",
+      "synthesis_unreadable_reason": "model_output_missing",
+      "chair_persona_id": "persona-6507750312870d03a241",
+      "chair_persona_display_name": "澄川｜2317 台股 Paper 學習 R2",
+      "other_participants": [
+        {
+          "persona_id": "persona-risk-officer",
+          "persona_display_name": "Risk Officer",
+          "role": "risk_reviewer"
+        }
+      ]
+    },
+    {
+      "meeting_id": "mtg-b6daec0bc86b1651",
+      "meeting_type": "MT-2",
+      "status": "closed",
+      "outcome": "completed_no_proposal",
+      "chair_persona_id": "persona-2448c7053e33ea48da47",
+      "chair_persona_display_name": "青禾｜2330 台股 Paper 學習 R3",
+      "other_participants": [
+        {
+          "persona_id": "persona-risk-officer",
+          "persona_display_name": "Risk Officer",
+          "role": "risk_reviewer"
+        }
+      ]
+    },
+    {
+      "meeting_id": "mtg-2c016da5651a0dc4",
+      "meeting_type": "MT-1",
+      "status": "closed",
+      "outcome": "REVIEW",
+      "operator_review": {
+        "status": "reviewed",
+        "disposition": "closed_no_proposal",
+        "reviewed_at": "2026-11-21T14:40:00Z"
+      }
+    }
+  ],
+  "tests": {
+    "added": [
+      "src/management/pages/meetings/meetings.test.tsx › Meeting Center cards show no raw outcome code or persona id (FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202) (2 tests): (1) renders recorded REVIEW (mtg-c7bc36c4e4522551), disposed REVIEW (mtg-2c016da5651a0dc4), recorded completed_no_proposal (mtg-b6daec0bc86b1651), and unknown outcome cards in zh-TW and en-US asserting localized wording, zero REVIEW code, zero persona- id in visible card text, chair and Risk Officer names visible, IDs preserved in data-testid, and unknown outcome generic phrase + code preserved; (2) verifies all four Meeting Center tabs (upcoming, history, proposals, rules) hide persona IDs for named personas while keeping missing-name fallbacks, strategy secondary IDs, and MeetingDetailPage REVIEW code + chair secondary ID unchanged, with zero non-GET calls."
+    ],
+    "changed_assertions": [
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "MeetingsCenterPage (AC1, AC5, AC6, AC7) > renders all four tabs reading only the BFF meetings routes",
+        "before": "expect(screen.getByText(\"REVIEW\")).toBeInTheDocument()",
+        "after": "Asserts meeting-outcome-mtg-002 has localized waiting wording, data-review-state=\"awaiting_disposition\", and not.toHaveTextContent(\"REVIEW\")",
+        "justification": "Operator decision 2026-12-02 (FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202) removed the raw REVIEW code from Meeting Center cards."
+      },
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "MeetingDetailPage (AC2, AC6, AC7) > renders BFF persona and strategy display names, secondary raw IDs, and name_missing flags on MeetingsCenterPage and MeetingDetailPage without resolving names client-side (AC1/AC4)",
+        "before": "expect(screen.getByTestId(\"meeting-chair-mtg-display-01-id\")).toHaveTextContent(\"(persona-alpha)\")",
+        "after": "Asserts meeting-chair-mtg-display-01-id is absent and card omits visible persona-alpha while meeting-strategy-mtg-display-01-id still reads (strategy-alpha-2330), unnamed participant still renders primary id + Name missing, and MeetingDetailPage meeting-detail-chair-id still reads (persona-alpha)",
+        "justification": "Operator decision 2026-12-02 (FE-MEETINGS-CARD-NO-RAW-CODE-OR-ID-20261202) removed parenthesized persona IDs from named personas on Meeting Center while keeping strategy subjects and MeetingDetailPage unchanged."
+      },
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "Meeting REVIEW outcome wording (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201) > labels hosted REVIEW rows as an unreadable chair conclusion awaiting operator disposition on every meetings tab in zh-TW and en-US",
+        "before": "expect(within(badge).getByText(\"REVIEW\")).toBeInTheDocument()",
+        "after": "expect(badge).not.toHaveTextContent(\"REVIEW\") on MeetingsCenterPage history cards (MeetingDetailPage test unchanged, still asserts meeting-detail-outcome-code = REVIEW)",
+        "justification": "Operator decision 2026-12-02 explicitly overrides the FE-MEETING-REVIEW-OUTCOME-LABEL-20261201 (cba229a5e) raw REVIEW code chip on Meeting Center cards."
+      },
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "Meeting REVIEW outcome wording (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201) > shows the recorded closed_no_proposal disposition with its time instead of the waiting label on list and detail",
+        "before": "expect(within(badge).getByText(\"REVIEW\")).toBeInTheDocument() on list card",
+        "after": "expect(badge).not.toHaveTextContent(\"REVIEW\") on list card (disposed wording and MeetingDetailPage assertions unchanged)",
+        "justification": "Operator decision 2026-12-02 explicitly overrides the raw REVIEW code chip on Meeting Center cards for both waiting and disposed REVIEW states."
+      },
+      {
+        "file": "src/management/pages/meetings/meetings.test.tsx",
+        "test": "Meeting Center readable cards and structured conclusion (FE-MEETINGS-CENTER-CARD-READABLE-20261202) > renders recorded W49 MT-2 cards (mtg-b6daec0bc86b1651 and mtg-c7bc36c4e4522551) and refused rows in words with conclusions, formatted times, deduplicated chair, and no raw codes or hard-coded English in both zh-TW and en-US",
+        "before": "expect(within(chengchuanOutcome).getByText(\"REVIEW\")).toBeInTheDocument()",
+        "after": "expect(chengchuanOutcome).not.toHaveTextContent(\"REVIEW\")",
+        "justification": "Operator decision 2026-12-02 removed the raw REVIEW code chip beside the REVIEW wording on Meeting Center cards."
+      }
+    ],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "npm run typecheck": "exit 0 (tsc -p tsconfig.app.json --noEmit)",
+    "npm run typecheck:agora": "exit 0 (tsc -p tsconfig.agora.json --noEmit)",
+    "npm run lint": "exit 0 (0 errors, 154 pre-existing warnings)",
+    "vitest meetings.test.tsx": "31 passed (29 existing + 2 added)",
+    "vitest MeetingActionCards.test.tsx": "27 passed",
+    "vitest enumLabels.test.ts": "25 passed",
+    "vitest i18nParity.test.ts": "17 passed",
+    "vitest i18n.guard.test.ts": "8 passed",
+    "git diff --check": "exit 0"
+  },
+  "runtime_budget": "Presentation only; no new request, polling, background job, or persistent writer. Reads only fields already returned by GET /bff/management/meetings, /proposals, and /catalogue. Tests assert zero non-GET calls.",
+  "hosted_verification": "Pending post-release read-only check by coordinator as operator in a real browser on hosted dev (/management/meetings?tab=history verifying no REVIEW code and no persona- id in visible card text). Worker has no VM/SSH access; dev deployment is not claimed.",
+  "residual_findings": []
+}

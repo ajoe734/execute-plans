@@ -1,7 +1,9 @@
 import type { TFunction } from "i18next";
-import { statusLabel } from "@/lib/enumLabels";
+import { reasonCodeDisplay, statusLabel } from "@/lib/enumLabels";
 import type {
+  MeetingDeliberativeConclusion,
   MeetingDetail,
+  MeetingGatePanelConclusion,
   MeetingGatePanelReviewer,
   MeetingParticipant,
   MeetingRoundPosition,
@@ -24,9 +26,32 @@ export const GATE_PANEL_TERMINAL_STATUSES = new Set([
 ]);
 
 const RAW_ID_PATTERN = /^(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+$/i;
+const INTERNAL_ID_IN_TEXT_PATTERN = /\b(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+\b/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isDeliberativeConclusion(
+  conclusion: MeetingSummaryItem["conclusion"],
+): conclusion is MeetingDeliberativeConclusion {
+  return (
+    isRecord(conclusion) &&
+    typeof conclusion.proposal_count === "number" &&
+    Number.isFinite(conclusion.proposal_count) &&
+    typeof conclusion.adopted_action_count === "number" &&
+    Number.isFinite(conclusion.adopted_action_count) &&
+    typeof conclusion.rejected_action_count === "number" &&
+    Number.isFinite(conclusion.rejected_action_count) &&
+    typeof conclusion.has_dissent_memo === "boolean"
+  );
+}
+
+export function asGatePanelConclusion(
+  conclusion: MeetingSummaryItem["conclusion"],
+): MeetingGatePanelConclusion | null {
+  if (!isRecord(conclusion) || isDeliberativeConclusion(conclusion)) return null;
+  return conclusion as MeetingGatePanelConclusion;
 }
 
 function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
@@ -140,6 +165,114 @@ function isDistinctDisplayName(name: unknown, rawId?: string | null): name is st
   return true;
 }
 
+/** One role vocabulary and stable same-role numbering for discussion and work cards. */
+export function formatMeetingSpeakerLabel(
+  label: string,
+  role: string | undefined,
+  speakers: Map<string, string>,
+  t: TFunction,
+): string {
+  const effectiveRole = role || "participant";
+  const roleName = t(`meetingsCenter.detail.roles.${effectiveRole}`, {
+    defaultValue: t("meetingsCenter.detail.roles.participant"),
+  });
+  const peers = [...speakers].filter(([, value]) => value === effectiveRole);
+  const index = peers.findIndex(([value]) => value === label);
+  return peers.length > 1 && index >= 0
+    ? t("meetingsCenter.detail.speakerNumber", { role: roleName, number: index + 1 })
+    : roleName;
+}
+
+export function meetingSpeakerRoles(meeting?: MeetingDetail): Map<string, string> {
+  return new Map((meeting?.rounds ?? []).flatMap((round) =>
+    round.positions.map((position) => [position.label, position.role || "participant"] as const)));
+}
+
+export function formatMeetingActor(
+  actor: { id?: string | null; label?: string | null; role?: string | null; kind?: string | null },
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+): string {
+  const label = actor.label?.trim() || "";
+  const speakers = meetingSpeakerRoles(meeting);
+  const revealed = meeting?.anonymised_labels_revealed !== false;
+  // A round label is already scoped to this response. Never join a hidden id
+  // against participants/label_reveal to reconstruct an unrevealed identity.
+  const scopedRole = speakers.get(label);
+  if (!actor.id && !label && !actor.role && !actor.kind) return t("meetingsCenter.detail.followThrough.ownerMissing");
+  if (!revealed && actor.kind !== "human") {
+    if (scopedRole && scopedRole !== "participant") return formatMeetingSpeakerLabel(label, scopedRole, speakers, t);
+    return label && /^#[\d]+$/.test(label)
+      ? label
+      : t("meetingsCenter.detail.followThrough.anonymousParticipant");
+  }
+  if (label && label !== actor.id && !RAW_ID_PATTERN.test(label) &&
+      !/^(?:role:|#\?)/.test(label)) {
+    if (!scopedRole) return label;
+  }
+  if (actor.id === "human" || actor.id === "operator") return t("meetingsCenter.detail.followThrough.humanOwner");
+  if (label && label === actor.id && !actor.kind && !RAW_ID_PATTERN.test(label) && !/^role:|^#\?/.test(label)) return label;
+  const participant = actor.id
+    ? meeting?.participants?.find((p) => p.persona_id === actor.id)
+    : undefined;
+  if (isDistinctDisplayName(participant?.persona_display_name, actor.id)) {
+    return participant.persona_display_name.trim();
+  }
+  const roundLabel = actor.id
+    ? Object.entries(meeting?.label_reveal ?? {}).find(([, id]) => id === actor.id)?.[0] ||
+      meeting?.rounds?.flatMap((round) => round.positions).find((position) =>
+        position.persona_id === actor.id || position.revealed_persona_id === actor.id)?.label
+    : undefined;
+  const role = actor.role || participant?.role || speakers.get(roundLabel || label) ||
+    (actor.id && actor.id === meeting?.chair_persona_id ? "chair" : undefined) ||
+    /^role:([^|]+)/.exec(label)?.[1];
+  if (role) {
+    const peers = meeting?.participants?.filter((p) => p.role === role) ?? [];
+    const index = peers.findIndex((p) => p.persona_id === actor.id);
+    if (!roundLabel && peers.length > 1 && index >= 0) {
+      return t("meetingsCenter.detail.speakerNumber", {
+        role: formatMeetingSpeakerLabel("", role, new Map(), t), number: index + 1,
+      });
+    }
+    return formatMeetingSpeakerLabel(roundLabel || label, role, speakers, t);
+  }
+  if (actor.kind === "human" || actor.id === "human" || actor.id === "operator") {
+    return t("meetingsCenter.detail.followThrough.humanOwner");
+  }
+  return t("meetingsCenter.detail.followThrough.personaParticipant");
+}
+
+/** Translate enum tokens only; authored prose is never treated as an enum. */
+export function formatMeetingDeliverable(value: string | null | undefined, t: TFunction): string {
+  if (!value) return t("meetingsCenter.detail.followThrough.notRecorded");
+  return t(`mgmt.evidence.code.${value}`, {
+    defaultValue: t(`meetingsCenter.detail.followThrough.deliverables.${value}`, { defaultValue: value }),
+  });
+}
+
+export function formatMeetingActionWhen(
+  value: string | null | undefined,
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d\d-\d\d(?:T|$)/.test(value) && !Number.isNaN(Date.parse(value))) {
+    return formatMeetingDateTimeText(value);
+  }
+  // The owner supplies a relative review, not a deadline. Keep arbitrary prose
+  // verbatim; localize only this structured owner format without making a date.
+  const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
+  if (relative) {
+    const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+    return t("meetingsCenter.detail.followThrough.relativeReview", {
+      type,
+      actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
+      scope: value.slice(`Next ${relative[1]} `.length, value.lastIndexOf(" review for ")),
+    });
+  }
+  return value;
+}
+
 export function resolveGatePanelSubjectPersona(
   meeting: MeetingSummaryItem,
   t: TFunction,
@@ -152,7 +285,8 @@ export function resolveGatePanelSubjectPersona(
     meeting.chair_persona_display_name,
   ];
   if (rawId) {
-    const fromReviewers = meeting.conclusion?.reviewers?.find(
+    const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+    const fromReviewers = gateConclusion?.reviewers?.find(
       (r) => r.persona_id === rawId,
     )?.persona_display_name;
     const fromParticipants = meeting.participants?.find(
@@ -343,7 +477,7 @@ export function formatGatePanelRecommendationLabel(
 export function isGatePanelOperatorDecisionRequired(
   meeting: MeetingSummaryItem,
 ): boolean | null {
-  const conclusion = meeting.conclusion;
+  const conclusion = asGatePanelConclusion(meeting.conclusion);
   if (typeof conclusion?.operator_decision_required === "boolean") {
     return conclusion.operator_decision_required;
   }
@@ -375,8 +509,9 @@ export function formatGatePanelDecisionLabel(
   meeting: MeetingSummaryItem,
   t: TFunction,
 ): string {
+  const conclusion = asGatePanelConclusion(meeting.conclusion);
   const decision = String(
-    meeting.conclusion?.gate_decision ?? meeting.outcome ?? "",
+    conclusion?.gate_decision ?? meeting.outcome ?? "",
   ).trim().toLowerCase();
   if (decision) {
     return t(`meetingsCenter.gatePanel.gateDecision.${decision}`, {
@@ -435,7 +570,8 @@ export function collectGatePanelReviewers(
   for (const p of (meeting.participants ?? []) as MeetingParticipant[]) {
     addKnownName(p.persona_id, p.persona_display_name);
   }
-  for (const r of (meeting.conclusion?.reviewers ?? []) as MeetingGatePanelReviewer[]) {
+  const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+  for (const r of (gateConclusion?.reviewers ?? []) as MeetingGatePanelReviewer[]) {
     addKnownName(r.persona_id, r.persona_display_name);
   }
 
@@ -479,7 +615,7 @@ export function collectGatePanelReviewers(
     });
   };
 
-  for (const rev of meeting.conclusion?.reviewers ?? []) {
+  for (const rev of gateConclusion?.reviewers ?? []) {
     if (!isRecord(rev)) continue;
     const pid = String(rev.persona_id ?? "").trim();
     const role = typeof rev.role === "string" ? rev.role.trim() : "";
@@ -601,8 +737,9 @@ export function formatGatePanelConclusionText(
   const recordedReviewers = reviewers.filter(
     (r) => typeof r.recommendation === "string" && r.recommendation.trim().length > 0,
   );
+  const gateConclusion = asGatePanelConclusion(meeting.conclusion);
   const decision = String(
-    meeting.conclusion?.gate_decision ?? meeting.outcome ?? "",
+    gateConclusion?.gate_decision ?? meeting.outcome ?? "",
   ).trim().toLowerCase();
   const status = String(meeting.status ?? "").trim().toLowerCase();
   const operatorRequired = isGatePanelOperatorDecisionRequired(meeting);
@@ -658,20 +795,154 @@ export function formatGatePanelConclusionText(
   });
 }
 
-export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
-  if (isGatePanelMeeting(meeting)) {
-    return formatGatePanelTitle(meeting, t);
+export interface MeetingOutcomeDisplay {
+  text: string;
+  code: string | null;
+  isKnown: boolean;
+}
+
+const KNOWN_MEETING_OUTCOME_KEYS = new Set([
+  "completed_no_proposal",
+  "proposals_issued",
+  "no_testable_hypothesis",
+  "actions_adopted",
+  "retain_pool",
+  "insufficient_participants",
+  "weekly_persona_budget_exceeded",
+  "subject_persona_not_found",
+  "in_progress",
+]);
+
+/**
+ * Shared formatter for non-REVIEW meeting outcomes across MeetingsCenterPage
+ * and MeetingDetailPage. REVIEW outcomes remain owned by
+ * meetingReviewOutcomeDisplay (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201).
+ */
+export function formatMeetingOutcomeDisplay(
+  outcome: string | null | undefined,
+  t: TFunction,
+): MeetingOutcomeDisplay | null {
+  const raw = String(outcome ?? "").trim();
+  if (!raw) return null;
+  const key = raw.toLowerCase();
+  if (KNOWN_MEETING_OUTCOME_KEYS.has(key)) {
+    return {
+      text: t(`meetingsCenter.detail.outcomes.${key}`),
+      code: null,
+      isKnown: true,
+    };
   }
+  const fromReason = reasonCodeDisplay(raw, t);
+  if (fromReason.isKnown && fromReason.text && fromReason.text !== raw) {
+    return {
+      text: fromReason.text,
+      code: null,
+      isKnown: true,
+    };
+  }
+  return {
+    text: t("meetingsCenter.detail.outcomes.unknown"),
+    code: raw,
+    isKnown: false,
+  };
+}
+
+export function formatDeliberativeConclusionText(
+  meeting: Pick<MeetingSummaryItem, "conclusion">,
+  t: TFunction,
+): string | null {
+  if (!isDeliberativeConclusion(meeting.conclusion)) return null;
+  const { proposal_count, adopted_action_count, rejected_action_count, has_dissent_memo } =
+    meeting.conclusion;
+  const parts: string[] = [
+    t("meetingsCenter.conclusion.proposals", { count: proposal_count }),
+  ];
+  if (
+    adopted_action_count > 0 ||
+    (proposal_count === 0 && rejected_action_count === 0 && !has_dissent_memo)
+  ) {
+    parts.push(t("meetingsCenter.conclusion.adoptedActions", { count: adopted_action_count }));
+  }
+  if (rejected_action_count > 0) {
+    parts.push(t("meetingsCenter.conclusion.rejectedActions", { count: rejected_action_count }));
+  }
+  if (has_dissent_memo) {
+    parts.push(t("meetingsCenter.conclusion.dissentRecorded"));
+  }
+  return t("meetingsCenter.conclusion.prefix", { summary: parts.join(" · ") });
+}
+
+export function isOperatorConvenedMeeting(
+  meeting: Pick<MeetingSummaryItem, "conclusion" | "convened_by">,
+): boolean {
+  const fromConclusion = isDeliberativeConclusion(meeting.conclusion)
+    ? meeting.conclusion.convened_by_kind
+    : null;
+  const kind = String(fromConclusion ?? meeting.convened_by?.kind ?? "").trim().toLowerCase();
+  return kind === "operator";
+}
+
+export function getOtherMeetingParticipants(
+  meeting: Pick<MeetingSummaryItem, "chair_persona_id" | "participants">,
+): MeetingParticipant[] {
+  const chairId = String(meeting.chair_persona_id ?? "").trim();
+  return (meeting.participants ?? []).filter((p) => {
+    const pid = String(p.persona_id ?? "").trim();
+    const role = String(p.role ?? "").trim().toLowerCase();
+    if (chairId && pid && pid === chairId) return false;
+    if (role === "chair") return false;
+    return true;
+  });
+}
+
+export function formatMeetingRoleLabel(
+  role: string | null | undefined,
+  t: TFunction,
+): string {
+  const key = String(role ?? "").trim().toLowerCase() || "participant";
+  return t(`meetingsCenter.detail.roles.${key}`, {
+    defaultValue: t("meetingsCenter.detail.roles.participant"),
+  });
+}
+
+export function formatMeetingSystemPersonaName(
+  personaId: string | null | undefined,
+  displayName: string | null | undefined,
+  nameMissing: boolean | null | undefined,
+  t: TFunction,
+): string | null | undefined {
+  if (nameMissing) return displayName;
+  const cleanId = String(personaId ?? "").trim().toLowerCase();
+  const cleanDisplay = String(displayName ?? "").trim().toLowerCase();
+  if (cleanId === "persona-risk-officer" || cleanDisplay === "risk officer") {
+    return t("meetingsCenter.gatePanel.systemPersona.risk_officer");
+  }
+  if (cleanId === "persona-red-team" || cleanDisplay === "red team") {
+    return t("meetingsCenter.gatePanel.systemPersona.red_team");
+  }
+  return displayName;
+}
+
+function resolveStructuredTopicSummaryText(
+  meeting: MeetingSummaryItem,
+  t: TFunction,
+): string | null {
   const summary = meeting.topic_summary;
   if (typeof summary === "string" && summary.trim()) {
     return t(`meetingsCenter.topicSummary.${summary.trim()}`, { defaultValue: summary.trim() });
   }
 
   if (summary && typeof summary === "object") {
+    const chairFallback =
+      summary.subject_persona_id &&
+      meeting.chair_persona_id === summary.subject_persona_id
+        ? meeting.chair_persona_display_name
+        : undefined;
     const name = [
       summary.subject_persona_display_name,
       meeting.subject_persona_display_name,
       meeting.persona_display_name,
+      chairFallback,
     ].find((value) => value && value !== summary.subject_persona_id);
     if (summary.kind === "pool_evolution_review" || summary.kind === "optimisation_review") {
       const topic = t(`meetingsCenter.topicSummary.${summary.kind}`);
@@ -681,6 +952,7 @@ export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): str
         typeof summary.lesson_count === "number"
           ? t("meetingsCenter.topicSummary.lessonCount", { count: summary.lesson_count })
           : undefined,
+        summary.has_note === true ? t("meetingsCenter.topicSummary.hasNote") : undefined,
       ].filter(Boolean);
       return context.length
         ? t("meetingsCenter.topicSummary.withContext", { topic, context: context.join(" · ") })
@@ -688,5 +960,27 @@ export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): str
     }
   }
 
+  return null;
+}
+
+export function meetingTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
+  if (isGatePanelMeeting(meeting)) {
+    return formatGatePanelTitle(meeting, t);
+  }
+  const structured = resolveStructuredTopicSummaryText(meeting, t);
+  if (structured) return structured;
   return meeting.topic?.trim() || "";
+}
+
+export function meetingCardTopicText(meeting: MeetingSummaryItem, t: TFunction): string {
+  if (isGatePanelMeeting(meeting)) {
+    return formatGatePanelTitle(meeting, t);
+  }
+  const structured = resolveStructuredTopicSummaryText(meeting, t);
+  if (structured) return structured;
+  const raw = meeting.topic?.trim() || "";
+  if (!raw || INTERNAL_ID_IN_TEXT_PATTERN.test(raw)) {
+    return "";
+  }
+  return raw;
 }

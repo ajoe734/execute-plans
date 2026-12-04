@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { adaptCockpitSummaryRead } from "@/lib/bff-v1/managementDataSources";
 import type { ReactElement } from "react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
@@ -51,19 +52,24 @@ describe("live-only management page fallbacks", () => {
     expect(screen.queryByText("Live Trading Pulse data is unavailable.")).not.toBeInTheDocument();
   });
 
-  it("renders the actual cockpit aggregate and its degraded status without invented Loops", () => {
+  it("renders the actual cockpit aggregate as one health line without invented Loops", () => {
     mocks.useV5Live.mockReturnValueOnce({ loading: false, data: {
       snapshotAt: "2026-09-13T07:36:00Z", status: "degraded", message: "Telemetry is unavailable.",
       health: { status: "ok", headline: "Control plane healthy", message: "Owners responding." },
       cards: [{ id: "runtime", label: "Runtime", status: "ok", summary: "No active runtime bindings." }],
+      trading: {
+        systemHealth: { status: "degraded", running: 0, total: 3, paused: 3, sessionState: "in_session", activeAttention: 1, staleAttention: 0 },
+        today: null, attention: null, incompleteSections: [],
+      },
     } });
     renderPage(<OneRingCockpitPage />);
-    expect(screen.getByText("Control plane healthy")).toBeInTheDocument();
-    expect(screen.getByText("Telemetry is unavailable.")).toBeInTheDocument();
-    expect(screen.getByText("No active runtime bindings.")).toBeInTheDocument();
-    expect(screen.getByTestId("cockpit-live-aggregate")).toHaveTextContent("degraded");
+    expect(screen.getByTestId("cockpit-health-line")).toHaveTextContent("System health：Needs attention");
+    expect(screen.getByTestId("cockpit-health-line")).toHaveTextContent("Trading runtimes 0 / 3");
+    expect(screen.getByTestId("cockpit-live-aggregate")).toBeInTheDocument();
     expect(screen.queryByText("Live data unavailable")).not.toBeInTheDocument();
-    expect(screen.getByTestId("cockpit-projection-unavailable")).toBeInTheDocument();
+    // Repeated Alerts/Incidents/Health cards and the Loops/OODA placeholder are gone.
+    expect(screen.queryByText("No active runtime bindings.")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cockpit-projection-unavailable")).not.toBeInTheDocument();
   });
 
   it("keeps the cockpit unavailable when no aggregate was returned", () => {
@@ -221,17 +227,18 @@ describe("live-only management page fallbacks", () => {
     expect(screen.queryByText("Promote to canary candidate")).not.toBeInTheDocument();
   });
 
-  it("renders available capital facts with unknown financials as dashes, not zero", () => {
-    renderPage(<TotalCapitalSnapshot summary={{
-      totalNav: null, totalCash: null, grossExposure: null, leverage: null,
-      unrealizedPnl: null, pnlToday: null, activeCapitalPools: 1, highestRiskPoolId: null,
-      bindingCount: 89, activeRuntimeCount: 1, paperRuntimeCount: 87, liveRuntimeCount: 0,
-      totalTrades: 3, totalPnl: -15, maxDrawdown: 0.00015, latestTelemetryAt: null,
+  it("capital card states a reason for an unavailable value and never renders it as zero", () => {
+    const v = (value: number | null, reason: string | null = null) => ({ value, reason });
+    renderPage(<TotalCapitalSnapshot loading={false} failed={false} capital={{
+      nav: v(301403.22), cash: v(256910.5), holdings: v(44492.72),
+      pnlToday: v(null, "no_current_session_valuation"), totalPnl: v(1403.22),
+      currency: "TWD", asOf: "2026-11-30T05:30:00Z", personas: [],
     }} />);
-    expect(screen.getByText("87 / 0")).toBeInTheDocument();
-    expect(screen.getByText("-15")).toBeInTheDocument();
-    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
-    expect(screen.queryByText("$0")).not.toBeInTheDocument();
+    expect(screen.getByText("TWD 301,403.22")).toBeInTheDocument();
+    expect(screen.getByText("+TWD 1,403.22")).toBeInTheDocument();
+    expect(screen.getByText("Cannot be computed (no valuation yet today)")).toBeInTheDocument();
+    expect(screen.queryByText(/TWD 0\b/)).not.toBeInTheDocument();
+    expect(screen.getByText("As of 2026-11-30 13:30 (Taipei)")).toBeInTheDocument();
   });
 
   it("shows inventory personas as unranked with working links and no synthetic rank", () => {
@@ -292,7 +299,7 @@ describe("live-only management page fallbacks", () => {
   describe("cockpit child load semantics", () => {
     type St = { data?: unknown; loading?: boolean; error?: unknown };
     const cockpit = { snapshotAt: "2026-10-23T00:00:00Z", status: "ok", health: { status: "ok", headline: "Cockpit ok" }, cards: [] };
-    const keys = ["portfolioBook.summary", "personaLeague.rankings", "personaLeague.inventory", "quarterlyRanking.list", "quarterlyRanking.formula", "personaFleet"];
+    const keys = ["portfolioBook.summary", "quarterlyRanking.list", "quarterlyRanking.formula", "dataSources"];
     let states: Record<string, St>;
     const apply = (next: Record<string, St>) => {
       states = { ...states, ...next };
@@ -306,119 +313,113 @@ describe("live-only management page fallbacks", () => {
     beforeEach(() => {
       states = Object.fromEntries(keys.map((k) => [k, { loading: true }]));
       mocks.useV5Live.mockImplementation((_l, _d, opts?: { cacheKey?: string }) => {
-        const key = (opts?.cacheKey ?? "").replace("oversight.", "");
-        const st = key === "cockpit" ? { data: cockpit, loading: false } : states[key] ?? {};
+        const key = (opts?.cacheKey ?? "").replace("oversight.", "").replace("dataSources.cockpitSummary", "dataSources");
+        const st = key === "cockpit" ? (states.cockpit ?? { data: cockpit, loading: false }) : states[key] ?? {};
         return { data: st.data, loading: st.loading ?? false, error: st.error ?? null, refresh: vi.fn() };
       });
     });
     const qrow = (i: number, eligibility: string) => ({
       personaId: `q${i}`, quarter: "2026-Q4", eligibility, evidenceRefs: ["e"],
     });
-    const page = [qrow(0, "eligible"), ...Array.from({ length: 19 }, (_, i) => qrow(i + 1, "insufficient_data"))];
-    const rk = (n: number) => ({
-      personaId: `p${n}`, personaName: `Persona ${n}`, currentRank: n, tier: "A",
-      links: { manageHref: `/management/personas/p${n}` },
-    });
 
-    it("quarterly: formula before rows is not 0/0/0, then error, then 1+19 page", () => {
+    it("quarterly: formula before rows is not 0/0/0, then error, then rows", () => {
       apply({ "quarterlyRanking.formula": { data: { version: "9.9.9" } }, "quarterlyRanking.list": { loading: true } });
       const view = renderPage(<OneRingCockpitPage />);
-      expect(screen.getByText(/Formula 9\.9\.9 loaded; waiting for ranking rows/)).toBeInTheDocument();
-      expect(screen.queryByText("Disqualified / Insufficient data")).not.toBeInTheDocument();
+      expect(screen.getByText("Loading the quarterly ranking.")).toBeInTheDocument();
+      expect(screen.queryByText("Not eligible")).not.toBeInTheDocument();
       rerenderWith(view, { "quarterlyRanking.list": { loading: false, error: new Error("boom") } });
-      expect(screen.getByText(/ranking rows unavailable/)).toBeInTheDocument();
-      expect(screen.queryByText("Disqualified / Insufficient data")).not.toBeInTheDocument();
-      rerenderWith(view, { "quarterlyRanking.list": { data: page } });
-      const row = screen.getByText("Disqualified / Insufficient data").parentElement as HTMLElement;
-      expect(within(row).getByText("19")).toBeInTheDocument();
-      expect(screen.getByTestId("quarterly-loaded-scope")).toHaveTextContent("已載入項目");
-      expect(screen.getByTestId("quarterly-loaded-scope")).toHaveTextContent("20 rows");
+      expect(screen.getByText(/quarterly ranking is unavailable/)).toBeInTheDocument();
+      rerenderWith(view, { "quarterlyRanking.list": { data: [qrow(0, "eligible"), qrow(1, "disqualified"), qrow(2, "insufficient_data")] } });
+      const row = screen.getByText("Not eligible").parentElement as HTMLElement;
+      expect(within(row).getByText("2")).toBeInTheDocument();
+      // page-one-only footnote is gone
+      expect(screen.queryByTestId("quarterly-loaded-scope")).not.toBeInTheDocument();
     });
 
     it("quarterly: a successful empty list is a genuine zero", () => {
       apply({ "quarterlyRanking.list": { data: [] }, "quarterlyRanking.formula": { data: { version: "1" } } });
       renderPage(<OneRingCockpitPage />);
-      const row = screen.getByText("Disqualified / Insufficient data").parentElement as HTMLElement;
+      const row = screen.getByText("Not eligible").parentElement as HTMLElement;
       expect(within(row).getByText("0")).toBeInTheDocument();
-      expect(screen.getByTestId("quarterly-loaded-scope")).toHaveTextContent("0 rows");
     });
 
-    it("capital: pending, error, then known facts", () => {
+    it("capital: pending, error, then TWD facts with a stated reason for the missing value", () => {
       const view = renderPage(<OneRingCockpitPage />);
-      expect(screen.getAllByText("Waiting for live BFF data.").length).toBeGreaterThan(0);
+      expect(screen.getByText("Loading the capital overview.")).toBeInTheDocument();
       rerenderWith(view, { "portfolioBook.summary": { loading: false, error: new Error("x") } });
-      expect(screen.getAllByText(/does not render seed/).length).toBeGreaterThan(0);
+      expect(screen.getByText(/capital overview is unavailable/)).toBeInTheDocument();
+      const v = (value: number | null, reason: string | null = null) => ({ value, reason });
       rerenderWith(view, { "portfolioBook.summary": { data: {
-        totalNav: null, totalCash: null, grossExposure: null, leverage: null, unrealizedPnl: null, pnlToday: null,
-        activeCapitalPools: 1, highestRiskPoolId: null, bindingCount: 89, activeRuntimeCount: 1,
-        paperRuntimeCount: 87, liveRuntimeCount: 0, totalTrades: 3, totalPnl: -15, maxDrawdown: 0.1, latestTelemetryAt: null,
+        nav: v(301403.22), cash: v(256910.5), holdings: v(44492.72), pnlToday: v(null, "no_current_session_valuation"),
+        totalPnl: v(1403.22), currency: "TWD", asOf: null, personas: [],
       } } });
-      expect(screen.getByText("87 / 0")).toBeInTheDocument();
-      expect(screen.queryByText("$0")).not.toBeInTheDocument();
+      expect(screen.getByText("TWD 301,403.22")).toBeInTheDocument();
+      expect(screen.getByText(/no valuation yet today/)).toBeInTheDocument();
     });
 
-    it("rankings: pending shows no unavailable claim, settles with Top3/Bottom3 and links", () => {
+    it("competition: pending shows no claim, settles with backend order, empty says why, incomplete says unavailable", () => {
+      apply({ cockpit: { loading: true } });
       const view = renderPage(<OneRingCockpitPage />);
-      expect(screen.queryByText("Ranking unavailable.")).not.toBeInTheDocument();
-      expect(screen.queryByText(/No ranked rows returned/)).not.toBeInTheDocument();
-      const all = Array.from({ length: 94 }, (_, i) => rk(i + 1));
-      rerenderWith(view, {
-        "personaLeague.rankings": { data: all },
-        "personaLeague.inventory": { data: [{ personaId: "p1", personaName: "Persona 1", manageHref: "/m/p1", ownerTotal: 94 }] },
+      expect(screen.getByText("Loading the competition ranking.")).toBeInTheDocument();
+      const row = (rank: number, name: string, pnl: number) => ({
+        personaId: `p${rank}`, personaName: name, rank, returnFraction: pnl / 100000, pnl, fillCount: 1,
+        currency: "TWD", asOf: "2026-11-30T05:30:00Z", href: `/management/personas/p${rank}`,
       });
-      expect(screen.getByRole("link", { name: "#1 Persona 1" })).toHaveAttribute("href", "/management/personas/p1");
-      expect(screen.getByRole("link", { name: "#94 Persona 94" })).toBeInTheDocument();
-      expect(screen.queryByTestId("persona-league-bottom-incomplete")).not.toBeInTheDocument();
+      const withTrading = (competition: unknown, incompleteSections: string[] = []) => ({
+        data: { ...cockpit, trading: { systemHealth: null, today: null, attention: null, competition, incompleteSections } },
+        loading: false,
+      });
+      rerenderWith(view, { cockpit: withTrading([row(1, "衡岳", 843.08), row(2, "澄川", 436.05), row(3, "青禾", 124.09)]) });
+      const names = screen.getAllByTestId("cockpit-competition-row").map((r) => r.textContent ?? "");
+      expect(names[0]).toContain("衡岳");
+      expect(names[2]).toContain("青禾");
+      expect(screen.getByText("+0.84%")).toBeInTheDocument();
+      rerenderWith(view, { cockpit: withTrading([]) });
+      expect(screen.getByTestId("cockpit-competition-empty")).toHaveTextContent("No trader can be ranked yet");
+      rerenderWith(view, { cockpit: withTrading(null, ["trading_pulse"]) });
+      expect(screen.queryByTestId("cockpit-competition-empty")).not.toBeInTheDocument();
+      expect(screen.getByTestId("cockpit-competition")).toHaveTextContent(/unavailable/i);
     });
 
-    it("rankings success with inventory pending keeps Top3 and labels coverage unknown", () => {
-      apply({ "personaLeague.rankings": { data: Array.from({ length: 20 }, (_, i) => rk(i + 1)) } });
+    it("aggregate: retained competition rows + refetch error is visibly stale", () => {
+      const rows = [{
+        personaId: "p1", personaName: "衡岳", rank: 1, returnFraction: 0.01, pnl: 1000, fillCount: 1,
+        currency: "TWD", asOf: "2026-11-30T05:30:00Z", href: "/management/personas/p1",
+      }];
+      apply({ cockpit: {
+        data: { ...cockpit, trading: { systemHealth: null, today: null, attention: null, competition: rows, incompleteSections: [] } },
+        loading: false, error: new Error("refetch"),
+      } });
       renderPage(<OneRingCockpitPage />);
-      expect(screen.getByRole("link", { name: "#1 Persona 1" })).toBeInTheDocument();
-      expect(screen.getByTestId("persona-league-inventory-pending")).toHaveTextContent("waiting for inventory");
-      expect(screen.getByTestId("persona-league-bottom-incomplete")).toHaveTextContent("population unknown");
+      expect(screen.getByTestId("competition-stale")).toHaveTextContent("may be stale");
+      expect(screen.getByTestId("cockpit-aggregate-stale")).toHaveTextContent("may be stale");
     });
 
-    it("fleet: pending, error, then 20 server-classified test rows is a scoped filtered-empty state", () => {
+    it("data sources: registry totals, and a registry older than one day says so", () => {
       const view = renderPage(<OneRingCockpitPage />);
-      expect(screen.queryByText(/no source health is claimed/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/No attention|noAttention/i)).not.toBeInTheDocument();
-      rerenderWith(view, { personaFleet: { loading: false, error: new Error("x") } });
-      expect(screen.queryByText(/no source health is claimed/)).not.toBeInTheDocument();
-      const paper = Array.from({ length: 20 }, (_, i) => ({ personaId: `f${i}`, personaName: `F${i}`, capitalMode: "paper", dataScope: "test" }));
-      rerenderWith(view, { personaFleet: { data: paper } });
-      expect(screen.getByText(/20 fleet rows; none match the current production filter/)).toBeInTheDocument();
-    });
-
-    it("fleet: label does not claim mode (server test scope excluded; regular paper and unnamed admitted)", () => {
-      apply({ personaFleet: { data: [
-        { personaId: "t1", personaName: "Acceptance Live", capitalMode: "live", dataScope: "test" },
-        { personaId: "m1", personaName: "Normal" },
-      ] } });
-      renderPage(<OneRingCockpitPage />);
-      const scope = screen.getByTestId("fleet-loaded-scope");
-      expect(scope).toHaveTextContent("2 fleet rows, 1 match the current production filter");
-      expect(scope).not.toHaveTextContent(/live\/canary/);
+      expect(screen.getByText("Loading the data-source registry.")).toBeInTheDocument();
+      const item = (health: string) => ({ id: "s", name: "s", status: health, observed_at: "2026-11-20T08:14:00Z", freshness: null, reason: null });
+      rerenderWith(view, { dataSources: { data: adaptCockpitSummaryRead({ data: { items: [item("healthy"), item("degraded"), item("degraded")], summary: { total_items: 3, degraded_items: 2, observed_at: "2026-11-20T08:14:00Z", status: "ok" } } }) } });
+      const card = screen.getByTestId("cockpit-data-sources");
+      expect(card).toHaveTextContent("3");
+      expect(screen.getByTestId("data-sources-registry-old")).toHaveTextContent(/last updated/);
+      expect(card).toHaveTextContent("2026-11-20 16:14");
     });
 
     it("retained data + error is visibly marked stale for each child", () => {
-      const all = Array.from({ length: 3 }, (_, i) => rk(i + 1));
       apply({
-        "quarterlyRanking.list": { data: page, error: new Error("refetch") },
-        "personaLeague.rankings": { data: all, error: new Error("refetch") },
-        "personaLeague.inventory": { data: [{ personaId: "p1", personaName: "Persona 1", manageHref: "/m/p1", ownerTotal: 3 }] },
-        personaFleet: { data: [{ personaId: "f1", personaName: "F1", capitalMode: "live" }], error: new Error("refetch") },
+        "quarterlyRanking.list": { data: [qrow(0, "eligible")], error: new Error("refetch") },
+        "quarterlyRanking.formula": { data: { version: "1" } },
+        dataSources: { data: adaptCockpitSummaryRead({ data: { items: [{ id: "s", name: "s", status: "healthy", observed_at: new Date().toISOString(), freshness: null, reason: null }], summary: { total_items: 1, degraded_items: 0, observed_at: new Date().toISOString(), status: "ok" } } }), error: new Error("refetch") },
         "portfolioBook.summary": { data: {
-          totalNav: null, totalCash: null, grossExposure: null, leverage: null, unrealizedPnl: null, pnlToday: null,
-          activeCapitalPools: 1, highestRiskPoolId: null, bindingCount: 1, activeRuntimeCount: 1,
-          paperRuntimeCount: 1, liveRuntimeCount: 0, totalTrades: 0, totalPnl: 0, maxDrawdown: 0, latestTelemetryAt: null,
+          nav: { value: 1, reason: null }, cash: { value: 1, reason: null }, holdings: { value: 0, reason: null },
+          pnlToday: { value: 0, reason: null }, totalPnl: { value: 0, reason: null }, currency: "TWD", asOf: null, personas: [],
         }, error: new Error("refetch") },
       });
       renderPage(<OneRingCockpitPage />);
-      for (const id of ["quarterly-stale", "persona-league-stale", "fleet-stale", "capital-stale"]) {
+      for (const id of ["quarterly-stale", "data-sources-stale", "capital-stale"]) {
         expect(screen.getByTestId(id)).toHaveTextContent("may be stale");
       }
-      expect(screen.getAllByRole("link", { name: "#1 Persona 1" }).length).toBeGreaterThan(0);
     });
   });
 });

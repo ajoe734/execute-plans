@@ -1,9 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import i18n from "@/i18n";
 import { setMockResolver } from "@/lib/bff-v1/client";
-import { packetView } from "@/management/components/case-file/__tests__/fixtures";
+import { meetingActionReasons, meetingActionTickets, meetingActionView, packetView } from "@/management/components/case-file/__tests__/fixtures";
 import { PersonaCyclePanel } from "./PersonaCyclePanel";
 import type { PersonaManagementEnvelope } from "@/lib/bff-v1/personas";
+
+afterEach(async () => { cleanup(); setMockResolver(undefined); await i18n.changeLanguage("zh-TW"); });
 
 const surfaces = (over: Record<string, { status: string; reason?: string }> = {}) => ({
   persona_cycles: { status: "ok" }, persona_memory_summary: { status: "ok" },
@@ -24,6 +27,32 @@ const full: PersonaManagementEnvelope = {
 } as PersonaManagementEnvelope;
 
 describe("PersonaCyclePanel", () => {
+  it.each(["zh-TW", "en-US"])("reads meeting action reasons only from the public view in %s", async (locale) => {
+    await i18n.changeLanguage(locale);
+    const resolver = vi.fn((method: string, path: string) =>
+      method === "GET" && path === "/bff/ooda/packets/p1"
+        ? async () => ({ kind: "json" as const, status: 200, body: { data: {
+          case_file_view: meetingActionView,
+          decisions: [{ kind: "meeting_action", reason: "PRIVATE RAW PACKET REASON" }],
+        } } }) : undefined);
+    setMockResolver(resolver);
+    render(<PersonaCyclePanel management={full} />);
+    expect(resolver).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("cycle-casefile-toggle-p1"));
+    const view = await screen.findByTestId("cycle-casefile-p1");
+    meetingActionReasons.forEach((reason, n) => {
+      const row = within(view).getByTestId(`cycle-casefile-p1-decision-${n}`);
+      expect(row.textContent).toContain(reason);
+      expect(row.textContent).not.toContain(meetingActionReasons[1 - n]);
+      fireEvent.click(within(row).getByRole("button", { name: meetingActionTickets[n] }));
+      expect(document.activeElement?.id).toBe(`cf-packet-p1-${meetingActionTickets[n]}`);
+    });
+    expect(screen.getByTestId("cycle-casefile-p1-decision-2-reason").textContent)
+      .toContain(locale === "zh-TW" ? "未記錄原因" : "no reason recorded");
+    expect(view.textContent).not.toContain("PRIVATE RAW PACKET REASON");
+    expect(resolver).toHaveBeenCalledTimes(1);
+  });
+
   it("renders every section from a BFF-shaped payload", () => {
     render(<PersonaCyclePanel management={full} />);
     expect(screen.getByTestId("cycle-packet-p1")).toBeInTheDocument();

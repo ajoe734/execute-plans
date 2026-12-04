@@ -385,6 +385,8 @@ export interface PoolVersionRecord {
   members: PoolMemberRecord[];
   change_reason?: string | null;
   created_at?: string | null;
+  /** Owner decision; refused reweights are attempts, not applied pool changes. */
+  decision?: { status?: string | null; reasons?: string[] | null } | null;
 }
 export interface PoolNetMetrics {
   total_return?: number | null;
@@ -756,18 +758,262 @@ export async function runPersonaAction(
   return envelope as unknown as Record<string, unknown>;
 }
 
-export async function testPersonaPrompt(
-  id: string,
-  prompt: string,
-  opts: PersonaWriteOptions & { params?: Record<string, unknown> } = {},
-): Promise<Record<string, unknown>> {
-  return bffFetch<Record<string, unknown>>({
-    method: "POST",
-    path: `${paths.persona(id)}/test-prompt`,
-    body: { prompt, params: opts.params ?? {} },
-    idempotencyKey: opts.idempotencyKey,
-    correlationId: opts.correlationId,
+/** Reasons the BFF gives when `paperRuntime` is null. */
+export type PersonaPaperRuntimeUnavailableReason =
+  | "no_paper_binding"
+  | "runtime_manager_read_failed"
+  | "missing"
+  | "unknown_status";
+
+export type PersonaPaperTradingControl =
+  | { kind: "active"; runtimeId: string }
+  | { kind: "operator_paused"; runtimeId: string; pausedAt: string | null; pausedBy: string | null }
+  | { kind: "market_paused"; runtimeId: string }
+  | { kind: "unavailable"; reason: PersonaPaperRuntimeUnavailableReason };
+
+/**
+ * Read the paper trading state from the persona detail's `paperRuntime` only.
+ * A command response never feeds this: callers re-read the persona first.
+ * A pause caused by the market-data admission check (`market_input_*`) is not
+ * an operator pause and cannot be resumed from here.
+ */
+export function resolvePersonaPaperTradingControl(persona: unknown): PersonaPaperTradingControl {
+  const rec = asObjectRecord(persona);
+  const runtime = asObjectRecord(rec?.paperRuntime);
+  if (!runtime) {
+    const reason = nonEmptyTrimmedString(rec?.paperRuntimeUnavailableReason);
+    return {
+      kind: "unavailable",
+      reason:
+        reason === "no_paper_binding" || reason === "runtime_manager_read_failed" ? reason : "missing",
+    };
+  }
+  const runtimeId = nonEmptyTrimmedString(runtime.runtimeId);
+  const status = nonEmptyTrimmedString(runtime.status)?.toLowerCase();
+  if (!runtimeId) return { kind: "unavailable", reason: "missing" };
+  if (status === "active" || status === "running") return { kind: "active", runtimeId };
+  if (status === "paused") {
+    const pauseReason = nonEmptyTrimmedString(runtime.pauseReason) ?? "";
+    if (pauseReason.startsWith("market_input_")) return { kind: "market_paused", runtimeId };
+    return {
+      kind: "operator_paused",
+      runtimeId,
+      pausedAt: nonEmptyTrimmedString(runtime.pausedAt) ?? null,
+      pausedBy: nonEmptyTrimmedString(runtime.pausedBy) ?? null,
+    };
+  }
+  return { kind: "unavailable", reason: "unknown_status" };
+}
+
+export const PAPER_RUNTIME_READBACK_MAX_ATTEMPTS = 6;
+export const PAPER_RUNTIME_READBACK_TIMEOUT_MS = 15_000;
+export const PAPER_RUNTIME_READBACK_INTERVAL_MS = 2_000;
+
+export function extractCommandExpectedCompletionAt(receipt: unknown): string | null {
+  const root = asObjectRecord(receipt);
+  if (!root) return null;
+  const commandResponse = asObjectRecord(root.commandResponse);
+  const commandResponseData = asObjectRecord(commandResponse?.data);
+  const commandResponseReceipt = asObjectRecord(commandResponseData?.receipt);
+  const rootData = asObjectRecord(root.data);
+  const rootReceipt = asObjectRecord(rootData?.receipt);
+  const candidate = [
+    commandResponseData?.expected_completion_at,
+    commandResponseData?.expectedCompletionAt,
+    commandResponseReceipt?.expected_completion_at,
+    commandResponseReceipt?.expectedCompletionAt,
+    commandResponse?.expected_completion_at,
+    commandResponse?.expectedCompletionAt,
+    rootData?.expected_completion_at,
+    rootData?.expectedCompletionAt,
+    rootReceipt?.expected_completion_at,
+    rootReceipt?.expectedCompletionAt,
+    root.expected_completion_at,
+    root.expectedCompletionAt,
+  ]
+    .map(nonEmptyTrimmedString)
+    .find((val): val is string => val !== undefined);
+  return candidate ?? null;
+}
+
+export function isPaperTradingControlApplied(
+  control: PersonaPaperTradingControl,
+  paused: boolean,
+): boolean {
+  return paused
+    ? control.kind === "operator_paused" || control.kind === "market_paused"
+    : control.kind === "active";
+}
+
+export interface PaperTradingHumanGateError {
+  code: "HUMAN_GATE_PENDING";
+  reason: string | null;
+}
+
+export function extractPaperTradingHumanGateError(
+  err: unknown,
+): PaperTradingHumanGateError | null {
+  if (!(err instanceof BffError)) return null;
+  if (String(err.code).trim() !== "HUMAN_GATE_PENDING") return null;
+  const details = asObjectRecord(err.details);
+  const reason =
+    nonEmptyTrimmedString(details?.reason) ??
+    nonEmptyTrimmedString(details?.precondition_failed) ??
+    nonEmptyTrimmedString(err.envelope?.error?.cause) ??
+    null;
+  return { code: "HUMAN_GATE_PENDING", reason };
+}
+
+export type PaperRuntimeReadbackResult<TPersona = Persona> =
+  | { status: "applied"; persona: TPersona; control: PersonaPaperTradingControl; attempts: number }
+  | { status: "not_applied"; persona: TPersona; control: PersonaPaperTradingControl; attempts: number }
+  | { status: "not_found"; attempts: number }
+  | { status: "error"; error: unknown; attempts: number }
+  | { status: "cancelled"; attempts: number };
+
+export interface WaitForPaperRuntimeReadbackOptions<TPersona = Persona> {
+  paused: boolean;
+  receipt?: unknown;
+  readPersona: () => Promise<TPersona | undefined>;
+  isCurrent?: () => boolean;
+  signal?: AbortSignal;
+  maxAttempts?: number;
+  timeoutMs?: number;
+  intervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<boolean>;
+}
+
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (ms <= 0) return Promise.resolve(!signal?.aborted);
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/**
+ * Re-read the persona until `paperRuntime` reaches the requested pause/resume
+ * state or a bound is hit (at most 6 reads within 15 seconds, with the first
+ * read not before `expected_completion_at` when the accepted receipt carries it).
+ */
+export async function waitForPaperRuntimeReadback<TPersona = Persona>(
+  options: WaitForPaperRuntimeReadbackOptions<TPersona>,
+): Promise<PaperRuntimeReadbackResult<TPersona>> {
+  const maxAttempts = options.maxAttempts ?? PAPER_RUNTIME_READBACK_MAX_ATTEMPTS;
+  const timeoutMs = options.timeoutMs ?? PAPER_RUNTIME_READBACK_TIMEOUT_MS;
+  const intervalMs = options.intervalMs ?? PAPER_RUNTIME_READBACK_INTERVAL_MS;
+  const now = options.now ?? (() => Date.now());
+  const sleep = options.sleep ?? abortableSleep;
+  const isActive = () => !options.signal?.aborted && (options.isCurrent ? options.isCurrent() : true);
+
+  const startedAt = now();
+  const deadline = startedAt + timeoutMs;
+
+  const expectedIso = extractCommandExpectedCompletionAt(options.receipt);
+  const expectedMs = expectedIso ? Date.parse(expectedIso) : Number.NaN;
+  if (Number.isFinite(expectedMs)) {
+    while (isActive()) {
+      const remainingToExpected = expectedMs - now();
+      const remainingToDeadline = deadline - now();
+      if (remainingToExpected <= 0 || remainingToDeadline <= 0) break;
+      const completed = await sleep(Math.min(remainingToExpected, remainingToDeadline), options.signal);
+      if (!completed || !isActive()) {
+        return { status: "cancelled", attempts: 0 };
+      }
+    }
+    if (!isActive()) {
+      return { status: "cancelled", attempts: 0 };
+    }
+  }
+
+  let attempts = 0;
+  let lastPersona: TPersona | undefined;
+  let lastControl: PersonaPaperTradingControl = { kind: "unavailable", reason: "missing" };
+
+  while (attempts < maxAttempts) {
+    if (!isActive()) {
+      return { status: "cancelled", attempts };
+    }
+    attempts += 1;
+    let fresh: TPersona | undefined;
+    try {
+      fresh = await options.readPersona();
+    } catch (error) {
+      if (!isActive()) {
+        return { status: "cancelled", attempts };
+      }
+      return { status: "error", error, attempts };
+    }
+    if (!isActive()) {
+      return { status: "cancelled", attempts };
+    }
+    if (!fresh) {
+      return { status: "not_found", attempts };
+    }
+
+    const control = resolvePersonaPaperTradingControl(fresh);
+    lastPersona = fresh;
+    lastControl = control;
+    if (isPaperTradingControlApplied(control, options.paused)) {
+      return { status: "applied", persona: fresh, control, attempts };
+    }
+
+    if (attempts >= maxAttempts) {
+      break;
+    }
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) {
+      break;
+    }
+    const completed = await sleep(Math.min(intervalMs, remainingMs), options.signal);
+    if (!completed || !isActive()) {
+      return { status: "cancelled", attempts };
+    }
+  }
+
+  if (!isActive()) {
+    return { status: "cancelled", attempts };
+  }
+  if (!lastPersona) {
+    return { status: "not_found", attempts };
+  }
+  return { status: "not_applied", persona: lastPersona, control: lastControl, attempts };
+}
+
+/**
+ * Send canonical PausePaperRuntime / ResumePaperRuntime on a paper runtime.
+ * No duration is sent, so a pause lasts until someone resumes it.
+ */
+export async function setPaperRuntimePaused(
+  runtimeId: string,
+  paused: boolean,
+  input: { memo?: string; confirmToken?: string },
+  opts: PersonaWriteOptions = {},
+): Promise<Record<string, unknown>> {
+  const envelope = await runAction(
+    {
+      kind: "Runtime",
+      id: runtimeId,
+      action: paused ? "PausePaperRuntime" : "ResumePaperRuntime",
+      memo: input.memo,
+      confirmToken: input.confirmToken,
+    },
+    {
+      correlationId: opts.correlationId,
+      idempotencyKey: opts.idempotencyKey,
+      confirmToken: input.confirmToken,
+    },
+  );
+  return envelope as unknown as Record<string, unknown>;
 }
 
 export const personas = {
@@ -777,5 +1023,5 @@ export const personas = {
   create: createPersona,
   patchRisk: patchPersonaRisk,
   runAction: runPersonaAction,
-  testPrompt: testPersonaPrompt,
+  setPaperRuntimePaused,
 };

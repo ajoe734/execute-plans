@@ -424,6 +424,19 @@ const COCKPIT_RESPONSE = {
       summary: `F18 owner summary ${index + 1}`,
     })),
   },
+  // BFF-COCKPIT-TRADING-OVERVIEW sections (FE-COCKPIT-TRADING-OVERVIEW-20261201).
+  system_health: {
+    status: "degraded", trading_runtimes_running: 0, trading_runtimes_total: 3, trading_runtimes_paused: 3,
+    session_state: "in_session", active_attention_count: 1, stale_attention_count: 0,
+  },
+  incomplete_sections: [],
+  trading_pulse: {
+    rankings: [
+      { persona_id: "f18-persona-1", persona_name: "F18 Persona 1", rank: 1, return: 0.0084, pnl: 843.08, fill_count: 3, currency: "TWD", as_of: nowIso() },
+    ],
+  },
+  today: { items: [], meta: { surfaces: { today: { status: "ok" } } } },
+  attention: { items: [] },
 };
 
 const QUARTERLY_FORMULA_RESPONSE = {
@@ -836,6 +849,18 @@ async function installPerfRoutes(page: Page, counters: RouteCounters): Promise<v
   await page.route(/\/bff\/management\/quarterly-ranking\/formula(?:\?.*)?$/, async (route) => {
     await fulfillJson(route, { data: QUARTERLY_FORMULA_RESPONSE, meta: { snapshot_at: nowIso() } });
   });
+  await page.route(/\/bff\/management\/data-sources(?:\?.*)?$/, async (route) => {
+    await fulfillJson(route, { data: { items: [] }, meta: { snapshot_at: nowIso() } });
+  });
+  await page.route(/\/bff\/management\/data-sources\/summary(?:\?.*)?$/, async (route) => {
+    await fulfillJson(route, {
+      data: {
+        items: [],
+        summary: { total_items: 0, degraded_items: 0, observed_at: nowIso(), status: "ok" },
+      },
+      meta: { snapshot_at: nowIso() },
+    });
+  });
   await page.route(/\/bff\/management\/persona-fleet(?:\?.*)?$/, async (route) => {
     await fulfillJson(route, { data: PERSONA_FLEET_RESPONSE, meta: { snapshot_at: nowIso() } });
   });
@@ -1088,17 +1113,15 @@ test.describe("F18 perf and stability soft-fail budgets", () => {
       const loadMs = await gotoAndWaitForText(
         page,
         COCKPIT_PATH,
-        [/F18 owner cockpit snapshot/],
+        [/系統健康|System health/],
         "Cockpit",
       );
-      const aggregate = page.getByTestId("cockpit-live-aggregate");
-      await expect(aggregate).toBeVisible();
-      for (const card of COCKPIT_RESPONSE.operator_home.cards) {
-        await expect(aggregate.getByRole("heading", { name: card.label, exact: true })).toBeVisible();
-        await expect(aggregate.getByText(card.summary, { exact: true })).toBeVisible();
-      }
-      await expect(aggregate.getByText("degraded", { exact: true })).toHaveCount(2);
-      await expect(page.getByTestId("cockpit-projection-unavailable")).toBeVisible();
+      // The repeated operator_home cards and the Loops/OODA placeholder are gone;
+      // system health is one line.
+      await expect(page.getByTestId("cockpit-live-aggregate")).toBeVisible();
+      await expect(page.getByTestId("cockpit-health-line")).toBeVisible();
+      await expect(page.getByTestId("cockpit-competition")).toBeVisible();
+      await expect(page.getByTestId("cockpit-projection-unavailable")).toHaveCount(0);
       recordBudget(testInfo, {
         id: "cockpit_load",
         label: "Cockpit load",
@@ -1109,7 +1132,9 @@ test.describe("F18 perf and stability soft-fail budgets", () => {
 
       expect(await bodyText(page)).not.toMatch(SERVING_MOCK_BANNER);
       expect(failures, "Cockpit should not emit console/page errors").toEqual([]);
-      expect(counters.personaRankings, "Cockpit should consume authoritative rankings").toBeGreaterThan(0);
+      // The cockpit no longer reads persona-league rankings; the competition rows ride the cockpit aggregate.
+      expect(counters.personaRankings, "Cockpit must not read persona-league rankings").toBe(0);
+      await expect(page.getByTestId("cockpit-competition-row")).toHaveCount(1);
       await expect(page.getByText("F18 Persona 1").first()).toBeVisible();
 
       await startMutationCounter(page);
