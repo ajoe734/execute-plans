@@ -538,7 +538,9 @@ export default {
         ownerKind: { persona: "Persona execution", human: "Human execution" },
         deliverables: { research_artifact: "Research artifact" },
         relativeReview: "At {{actor}}’s next {{type}} ({{scope}}; date not specified)",
+        relativeReviewWithoutScope: "At {{actor}}’s next {{type}} (date not specified)",
         relativeReviewAfter: "At {{actor}}’s next {{type}} after the {{period}} review ({{scope}}; date not specified)",
+        relativeReviewAfterWithoutScope: "At {{actor}}’s next {{type}} after the {{period}} review (date not specified)",
         reviewScope: {
           pool_evolution: "pool evolution",
           optimisation: "optimisation",

@@ -4422,8 +4422,8 @@ describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona na
         screen.getByTestId("meeting-action-rt-action-ac71eba28b4007b1941a4c4adceab910"),
       ).toHaveTextContent(
         lang === "zh-TW"
-          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期）"
-          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified)",
+          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（尚未指定日期）"
+          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (date not specified)",
       );
       expect(screen.getByTestId("meeting-round-1")).toHaveTextContent(
         "the paper pool for 澄川｜2317 台股 Paper 學習 R2 cannot be declared healthy",

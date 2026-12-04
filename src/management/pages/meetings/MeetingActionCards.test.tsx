@@ -796,8 +796,8 @@ describe("meeting action follow-through", () => {
       );
       expect(actionCard).toHaveTextContent(
         locale === "zh-TW"
-          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期）"
-          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified)",
+          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（尚未指定日期）"
+          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (date not specified)",
       );
       expect(actionCard).toHaveTextContent("artifact-persona-paper-039ad01f8bcd2b4aa466");
       expect(actionCard).toHaveTextContent("persona-outside-roster-999");
@@ -1006,8 +1006,8 @@ describe("meeting action follow-through", () => {
       );
       expect(namedRoster).toBe(
         locale === "zh-TW"
-          ? "於 Alpha 的下一次優化會議檢視（optimisation；尚未指定日期）"
-          : "At Alpha’s next Optimisation Review (optimisation; date not specified)",
+          ? "於 Alpha 的下一次優化會議檢視（尚未指定日期）"
+          : "At Alpha’s next Optimisation Review (date not specified)",
       );
 
       // Unresolved / unnamed roster persona preserves its ID instead of generic role substitution
@@ -2782,8 +2782,8 @@ describe("meeting action follow-through", () => {
 
       const w48Row = screen.getByTestId(`meeting-action-${w48TicketId}`);
       const expectedW48 = isZh
-        ? `下次檢視：於 2026-W48 檢視後，${qingheName} 的下一次池子演進會議檢視（策略池演進；尚未指定日期）`
-        : `Next review: At ${qingheName}’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)`;
+        ? `下次檢視：於 2026-W48 檢視後，${qingheName} 的下一次池子演進會議檢視（尚未指定日期）`
+        : `Next review: At ${qingheName}’s next Pool Evolution Review after the 2026-W48 review (date not specified)`;
       expect(readDueValue(w48Row)).toBe(expectedW48);
       expect(readDueValue(w48Row)).toBe(w48ListSummary.whenText);
       expect(within(w48Row).getByTestId("meeting-action-state")).toHaveTextContent(
@@ -2799,15 +2799,18 @@ describe("meeting action follow-through", () => {
         `/management/human-inbox/${encodeURIComponent(`meeting_action:${w48TicketId}`)}`,
       );
       if (isZh) {
+        expect(readDueValue(w48Row)).not.toContain("策略池演進");
         expect(readDueValue(w48Row)).not.toMatch(
           /Next MT-1|pool evolution|review for|after the|\breview\./i,
         );
+      } else {
+        expect(readDueValue(w48Row)).not.toContain("(pool evolution;");
       }
 
       const w49Row = screen.getByTestId(`meeting-action-${w49TicketId}`);
       const expectedW49 = isZh
-        ? `下次檢視：於 2026-W49 檢視後，${qingheName} 的下一次池子演進會議檢視（策略池演進；尚未指定日期）`
-        : `Next review: At ${qingheName}’s next Pool Evolution Review after the 2026-W49 review (pool evolution; date not specified)`;
+        ? `下次檢視：於 2026-W49 檢視後，${qingheName} 的下一次池子演進會議檢視（尚未指定日期）`
+        : `Next review: At ${qingheName}’s next Pool Evolution Review after the 2026-W49 review (date not specified)`;
       expect(readDueValue(w49Row)).toBe(expectedW49);
       expect(readDueValue(w49Row)).toBe(w49ListSummary.whenText);
       expect(within(w49Row).getByTestId("meeting-action-state")).toHaveTextContent(
@@ -2823,21 +2826,48 @@ describe("meeting action follow-through", () => {
         `/management/human-inbox/${encodeURIComponent(`meeting_action:${w49TicketId}`)}`,
       );
       if (isZh) {
+        expect(readDueValue(w49Row)).not.toContain("策略池演進");
         expect(readDueValue(w49Row)).not.toMatch(
           /Next MT-1|pool evolution|review for|after the|\breview\./i,
         );
+      } else {
+        expect(readDueValue(w49Row)).not.toContain("(pool evolution;");
       }
 
       // 1b. Originating Research list DOM rows match the meeting cards verbatim and preserve original meeting links
       cleanup();
+      const chengchuanId = "persona-6507750312870d03a241";
+      const chengchuanName = "澄川｜2317 台股 Paper 學習 R2";
+      const chengchuanTicketId = "rt-action-ac71eba28b4007b1941a4c4adceab910";
+      const chengchuanAction = normalizeMeetingAction({
+        ticket_id: chengchuanTicketId,
+        action_id: chengchuanTicketId,
+        origin_meeting_id: "mtg-e585f6a827ede4d4",
+        owner: chengchuanId,
+        assignee: chengchuanId,
+        assignee_kind: "persona",
+        required_actor: "persona-pool-cycle",
+        status: "submitted",
+        action_state: "submitted",
+        due_at: null,
+        deliverable: "research_note",
+        next_review: `Next MT-2 optimisation review for ${chengchuanId}`,
+      })!;
+      const combinedPersonaNames = new Map<string, string>([
+        ...personaNameMap.entries(),
+        [chengchuanId, chengchuanName],
+      ]);
+      const expectedChengchuan = isZh
+        ? `下次檢視：於 ${chengchuanName} 的下一次優化會議檢視（尚未指定日期）`
+        : `Next review: At ${chengchuanName}’s next Optimisation Review (date not specified)`;
       wrap(
         <MeetingResearchTicketsSection
-          read={{ state: "ok", tickets: [w48OwnerTicket, w49Action] }}
-          personaNames={personaNameMap}
+          read={{ state: "ok", tickets: [w48OwnerTicket, w49Action, chengchuanAction] }}
+          personaNames={combinedPersonaNames}
         />,
       );
       const listRows = screen.getAllByTestId("research-ticket-row");
-      expect(listRows).toHaveLength(2);
+      expect(listRows).toHaveLength(3);
       expect(within(listRows[0]).getByTestId("research-ticket-when").textContent?.trim()).toBe(
         expectedW48,
       );
@@ -2859,6 +2889,33 @@ describe("meeting action follow-through", () => {
       expect(
         within(listRows[1]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" }),
       ).toHaveAttribute("href", `/management/meetings/mtg-1c19d48e07b2e695?action=${w49TicketId}`);
+
+      expect(within(listRows[2]).getByTestId("research-ticket-when").textContent?.trim()).toBe(
+        expectedChengchuan,
+      );
+      if (isZh) {
+        expect(within(listRows[2]).getByTestId("research-ticket-when").textContent).not.toMatch(
+          /optimisation|optimization/i,
+        );
+      }
+      expect(
+        within(listRows[2]).getByRole("link", { name: isZh ? "開啟會議" : "Open meeting" }),
+      ).toHaveAttribute("href", `/management/meetings/mtg-e585f6a827ede4d4?action=${chengchuanTicketId}`);
+
+      // Chengchuan original meeting card matches Research list verbatim
+      cleanup();
+      wrap(
+        <AdoptedActionsSection
+          meeting={operatorMeeting}
+          actions={[chengchuanAction]}
+          personaNameMap={combinedPersonaNames}
+        />,
+      );
+      const chengchuanCardRow = screen.getByTestId(`meeting-action-${chengchuanTicketId}`);
+      expect(readDueValue(chengchuanCardRow)).toBe(expectedChengchuan);
+      if (isZh) {
+        expect(readDueValue(chengchuanCardRow)).not.toMatch(/optimisation|optimization/i);
+      }
 
       // 2. Unrevealed / anonymous viewer card never performs private-name lookup or leaks Qinghe
       cleanup();
@@ -2887,8 +2944,8 @@ describe("meeting action follow-through", () => {
       const viewerRow = screen.getByTestId(`meeting-action-${w48TicketId}`);
       expect(readDueValue(viewerRow)).toBe(
         isZh
-          ? "下次檢視：於 2026-W48 檢視後，匿名參與者 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
-          : "Next review: At Anonymous participant’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)",
+          ? "下次檢視：於 2026-W48 檢視後，匿名參與者 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At Anonymous participant’s next Pool Evolution Review after the 2026-W48 review (date not specified)",
       );
       for (const el of viewerContainer.querySelectorAll("details")) el.open = true;
       expect(viewerContainer.textContent ?? "").not.toContain(qingheName);
@@ -2923,8 +2980,8 @@ describe("meeting action follow-through", () => {
       const noMapRow = screen.getByTestId(`meeting-action-${w48TicketId}`);
       expect(readDueValue(noMapRow)).toBe(
         isZh
-          ? "下次檢視：於 2026-W48 檢視後，主席 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
-          : "Next review: At Chair’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)",
+          ? "下次檢視：於 2026-W48 檢視後，主席 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At Chair’s next Pool Evolution Review after the 2026-W48 review (date not specified)",
       );
       expect(noMapRow.textContent ?? "").not.toContain(qingheName);
 

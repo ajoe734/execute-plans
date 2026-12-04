@@ -483,8 +483,8 @@ describe.each(["zh-TW", "en-US"] as const)(
         [w49Open, "2026-W49"],
       ] as const) {
         const expectedCore = isZh
-          ? `於 ${week} 檢視後，${QINGHE_NAME} 的下一次池子演進會議檢視（策略池演進；尚未指定日期）`
-          : `At ${QINGHE_NAME}’s next Pool Evolution Review after the ${week} review (pool evolution; date not specified)`;
+          ? `於 ${week} 檢視後，${QINGHE_NAME} 的下一次池子演進會議檢視（尚未指定日期）`
+          : `At ${QINGHE_NAME}’s next Pool Evolution Review after the ${week} review (date not specified)`;
         const expectedFull = isZh ? `下次檢視：${expectedCore}` : `Next review: ${expectedCore}`;
 
         const listSummary = describeMeetingResearchTicket(ticket, t, personaNames);
@@ -505,11 +505,13 @@ describe.each(["zh-TW", "en-US"] as const)(
         expect(listSummary.whenText).not.toContain(isZh ? "前完成" : "Due ");
         if (isZh) {
           expect(listSummary.whenText).toContain(`${week} 檢視後`);
+          expect(listSummary.whenText).not.toContain("策略池演進");
           expect(listSummary.whenText).not.toMatch(
             /Next MT-1|pool evolution|review for|after the|\breview\./i,
           );
         } else {
           expect(listSummary.whenText).toContain(`after the ${week} review`);
+          expect(listSummary.whenText).not.toContain("(pool evolution;");
         }
 
         // Contrast AFTER vs DURING (scheduled week review)
@@ -552,7 +554,7 @@ describe.each(["zh-TW", "en-US"] as const)(
       );
     });
 
-    it("protects anonymous views, keeps unknown/external prose verbatim, and preserves dated, undated, absent, and system-persona schedules", () => {
+    it("protects anonymous views, keeps unknown/external prose and distinct scopes intact, deduplicates canonical scopes including Chengchuan undated MT-2, and preserves dated, absent, and system-persona schedules", () => {
       // 1. Anonymous actors (#?, #1, and isAnonymous=true with a populated personaNameMap) never leak private names
       const anonQ = formatMeetingTicketTiming(
         { due_at: null, next_review: `Next MT-1 pool evolution review for #? after the 2026-W48 review.` },
@@ -561,8 +563,8 @@ describe.each(["zh-TW", "en-US"] as const)(
       );
       expect(anonQ).toBe(
         isZh
-          ? "下次檢視：於 2026-W48 檢視後，匿名參與者 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
-          : "Next review: At Anonymous participant’s next Pool Evolution Review after the 2026-W48 review (pool evolution; date not specified)",
+          ? "下次檢視：於 2026-W48 檢視後，匿名參與者 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At Anonymous participant’s next Pool Evolution Review after the 2026-W48 review (date not specified)",
       );
       expect(anonQ).not.toContain(QINGHE_NAME);
       expect(anonQ).not.toContain(QINGHE_ID);
@@ -574,8 +576,8 @@ describe.each(["zh-TW", "en-US"] as const)(
       );
       expect(anonSeat).toBe(
         isZh
-          ? "下次檢視：於 2026-W49 檢視後，#1 的下一次池子演進會議檢視（策略池演進；尚未指定日期）"
-          : "Next review: At #1’s next Pool Evolution Review after the 2026-W49 review (pool evolution; date not specified)",
+          ? "下次檢視：於 2026-W49 檢視後，#1 的下一次池子演進會議檢視（尚未指定日期）"
+          : "Next review: At #1’s next Pool Evolution Review after the 2026-W49 review (date not specified)",
       );
 
       const anonFlagged = formatMeetingTicketTiming(
@@ -612,7 +614,52 @@ describe.each(["zh-TW", "en-US"] as const)(
         formatMeetingActionWhen(customScopeKnown, undefined, t, personaNames),
       ).toBe(`Next MT-1 custom fee audit review for ${QINGHE_NAME} after the 2026-W48 review.`);
 
-      // 3. Prior dated, undated, absent, and system-persona schedules stay intact
+      // Distinct authored scope without after-period is preserved intact; distinct canonical scope is localized
+      const distinctAuthoredUndated = `Next MT-2 custom fee audit review for ${QINGHE_ID}`;
+      expect(
+        formatMeetingTicketTiming({ due_at: null, next_review: distinctAuthoredUndated }, t, personaNames),
+      ).toBe(
+        isZh
+          ? `下次檢視：於 ${QINGHE_NAME} 的下一次優化會議檢視（custom fee audit；尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Optimisation Review (custom fee audit; date not specified)`,
+      );
+      expect(
+        formatMeetingTicketTiming(
+          { due_at: null, next_review: `Next MT-1 optimisation review for ${QINGHE_ID} after the 2026-W48 review.` },
+          t,
+          personaNames,
+        ),
+      ).toBe(
+        isZh
+          ? `下次檢視：於 2026-W48 檢視後，${QINGHE_NAME} 的下一次池子演進會議檢視（優化；尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Pool Evolution Review after the 2026-W48 review (optimisation; date not specified)`,
+      );
+
+      // 3. Authentic Chengchuan Nov24 submitted ticket (undated MT-2 optimisation) renders meeting once without raw English scope
+      const CHENGCHUAN_ID = "persona-6507750312870d03a241";
+      const CHENGCHUAN_NAME = "澄川｜2317 台股 Paper 學習 R2";
+      const chengchuanMap = new Map<string, string>([[CHENGCHUAN_ID, CHENGCHUAN_NAME]]);
+      const chengchuanRaw = `Next MT-2 optimisation review for ${CHENGCHUAN_ID}`;
+      const chengchuanCard = formatMeetingActionWhen(chengchuanRaw, undefined, t, chengchuanMap);
+      const chengchuanList = formatMeetingTicketTiming(
+        { due_at: null, next_review: chengchuanRaw },
+        t,
+        chengchuanMap,
+      );
+      const expectedChengchuanCard = isZh
+        ? `於 ${CHENGCHUAN_NAME} 的下一次優化會議檢視（尚未指定日期）`
+        : `At ${CHENGCHUAN_NAME}’s next Optimisation Review (date not specified)`;
+      const expectedChengchuanList = isZh
+        ? `下次檢視：${expectedChengchuanCard}`
+        : `Next review: ${expectedChengchuanCard}`;
+      expect(chengchuanCard).toBe(expectedChengchuanCard);
+      expect(chengchuanList).toBe(expectedChengchuanList);
+      if (isZh) {
+        expect(chengchuanList).not.toMatch(/optimisation|optimization/i);
+        expect(chengchuanCard).not.toMatch(/optimisation|optimization/i);
+      }
+
+      // 4. Prior dated, undated, absent, and system-persona schedules stay intact
       expect(
         formatMeetingTicketTiming(
           { due_at: "2026-12-01T00:00:00Z", next_review: `Next MT-1 pool evolution review for ${QINGHE_ID} after the 2026-W48 review.` },
@@ -633,8 +680,8 @@ describe.each(["zh-TW", "en-US"] as const)(
         ),
       ).toBe(
         isZh
-          ? `下次檢視：於 ${QINGHE_NAME} 的下一次優化會議檢視（optimisation；尚未指定日期）`
-          : `Next review: At ${QINGHE_NAME}’s next Optimisation Review (optimisation; date not specified)`,
+          ? `下次檢視：於 ${QINGHE_NAME} 的下一次優化會議檢視（尚未指定日期）`
+          : `Next review: At ${QINGHE_NAME}’s next Optimisation Review (date not specified)`,
       );
 
       expect(
@@ -648,8 +695,8 @@ describe.each(["zh-TW", "en-US"] as const)(
         ),
       ).toBe(
         isZh
-          ? "下次檢視：於 2026-W49 檢視後，風控官 的下一次優化會議檢視（優化；尚未指定日期）"
-          : "Next review: At Risk Officer’s next Optimisation Review after the 2026-W49 review (optimisation; date not specified)",
+          ? "下次檢視：於 2026-W49 檢視後，風控官 的下一次優化會議檢視（尚未指定日期）"
+          : "Next review: At Risk Officer’s next Optimisation Review after the 2026-W49 review (date not specified)",
       );
     });
   },
