@@ -1,13 +1,21 @@
 {
   "task_id": "FE-MEETING-RECORD-READABILITY-R2-20261204",
   "owner": "Codex",
-  "reviewer": "Antigravity2",
+  "reviewer": "Codex2",
   "repository": "ajoe734/execute-plans",
   "branch": "task/FE-MEETING-RECORD-READABILITY-R2-20261204",
   "base_branch": "dev",
   "base_sha": "026a5f390453147c5df348cb3c2f795c525d0715",
   "anchor_commit": "b77e3d79e6118500674f3b2baa06070eefd803c6",
   "review_state": "owner validation complete; independent exact-head approval pending",
+  "review_rehandoff": {
+    "reason": "DEC04_FE_1191_REHANDOFF_EXISTING_PR; restore the operator-required independent review role.",
+    "pr": 1191,
+    "original_source_commit": "adf10c9a4281bef5729e53cd0269bbdd4d0e37e7",
+    "preservation": "One additive evidence-only commit updates reviewer metadata. Original commits, author trail, product/test files and recorded validation evidence are preserved; no history rewrite.",
+    "required_review": "Codex2 independently reviews the resulting exact PR head; the earlier review is historical evidence and does not approve this delivery.",
+    "owner_verification": "All six recorded source SHA-256 values match; git diff --exit-code adf10c9a4281bef5729e53cd0269bbdd4d0e37e7 -- src is empty; git diff --check passes. Existing runtime results below belong to the original source delivery and were not rerun for metadata-only changes."
+  },
   "reviewed_source_sha256": {
     "src/management/pages/meetings/MeetingsCenterPage.tsx": "a389876faa91efea118605bc2bf9ccf719a12823f43ec90a6f1f7f641a1ce01b",
     "src/management/pages/meetings/MeetingDetailPage.tsx": "8f5e0429a230508ecc2c27256476ad7eb34f469fa0f5d761af579cf993d9802d",
@@ -26,7 +34,7 @@
   "coordination": {
     "active_writers_checked": "Canonical active tasks and open execute-plans dev PRs checked before edits; no overlapping meeting FE writer.",
     "declared_dependencies": "All three canonical dependencies satisfied; no dependency blocker.",
-    "merge_authority": "Supervisor integration runner after independent Antigravity2 exact-head approval."
+    "merge_authority": "Supervisor integration runner after independent Codex2 exact-head approval."
   },
   "validation": [
     {

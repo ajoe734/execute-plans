@@ -1,6 +1,8 @@
 # Meeting historical record readability R2
 
-Task: FE-MEETING-RECORD-READABILITY-R2-20261204. Owner: Codex. Reviewer: Antigravity2.
+Task: FE-MEETING-RECORD-READABILITY-R2-20261204. Owner: Codex. Reviewer: Codex2.
+
+Review re-handoff: existing PR #1191 retains original source commit `adf10c9a4281bef5729e53cd0269bbdd4d0e37e7` and its author trail. An additive evidence-only commit updates reviewer metadata for the operator-required Codex2 review. Product and test files, source digests, and the original validation evidence remain intact. Codex2 must independently review the resulting exact head; the earlier review does not approve this re-handoff.
 
 Execution failures now use a neutral bilingual label in the row/detail badge and both failed-filter messages. Saved rounds remain readable; no failure-round number is inferred from the last saved position. Explicit round zero is preserved, and absent/invalid round numbers say that the round was not recorded. The existing failed category, count and list grouping stay intact.
 
@@ -25,7 +27,7 @@ The browser runner owns and closes its local preview server and Chromium. It use
 
 ## Handoff to existing Persona/meetings hosted acceptance
 
-Use this reviewed PR's immutable source head from the canonical handoff. The supervisor integrator merges after Antigravity2 approves; the coordinator performs the existing paired hosted acceptance when that source is actually served. Do not create another meeting or redo the original records.
+Use this reviewed PR's immutable source head from the canonical handoff. The supervisor integrator merges after Codex2 approves; the coordinator performs the existing paired hosted acceptance when that source is actually served. Do not create another meeting or redo the original records.
 
 1. Before the signed-in read, fetch `https://app.dev.mvl-cap.tw/deployment.json` and `https://api.dev.mvl-cap.tw/bff/version` with cache disabled. Retain frontendSha, bffCommit, releaseAdmission.controller.runId, and source_commit_sha. Confirm bffCommit equals source_commit_sha; require live/strict mode and real writes false. Verify the served frontend contains the reviewed source (merge ancestry/release provenance). A successful local build or an open PR is insufficient.
 2. Start with an operator in zh-TW at `https://app.dev.mvl-cap.tw/management/meetings`. Record the default hidden-failure count/message, expand the existing failed toggle, and inspect the Qinghe failure badge. None may say 未開成. Open its ordinary detail link. Confirm the closed and REVIEW card/outcome categories remain readable. Repeat label checks in en-US; no message may say did not convene.
