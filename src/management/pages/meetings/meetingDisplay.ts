@@ -7,11 +7,29 @@ import type {
   MeetingGatePanelReviewer,
   MeetingParticipant,
   MeetingRoundPosition,
+  MeetingsListData,
   MeetingSummaryItem,
 } from "@/lib/bff-v1/meetings";
 import { readCaseFileView, type CaseFileClaim } from "@/lib/bff-v1/caseFile";
 
 const FAILED_EXECUTION_STATES = new Set(["dead_letter", "execution_failed"]);
+
+export const TERMINAL_MEETING_STATUSES = new Set([
+  "closed",
+  "completed",
+  "refused",
+  "cancelled",
+  "canceled",
+]);
+
+export function isTerminalMeetingStatus(status: unknown): boolean {
+  return TERMINAL_MEETING_STATUSES.has(String(status ?? "").trim().toLowerCase());
+}
+
+/** A missing round is not evidence that round one (or zero) occurred. */
+export function knownMeetingRound(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
 
 export const GATE_PANEL_TERMINAL_STATUSES = new Set([
   "published",
@@ -54,7 +72,7 @@ export function asGatePanelConclusion(
   return conclusion as MeetingGatePanelConclusion;
 }
 
-function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
+export function meetingExecutionStatus(meeting: Pick<MeetingSummaryItem, "execution_state">): string {
   const state = meeting.execution_state;
   const raw = state && typeof state === "object" ? state.status : state;
   return String(raw ?? "").trim().toLowerCase();
@@ -68,19 +86,31 @@ export function meetingLastError(
   return String(nested ?? meeting.last_error ?? "").trim();
 }
 
+/**
+ * Mirrors Consultation `_effective_status`: only non-terminal deliberative
+ * meetings are failed. When Consultation supplies `effective_status`, trust it
+ * over raw `execution_state.status` (so a closed meeting with a lingering
+ * `dead_letter` background job stays closed); when `effective_status` is absent
+ * in legacy responses, fall back to `execution_state` only for non-terminal
+ * meetings.
+ */
 export function isFailedMeeting(
   meeting: Pick<
     MeetingSummaryItem,
     "execution_state" | "effective_status" | "session_class" | "meeting_type" | "consultation_type"
-  >,
+  > & { status?: string | null },
 ): boolean {
   if (isGatePanelMeeting(meeting)) {
     return false;
   }
-  return (
-    FAILED_EXECUTION_STATES.has(meetingExecutionStatus(meeting)) ||
-    FAILED_EXECUTION_STATES.has(String(meeting.effective_status ?? "").trim().toLowerCase())
-  );
+  if (isTerminalMeetingStatus(meeting.status)) {
+    return false;
+  }
+  const effectiveStatus = String(meeting.effective_status ?? "").trim().toLowerCase();
+  if (effectiveStatus) {
+    return FAILED_EXECUTION_STATES.has(effectiveStatus);
+  }
+  return FAILED_EXECUTION_STATES.has(meetingExecutionStatus(meeting));
 }
 
 export function isGatePanelMeeting(
@@ -118,6 +148,47 @@ export function matchesMeetingTypeFilter(
     return false;
   }
   return String(meeting.meeting_type ?? "").trim().toLowerCase() === clean.toLowerCase();
+}
+
+export interface HiddenFailedMeetingsSummary {
+  count: number;
+  isPartial: boolean;
+  ownerExcludedCount: number;
+  clientFilteredCount: number;
+}
+
+/**
+ * Count failed meetings hidden under the active list filters without issuing an
+ * extra list request.
+ *
+ * `summary.dead_letter_count` reports rows omitted server-side by the owner
+ * (not present in `items`), while `clientFilteredCount` counts returned failed
+ * rows matching `typeFilter` that the Center hides locally until
+ * `include_failed=true`. When `next_cursor` is present and client-side hiding
+ * contributes to `count`, `isPartial` marks the count as a lower bound.
+ */
+export function summarizeHiddenFailedMeetings(
+  data: Pick<MeetingsListData, "items" | "next_cursor" | "summary">,
+  typeFilter = "",
+): HiddenFailedMeetingsSummary {
+  const rawOwnerExcluded = data.summary?.dead_letter_count;
+  const ownerExcludedCount =
+    !isGatePanelTypeFilter(typeFilter) &&
+    typeof rawOwnerExcluded === "number" &&
+    Number.isInteger(rawOwnerExcluded) &&
+    rawOwnerExcluded > 0
+      ? rawOwnerExcluded
+      : 0;
+  const clientFilteredCount = data.items.filter(
+    (m) => matchesMeetingTypeFilter(m, typeFilter) && isFailedMeeting(m),
+  ).length;
+  const hasNextPage = typeof data.next_cursor === "string" && data.next_cursor.trim().length > 0;
+  return {
+    count: ownerExcludedCount + clientFilteredCount,
+    isPartial: hasNextPage && clientFilteredCount > 0,
+    ownerExcludedCount,
+    clientFilteredCount,
+  };
 }
 
 export function isGatePanelHistoryItem(meeting: MeetingSummaryItem): boolean {
@@ -490,6 +561,123 @@ export function formatMeetingDeliverable(value: string | null | undefined, t: TF
   });
 }
 
+const KNOWN_MEETING_TYPES = new Set(["MT-1", "MT-2", "MT-3", "MT-4", "MT-5", "MT-6"]);
+const CANONICAL_REVIEW_SCOPE_KEYS: Readonly<Record<string, string>> = {
+  "pool evolution": "pool_evolution",
+  optimisation: "optimisation",
+  optimization: "optimisation",
+  "strategy ideation": "strategy_ideation",
+  "performance attribution": "performance_attribution",
+  "regime interpretation": "regime_interpretation",
+  quarterly: "quarterly",
+};
+const MEETING_TYPE_CANONICAL_SCOPE_KEY: Readonly<Record<string, string>> = {
+  "MT-1": "pool_evolution",
+  "MT-2": "optimisation",
+  "MT-3": "strategy_ideation",
+  "MT-4": "performance_attribution",
+  "MT-5": "regime_interpretation",
+  "MT-6": "quarterly",
+};
+const ANONYMOUS_MEETING_ACTOR_TOKEN_RE = /^#(?:\d+|\?)$/;
+const RELATIVE_REVIEW_OPT_IN_RE =
+  /^Next (MT-\d+) (.+?) review for (\S+?)(?:\s+after the (\d{4}-(?:W(?:0[1-9]|[1-4]\d|5[0-3])|Q[1-4])) review)?\.?$/;
+const RELATIVE_REVIEW_NO_MAP_RE =
+  /^Next (MT-\d+) (.+?) review for (\S+?)(?:\s+after the (\d{4}-(?:W(?:0[1-9]|[1-4]\d|5[0-3])|Q[1-4])) review)?\.$/;
+const UNREVEALED_ACTION_MEETING_CONTEXT = { anonymised_labels_revealed: false } as MeetingDetail;
+
+function normalizeReviewScope(scope: string): string {
+  return scope.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export function parseRelativeMeetingReview(
+  value: string,
+  allowPeriodLess: boolean,
+): { meetingType: string; scope: string; actorId: string; afterPeriod?: string } | null {
+  const match = (allowPeriodLess ? RELATIVE_REVIEW_OPT_IN_RE : RELATIVE_REVIEW_NO_MAP_RE).exec(
+    allowPeriodLess ? value.trim() : value,
+  );
+  if (!match) return null;
+  const [, meetingType, rawScope, actorId, afterPeriod] = match;
+  if (afterPeriod) {
+    const normalizedType = meetingType.toUpperCase();
+    const normalizedScope = normalizeReviewScope(rawScope);
+    if (!KNOWN_MEETING_TYPES.has(normalizedType) || !(normalizedScope in CANONICAL_REVIEW_SCOPE_KEYS)) {
+      return null;
+    }
+  }
+  return {
+    meetingType,
+    scope: rawScope,
+    actorId,
+    afterPeriod,
+  };
+}
+
+function isRedundantCanonicalReviewScope(meetingTypeKey: string, scope: string): boolean {
+  const canonicalKey = CANONICAL_REVIEW_SCOPE_KEYS[normalizeReviewScope(scope)];
+  return Boolean(canonicalKey && MEETING_TYPE_CANONICAL_SCOPE_KEY[meetingTypeKey] === canonicalKey);
+}
+
+function localizeReviewScope(
+  scope: string,
+  t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
+  replacePersonaIds = false,
+): string {
+  const canonicalKey = CANONICAL_REVIEW_SCOPE_KEYS[normalizeReviewScope(scope)];
+  if (canonicalKey) {
+    return t(`meetingsCenter.detail.followThrough.reviewScope.${canonicalKey}`, {
+      defaultValue: scope,
+    });
+  }
+  return replacePersonaIds && personaNameMap
+    ? replaceMeetingPersonaIds(scope, personaNameMap)
+    : scope;
+}
+
+function formatLocalizedRelativeReview(
+  params: {
+    typeKey: string;
+    type: string;
+    actor: string;
+    scope: string;
+    afterPeriod?: string;
+    personaNameMap?: ReadonlyMap<string, string>;
+    replacePersonaIds?: boolean;
+  },
+  t: TFunction,
+): string {
+  const { typeKey, type, actor, scope, afterPeriod, personaNameMap, replacePersonaIds = false } = params;
+  const omitRedundantScope = isRedundantCanonicalReviewScope(typeKey, scope);
+  if (afterPeriod) {
+    if (omitRedundantScope) {
+      return t("meetingsCenter.detail.followThrough.relativeReviewAfterWithoutScope", {
+        period: afterPeriod,
+        type,
+        actor,
+      });
+    }
+    return t("meetingsCenter.detail.followThrough.relativeReviewAfter", {
+      period: afterPeriod,
+      type,
+      actor,
+      scope: localizeReviewScope(scope, t, personaNameMap, replacePersonaIds),
+    });
+  }
+  if (omitRedundantScope) {
+    return t("meetingsCenter.detail.followThrough.relativeReviewWithoutScope", {
+      type,
+      actor,
+    });
+  }
+  return t("meetingsCenter.detail.followThrough.relativeReview", {
+    type,
+    actor,
+    scope: localizeReviewScope(scope, t, personaNameMap, replacePersonaIds),
+  });
+}
+
 export function formatMeetingActionWhen(
   value: string | null | undefined,
   meeting: MeetingDetail | undefined,
@@ -507,31 +695,75 @@ export function formatMeetingActionWhen(
   // pre-task behavior for no-map callers such as Human Gate detail reuse.
   if (personaNameMap !== undefined) {
     const revealed = meeting?.anonymised_labels_revealed !== false;
-    const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
+    const relative = parseRelativeMeetingReview(value, true);
     if (relative) {
-      const actorId = relative[3];
-      const resolvedName = revealed ? personaNameMap.get(actorId) : undefined;
-      if (!revealed || resolvedName) {
-        const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
-        return t("meetingsCenter.detail.followThrough.relativeReview", {
-          type,
-          actor:
-            resolvedName ??
-            formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
-          scope: revealed ? replaceMeetingPersonaIds(relative[2], personaNameMap) : relative[2],
-        });
+      const { meetingType, scope, actorId, afterPeriod } = relative;
+      const actorIsAnonymousToken = ANONYMOUS_MEETING_ACTOR_TOKEN_RE.test(actorId);
+      const effectiveRevealed = revealed && !actorIsAnonymousToken;
+      const resolvedName = effectiveRevealed ? personaNameMap.get(actorId) : undefined;
+      if (!effectiveRevealed || resolvedName) {
+        const typeKey = meetingType.toUpperCase();
+        const type = t(`meetingsCenter.typeName.${typeKey}`, { defaultValue: typeKey });
+        const actor =
+          resolvedName ??
+          formatMeetingActor(
+            { id: actorId, label: actorId, kind: "persona" },
+            effectiveRevealed
+              ? meeting
+              : meeting?.anonymised_labels_revealed === false
+                ? meeting
+                : UNREVEALED_ACTION_MEETING_CONTEXT,
+            t,
+            effectiveRevealed ? personaNameMap : new Map(),
+          );
+        return formatLocalizedRelativeReview(
+          {
+            typeKey,
+            type,
+            actor,
+            scope,
+            afterPeriod,
+            personaNameMap,
+            replacePersonaIds: effectiveRevealed,
+          },
+          t,
+        );
       }
-      return replaceMeetingPersonaIds(value, personaNameMap);
+      return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
     }
     return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
   }
-  const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
+  const relative = parseRelativeMeetingReview(value, false);
   if (relative) {
-    const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+    const { meetingType, scope, actorId, afterPeriod } = relative;
+    const actorIsAnonymousToken = ANONYMOUS_MEETING_ACTOR_TOKEN_RE.test(actorId);
+    const typeKey = meetingType.toUpperCase();
+    const type = t(`meetingsCenter.typeName.${typeKey}`, { defaultValue: typeKey });
+    const actor = formatMeetingActor(
+      { id: actorId, label: actorId, kind: "persona" },
+      actorIsAnonymousToken
+        ? meeting?.anonymised_labels_revealed === false
+          ? meeting
+          : UNREVEALED_ACTION_MEETING_CONTEXT
+        : meeting,
+      t,
+    );
+    if (afterPeriod) {
+      return formatLocalizedRelativeReview(
+        {
+          typeKey,
+          type,
+          actor,
+          scope,
+          afterPeriod,
+        },
+        t,
+      );
+    }
     return t("meetingsCenter.detail.followThrough.relativeReview", {
       type,
-      actor: formatMeetingActor({ id: relative[2], label: relative[2], kind: "persona" }, meeting, t),
-      scope: value.slice(`Next ${relative[1]} `.length, value.lastIndexOf(" review for ")),
+      actor,
+      scope,
     });
   }
   return value;

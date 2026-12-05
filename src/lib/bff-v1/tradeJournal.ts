@@ -50,6 +50,106 @@ export interface TradeEpisodeProjection {
   }>;
 }
 
+export type TradeLessonReviewState =
+  | "proposed"
+  | "pending_review"
+  | "endorsed"
+  | "rejected"
+  | "quarantined"
+  | "expired"
+  | "merged"
+  | "unknown"
+  | string;
+
+export type TradeLessonDecision = "endorsed" | "rejected" | "quarantined";
+
+export interface TradeLessonDecisionReceipt {
+  operator_id?: string | null;
+  decided_at?: string | null;
+  action?: string | null;
+  reason?: string | null;
+  audit_receipt_id?: string | null;
+}
+
+export interface TradeLessonMemoryReview {
+  status: "ok" | "unknown" | "unavailable" | string;
+  source?: string | null;
+  reason?: string | null;
+}
+
+export type TradeLessonGovernanceReviewStatus =
+  | "not_requested"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "expired"
+  | "revoked"
+  | "superseded"
+  | "conditional"
+  | "unauthorized_actor"
+  | "not_required"
+  | "unconfigured"
+  | "unauthorized"
+  | "unavailable"
+  | "unknown"
+  | string;
+
+export interface TradeLessonGovernanceReview {
+  required?: boolean | null;
+  status: TradeLessonGovernanceReviewStatus;
+  source?: string | null;
+  decision_id?: string | null;
+  decision_state?: string | null;
+  decision?: string | null;
+  target_type?: string | null;
+  target_id?: string | null;
+  target_version?: string | null;
+  risk_level?: string | null;
+  actor_id?: string | null;
+  actor_role?: string | null;
+  created_at?: string | null;
+  decided_at?: string | null;
+  expires_at?: string | null;
+  version?: number | null;
+  endorsement_ready?: boolean | null;
+  reused?: boolean | null;
+  reason?: string | null;
+}
+
+export interface TradeLessonCandidate {
+  id: string;
+  lesson_candidate_id?: string;
+  scope?: string;
+  proposed_change?: string;
+  supporting_episode_ids?: string[];
+  confidence?: number;
+  expiry?: string;
+  reflection_version?: string | number | null;
+  target_env?: string | null;
+  review_state?: TradeLessonReviewState | null;
+  receipt?: TradeLessonDecisionReceipt | null;
+  memory_review?: TradeLessonMemoryReview | null;
+  governance_review?: TradeLessonGovernanceReview | null;
+}
+
+export function canonicalLessonCandidateId(
+  candidate: Pick<TradeLessonCandidate, "id" | "lesson_candidate_id">,
+): string {
+  const canonical = typeof candidate.lesson_candidate_id === "string" ? candidate.lesson_candidate_id.trim() : "";
+  return canonical || candidate.id;
+}
+
+export function createTradeJournalIdempotencyKey(
+  prefix: "retry" | "submit" | "decide",
+  resourceId: string,
+): string {
+  const randomSuffix =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID().slice(0, 12)
+      : Math.random().toString(36).slice(2, 11);
+  return `idem-${prefix}-${resourceId}-${randomSuffix}`;
+}
+
 export interface PersonaTradeReflection {
   reflection_id: string;
   trade_episode_id: string;
@@ -76,14 +176,7 @@ export interface PersonaTradeReflection {
   what_worked: string[];
   unknowns: string[];
   followups: string[];
-  lesson_candidates: Array<{
-    id: string;
-    scope: string;
-    proposed_change: string;
-    supporting_episode_ids: string[];
-    confidence: number;
-    expiry?: string;
-  }>;
+  lesson_candidates: TradeLessonCandidate[];
   model: string;
   provider: string;
   prompt_version: string;
@@ -96,8 +189,22 @@ export interface PersonaTradeReflection {
 export type TradePattern = PersonaTradeReflection;
 
 export interface CommandReceipt {
-  status: "accepted";
-  commandId: string;
+  status: "accepted" | string;
+  receipt_id?: string;
+  commandId?: string;
+  action?: string;
+  persona_id?: string;
+  resource_id?: string;
+  review_state?: TradeLessonReviewState | null;
+  receipt?: TradeLessonDecisionReceipt | null;
+  governance_decision_id?: string | null;
+  governance_decision?: TradeLessonGovernanceReview | null;
+}
+
+export interface CommandAuditMeta {
+  durable?: boolean;
+  record_ref?: string;
+  governance_decision_id?: string | null;
 }
 
 export interface TradeJournalResponse {
@@ -124,7 +231,20 @@ export interface TradePatternsResponse {
 
 export interface CommandResponse {
   data: CommandReceipt;
-  meta: { idempotent_replay: boolean; audit: { record_ref: string } };
+  meta?: {
+    idempotent_replay?: boolean;
+    audit?: CommandAuditMeta;
+  };
+}
+
+export interface TradeLessonCommandOptions {
+  idempotencyKey?: string;
+}
+
+export interface DecideLessonOptions extends TradeLessonCommandOptions {
+  varianceAttribution?: string;
+  approvalDecisionId?: string;
+  deploymentPlanRef?: string;
 }
 
 export const tradeJournal = {
@@ -156,21 +276,31 @@ export const tradeJournal = {
     });
   },
 
-  retry: (personaId: string, episodeId: string, reason: string): Promise<CommandResponse> => {
+  retry: (
+    personaId: string,
+    episodeId: string,
+    reason: string,
+    options?: TradeLessonCommandOptions,
+  ): Promise<CommandResponse> => {
     return bffFetch<CommandResponse>({
       method: "POST",
       path: paths.tradeJournalReflectionRetry(personaId, episodeId),
       body: { reason },
-      idempotencyKey: `idem-retry-${episodeId}-${Math.random().toString(36).substr(2, 9)}`,
+      idempotencyKey: options?.idempotencyKey ?? createTradeJournalIdempotencyKey("retry", episodeId),
     });
   },
 
-  submitLessonReview: (personaId: string, lessonId: string, reason: string): Promise<CommandResponse> => {
+  submitLessonReview: (
+    personaId: string,
+    lessonId: string,
+    reason: string,
+    options?: TradeLessonCommandOptions,
+  ): Promise<CommandResponse> => {
     return bffFetch<CommandResponse>({
       method: "POST",
       path: paths.tradeLessonSubmitReview(personaId, lessonId),
       body: { reason },
-      idempotencyKey: `idem-submit-${lessonId}-${Math.random().toString(36).substr(2, 9)}`,
+      idempotencyKey: options?.idempotencyKey ?? createTradeJournalIdempotencyKey("submit", lessonId),
     });
   },
 
@@ -178,14 +308,25 @@ export const tradeJournal = {
     personaId: string,
     lessonId: string,
     reason: string,
-    decision: "endorsed" | "rejected" | "quarantined",
-    varianceAttribution?: string,
+    decision: TradeLessonDecision,
+    varianceAttributionOrOptions?: string | DecideLessonOptions,
   ): Promise<CommandResponse> => {
+    const opts: DecideLessonOptions =
+      typeof varianceAttributionOrOptions === "string"
+        ? { varianceAttribution: varianceAttributionOrOptions }
+        : (varianceAttributionOrOptions ?? {});
+    const body: Record<string, string> = { reason, decision };
+    const varianceAttribution = opts.varianceAttribution?.trim();
+    if (varianceAttribution) body.variance_attribution = varianceAttribution;
+    const approvalDecisionId = opts.approvalDecisionId?.trim();
+    if (approvalDecisionId) body.approval_decision_id = approvalDecisionId;
+    const deploymentPlanRef = opts.deploymentPlanRef?.trim();
+    if (deploymentPlanRef) body.deployment_plan_ref = deploymentPlanRef;
     return bffFetch<CommandResponse>({
       method: "POST",
       path: paths.tradeLessonDecide(personaId, lessonId),
-      body: varianceAttribution ? { reason, decision, variance_attribution: varianceAttribution } : { reason, decision },
-      idempotencyKey: `idem-decide-${lessonId}-${Math.random().toString(36).substr(2, 9)}`,
+      body,
+      idempotencyKey: opts.idempotencyKey ?? createTradeJournalIdempotencyKey("decide", lessonId),
     });
   },
 };

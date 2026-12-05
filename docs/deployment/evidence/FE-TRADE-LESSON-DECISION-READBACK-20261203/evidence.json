@@ -1,0 +1,101 @@
+{
+  "task_id": "FE-TRADE-LESSON-DECISION-READBACK-20261203",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5"
+  },
+  "prior_merged_source_delivery": {
+    "pr": 1188,
+    "reviewed_head_sha": "6aef560ca3b41f3d6b697d0debb699f7113c4a6a",
+    "merge_commit_sha": "e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5",
+    "status": "merged_on_dev",
+    "local_original_nine_enrichment_proof": {
+      "zh_TW": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/original-nine-journal-e3b902a0-68a5c8c1/local-original-nine-zh-TW.json",
+      "en_US": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/original-nine-journal-e3b902a0-68a5c8c1/local-original-nine-en-US.json",
+      "note": "Read-only local loopback replay of PR #1188 against #8389 BFF enrichment on genuine hosted owner GETs for the 9 original candidates; zero business writes."
+    }
+  },
+  "predecessors": {
+    "BFF-TRADE-LESSON-DECISION-ACTIONS-20261203": {
+      "repository": "ajoe734/pantheon",
+      "pr": 8382,
+      "reviewed_head_sha": "ef4dc8aae96afb090b4fa0510866b33627982b58",
+      "merge_commit_sha": "d012459b8f2b0b0d46b680382360f60269603fe4",
+      "status": "done"
+    },
+    "TRADE-LESSON-ORIGINAL-GOVERNANCE-REVIEW-20261203": {
+      "repository": "ajoe734/pantheon",
+      "pr": 8389,
+      "merge_commit_sha": "68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949",
+      "status": "done"
+    }
+  },
+  "baseline_defect_reproduced": {
+    "historical_served_fe": "eac1960aed795b79984425f20b51e761230a4e48",
+    "isolated_wire_fixture": "/tmp/pantheon-delivery-audit-20261201/pr8382-verified-local-wire.0SrME0Wj/owner-wire.json",
+    "isolated_regression_proof": "/tmp/pantheon-delivery-audit-20261201/fe1181-real-8382-wire-browser.5v0LoL2d/rendered.json",
+    "original_nine_read_surfaces": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/hosted-47120806065/original-lesson-review-read-surfaces.json",
+    "original_nine_endorsement_policy": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/persona-meeting-openclaw-20261203.LFTW4k9a/original-lesson-review-20261203/original-nine-endorsement-existing-policy.json",
+    "existing_browser_spec_regression_at_e3b902a03": [
+      "e2e/22-persona-trade-journal.spec.ts relied on implicit browser locale (failing immediately against zh-TW app default on localized retry toast), reflection-only review_state fixtures lacking per-candidate review_state/memory_review/governance_review, a commandId-only :decide reply asserting an unverified local toast ('Lesson candidate was endorsed'), and did not test normal read-only write policy or refresh/focus persistence.",
+      "Pre-existing Patterns expectation ('Earnings catalyst sizing drift' / '14 episodes') in e2e/22-persona-trade-journal.spec.ts had drifted from AUDIT-JOURNAL-READS-20261005 (1d5bc8812c119635a1566f485c9191326f0980c3, owner Codex, reviewer PiAstra), which intentionally replaced fabricated TradePattern confidence/sample_size fields with persisted PersonaTradeReflection provenance.",
+      "PersonaTradeJournalTab.tsx omitted tab=tradeJournal when updating URL search params for journalTab/lesson, so a real full-page reload after navigating via /management/personas/:id -> click Trade Journal -> Reflections -> decide would return to the parent Overview tab instead of restoring the focused lesson."
+    ]
+  },
+  "changes": [
+    "1. e2e/22-persona-trade-journal.spec.ts: Migrated the single existing browser test (keeping one top-level test() block so src/test/public-build-auth-contract.test.ts continues to verify 2 skipped under external targets; no duplicate suite or new release gate) to explicit initial en-US locale, per-candidate Memory/Governance owner fixtures with two siblings (sensitive Governance-gated + ordinary paper), normal read-only write-policy verification on the SAFE_BUILD_MODE build (VITE_BFF_REAL_WRITES=false, zero mutation POSTs), loopback-only controlled mutation steps (sessionStorage.pantheon.e2e.realWrites='true') exercising :submit-review -> owner refresh after Governance approval -> verified :decide with approval_decision_id and real receipt_id (no commandId, no undefined), persisted owner receipt readback on ONLY the decided candidate while preserving the pending sibling, full page.reload() focus/readback verification in both en-US and zh-TW, preserved episode timeline and failed-reflection retry with Idempotency-Key/receipt assertions, and canonical TradePattern (= PersonaTradeReflection) Patterns tab assertions.",
+    "2. src/management/components/detail/PersonaTradeJournalTab.tsx: Added tab=tradeJournal to URL search params in focusLessonInUrl and inner Tabs onValueChange so full browser reload restores Trade Journal -> Reflections -> focused lesson even when entered from /management/personas/:id without ?tab=tradeJournal.",
+    "3. src/management/components/detail/PersonaTradeJournalTab.test.tsx: Preserved all 17 existing tests and added 1 unit test asserting tab=tradeJournal, journalTab=reflections, and lesson=<id> are written to URL search params when starting from /management/personas/per_quant.",
+    "4. docs/deployment/evidence/FE-TRADE-LESSON-DECISION-READBACK-20261203/{README.md,evidence.json}: Preserved PR #1188 accepted source history, recorded independent Patterns drift provenance (AUDIT-JOURNAL-READS-20261005), updated local validation evidence, and kept hosted AC3 separately tracked on external_wait."
+  ],
+  "scoped_files": [
+    "e2e/22-persona-trade-journal.spec.ts",
+    "src/management/components/detail/PersonaTradeJournalTab.tsx",
+    "src/management/components/detail/PersonaTradeJournalTab.test.tsx",
+    "docs/deployment/evidence/FE-TRADE-LESSON-DECISION-READBACK-20261203/evidence.json",
+    "docs/deployment/evidence/FE-TRADE-LESSON-DECISION-READBACK-20261203/README.md"
+  ],
+  "tests": {
+    "migrated_existing_e2e": [
+      "e2e/22-persona-trade-journal.spec.ts › Persona Trade Journal E2E Flows › proves navigation, timelines, failed reflection retry and candidate lesson decision (5 steps: episodes/timeline/retry, normal read-only write policy, per-candidate Governance submit/refresh/endorse with real receipt_id and sibling preservation, full page reload focus/readback in en-US and zh-TW, canonical Patterns reflection provenance)"
+    ],
+    "added_unit": [
+      "PersonaTradeJournalTab.test.tsx › writes tab=tradeJournal alongside journalTab and lesson so browser reload restores the focused lesson"
+    ],
+    "preserved_existing_unit": 17,
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "eslint": "exit 0 (0 errors, 0 warnings across PersonaTradeJournalTab.tsx, PersonaTradeJournalTab.test.tsx, e2e/22-persona-trade-journal.spec.ts with --max-warnings=0)",
+    "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
+    "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
+    "vitest_PersonaTradeJournalTab": "18/18 passed (17 preserved + 1 added)",
+    "vitest_public_build_auth_contract": "82/82 passed (includes external-target 2-skipped contract for 20-portfolio-book-monitor + 22-persona-trade-journal)",
+    "vitest_persona_management_suite": "192/192 passed across 9 Persona management test files",
+    "vitest_i18n_assembly_and_deploy_guards": "130/130 passed (i18nParity 17, i18n.guard 8, fullOperationAssembly 16, deploy-safe-defaults 25, admitted-dev-pair 4, paired-release-workflow 41, governance-owner-readonly-detail 15, e2e-auth-helper-session 4)",
+    "playwright_22_persona_trade_journal": "1/1 passed in 8.5s (npx playwright test e2e/22-persona-trade-journal.spec.ts --project=chromium --reporter=list --trace=off --retries=0 against SAFE_BUILD_MODE build)",
+    "git_diff_check": "exit 0"
+  },
+  "runtime_budget": {
+    "cadence": "Unchanged from PR #1188: 100% explicit human/operator user-driven actions; zero timers, polling loops, emitters, background jobs, or new persistent writers/storage.",
+    "reads": "1 GET /bff/personas/{persona_id}/trade-reflections on opening Reflections, plus 1 explicit GET on manual Refresh or 1 refetch after a successful :submit-review / :decide POST. Zero per-candidate GET requests.",
+    "writes": "At most 1 POST (:submit-review or :decide) per explicit operator confirmation, reusing the same Idempotency-Key across retries of the same dialog attempt. Zero automatic writes on render, navigation, or refresh.",
+    "client_storage_growth_per_day": "0 B/day (no localStorage, sessionStorage, IndexedDB, or cache writer added; tab/journalTab/lesson focus uses URL query parameters only)."
+  },
+  "delivery_status": {
+    "prior_source_pr": "merged (#1188 at e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5 on execute-plans dev)",
+    "source": "followup_browser_spec_repair_ready_for_independent_review",
+    "served_hosted_pair_observed_at": "2026-12-03T23:27:04Z",
+    "served_hosted_fe": "c3e036c5a1b462a501679b81a518a51c3c15dd82",
+    "served_hosted_bff": "8090f759484aee1559fc1ffd09168edc09dbe10d",
+    "hosted_acceptance": "not_accepted_external_wait_pending_exact_paired_release",
+    "hosted_acceptance_procedure": "Retains original AC3 hosted external_wait. After exact paired dev release serving both Pantheon PR #8389 (68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949) and merged execute-plans FE, open an existing original candidate read-only to verify persisted per-candidate owner state, Governance decision reference, and actionable presentation in zh-TW and en-US without mutating original records unless an authorized operator intentionally performs a real decision."
+  },
+  "residual_findings": [
+    "RC1 / Hosted release & acceptance (external_wait): Hosted dev still serves FE c3e036c5a1b462a501679b81a518a51c3c15dd82 and BFF 8090f759484aee1559fc1ffd09168edc09dbe10d as of 2026-12-03T23:27:04Z (prior to Pantheon PR #8389 merge 68a5c8c172b89b60a11e9d5fc6ab3fae1e7fb949 and FE PR #1188 merge e3b902a03b49cc7580b9783c3d97e8a9b06e0cf5). Official hosted post-pair AC3 acceptance remains pending.",
+    "Resolved fixture drift note (Patterns tab): The pre-existing Patterns failure in e2e/22-persona-trade-journal.spec.ts was stale fixture drift from AUDIT-JOURNAL-READS-20261005 (1d5bc8812c119635a1566f485c9191326f0980c3, owner Codex, reviewer PiAstra), not a product defect in PersonaTradeJournalTab.tsx. Aligned mockPatterns and assertions in e2e/22-persona-trade-journal.spec.ts to the canonical PersonaTradeReflection provenance contract."
+  ]
+}

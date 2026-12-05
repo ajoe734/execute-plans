@@ -1,0 +1,68 @@
+{
+  "task_id": "FE-RESEARCH-RETIRED-MEETING-TICKET-20261203",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "c0ef37a6b6768ea32179d1d5507e6841721becf3"
+  },
+  "contract_alignment": {
+    "predecessor_fe_prs": [
+      "FE-RESEARCH-MEETING-TICKET-READABILITY-20261203 (execute-plans PR #1178 & #1179, merged at effefaf5f911397dfd34a3fa1447d5635a5018ce)",
+      "FE-MEETING-ACTION-DUPLICATE-STATUS-20261203 (execute-plans PR #1183, merged at c0ef37a6b6768ea32179d1d5507e6841721becf3)"
+    ],
+    "backend_pr": "https://github.com/ajoe734/pantheon/pull/8374",
+    "backend_pr_state_at_handoff": "OPEN",
+    "backend_pr_head_sha_verified": "22e843729f187880187bff80b0613804f854777e",
+    "residual_addressed": "Exact Research-list residual recorded in execute-plans PR #1183 review evidence: formatMeetingTicketNextStep had no explicit case 'superseded' (falling through to research.tickets.next.unknown when required_actor is absent/null) and MeetingResearchTicketsSection in Lists.tsx rendered research-ticket-overdue whenever tk.overdue was true without excluding terminal states ('accepted' / 'superseded')."
+  },
+  "changes": [
+    "1. src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added symmetric research.tickets.next.superseded ('已停用（重複工單），工作由原工單繼續' / 'Retired as duplicate; work continues on the original ticket') reusing existing superseded terminology, clearly stating the duplicate has stopped and work continues on the original without claiming acceptance/execution or active next responsibility.",
+    "2. src/management/pages/researchPresentation.ts: Added explicit case 'superseded' returning t('research.tickets.next.superseded') in formatMeetingTicketNextStep; computed single-source isTerminal (ticket.state === 'accepted' || ticket.state === 'superseded') and showOverdue (Boolean(ticket.overdue && !isTerminal)) on MeetingResearchTicketSummary inside describeMeetingResearchTicket with zero change to active or returned tickets.",
+    "3. src/management/pages/Lists.tsx: Updated MeetingResearchTicketsSection row to bind the state badge variant to summary.isTerminal ('secondary' for terminal states, 'outline' otherwise) and gate the destructive research-ticket-overdue badge on summary.showOverdue while retaining the existing originating meeting link (/management/meetings/<origin_meeting_id>?action=<action_id>) and original ticket/detail disclosure untouched."
+  ],
+  "scoped_files": [
+    "src/management/pages/researchPresentation.ts",
+    "src/management/pages/researchPresentation.test.ts",
+    "src/management/pages/Lists.tsx",
+    "src/management/pages/Lists.test.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-RESEARCH-RETIRED-MEETING-TICKET-20261203/evidence.json"
+  ],
+  "tests": {
+    "added": [
+      "src/management/pages/researchPresentation.test.ts › presents a closed/superseded duplicate ticket with stale overdue bit and absent required actor without warning or active responsibility (zh-TW and en-US, 2 tests): exercises normalizeMeetingAction over real closed/superseded wire payload with stale overdue=true and omitted required_actor, verifies retired duplicate state/next-step wording, no unknown/Next/acceptance/execution wording, showOverdue=false, preserved authored/technical fields, stale required_actor suppression, and anonymous seat redaction.",
+      "src/management/pages/researchPresentation.test.ts › suppresses stale overdue on accepted terminal tickets while preserving returned, open, and generic closed handling (zh-TW and en-US, 2 tests): verifies accepted terminal suppresses stale overdue while preserving accepted wording, returned and open tickets retain showOverdue=true and active next responsibility, and generic status='closed' without action_state='superseded' stays 'unknown' (non-superseded).",
+      "src/management/pages/Lists.test.tsx › renders closed/superseded duplicate without overdue badge or active next step while preserving meeting link, details, accepted suppression, and returned overdue behavior (zh-TW and en-US, 2 tests): renders ResearchList over live BFF /bff/research-tasks and /api/v1/research/tickets payloads containing superseded (stale overdue, absent required_actor), accepted (stale overdue, absent required_actor), and returned (overdue, active required_actor) tickets; asserts badges, next-step text, absent research-ticket-overdue on terminal rows, preserved originating meeting link and details disclosure, preserved returned overdue/next behavior, and zero extra HTTP routes."
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
+    "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
+    "eslint": "exit 0 (0 errors across all 6 touched TS/TSX files; 25 pre-existing react-refresh/only-export-components warnings on untouched exports in Lists.tsx)",
+    "vitest_researchPresentation": "10 passed (6 existing + 4 added)",
+    "vitest_Lists": "29 passed (27 existing + 2 added)",
+    "vitest_ResearchList": "25 passed",
+    "vitest_bff_meetings": "21 passed",
+    "vitest_MeetingActionCards": "45 passed",
+    "vitest_i18n_parity_and_guard": "25 passed (i18nParity 17, i18n.guard 8)",
+    "vitest_combined_7_suites": "155/155 passed across 7 test files",
+    "git_diff_check": "exit 0"
+  },
+  "runtime_budget": "Zero extra HTTP requests, writes, stored data, caches, or background jobs. Verified in Lists.test.tsx that ResearchList issues only the existing /bff/research-tasks and /api/v1/research/tickets reads.",
+  "hosted_verification": {
+    "status": "deferred_to_wp23_acceptance_owner",
+    "note": "Hosted proof remains on the already-open WP2.3 acceptance owner after the actual paired dev release and genuine duplicate disposition; this delivery claims source verification only.",
+    "dev_deployment_claimed": false
+  },
+  "residual_findings": [
+    {
+      "location": "pantheon:services/consultation/meeting_outputs.py (action_snapshot)",
+      "summary": "Previously recorded in PR #1183 and already tracked outside this FE slice with backend PR #8374 / WP2.3 owner: backend overdue scalar should also exclude 'superseded' alongside 'accepted'. No new defect found in this slice."
+    }
+  ]
+}

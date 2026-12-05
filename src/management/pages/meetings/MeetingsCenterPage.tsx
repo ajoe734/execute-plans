@@ -58,10 +58,13 @@ import {
   isGatePanelOperatorDecisionRequired,
   isGatePanelTypeFilter,
   isOperatorConvenedMeeting,
+  isTerminalMeetingStatus,
+  knownMeetingRound,
   matchesMeetingTypeFilter,
   meetingCardTopicText,
   meetingLastError,
   resolveGatePanelSubjectPersona,
+  summarizeHiddenFailedMeetings,
 } from "./meetingDisplay";
 
 const CENTER = CANONICAL_CENTERS.meetings;
@@ -77,9 +80,6 @@ export const FILTERABLE_MEETING_TYPES = [
   "MT-6",
   "gate_panel",
 ] as const;
-
-const CLOSED_STATUSES = new Set(["closed", "completed", "refused", "cancelled", "canceled"]);
-const TERMINAL_NON_OPEN = CLOSED_STATUSES;
 
 export function normalizeMeetingsTab(value: string | null): "upcoming" | "history" | "proposals" | "rules" {
   const v = (value ?? "").trim().toLowerCase();
@@ -422,7 +422,7 @@ function MeetingRowCard({
         ) : null}
         {failed || isRefusedWithoutRounds ? null : (
           <span>
-            {t("meetingsCenter.card.roundLabel")}: <code className="text-foreground">{meeting.round ?? 1}</code>
+            {t("meetingsCenter.card.roundLabel")}: <code className="text-foreground">{knownMeetingRound(meeting.round) ?? t("meetingsCenter.detail.roundUnknown")}</code>
           </span>
         )}
         <span>
@@ -696,13 +696,13 @@ export const MeetingsCenterPage = () => {
     return base.filter((m) => matchesMeetingTypeFilter(m, typeFilter));
   }, [meetingsRead, includeFailed, typeFilter]);
 
-  const deadLetterCount = useMemo(() => {
-    if (meetingsRead?.state !== "ok") return undefined;
-    const fromSummary = meetingsRead.data.summary?.dead_letter_count;
-    if (typeof fromSummary === "number" && Number.isFinite(fromSummary)) return fromSummary;
-    const local = meetingsRead.data.items.filter(isFailedMeeting).length;
-    return local > 0 ? local : undefined;
-  }, [meetingsRead]);
+  const hiddenFailed = useMemo(
+    () =>
+      meetingsRead?.state === "ok"
+        ? summarizeHiddenFailedMeetings(meetingsRead.data, typeFilter)
+        : null,
+    [meetingsRead, typeFilter],
+  );
 
   const toggleIncludeFailed = useCallback(() => {
     const next = new URLSearchParams(params);
@@ -717,10 +717,7 @@ export const MeetingsCenterPage = () => {
         if (isGatePanelMeeting(m)) {
           return !isGatePanelHistoryItem(m);
         }
-        return (
-          !TERMINAL_NON_OPEN.has(String(m.status ?? "").trim().toLowerCase()) ||
-          isFailedMeeting(m)
-        );
+        return !isTerminalMeetingStatus(m.status) || isFailedMeeting(m);
       }),
     [visibleMeetings],
   );
@@ -731,10 +728,7 @@ export const MeetingsCenterPage = () => {
         if (isGatePanelMeeting(m)) {
           return isGatePanelHistoryItem(m);
         }
-        return (
-          CLOSED_STATUSES.has(String(m.status ?? "").trim().toLowerCase()) &&
-          !isFailedMeeting(m)
-        );
+        return isTerminalMeetingStatus(m.status) && !isFailedMeeting(m);
       }),
     [visibleMeetings],
   );
@@ -908,7 +902,7 @@ export const MeetingsCenterPage = () => {
         ) : null}
       </Card>
 
-      {meetingsRead?.state === "ok" && (deadLetterCount !== undefined || includeFailed) ? (
+      {hiddenFailed !== null && (hiddenFailed.count > 0 || includeFailed) ? (
         <Card
           className="flex flex-wrap items-center justify-between gap-2 border-border/70 bg-muted/20 p-3 text-sm"
           data-testid="meetings-failed-banner"
@@ -916,7 +910,12 @@ export const MeetingsCenterPage = () => {
           <span data-testid="meetings-failed-text">
             {includeFailed
               ? t("meetingsCenter.showingFailed")
-              : t("meetingsCenter.hiddenFailedWithCount", { count: deadLetterCount ?? 0 })}
+              : t(
+                  hiddenFailed.isPartial
+                    ? "meetingsCenter.hiddenFailedAtLeastWithCount"
+                    : "meetingsCenter.hiddenFailedWithCount",
+                  { count: hiddenFailed.count },
+                )}
           </span>
           <Button
             type="button"
@@ -928,7 +927,12 @@ export const MeetingsCenterPage = () => {
           >
             {includeFailed
               ? t("meetingsCenter.hideFailed")
-              : t("meetingsCenter.showFailedWithCount", { count: deadLetterCount ?? 0 })}
+              : t(
+                  hiddenFailed.isPartial
+                    ? "meetingsCenter.showFailedAtLeastWithCount"
+                    : "meetingsCenter.showFailedWithCount",
+                  { count: hiddenFailed.count },
+                )}
           </Button>
         </Card>
       ) : null}

@@ -13,6 +13,16 @@ import { ManagementTableScroll } from "@/management/components/ManagementTableSc
 import { mgmt } from "@/lib/bff-v1";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
 import { formatExpressionReason } from "@/management/lib/expressionReason";
+import {
+  effectiveSurfaceStatus,
+  formatIssueList,
+  formatRiskState,
+  formatSeverity,
+  formatSourceStatus,
+  incidentSentence,
+  isPositionsPlaceholder,
+  placeholderReasonText,
+} from "@/management/lib/portfolioSourceReason";
 import type { PortfolioHoldingFilters, PortfolioHoldingsMonitor } from "@/lib/v5/management/portfolio";
 
 // Six required operator filters (MGMT-OPS-003 GAP-001): stage, broker,
@@ -293,8 +303,10 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
       {monitor ? (
         <Card className="p-4 space-y-3" data-testid="portfolio-book-coverage">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className={tone(monitor.surfaceStatus)}>
-              Source: {monitor.surfaceStatus}
+            <Badge variant="outline" className={tone(effectiveSurfaceStatus(monitor.surfaceStatus, monitor.coverage))}>
+              {t("mgmt.portfolio.sourceBadge", {
+                status: formatSourceStatus(effectiveSurfaceStatus(monitor.surfaceStatus, monitor.coverage), t),
+              })}
             </Badge>
             {monitor.surfaceMessage ? (
               <span className="text-sm text-muted-foreground">{monitor.surfaceMessage}</span>
@@ -376,13 +388,13 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                 {monitor.incidents.map((incident) => (
                   <article key={incident.id} className="space-y-2 p-4" data-testid="portfolio-incident">
                     <div className="flex flex-wrap gap-2">
-                      <Badge variant="outline" className={tone(incident.severity)}>{incident.severity} severity</Badge>
-                      <Badge variant="outline" className={tone(incident.riskState)}>{incident.riskState}</Badge>
-                      <Badge variant="outline" className={tone(incident.sourceStatus)}>Source: {incident.sourceStatus}</Badge>
+                      <Badge variant="outline" className={tone(incident.severity)}>{t("mgmt.portfolio.severityBadge", { severity: formatSeverity(incident.severity, t) })}</Badge>
+                      <Badge variant="outline" className={tone(incident.riskState)}>{formatRiskState(incident.riskState, t)}</Badge>
+                      <Badge variant="outline" className={tone(incident.sourceStatus)}>{t("mgmt.portfolio.sourceBadge", { status: formatSourceStatus(incident.sourceStatus, t) })}</Badge>
                     </div>
-                    <p className="text-sm text-foreground">{incident.message}</p>
+                    <p className="text-sm text-foreground">{incidentSentence(incident, t)}</p>
                     <div className="text-xs text-muted-foreground">
-                      {incident.sourceIssues.map((issue) => `${issue.code}: ${issue.message}`).join(" · ")}
+                      {formatIssueList(incident.sourceIssues, t)}
                     </div>
                     {incident.links.human_review ? (
                       <Button asChild size="sm" variant="outline">
@@ -430,6 +442,21 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                   {monitor.items.map((row) => {
                     const incident = incidentsByHolding.get(row.holdingId);
                     const humanReviewHref = incident?.links.human_review ?? row.links.human_review;
+                    if (isPositionsPlaceholder(row)) {
+                      return (
+                        <tr key={row.holdingId} className="border-b border-border/50" data-testid="portfolio-positions-withheld">
+                          <td className="px-3 py-3 text-sm text-foreground" colSpan={16}>
+                            {t("mgmt.portfolio.positionsWithheld", {
+                              runtime: row.runtimeId || t("mgmt.portfolio.unknownRuntime"),
+                              reason: placeholderReasonText(row, t),
+                            })}
+                            {humanReviewHref ? (
+                              <Link className="ml-3 text-primary hover:underline" to={humanReviewHref}>Human Review</Link>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    }
                     const hasQuantity = typeof row.quantity === "number" && Number.isFinite(row.quantity);
                     const isShortPosition = hasQuantity && (row.quantity as number) < 0;
                     const hasAveragePrice = typeof row.averagePrice === "number" && Number.isFinite(row.averagePrice);
@@ -633,7 +660,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                           <div>{row.brokerId || "Unknown broker"}</div>
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
-                          <Badge variant="outline" className={tone(row.sourceStatus)}>{row.sourceStatus}</Badge>
+                          <Badge variant="outline" className={tone(row.sourceStatus)}>{formatSourceStatus(row.sourceStatus, t)}</Badge>
                           {telemetryStale ? (
                             <div className="mt-1 text-xs text-status-warning">
                               {t("mgmt.portfolio.staleTelemetry", { defaultValue: "Stale telemetry" })}
@@ -641,7 +668,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                           ) : null}
                           {row.sourceIssues.length > 0 ? (
                             <div className="mt-1 text-xs text-muted-foreground">
-                              {row.sourceIssues.map((issue) => issue.code).join(", ")}
+                              {formatIssueList(row.sourceIssues, t)}
                             </div>
                           ) : !telemetryStale ? (
                             <div className="mt-1 text-xs text-muted-foreground">
@@ -650,7 +677,7 @@ export const PortfolioBookPage = ({ embedded = false }: { embedded?: boolean } =
                           ) : null}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
-                          <Badge variant="outline" className={tone(row.riskState)}>{row.riskState}</Badge>
+                          <Badge variant="outline" className={tone(row.riskState)}>{formatRiskState(row.riskState, t)}</Badge>
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap">
                           <div className="flex flex-col items-start gap-1">

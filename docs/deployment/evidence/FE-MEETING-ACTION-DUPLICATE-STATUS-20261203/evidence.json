@@ -1,0 +1,73 @@
+{
+  "task_id": "FE-MEETING-ACTION-DUPLICATE-STATUS-20261203",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "repository": "ajoe734/execute-plans",
+  "base": {
+    "branch": "dev",
+    "sha": "a6e977e36f1595c4e5839bcc027b51de5478b3e1"
+  },
+  "contract_alignment": {
+    "predecessor_fe_task": "FE-MEETING-ACTION-CURRENT-STATUS-20261202 (execute-plans PR #1177, merged at ade17797baa4a8a188ccc20c1dbd438d4d23409d)",
+    "backend_pr": "https://github.com/ajoe734/pantheon/pull/8374",
+    "backend_pr_state_at_handoff": "OPEN",
+    "backend_pr_head_sha_verified": "22e843729f187880187bff80b0613804f854777e",
+    "verified_wire_contract": "services/research/write_owner.py (retire_duplicate) sets action_state='superseded', status='closed', required_actor=None, closed_at=now, revision=ticket['revision']+1 (0->1) on the untouched duplicate; services/consultation/meeting_outputs.py adds 'superseded' to ACTION_STATES and projects it through the existing live owner route read_action_status -> live_owner_status={status:'ok', ticket:{state:'superseded', revision:1, required_actor:null, ...}}. Direct Research ticket read (GET /api/v1/research/tickets/{ticket_id}) returns action_state='superseded', status='closed', revision=1, required_actor=null.",
+    "pre_approval_note": "If independent review of backend PR #8374 changes the wire field name before exact-head approval, rebase and update this PR to match the reviewed backend contract."
+  },
+  "changes": [
+    "1. src/lib/bff-v1/meetings.ts: Added 'superseded' to MeetingActionState and MEETING_ACTION_STATES so existing normalizeActionStateToken, normalizeLiveOwnerStatus, and normalizeMeetingAction recognize 'superseded' from both live_owner_status and direct closed/superseded Research ticket reads without inferring 'superseded' from generic status='closed' alone and without inferring executed=true.",
+    "2. src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added symmetric meetingsCenter.detail.followThrough.state.superseded ('已停用（重複工單）' / 'Retired (duplicate ticket)') and meetingsCenter.detail.followThrough.result.superseded ('已停用（重複工單，無須執行）' / 'Retired as duplicate; no execution required') with no acceptance/execution success claim and no pending-execution implication.",
+    "3. src/management/pages/meetings/MeetingActionCards.tsx: Treated currentState === 'superseded' as a terminal state alongside 'accepted' in MeetingActionRow and MeetingActionResponseCard: displays the superseded badge (binding meeting-action-live-status directly on the single live-driven badge without a duplicate live-status row) and superseded execution result, suppresses active next step (meeting-action-next / inbox-meeting-action-resumes / inbox-meeting-action-next-actor), suppresses overdue badge (meeting-action-overdue / inbox-meeting-action-overdue), prevents write form rendering on terminal states in shared Human Gate card, keeps frozen open snapshot (state: open, revision: 0, source_action_id, acceptance criterion) plus live_state: superseded / live_revision: 1 inspectable in technical details, preserves the same original ticket href with no fabricated owner link, and never infers superseded when live_owner_status is denied, unavailable, not_recorded, or dispatch_pending."
+  ],
+  "scoped_files": [
+    "src/lib/bff-v1/meetings.ts",
+    "src/lib/bff-v1/meetings.test.ts",
+    "src/management/pages/meetings/MeetingActionCards.tsx",
+    "src/management/pages/meetings/MeetingActionCards.test.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "docs/deployment/evidence/FE-MEETING-ACTION-DUPLICATE-STATUS-20261203/evidence.json"
+  ],
+  "tests": {
+    "added": [
+      "src/lib/bff-v1/meetings.test.ts › normalizes live ok superseded revision 1, direct closed/superseded Research ticket detail, and non-ok guards without inferring execution or superseded (1 test): verifies frozen open snapshot + live ok superseded revision 1 (both explicit null and absent required_actor), unrevealed viewer projection keeping live required_actor null without fabricating '#?', direct GET /api/v1/research/tickets/{id} closed/superseded read, generic status='closed' staying 'unknown', and non-ok denied live read staying open/unexecuted.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › projects live superseded revision 1 with absent required_actor on frozen open card for operator and anonymous viewer without active next step, overdue badge, or acceptance/execution claim while preserving original Qinghe ticket status (zh-TW and en-US, 2 tests): verifies primary badge, single meeting-action-live-status binding, non-acceptance/non-execution result copy, absent meeting-action-next and meeting-action-overdue, preserved frozen technical snapshot (state: open, revision: 0, source_action_id) + live_state: superseded / live_revision: 1, unchanged same-ticket link, anonymous viewer redaction with zero leaked persona identity or /api/v1/research/tickets/ href, zero input mutation, and independent original Qinghe returned card untouched alongside.",
+      "src/management/pages/meetings/MeetingActionCards.test.tsx › handles direct closed/superseded Research ticket detail in shared MeetingActionRow and Human Gate card, and never infers superseded when live is denied, unavailable, or dispatch_pending (zh-TW and en-US, 2 tests): verifies shared MeetingActionResponseCard renders superseded state/result with no overdue badge, no next step, no resumes row, and no response form while preserving ticket ID and technical details; verifies denied (403), unavailable (503), and dispatch_pending stray superseded payloads never infer superseded."
+    ],
+    "changed_assertions": [],
+    "deleted_or_weakened": []
+  },
+  "verification": {
+    "tsc_app": "exit 0 (./node_modules/.bin/tsc -p tsconfig.app.json --noEmit)",
+    "tsc_agora": "exit 0 (./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit)",
+    "eslint": "exit 0 (0 errors, 0 warnings across all 6 touched TS/TSX files)",
+    "vitest_bff_meetings": "21 passed (20 existing + 1 added)",
+    "vitest_MeetingActionCards": "45 passed (41 existing + 4 added)",
+    "vitest_meetings": "33 passed",
+    "vitest_HumanGateDetail": "23 passed",
+    "vitest_HumanInboxPage": "16 passed",
+    "vitest_i18n_and_enumLabels": "50 passed (i18nParity 17, enumLabels 25, i18n.guard 8)",
+    "vitest_combined_8_suites": "188/188 passed across 8 test files",
+    "vitest_researchPresentation": "6/6 passed",
+    "git_diff_check": "exit 0"
+  },
+  "runtime_budget": "Zero new writes, background jobs, HTTP requests, polling loops, caches, persistent writers, or stored bytes. Pure frontend projection reusing existing MeetingActionCards, i18n locales, MeetingActionState enum, and normalizeMeetingAction / normalizeLiveOwnerStatus.",
+  "hosted_verification": {
+    "status": "pending_exact_paired_dev_release",
+    "required_probe": "After backend PR #8374 review/merge, this PR review/merge, exact paired healthy dev release, and authorized canonical disposition on the historical Qinghe duplicate ticket, capture real hosted operator and anonymous viewer meeting-detail browser proof verifying the duplicate card shows 已停用（重複工單） / Retired (duplicate ticket) with no active next step, no overdue badge, no acceptance/execution claim, inspectable frozen history, and original Qinghe returned/submitted ticket status preserved independently. Record exact Root run and FE/BFF SHAs.",
+    "dev_deployment_claimed": false
+  },
+  "residual_findings": [
+    {
+      "location": "execute-plans:src/management/pages/researchPresentation.ts (formatMeetingTicketNextStep) & src/management/pages/Lists.tsx (line 2125)",
+      "summary": "Outside this task's declared artifacts. The Research page ticket list automatically displays the new meetingsCenter.detail.followThrough.state.superseded badge label, but formatMeetingTicketNextStep has no explicit case 'superseded' (so a superseded ticket with required_actor: null falls through to research.tickets.next.unknown), and Lists.tsx renders research-ticket-overdue whenever tk.overdue is true without excluding terminal states ('superseded' / 'accepted').",
+      "suggested_disposition": "Attach to WP2.3 or open a narrow follow-up if superseded tickets are listed on the Research page."
+    },
+    {
+      "location": "pantheon:services/consultation/meeting_outputs.py (action_snapshot, line 1307)",
+      "summary": "Outside this FE task's scope. action_snapshot computes row['overdue'] = bool(due and str(due) < _iso(_utc_now()) and row['state'] != 'accepted') without excluding 'superseded'. MeetingActionCards suppresses the overdue badge in the UI for 'superseded', and the backend snapshot producer should also consider excluding 'superseded' alongside 'accepted'.",
+      "suggested_disposition": "Coordinate with backend PR #8374 / WP2.3 owner."
+    }
+  ]
+}

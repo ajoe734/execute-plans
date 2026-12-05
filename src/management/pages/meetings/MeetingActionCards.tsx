@@ -36,6 +36,11 @@ import {
   formatMeetingDeliverable,
   replaceMeetingPersonaIds,
 } from "./meetingDisplay";
+import {
+  formatMeetingActionNextStep,
+  isAnonymousTicketActor,
+  resolveMeetingWorkPresentation,
+} from "../researchPresentation";
 
 const FT = "meetingsCenter.detail.followThrough";
 const EMPTY_PERSONA_NAME_MAP: ReadonlyMap<string, string> = new Map();
@@ -101,22 +106,30 @@ export function MeetingActionRow({
   meeting,
   inbox = false,
   personaNameMap,
+  fallbackEvidenceItems,
 }: {
   inbox?: boolean;
   meeting?: MeetingDetail;
   action: MeetingActionItem;
   focused?: boolean;
   personaNameMap?: ReadonlyMap<string, string>;
+  fallbackEvidenceItems?: MeetingActionEvidenceRef[];
 }) {
   const { t } = useTranslation();
   const action = projectMeetingActionIdentity(sourceAction, meeting);
+  const isAnonymous =
+    meeting?.anonymised_labels_revealed === false ||
+    isAnonymousTicketActor(action.owner_id, action.owner_label);
   const effectiveNameMap =
-    personaNameMap && meeting?.anonymised_labels_revealed === false
+    personaNameMap && isAnonymous
       ? EMPTY_PERSONA_NAME_MAP
       : personaNameMap;
   const renderText = (value: string) => replaceMeetingPersonaIds(value, effectiveNameMap);
   const due = formatMeetingActionWhen(action.due_at, meeting, t, effectiveNameMap);
   const review = formatMeetingActionWhen(action.next_review, meeting, t, effectiveNameMap);
+  const hasOwner = Boolean(
+    action.owner_id || action.owner_label || action.owner_role || action.owner_kind,
+  );
   const owner = formatMeetingActor({ id: action.owner_id, label: action.owner_label,
     role: action.owner_role, kind: action.owner_kind }, meeting, t, effectiveNameMap);
   const live = action.live_owner_status;
@@ -134,14 +147,15 @@ export function MeetingActionRow({
       ? live.state
       : null;
   const currentState = liveState ?? action.state;
+  const isTerminalState = currentState === "accepted" || currentState === "superseded";
   const currentRequiredActor =
-    currentState === "accepted"
+    isTerminalState
       ? null
       : liveState !== null
         ? (live?.required_actor ?? null)
         : action.required_actor;
   const currentMissingInput =
-    currentState === "accepted"
+    isTerminalState
       ? null
       : liveState !== null &&
           liveState !== action.state &&
@@ -174,15 +188,17 @@ export function MeetingActionRow({
   const resultLabel =
     currentState === "accepted"
       ? t(`${FT}.result.accepted`)
-      : currentState === "returned"
-        ? t(`${FT}.result.returned`)
-        : currentState === "submitted"
-          ? t(`${FT}.result.submittedAwaitingReview`)
-          : currentState === "dispatch_pending"
-            ? t(`${FT}.result.dispatchPending`)
-            : action.executed
-              ? t(`${FT}.result.executed`)
-              : t(`${FT}.result.notExecuted`);
+      : currentState === "superseded"
+        ? t(`${FT}.result.superseded`)
+        : currentState === "returned"
+          ? t(`${FT}.result.returned`)
+          : currentState === "submitted"
+            ? t(`${FT}.result.submittedAwaitingReview`)
+            : currentState === "dispatch_pending"
+              ? t(`${FT}.result.dispatchPending`)
+              : action.executed
+                ? t(`${FT}.result.executed`)
+                : t(`${FT}.result.notExecuted`);
 
   const liveEvidenceItems: MeetingActionEvidenceRef[] =
     liveState !== null && live?.evidence_items && live.evidence_items.length > 0
@@ -205,6 +221,28 @@ export function MeetingActionRow({
   const evidenceItems: MeetingActionEvidenceRef[] =
     liveEvidenceItems.length > 0 ? liveEvidenceItems : snapshotEvidenceItems;
 
+  const workPresentation = resolveMeetingWorkPresentation(sourceAction, action, t, {
+    personaNameMap: effectiveNameMap,
+    isAnonymous,
+    effectiveState: currentState,
+    effectiveEvidenceItems:
+      evidenceItems.length > 0 ? evidenceItems : fallbackEvidenceItems,
+  });
+  const deliverableDetail =
+    action.deliverable ||
+    (!isAnonymous && !workPresentation.subject && action.title ? action.title : null);
+  const nextStepText = formatMeetingActionNextStep(
+    {
+      state: currentState,
+      requiredActor: currentRequiredActor,
+      nextActorDisplay: currentRequiredActor ? next : null,
+      ownerDisplay: hasOwner ? owner : null,
+      ownerKind: action.owner_kind,
+      fallbackWhenNoRequiredActor: false,
+    },
+    t,
+  );
+
   return (
     <li
       className={`min-w-0 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
@@ -213,17 +251,30 @@ export function MeetingActionRow({
       data-testid={`meeting-action-${action.action_id}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium break-words">
-          {renderText(formatMeetingDeliverable(action.title || action.deliverable, t))}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 min-w-0" data-testid="meeting-action-heading">
+          {workPresentation.subject ? (
+            <>
+              <span className="font-medium break-words" data-testid="meeting-action-subject">
+                {workPresentation.subject}
+              </span>
+              <Badge variant="outline" data-testid="meeting-action-primary-label">
+                {workPresentation.primaryLabel}
+              </Badge>
+            </>
+          ) : (
+            <span className="font-medium break-words" data-testid="meeting-action-primary-label">
+              {workPresentation.primaryLabel}
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {action.overdue && currentState !== "accepted" ? (
+          {action.overdue && !isTerminalState ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
           ) : null}
           <Badge
-            variant={currentState === "accepted" ? "secondary" : "outline"}
+            variant={isTerminalState ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
             {liveState !== null ? (
@@ -247,7 +298,7 @@ export function MeetingActionRow({
         </div>
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.deliverable`)}</dt>
-          <dd data-testid={inbox ? "inbox-meeting-action-deliverable" : undefined} className="break-words">{renderText(formatMeetingDeliverable(action.deliverable, t))}</dd>
+          <dd data-testid={inbox ? "inbox-meeting-action-deliverable" : "meeting-action-deliverable"} className="break-words">{renderText(formatMeetingDeliverable(deliverableDetail, t))}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.due`)}</dt>
@@ -288,9 +339,9 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
-      {currentRequiredActor && currentState !== "accepted" ? (
+      {nextStepText ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
-          {t(`${FT}.nextStep`, { actor: next })}
+          {nextStepText}
           {currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
         </p>
       ) : null}
@@ -357,7 +408,13 @@ export function MeetingActionRow({
               owner_id: action.owner_id, owner_label: action.owner_label, required_actor: action.required_actor,
               state: action.state, deliverable: action.deliverable, title: action.title, due_at: action.due_at,
               next_review: action.next_review, revision: action.revision,
-              ...(liveState !== null ? { live_state: live?.state, live_revision: live?.revision } : {}) }).filter(([, value]) => value != null).map(([key, value]) =>
+              ...(liveState !== null
+                ? {
+                    live_state: live?.state,
+                    live_revision: live?.revision,
+                    ...(isAnonymous ? {} : { live_required_actor: live?.required_actor }),
+                  }
+                : {}) }).filter(([, value]) => value != null).map(([key, value]) =>
               <div key={key}><dt className="inline">{key}: </dt><dd className="inline">{value}</dd></div>)}
           </dl>
         </details>
@@ -638,7 +695,80 @@ export function MeetingActionResponseCard({
     (work.meetingId
       ? `/management/meetings/${encodeURIComponent(work.meetingId)}?action=${encodeURIComponent(work.ticketId)}`
       : undefined);
+  const projectedContinuation = continuedTicket
+    ? projectMeetingActionIdentity(continuedTicket, meeting)
+    : null;
+  const continuationHasOwner = Boolean(
+    projectedContinuation &&
+      (projectedContinuation.owner_id ||
+        projectedContinuation.owner_label ||
+        projectedContinuation.owner_role ||
+        projectedContinuation.owner_kind),
+  );
+  const continuationOwner = projectedContinuation
+    ? formatMeetingActor(
+        {
+          id: projectedContinuation.owner_id,
+          label: projectedContinuation.owner_label,
+          role: projectedContinuation.owner_role,
+          kind: projectedContinuation.owner_kind,
+        },
+        meeting,
+        t,
+      )
+    : null;
+  const continuationNextActor = projectedContinuation?.required_actor
+    ? formatMeetingActor(
+        {
+          id: projectedContinuation.required_actor,
+          label:
+            projectedContinuation.required_actor_label ||
+            (projectedContinuation.required_actor === projectedContinuation.owner_id
+              ? projectedContinuation.owner_label
+              : projectedContinuation.required_actor),
+          role:
+            projectedContinuation.required_actor_role ||
+            (projectedContinuation.required_actor === projectedContinuation.owner_id
+              ? projectedContinuation.owner_role
+              : null),
+          kind:
+            projectedContinuation.required_actor === projectedContinuation.owner_id
+              ? projectedContinuation.owner_kind
+              : projectedContinuation.required_actor === "human" ||
+                  projectedContinuation.required_actor === "operator"
+                ? "human"
+                : undefined,
+        },
+        meeting,
+        t,
+      )
+    : null;
+  const continuationNextStep = projectedContinuation
+    ? formatMeetingActionNextStep(
+        {
+          state: projectedContinuation.state,
+          requiredActor: projectedContinuation.required_actor,
+          nextActorDisplay: continuationNextActor,
+          ownerDisplay: continuationHasOwner ? continuationOwner : null,
+          ownerKind: projectedContinuation.owner_kind,
+          fallbackWhenNoRequiredActor: false,
+        },
+        t,
+      )
+    : null;
+  const workEvidenceItems: MeetingActionEvidenceRef[] | undefined =
+    !continuedTicket && work.evidenceRefs && work.evidenceRefs.length > 0
+      ? work.evidenceRefs.map((ref) => ({
+          id: ref.artifactId,
+          kind: ref.kind ?? null,
+          checksum: ref.checksum ?? null,
+          href: ref.href ?? null,
+        }))
+      : undefined;
+  const responseState = continuedTicket?.state ?? work.state;
+  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
   const canWrite =
+    !isTerminalResponse &&
     Boolean(work.canRespond) &&
     ["submit", "provide_input"].includes(transition) &&
     !saved;
@@ -714,21 +844,33 @@ export function MeetingActionResponseCard({
           {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
-          {work.overdue ? (
+          {work.overdue && !isTerminalResponse ? (
             <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
           ) : null}
-          {continuedTicket?.state ?? work.state ? (
-            <Badge variant="outline" data-testid="inbox-meeting-action-state">
-              {t(`${FT}.state.${continuedTicket?.state ?? work.state}`, {
-                defaultValue: String(continuedTicket?.state ?? work.state),
+          {responseState ? (
+            <Badge
+              variant={isTerminalResponse ? "secondary" : "outline"}
+              data-testid="inbox-meeting-action-state"
+            >
+              {t(`${FT}.state.${responseState}`, {
+                defaultValue: String(responseState),
               })}
             </Badge>
           ) : null}
         </div>
       </div>
-      {displayAction ? <ul><MeetingActionRow action={displayAction} meeting={meeting} inbox /></ul> : null}
+      {displayAction ? (
+        <ul>
+          <MeetingActionRow
+            action={displayAction}
+            meeting={meeting}
+            inbox
+            fallbackEvidenceItems={workEvidenceItems}
+          />
+        </ul>
+      ) : null}
       <dl className="space-y-1 text-sm">
         {primaryMissing ? (
           <div data-testid="inbox-meeting-action-missing">
@@ -746,7 +888,7 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{distinctHumanRequirement}</dd>
           </div>
         ) : null}
-        {resumesLabel ? (
+        {resumesLabel && !isTerminalResponse ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
             <dd>{resumesLabel}</dd>
@@ -801,9 +943,9 @@ export function MeetingActionResponseCard({
             <span className="font-semibold text-foreground">{t(`${FT}.continuationTitle`)}</span>
             <code className="font-mono text-[11px]">{continuedTicket.action_id}</code>
           </div>
-          {continuedTicket.required_actor ? (
+          {continuationNextStep ? (
             <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
-              {t(`${FT}.nextStep`, { actor: formatMeetingActor({ id: continuedTicket.required_actor, label: continuedTicket.required_actor_label || (continuedTicket.required_actor === continuedTicket.owner_id ? continuedTicket.owner_label : continuedTicket.required_actor) }, meeting, t) })}
+              {continuationNextStep}
             </p>
           ) : null}
           {continuedTicket.evidence_notes && continuedTicket.evidence_notes.length > 0 ? (
