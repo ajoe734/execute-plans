@@ -1,0 +1,188 @@
+{
+  "task_id": "FE-ORIGINAL-CHAIR-REVIEW-READBACK-20261204",
+  "owner": "Codex2",
+  "reviewer": "Antigravity2",
+  "repository": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "244849e91cf381db8d9d930030eaebac60b2ea48",
+  "implementation_anchors": [
+    "ee3925c9e",
+    "04b13a378"
+  ],
+  "contract": {
+    "backend_reviewed_candidate": "a1c712b5fa539787b4c5b17742b614971df1b197",
+    "backend_review": "https://github.com/ajoe734/pantheon/pull/8457#pullrequestreview-6194241041",
+    "optional_current_reference": "last_failed_chair_review",
+    "optional_historical_references": "prior_action_review_failures",
+    "original_reviewed_at": "2026-12-02T10:15:59Z",
+    "original_submitted_at": "2026-12-02T10:08:49Z",
+    "fixture_date_notice": "Original examples use service-returned Dec 2 values; backend wire-document Dec 3 example is not asserted as the original event date."
+  },
+  "behavior": [
+    "Original Research row and issuing/reviewing meeting cards retain submitted revision 1, explain criterion mismatch, chair re-review and the exactly bound previous-review link; existing issuing link remains.",
+    "No active diagnostic is inferred from rejected_actions, aggregates, absent fields, mismatched revisions, unavailable live reads or anonymous views. Null/unknown detail and missing time have safe wording.",
+    "Allowed historical attempt references describe that meeting only; they do not imply a current return, acceptance or resubmission.",
+    "Historical cards show At the meeting and Currently in ordinary reading, with frozen execution/revision independent of live state; missing submission time or current state is explicit.",
+    "Existing meetingDisplay aggregate keys now say assignment or review did not take effect in both locales; effective Research return/acceptance/supersession wording remains.",
+    "Three ordinary submitted tickets retain original next-meeting wording. No per-card request, feature page, mutation, storage or recurring work."
+  ],
+  "validation": {
+    "focused_vitest": {
+      "command": "timeout 180 npm test -- src/management/pages/ResearchList.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/researchPresentation.test.ts src/management/pages/meetings/meetings.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/bff-v1/meetings.test.ts",
+      "exit_code": 0,
+      "passed": 204,
+      "files": 6
+    },
+    "inbox_regression": {
+      "command": "timeout 120 npm test -- src/management/pages/oversight/HumanGateDetail.test.tsx src/management/pages/oversight/HumanInboxPage.test.tsx",
+      "exit_code": 0,
+      "passed": 39,
+      "files": 2
+    },
+    "typecheck": {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0
+    },
+    "eslint": {
+      "command": "timeout 90 npx eslint <10 changed TS/TSX files listed in README>",
+      "exit_code": 0,
+      "errors": 0,
+      "warnings": 25,
+      "warning_scope": "Existing react-refresh/only-export-components warnings in Lists.tsx"
+    },
+    "browser": {
+      "command": "timeout 240 npx playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium",
+      "exit_code": 0,
+      "passed": 16,
+      "new_cases": 4,
+      "locales": [
+        "zh-TW",
+        "en-US"
+      ],
+      "widths": [
+        390,
+        1440
+      ],
+      "business_writes": 0,
+      "new_journey_per_ticket_reads": 0,
+      "build": "Playwright build-e2e-server succeeded: live BFF mode, strict fallback, real writes false.",
+      "claim": "Loopback contract fixtures, not hosted acceptance."
+    },
+    "diff_check": {
+      "command": "git diff --check",
+      "exit_code": 0
+    }
+  },
+  "runtime_evidence": {
+    "directory": "/tmp/pantheon-fe-original-chair-evidence-20261205",
+    "screenshots": [
+      {
+        "file": "zh-TW-1440-chair-issuing.png",
+        "sha256": "16dfbd20876c4d6a63ea27a0ad285ab3fe709fa41feac2b0ece1e34b23a29521"
+      },
+      {
+        "file": "zh-TW-1440-chair-reviewing.png",
+        "sha256": "8de74291b8afafafdd169ebb3eae77e6bed6c18593ed30e306e49114c095e4b8"
+      },
+      {
+        "file": "zh-TW-1440-chair-meeting-history.png",
+        "sha256": "04130f78791aabb505d8bb4db22c52dd6ae4742a012cb109e349fd2f2dd161be"
+      },
+      {
+        "file": "zh-TW-1440-chair-research.png",
+        "sha256": "026e075bf6cb24b0a40fda87ba39558cf5e03e3b1ebd43453dd87ca5c0314530"
+      },
+      {
+        "file": "zh-TW-1440-chair-first-submission-timeline.png",
+        "sha256": "5ac9222c51e09baad16ba693853a07e5374c7ebeb72fb16f52d467d0813de655"
+      },
+      {
+        "file": "en-US-390-chair-research.png",
+        "sha256": "3b7ed92be0c7e4ff34a49169adc766889d8338dfa0084e8ba56d458de75ebba7"
+      },
+      {
+        "file": "en-US-390-chair-meeting-history.png",
+        "sha256": "cae743562ba12a29eaeda0176b4dcc631d6c0ba4135006caa4829ebb2db5d85f"
+      },
+      {
+        "file": "en-US-390-chair-reviewing.png",
+        "sha256": "a4b508cd38134ef301b9167deb00eeedbfd122cdba60f79aadca8ec7f73ad029"
+      },
+      {
+        "file": "en-US-390-chair-first-submission-timeline.png",
+        "sha256": "adf7ab9355072c52e6cecb2cb993063fd867fb3dd10568152f0bfa3e1f1af075"
+      },
+      {
+        "file": "en-US-390-chair-issuing.png",
+        "sha256": "7e3c7345a8a2456eced8bbb00759539c1cca573dba177eba27382ad0cbf3b9e4"
+      },
+      {
+        "file": "zh-TW-390-chair-issuing.png",
+        "sha256": "4f8d8837ff309bc7bd55d8a10517d862af5d6e51373dc760feafbd25a6392f79"
+      },
+      {
+        "file": "zh-TW-390-chair-meeting-history.png",
+        "sha256": "ea2772030b84e4f0ee3327b98630b1e75b64be24b3273119495406c6f5ce59ae"
+      },
+      {
+        "file": "zh-TW-390-chair-first-submission-timeline.png",
+        "sha256": "d9272fa4a39ed1b647aa8771af00d297a19adb2f7c1fa00d2b6ece64ebd964f3"
+      },
+      {
+        "file": "zh-TW-390-chair-reviewing.png",
+        "sha256": "5d3ca3e6c327944cbb85612745d7dc8e5713585d37b060126673f79af15400e9"
+      },
+      {
+        "file": "zh-TW-390-chair-research.png",
+        "sha256": "12d3e75273b2fa2e4fb9918c67a6d8b4cca88a989ba66f1f1bf2f9e82806fb6c"
+      },
+      {
+        "file": "en-US-1440-chair-first-submission-timeline.png",
+        "sha256": "34d87b9f31fb3c09225a4209a2ce8b40c2d0189701fea936190ac78d7f5eb171"
+      },
+      {
+        "file": "en-US-1440-chair-issuing.png",
+        "sha256": "2b3495db84683de66537fbc3338c9090280f3e648e8543dc7ed8b635a9ef05d3"
+      },
+      {
+        "file": "en-US-1440-chair-research.png",
+        "sha256": "de25ceef608dff7847ad7aa24bbe650a85c6aef6a41f764a46e0250702c218e5"
+      },
+      {
+        "file": "en-US-1440-chair-meeting-history.png",
+        "sha256": "d620d832a5d876200419d746584f5a914bae9091853900f1a1c7dd62c0722c88"
+      },
+      {
+        "file": "en-US-1440-chair-reviewing.png",
+        "sha256": "15e7d30197ef8aae1a37481b9d4110be805c644bb0026cfafddca74c01fd8518"
+      }
+    ],
+    "logs": [
+      "chair-vitest-final.log",
+      "chair-inbox-regression.log",
+      "chair-typecheck-final.log",
+      "chair-eslint-final.log",
+      "chair-playwright-final.log"
+    ],
+    "storage_note": "The supplied acceptance context is mounted read-only. Generated local evidence is retained in the writable task-specific /tmp directory, outside git."
+  },
+  "hosted_verification": {
+    "status": "pending_independent_review_integration_and_exact_paired_release",
+    "dev_deployment_claimed": false,
+    "fresh_browser_navigation_claimed": false,
+    "observed_at_utc": "2026-12-05T01:16Z",
+    "observed_fe": "244849e91cf381db8d9d930030eaebac60b2ea48",
+    "manifest_bff": "56922d9d416082eb04de2627392aa11fbe77b313",
+    "actual_bff_version": "850424663fbc5b18de741a10edd443a66367d9d9",
+    "reason": "Candidate FE not merged/released; manifest/backend version differs. This deployment is not the exact candidate pair.",
+    "runner": "e2e/meeting-action-followthrough.spec.ts @approval-hosted original chair readback",
+    "acceptance_parent": "PERSONA-CYCLE-RECONNECT-HOSTED-ACCEPTANCE-20261112"
+  },
+  "review_status": "ready_for_independent_source_and_local_evidence_review; hosted outcome pending",
+  "cost_budget": {
+    "additional_requests_per_card": 0,
+    "additional_recurring_runs_per_day": 0,
+    "additional_persistent_rows_per_day": 0,
+    "new_product_writers": 0
+  }
+}
