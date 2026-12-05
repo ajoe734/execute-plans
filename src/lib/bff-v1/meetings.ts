@@ -719,10 +719,40 @@ export interface MeetingActionEvidenceNote {
   checksum?: string | null;
 }
 
+/** Safe, read-only Consultation projection; never an effective Research decision. */
+export interface FailedChairReviewRef {
+  action_id: string;
+  origin_meeting_id: string;
+  reviewing_meeting_id: string;
+  reviewing_meeting_href: string;
+  submitted_revision: number;
+  reason: "invalid_review_criterion_or_evidence";
+  detail: string | null;
+  reviewed_at: string | null;
+}
+
+export function normalizeFailedChairReview(raw: unknown): FailedChairReviewRef | null {
+  if (!isRecord(raw)) return null;
+  const action = optText(raw.action_id), origin = optText(raw.origin_meeting_id);
+  const reviewing = optText(raw.reviewing_meeting_id);
+  if (!action || !origin || !reviewing || [action, origin, reviewing].some((v) => v.length > 256) ||
+      origin === reviewing || !Number.isInteger(raw.submitted_revision) || Number(raw.submitted_revision) < 0 ||
+      raw.reason !== "invalid_review_criterion_or_evidence") return null;
+  return {
+    action_id: action, origin_meeting_id: origin, reviewing_meeting_id: reviewing,
+    // Build the exact bound local destination rather than trusting arbitrary URLs.
+    reviewing_meeting_href: `/management/meetings/${encodeURIComponent(reviewing)}?action=${encodeURIComponent(action)}`,
+    submitted_revision: raw.submitted_revision as number,
+    reason: "invalid_review_criterion_or_evidence",
+    detail: optText(raw.detail), reviewed_at: optText(raw.reviewed_at),
+  };
+}
+
 export interface MeetingActionLiveOwnerStatus {
   status: "ok" | "unavailable" | "denied" | "not_recorded" | string;
   state?: MeetingActionState | null;
   reason?: string | null;
+  submitted_at?: string | null;
   revision?: number | string | null;
   required_actor?: string | null;
   evidence_refs?: string[];
@@ -752,6 +782,8 @@ export interface MeetingActionItem {
   state: MeetingActionState;
   /** Whether the assignee has actually produced a result (distinct from acceptance). */
   executed: boolean;
+  /** Result signal from the frozen meeting, excluding the current owner readback. */
+  snapshot_executed?: boolean;
   evidence_refs: string[];
   evidence_items?: MeetingActionEvidenceRef[];
   evidence_notes?: MeetingActionEvidenceNote[];
@@ -771,7 +803,9 @@ export interface MeetingActionItem {
   downstream_ref?: string | null;
   dispatch_error?: string | null;
   live_owner_status?: MeetingActionLiveOwnerStatus | null;
+  submitted_at?: string | null;
   revision?: number | string | null;
+  last_failed_chair_review?: FailedChairReviewRef | null;
   /** "retain_pool" and similar chair decisions, distinct from a participant stance. */
   decision_kind?: string | null;
 }
@@ -795,6 +829,7 @@ export interface MeetingParticipantCapability {
 }
 
 export interface MeetingDetail extends MeetingSummaryItem {
+  prior_action_review_failures?: FailedChairReviewRef[];
   /** Actions adopted by this meeting's chair (frozen reference). */
   adopted_actions?: MeetingActionItem[];
   /** Same-series obligations assembled for this meeting; reviewed first. */
@@ -1323,6 +1358,7 @@ function normalizeLiveOwnerStatus(raw: unknown): MeetingActionLiveOwnerStatus | 
     status,
     state,
     reason: optText(raw.reason),
+    submitted_at: optText(raw.submitted_at ?? nestedTicket.submitted_at),
     revision: typeof revisionRaw === "number" || typeof revisionRaw === "string" ? revisionRaw : null,
     required_actor: optText(raw.required_actor ?? nestedTicket.required_actor),
     ...(refs.length > 0 ? { evidence_refs: refs, evidence_items: items } : {}),
@@ -1480,6 +1516,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
     ...(typeof raw.overdue === "boolean" ? { overdue: raw.overdue } : {}),
     state,
     executed,
+    snapshot_executed: typeof executedRaw === "boolean" ? executedRaw : state === "submitted" || state === "accepted" || refs.length > 0,
     evidence_refs: refs,
     evidence_items: evidenceItems,
     ...(evidenceNotes.length > 0 ? { evidence_notes: evidenceNotes } : {}),
@@ -1502,6 +1539,8 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
     dispatch_error: dispatchError,
     live_owner_status: liveOwnerStatus,
     revision: typeof revisionRaw === "number" || typeof revisionRaw === "string" ? revisionRaw : null,
+    submitted_at: optText(raw.submitted_at),
+    last_failed_chair_review: normalizeFailedChairReview(raw.last_failed_chair_review),
     decision_kind: optText(raw.decision_kind),
   };
 }
@@ -2101,6 +2140,9 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
     ...(normalizedMemo !== undefined ? { memo: normalizedMemo } : {}),
     ...(normalizedMemos !== undefined ? { memos: normalizedMemos } : {}),
     synthesis,
+    prior_action_review_failures: Array.isArray(cleaned.prior_action_review_failures)
+      ? cleaned.prior_action_review_failures.map(normalizeFailedChairReview).filter((r): r is FailedChairReviewRef => r !== null && r.reviewing_meeting_id === resolvedId)
+      : [],
     adopted_actions: normalizeMeetingActionList(
       cleaned.adopted_actions ?? cleaned.actions ?? synthesis?.actions,
     ).map(displayActionOwner),

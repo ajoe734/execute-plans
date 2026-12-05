@@ -4,7 +4,7 @@ const hostedShape = JSON.parse(readFileSync(new URL("../docs/deployment/evidence
 import { expect, test, type Page, type Route, type TestInfo } from "@playwright/test";
 import { installContainedLoopbackAuth, installContainedLoopbackAuthAuthority, installHostedDevLogin, targetsExternalE2eEnvironment } from "./helpers/auth";
 
-if (process.env.MEETING_ACTION_HOSTED === "1") test.use({ trace: "off", screenshot: "off", video: "off" });
+if (process.env.MEETING_ACTION_HOSTED === "1" || process.env.ORIGINAL_CHAIR_HOSTED === "1") test.use({ trace: "off", screenshot: "off", video: "off" });
 
 // Contract-boundary fixtures on the original product routes. No backend writes or hosted proof.
 const meetingId = "mtg-followthrough";
@@ -392,5 +392,161 @@ test.describe("@approval-hosted meeting action readability", () => {
         expect(logout.status()).toBe(200);
       });
     }
+  }
+});
+
+const originalChair = {
+  tid: "rt-action-2062525f1f69efb40a3dee02571203bc",
+  origin: "mtg-9857b34f04dac356", reviewing: "mtg-59471efd53feb455",
+  historical: "mtg-c7bc36c4e4522551", firstTid: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+};
+
+// The same normal-reading journey is reused against contract fixtures and an
+// explicitly selected integrated hosted pair. It only navigates existing reads.
+async function assertOriginalChairJourney(page: Page, locale: string, info: TestInfo, captureFixture = false) {
+  const zh = locale === "zh-TW", { tid, origin, reviewing, historical, firstTid } = originalChair;
+  const next = zh ? "下一步：由主席依原驗收條件重新審查" : "Next: the chair must re-review against the original acceptance criterion";
+  const reason = zh ? "驗收依據與原條件不符" : "acceptance criterion differed from the original";
+  const normal = zh ? "下一步：等待下次會議審查驗收" : "Next: awaiting review at the next meeting";
+  const reviewHref = `/management/meetings/${reviewing}?action=${tid}`;
+  await page.goto("/management/experiments");
+  expect(await page.evaluate(() => localStorage.getItem("pantheon.locale"))).toBe(locale);
+  const row = page.locator(`[data-testid="research-ticket-row"][data-ticket-id="${tid}"]`);
+  await expect(row.getByTestId("research-ticket-state")).toHaveText(zh ? "已提交，尚未驗收" : "Submitted, not yet accepted");
+  await expect(row.getByTestId("research-ticket-next")).toHaveText(next);
+  await expect(row.getByTestId("research-ticket-failed-review")).toContainText(reason);
+  await expect(row.getByRole("link", { name: new RegExp(reviewing) })).toHaveAttribute("href", reviewHref);
+  const normalRows = page.getByTestId("research-ticket-row").filter({ has: page.getByTestId("research-ticket-next").filter({ hasText: normal }) });
+  expect(await normalRows.count()).toBeGreaterThanOrEqual(3);
+  await noHorizontalOverflow(page);
+  if (captureFixture) await capture(page, info, "chair-research");
+  const originalLink = row.getByRole("link", { name: zh ? "開啟會議" : "Open meeting", exact: true });
+  await expect(originalLink).toHaveAttribute("href", `/management/meetings/${origin}?action=${tid}`);
+  await originalLink.click();
+  const action = page.getByTestId(`meeting-action-${tid}`);
+  await expect(action.getByTestId("meeting-action-next")).toHaveText(next);
+  await expect(action.getByTestId("meeting-action-failed-review")).toContainText(reason);
+  await expect(action.getByTestId("meeting-action-current")).toContainText(zh ? "第 1 版" : "Revision 1");
+  await noHorizontalOverflow(page);
+  if (captureFixture) await capture(page, info, "chair-issuing");
+  await action.getByRole("link", { name: new RegExp(reviewing) }).click();
+  await expect(page).toHaveURL(new RegExp(`${reviewing}\\?action=${tid}$`));
+  await expect(action.getByTestId("meeting-action-next")).toHaveText(next);
+  await expect(action.getByTestId("meeting-action-failed-review")).toContainText(reason);
+  await expect(action.getByTestId("meeting-action-at-meeting")).toContainText(zh ? "主席審查未生效" : "chair review of revision 1 did not take effect");
+  await noHorizontalOverflow(page);
+  if (captureFixture) await capture(page, info, "chair-reviewing");
+  await page.goto("/management/meetings?tab=history");
+  await expect(page.getByTestId(`meeting-conclusion-${reviewing}`)).toContainText(zh ? "1 項交辦或審查未生效" : "1 assignment or review did not take effect");
+  await expect(page.getByTestId(`meeting-conclusion-${reviewing}`)).not.toContainText(zh ? "退回" : "action rejected");
+  await noHorizontalOverflow(page);
+  if (captureFixture) await capture(page, info, "chair-meeting-history");
+  await page.goto(`/management/meetings/${historical}?action=${firstTid}`);
+  const first = page.getByTestId(`meeting-action-${firstTid}`);
+  await expect(first.getByTestId("meeting-action-at-meeting")).toContainText(zh ? "開會當時第 0 版 · 尚未執行" : "At the meetingRevision 0 · Not executed yet");
+  await expect(first.getByTestId("meeting-action-current")).toContainText(zh ? "目前第 1 版" : "CurrentlyRevision 1");
+  await expect(first.getByTestId("meeting-action-current")).toContainText(zh ? "提交時間" : "Submitted at");
+  await expect(first.getByTestId("meeting-action-next")).toHaveText(normal);
+  await expect(first.getByTestId("meeting-action-failed-review")).toHaveCount(0);
+  await noHorizontalOverflow(page);
+  if (captureFixture) await capture(page, info, "chair-first-submission-timeline");
+}
+
+test.describe("Original chair readback fixtures", () => {
+  test.skip(targetsExternalE2eEnvironment(), "Contract fixtures require loopback");
+  for (const locale of ["zh-TW", "en-US"]) for (const width of [390, 1440]) {
+    test(`${locale}-${width}`, async ({ page }, info) => {
+      const { tid, origin, reviewing, historical, firstTid } = originalChair;
+      const ref = { action_id: tid, origin_meeting_id: origin, reviewing_meeting_id: reviewing,
+        reviewing_meeting_href: `/management/meetings/${reviewing}?action=${tid}`, submitted_revision: 1,
+        reason: "invalid_review_criterion_or_evidence", detail: "criterion_changed", reviewed_at: "2026-12-02T10:15:59Z" };
+      const current = { state: "submitted", revision: 1, required_actor: "consultation-svc", submitted_at: "2026-12-02T10:08:49Z",
+        evidence_refs: [{ kind: "research_note", artifact_id: "note-original-chengchuan" }] };
+      const action = { ticket_id: tid, meeting_id: origin, owner_kind: "persona", owner_id: "persona-chengchuan", owner_display_name: "澄川",
+        state: "open", revision: 0, executed: false, deliverable: "research_note", required_actor: "persona-chengchuan",
+        live_owner_status: { status: "ok", ticket: current }, last_failed_chair_review: ref };
+      const baseMeeting = { meeting_type: "MT-1", topic: "澄川 original review", status: "closed", outcome: "ACTIONS_ADOPTED",
+        anonymised_labels_revealed: true, participants: [], rounds: [], proposals: [], writebacks: [],
+        action_read: { status: "ok" }, conclusion: { proposal_count: 0, adopted_action_count: 1, rejected_action_count: 1, has_dissent_memo: true, convened_by_kind: "persona" } };
+      const meetings: Record<string, unknown> = {
+        [origin]: { ...baseMeeting, meeting_id: origin, actions: [action], prior_actions: [] },
+        [reviewing]: { ...baseMeeting, meeting_id: reviewing, actions: [], prior_actions: [{ ...action, state: "submitted", revision: 1 }], prior_action_review_failures: [ref] },
+        [historical]: { ...baseMeeting, meeting_id: historical, meeting_type: "MT-2", actions: [], prior_actions: [{ ...action,
+          ticket_id: firstTid, meeting_id: "mtg-e585f6a827ede4d4", last_failed_chair_review: undefined }], prior_action_review_failures: [] },
+      };
+      await page.setViewportSize({ width, height: 1000 });
+      await page.addInitScript((language) => localStorage.setItem("pantheon.locale", language), locale);
+      await installContainedLoopbackAuth(page, { roles: ["operator"] });
+      let writes = 0;
+      const ticketReads: string[] = [];
+      await page.route("**/*", async (route) => {
+        const p = new URL(route.request().url()).pathname;
+        if (!p.startsWith("/bff/") && !p.startsWith("/api/")) return route.fallback();
+        if (route.request().method() === "OPTIONS") return json(route, {});
+        if (route.request().method() !== "GET") { writes++; return json(route, {}, 403); }
+        if (p.startsWith("/api/v1/research/tickets")) ticketReads.push(p);
+        if (p === "/api/v1/research/tickets") return json(route, { data: [{ ...action, ...current }, ...[1, 2, 3].map((i) => ({ ...action, ...current, ticket_id: `ordinary-${i}`, last_failed_chair_review: undefined }))] });
+        if (p === "/bff/management/meetings") return json(route, { status: "ok", data: { items: Object.values(meetings) } });
+        const mid = p.split("/").at(-1)!;
+        if (meetings[mid]) return json(route, { status: "ok", data: meetings[mid] });
+        if (p === "/bff/events/stream") return route.fulfill({ status: 200, contentType: "text/event-stream", body: ": connected\n\n" });
+        return json(route, { data: { items: [] }, items: [] });
+      });
+      await installContainedLoopbackAuthAuthority(page, { roles: ["operator"] });
+      await assertOriginalChairJourney(page, locale, info, true);
+      expect(writes).toBe(0);
+      expect(ticketReads.every((p) => p === "/api/v1/research/tickets")).toBe(true);
+      await info.attach("original-chair-contract-result", { contentType: "application/json", body: JSON.stringify({ locale, width, businessWrites: writes, ticketReads, source: "intercepted contract fixtures; not hosted acceptance" }) });
+    });
+  }
+});
+
+test.describe("@approval-hosted original chair readback", () => {
+  test.skip(!targetsExternalE2eEnvironment() || process.env.ORIGINAL_CHAIR_HOSTED !== "1", "Requires explicit integrated pair and authorized hosted credentials");
+  for (const locale of ["zh-TW", "en-US"]) for (const width of [390, 1440]) {
+    test(`${locale}-${width}`, async ({ page, request }, info) => {
+      const fe = "https://app.dev.mvl-cap.tw", bff = "https://api.dev.mvl-cap.tw";
+      const required = (key: string) => { const value = process.env[key]; if (!value) throw new Error(`Missing ${key}`); return value; };
+      expect(process.env.PANTHEON_FE_BASE_URL).toBe(fe);
+      const expectedFe = required("MEETING_ACTION_EXPECTED_FE"), expectedBff = required("MEETING_ACTION_EXPECTED_BFF");
+      const pair = async () => {
+        const manifest = await (await request.get(fe + "/deployment.json")).json();
+        const version = await (await request.get(bff + "/bff/version")).json();
+        expect(manifest.frontendSha).toBe(expectedFe);
+        expect(manifest.bffCommit).toBe(expectedBff);
+        expect(version.source_commit_sha).toBe(expectedBff);
+        return { fe: expectedFe, bff: expectedBff };
+      };
+      const before = await pair();
+      let writes = 0;
+      await page.context().route("**/*", async (route) => {
+        const req = route.request(), u = new URL(req.url());
+        if (["GET", "HEAD", "OPTIONS"].includes(req.method()) ||
+          (u.origin === bff && ["/bff/auth/dev-login", "/bff/auth/refresh", "/bff/logout"].includes(u.pathname))) return route.continue();
+        writes++; return route.abort("blockedbyclient");
+      });
+      await page.setViewportSize({ width, height: 1000 });
+      await page.addInitScript((language) => localStorage.setItem("pantheon.locale", language), locale);
+      await installHostedDevLogin(page, { clientId: required("PANTHEON_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID"),
+        clientSecret: required("PANTHEON_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET"), tenantId: required("MEETING_ACTION_TENANT_ID") });
+      const meRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/me" && r.status() === 200);
+      meRead.catch(() => {});
+      let authorization: string | undefined;
+      page.on("request", (req) => {
+        if (new URL(req.url()).pathname === "/bff/me") authorization = req.headers().authorization;
+      });
+      try {
+        await assertOriginalChairJourney(page, locale, info);
+        const meResponse = await meRead, envelope = await meResponse.json(), me = envelope.data ?? envelope;
+        expect(me.roles).toContain("operator");
+        expect(me.tenant_id ?? me.tenant?.id ?? me.user?.tenant_id).toBe(process.env.MEETING_ACTION_TENANT_ID);
+        expect(writes).toBe(0);
+        expect(await pair()).toEqual(before);
+        await info.attach("original-chair-hosted-result", { contentType: "application/json", body: JSON.stringify({ locale, width, pair: before, businessWrites: writes, original: originalChair, outcome: "passed" }) });
+      } finally {
+        const logout = await request.post(bff + "/bff/logout", { headers: authorization ? { authorization } : {}, data: {} });
+        expect(logout.status()).toBe(200);
+      }
+    });
   }
 });

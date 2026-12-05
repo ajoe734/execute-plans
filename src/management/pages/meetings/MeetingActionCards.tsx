@@ -27,6 +27,7 @@ import {
   type MeetingActionsRead,
   type MeetingParticipantCapability,
 } from "@/lib/bff-v1/meetings";
+import { safeDateTime } from "@/lib/utils";
 import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
 import type { HumanInboxMeetingAction } from "@/lib/v5/management/humanInbox";
 
@@ -37,6 +38,7 @@ import {
   replaceMeetingPersonaIds,
 } from "./meetingDisplay";
 import {
+  describeFailedChairReview,
   formatMeetingActionNextStep,
   isAnonymousTicketActor,
   resolveMeetingWorkPresentation,
@@ -231,7 +233,31 @@ export function MeetingActionRow({
   const deliverableDetail =
     action.deliverable ||
     (!isAnonymous && !workPresentation.subject && action.title ? action.title : null);
-  const nextStepText = formatMeetingActionNextStep(
+  const failedReview = describeFailedChairReview({
+    ...action,
+    state: currentState,
+    revision: liveState !== null ? live?.revision : action.revision,
+    origin_meeting_id: action.origin_meeting_id ?? meeting?.meeting_id,
+    // A meeting snapshot alone cannot establish the current submitted version.
+    last_failed_chair_review: meeting && liveState === null ? null : action.last_failed_chair_review,
+  }, t, isAnonymous);
+  const historicalReview = !isAnonymous && meeting?.prior_action_review_failures?.find((ref) =>
+    ref.action_id === (action.ticket_id ?? action.action_id) &&
+    ref.origin_meeting_id === action.origin_meeting_id &&
+    ref.reviewing_meeting_id === meeting.meeting_id &&
+    String(ref.submitted_revision) === String(action.revision) && action.state === "submitted");
+  const historicalReviewText = historicalReview ? t("research.tickets.failedReview.historical", {
+    revision: historicalReview.submitted_revision,
+  }) : null;
+  const revisionText = (revision: string | number | null | undefined) =>
+    revision == null ? t("research.tickets.revisionUnknown") : t("research.tickets.revisionLabel", { revision });
+  const snapshotResult = ["submitted", "accepted", "returned", "superseded", "dispatch_pending", "unknown"].includes(action.state)
+    ? t(`${FT}.state.${action.state}`)
+    : (action.snapshot_executed ?? action.evidence_refs.length > 0) ? t(`${FT}.result.executed`) : t(`${FT}.result.notExecuted`);
+  const submittedAt = liveState !== null ? live?.submitted_at : null;
+  const submissionTime = submittedAt && Number.isFinite(Date.parse(submittedAt))
+    ? t("research.tickets.submittedAt", { at: safeDateTime(submittedAt) }) : t("research.tickets.submittedTimeUnknown");
+  const nextStepText = failedReview?.next ?? formatMeetingActionNextStep(
     {
       state: currentState,
       requiredActor: currentRequiredActor,
@@ -339,6 +365,28 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
+      {meeting && hasRealTicket ? (
+        <dl className="space-y-1 text-xs" data-testid="meeting-action-timeline">
+          <div data-testid="meeting-action-at-meeting">
+            <dt className="font-medium">{t("research.tickets.atMeeting")}</dt>
+            <dd>{revisionText(action.revision)} · {snapshotResult}</dd>
+            {historicalReviewText ? <dd>{historicalReviewText}</dd> : null}
+          </div>
+          <div data-testid="meeting-action-current">
+            <dt className="font-medium">{t("research.tickets.currently")}</dt>
+            <dd>{liveState !== null
+              ? `${revisionText(live?.revision)} · ${resultLabel}`
+              : t("research.tickets.currentUnknown")}</dd>
+            {liveState === "submitted" ? <dd>{submissionTime}</dd> : null}
+          </div>
+        </dl>
+      ) : null}
+      {failedReview ? (
+        <p className="text-xs text-muted-foreground" data-testid="meeting-action-failed-review">
+          {failedReview.text}{" "}
+          <Link className="underline" to={failedReview.href}>{failedReview.linkText}</Link>
+        </p>
+      ) : null}
       {nextStepText ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
           {nextStepText}

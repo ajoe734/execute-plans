@@ -2142,6 +2142,12 @@ export function MeetingResearchTicketsSection({
                   <span data-testid="research-ticket-when">{summary.whenText}</span>
                   <span data-testid="research-ticket-next">{summary.nextStepText}</span>
                 </div>
+                {summary.failedReview ? (
+                  <p className="text-xs text-muted-foreground" data-testid="research-ticket-failed-review">
+                    {summary.failedReview.text}{" "}
+                    <Link className="underline" to={summary.failedReview.href}>{summary.failedReview.linkText}</Link>
+                  </p>
+                ) : null}
                 <details className="text-xs text-muted-foreground" data-testid="research-ticket-details">
                   <summary className="cursor-pointer select-none hover:text-foreground">
                     {t("research.tickets.detailsToggle")}

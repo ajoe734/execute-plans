@@ -2999,3 +2999,88 @@ describe("meeting action follow-through", () => {
     });
   }
 });
+
+
+describe("original chair review readback", () => {
+  afterEach(cleanup);
+  const tid = "rt-action-2062525f1f69efb40a3dee02571203bc";
+  const origin = "mtg-9857b34f04dac356", reviewing = "mtg-59471efd53feb455";
+  const ref = {
+    action_id: tid, origin_meeting_id: origin, reviewing_meeting_id: reviewing,
+    reviewing_meeting_href: `/management/meetings/${reviewing}?action=${tid}`,
+    submitted_revision: 1, reason: "invalid_review_criterion_or_evidence", detail: "criterion_changed",
+    reviewed_at: "2026-12-02T10:15:59Z",
+  };
+  const raw = (over: Record<string, unknown> = {}) => ({
+    ticket_id: tid, meeting_id: origin, assignee: "persona-chengchuan", assignee_kind: "persona",
+    owner_display_name: "澄川", deliverable: "research_note", state: "open", revision: 0,
+    required_actor: "consultation-svc", last_failed_chair_review: ref,
+    live_owner_status: { status: "ok", ticket: { state: "submitted", revision: 1,
+      required_actor: "consultation-svc", submitted_at: "2026-12-02T10:08:49Z",
+      evidence_refs: [{ kind: "research_note", artifact_id: "note-chengchuan" }] } },
+    ...over,
+  });
+  for (const locale of ["zh-TW", "en-US"]) {
+    const zh = locale === "zh-TW";
+    it(`explains same-revision review on issuing and reviewing cards with exact links (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      for (const mid of [origin, reviewing]) {
+        const action = normalizeMeetingAction(raw(mid === reviewing ? { state: "submitted", revision: 1 } : {}))!;
+        wrap(<MeetingActionRow action={action} meeting={{ meeting_id: mid,
+          prior_action_review_failures: [ref] } as unknown as MeetingDetail} />);
+        expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(zh ? "已提交，尚未驗收" : "Submitted, not yet accepted");
+        expect(screen.getByTestId("meeting-action-failed-review")).toHaveTextContent(zh ? "驗收依據與原條件不符" : "acceptance criterion differed from the original");
+        expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(zh ? "由主席依原驗收條件重新審查" : "chair must re-review against the original acceptance criterion");
+        expect(within(screen.getByTestId("meeting-action-failed-review")).getByRole("link")).toHaveAttribute("href", ref.reviewing_meeting_href);
+        expect(screen.getByTestId("meeting-action-failed-review")).toHaveTextContent(reviewing);
+        expect(screen.getByTestId("meeting-action-failed-review")).toHaveTextContent(new Date(ref.reviewed_at).toLocaleString());
+        expect(screen.getByTestId("meeting-action-at-meeting")).toHaveTextContent(mid === origin ? zh ? "第 0 版 · 尚未執行" : "Revision 0 · Not executed yet" : zh ? "第 1 版" : "Revision 1");
+        expect(screen.getByTestId("meeting-action-current")).toHaveTextContent(zh ? "第 1 版" : "Revision 1");
+        expect(screen.getByTestId("meeting-action-current")).toHaveTextContent("2026");
+        expect(screen.getByTestId("meeting-action-next")).not.toHaveTextContent(zh ? "重新提交" : "resubmission");
+        cleanup();
+      }
+    });
+    it(`keeps historical rev-0 separate from first submission, missing time and unavailable current state (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const action = normalizeMeetingAction(raw({ ticket_id: "rt-action-ac71eba28b4007b1941a4c4adceab910", last_failed_chair_review: null }))!;
+      wrap(<MeetingActionRow action={action} meeting={{ meeting_id: "mtg-c7bc36c4e4522551" } as MeetingDetail} />);
+      expect(screen.getByTestId("meeting-action-at-meeting")).toHaveTextContent(zh ? "開會當時第 0 版 · 尚未執行" : "At the meetingRevision 0 · Not executed yet");
+      expect(screen.getByTestId("meeting-action-current")).toHaveTextContent(zh ? "目前第 1 版" : "CurrentlyRevision 1");
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(zh ? "等待下次會議審查驗收" : "awaiting review at the next meeting");
+      expect(screen.queryByTestId("meeting-action-failed-review")).toBeNull();
+      cleanup();
+      wrap(<MeetingActionRow action={normalizeMeetingAction(raw({ last_failed_chair_review: null,
+        live_owner_status: { status: "ok", state: "submitted", revision: 1, required_actor: "consultation-svc" } }))!} meeting={{ meeting_id: origin } as MeetingDetail} />);
+      expect(screen.getByTestId("meeting-action-current")).toHaveTextContent(zh ? "提交時間無法確認" : "Submission time cannot be confirmed");
+      cleanup();
+      wrap(<MeetingActionRow action={normalizeMeetingAction(raw({ live_owner_status: { status: "unavailable" } }))!} meeting={{ meeting_id: origin } as MeetingDetail} />);
+      expect(screen.getByTestId("meeting-action-current")).toHaveTextContent(zh ? "原單目前狀態無法確認" : "Current original ticket state cannot be confirmed");
+      expect(screen.queryByTestId("meeting-action-failed-review")).toBeNull();
+    });
+    it(`retains legacy, anonymous, nonmatching and effective-disposition wording (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const cases = [
+        { last_failed_chair_review: undefined },
+        { last_failed_chair_review: { ...ref, submitted_revision: 0 } },
+        { last_failed_chair_review: { ...ref, action_id: "other-ticket" } },
+        { last_failed_chair_review: { ...ref, origin_meeting_id: "other-origin" } },
+        { owner_label: "#1", owner_id: "#1" },
+        { live_owner_status: { status: "denied", state: "submitted", revision: 1 } },
+        ...["returned", "accepted", "superseded"].map((state) => ({ live_owner_status: { status: "ok", state, revision: 1, required_actor: "persona-chengchuan", review_decision: { decision: state, reason: "Effective Research disposition" } } })),
+      ];
+      for (const over of cases) {
+        wrap(<MeetingActionRow action={normalizeMeetingAction(raw(over))!} meeting={{ meeting_id: origin } as MeetingDetail} />);
+        expect(screen.queryByTestId("meeting-action-failed-review")).toBeNull();
+        expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent("invalid_review");
+        cleanup();
+      }
+      for (const detail of [null, "incomplete_evidence_set"]) {
+        wrap(<MeetingActionRow action={normalizeMeetingAction(raw({ last_failed_chair_review: { ...ref, detail, reviewed_at: null } }))!} meeting={{ meeting_id: origin } as MeetingDetail} />);
+        expect(screen.getByTestId("meeting-action-failed-review")).toHaveTextContent(detail ? zh ? "佐證不完整" : "evidence set was incomplete" : zh ? "詳細原因未記錄" : "detailed reason was not recorded");
+        expect(screen.getByTestId("meeting-action-failed-review")).toHaveTextContent(zh ? "審查時間無法確認" : "review time cannot be confirmed");
+        cleanup();
+      }
+    });
+  }
+});
