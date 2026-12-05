@@ -782,6 +782,8 @@ export interface MeetingActionItem {
   state: MeetingActionState;
   /** Whether the assignee has actually produced a result (distinct from acceptance). */
   executed: boolean;
+  /** Result signal from the frozen meeting, excluding the current owner readback. */
+  snapshot_executed?: boolean;
   evidence_refs: string[];
   evidence_items?: MeetingActionEvidenceRef[];
   evidence_notes?: MeetingActionEvidenceNote[];
@@ -1514,6 +1516,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
     ...(typeof raw.overdue === "boolean" ? { overdue: raw.overdue } : {}),
     state,
     executed,
+    snapshot_executed: typeof executedRaw === "boolean" ? executedRaw : state === "submitted" || state === "accepted" || refs.length > 0,
     evidence_refs: refs,
     evidence_items: evidenceItems,
     ...(evidenceNotes.length > 0 ? { evidence_notes: evidenceNotes } : {}),

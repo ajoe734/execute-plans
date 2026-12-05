@@ -5350,6 +5350,7 @@ export default {
       submittedTimeUnknown: "提交時間無法確認",
       currentUnknown: "原單目前狀態無法確認",
       failedReview: {
+        historical: "當時第 {{revision}} 版的主席審查未生效；此紀錄不是退回補件或驗收決定。",
         criterion: "第 {{revision}} 版的上次主席審查（{{at}}）因驗收依據與原條件不符而未生效；原單仍已提交，尚未驗收。",
         evidence: "第 {{revision}} 版的上次主席審查（{{at}}）因佐證不完整而未生效；原單仍已提交，尚未驗收。",
         unknown: "第 {{revision}} 版的上次主席審查（{{at}}）未生效；詳細原因未記錄。原單仍已提交，尚未驗收。",

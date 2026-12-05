@@ -246,14 +246,14 @@ export function MeetingActionRow({
     ref.origin_meeting_id === action.origin_meeting_id &&
     ref.reviewing_meeting_id === meeting.meeting_id &&
     String(ref.submitted_revision) === String(action.revision) && action.state === "submitted");
-  const historicalReviewText = historicalReview ? describeFailedChairReview({
-    ...action, last_failed_chair_review: historicalReview,
-  }, t)?.text : null;
+  const historicalReviewText = historicalReview ? t("research.tickets.failedReview.historical", {
+    revision: historicalReview.submitted_revision,
+  }) : null;
   const revisionText = (revision: string | number | null | undefined) =>
     revision == null ? t("research.tickets.revisionUnknown") : t("research.tickets.revisionLabel", { revision });
   const snapshotResult = ["submitted", "accepted", "returned", "superseded", "dispatch_pending", "unknown"].includes(action.state)
     ? t(`${FT}.state.${action.state}`)
-    : action.evidence_refs.length > 0 ? t(`${FT}.result.executed`) : t(`${FT}.result.notExecuted`);
+    : (action.snapshot_executed ?? action.evidence_refs.length > 0) ? t(`${FT}.result.executed`) : t(`${FT}.result.notExecuted`);
   const submittedAt = liveState !== null ? live?.submitted_at : null;
   const submissionTime = submittedAt && Number.isFinite(Date.parse(submittedAt))
     ? t("research.tickets.submittedAt", { at: safeDateTime(submittedAt) }) : t("research.tickets.submittedTimeUnknown");

@@ -5371,6 +5371,7 @@ export default {
       submittedTimeUnknown: "Submission time cannot be confirmed",
       currentUnknown: "Current original ticket state cannot be confirmed",
       failedReview: {
+        historical: "The chair review of revision {{revision}} did not take effect at this meeting; this record is neither a return for revision nor an acceptance decision.",
         criterion: "The previous chair review of revision {{revision}} ({{at}}) did not take effect because the acceptance criterion differed from the original. The ticket remains submitted, not yet accepted.",
         evidence: "The previous chair review of revision {{revision}} ({{at}}) did not take effect because the evidence set was incomplete. The ticket remains submitted, not yet accepted.",
         unknown: "The previous chair review of revision {{revision}} ({{at}}) did not take effect; the detailed reason was not recorded. The ticket remains submitted, not yet accepted.",
