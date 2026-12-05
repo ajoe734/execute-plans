@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { liveStatus } from "@/lib/bff-v1/liveStatus";
+import { normalizeMeetingAction } from "@/lib/bff-v1/meetings";
+import { MeetingResearchTicketsSection } from "./Lists";
 import { ResearchList } from "./Lists";
 
 const mocks = vi.hoisted(() => ({ useLiveListV1: vi.fn() }));
@@ -1747,5 +1749,33 @@ describe("ResearchList (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () => {
         expect(requestedPaths.filter((p) => p.endsWith("/personas"))).toHaveLength(1);
       },
     );
+  });
+});
+
+
+describe("original research chair review", () => {
+  afterEach(cleanup);
+  it.each(["zh-TW", "en-US"])("preserves submitted state, original link and same-revision review link (%s)", async (locale) => {
+    await i18n.changeLanguage(locale);
+    const zh = locale === "zh-TW";
+    const tid = "rt-action-2062525f1f69efb40a3dee02571203bc";
+    const origin = "mtg-9857b34f04dac356", reviewing = "mtg-59471efd53feb455";
+    const raw = { ticket_id: tid, action_state: "submitted", revision: 1, meeting_id: origin,
+      owner_display_name: "澄川", assignee: "persona-chengchuan", assignee_kind: "persona", required_actor: "consultation-svc",
+      last_failed_chair_review: { action_id: tid, origin_meeting_id: origin, reviewing_meeting_id: reviewing,
+        reviewing_meeting_href: "https://untrusted.invalid", submitted_revision: 1,
+        reason: "invalid_review_criterion_or_evidence", detail: "criterion_changed", reviewed_at: "2026-12-02T10:15:59Z" } };
+    const tickets = [normalizeMeetingAction(raw)!, ...[1, 2, 3].map((i) => normalizeMeetingAction({ ...raw, ticket_id: `ordinary-${i}`, last_failed_chair_review: null })!)];
+    render(<I18nextProvider i18n={i18n}><MemoryRouter><MeetingResearchTicketsSection read={{ state: "ok", tickets }} /></MemoryRouter></I18nextProvider>);
+    const rows = screen.getAllByTestId("research-ticket-row"), row = within(rows[0]);
+    expect(row.getByTestId("research-ticket-state")).toHaveTextContent(zh ? "已提交，尚未驗收" : "Submitted, not yet accepted");
+    expect(row.getByTestId("research-ticket-next")).toHaveTextContent(zh ? "由主席依原驗收條件重新審查" : "chair must re-review against the original acceptance criterion");
+    expect(row.getByTestId("research-ticket-failed-review")).toHaveTextContent(zh ? "驗收依據與原條件不符" : "acceptance criterion differed from the original");
+    expect(row.getByRole("link", { name: zh ? /^開啟會議$/ : /^Open meeting$/ })).toHaveAttribute("href", `/management/meetings/${origin}?action=${tid}`);
+    expect(row.getByRole("link", { name: new RegExp(reviewing) })).toHaveAttribute("href", `/management/meetings/${reviewing}?action=${tid}`);
+    for (const other of rows.slice(1)) {
+      expect(within(other).getByTestId("research-ticket-next")).toHaveTextContent(zh ? "等待下次會議審查驗收" : "awaiting review at the next meeting");
+      expect(within(other).queryByTestId("research-ticket-failed-review")).toBeNull();
+    }
   });
 });
