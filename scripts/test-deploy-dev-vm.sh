@@ -2557,6 +2557,10 @@ test_operator_live_strict_health_failures() {
   # exhaustion remains deterministic without adding a production test override.
   source <(sed -n '/^verify_bff_identity() {/,/^resolve_remote_dev_sha()/p' "${DEPLOY_SOURCE}" | sed '$d')
   source <(sed -n '/^evidence_append() {/,/^}/p' "${DEPLOY_SOURCE}")
+  # This test runs in run_test's subshell: remove Bash's wall-clock behavior
+  # so only the virtual sleep below advances the readiness budget.
+  unset SECONDS
+  SECONDS=0
   local stage status result started
   local DEPLOY_PROFILE=operator-live BFF_HOST=https://bff.test BFF_COMMIT="${BFF_SHA}"
   local AUDIT_DIR CANDIDATE_DIR="${HARNESS_ROOT}/absent-pair" EVIDENCE_LOG EVIDENCE_INITIALIZED=true
@@ -2580,7 +2584,7 @@ test_operator_live_strict_health_failures() {
     result=0
     verify_bff_identity "${stage}" https://candidate-bff.test || result=$?
     [[ "${result}" -ne 0 ]] || die "persistent readiness failure accepted at ${stage}"
-    (( SECONDS - started >= 180 && SECONDS - started <= 181 )) || die "strict health exceeded deadline"
+    (( SECONDS - started == 180 )) || die "strict health exceeded deadline"
     [[ "$(grep -c '^curl:anonymous:' "${MOCK_CALL_LOG}")" -eq 1 ]] || die "anonymous check retried"
     grep -Fq -- '--max-time 5 ' "${MOCK_CALL_LOG}" || \
       grep -Eq -- '--max-time ([1-9]|1[0-9]) ' "${MOCK_CALL_LOG}" || die "last curl exceeded remaining budget"
