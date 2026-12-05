@@ -188,10 +188,220 @@ export function meetingSpeakerRoles(meeting?: MeetingDetail): Map<string, string
     round.positions.map((position) => [position.label, position.role || "participant"] as const)));
 }
 
+export interface MeetingPersonaSubject {
+  id?: string;
+  displayName?: string | null;
+  nameMissing: boolean;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractMeetingPreReadEntries(
+  preRead: MeetingDetail["pre_read"],
+): Array<{ persona_id?: string; persona_display_name?: string | null; persona_name_missing?: boolean }> {
+  if (!preRead) return [];
+  if (Array.isArray(preRead)) return preRead;
+  if (typeof preRead === "object") {
+    if (Array.isArray(preRead.interpretations)) return preRead.interpretations;
+    if (Array.isArray(preRead.items)) return preRead.items;
+  }
+  return [];
+}
+
+/**
+ * Resolve a persona's display subject using only roster names already returned
+ * on the meeting detail response. Preserves explicit `name_missing` flags and
+ * normalizes known system personas (e.g. persona-risk-officer -> 風控官).
+ */
+export function resolveMeetingPersonaSubject(
+  personaId: string | null | undefined,
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+  explicitDisplayName?: string | null,
+  explicitNameMissing?: boolean | null,
+): MeetingPersonaSubject {
+  const cleanId = String(personaId ?? "").trim() || undefined;
+  let nameMissing = explicitNameMissing === true;
+  let candidateName: string | null | undefined = explicitDisplayName;
+
+  if (cleanId && meeting) {
+    if (meeting.chair_persona_id === cleanId) {
+      if (meeting.chair_persona_name_missing) nameMissing = true;
+      if (!candidateName && meeting.chair_persona_display_name) {
+        candidateName = meeting.chair_persona_display_name;
+      }
+    }
+    if (meeting.subject_persona_id === cleanId) {
+      if (meeting.subject_persona_name_missing) nameMissing = true;
+      if (!candidateName && meeting.subject_persona_display_name) {
+        candidateName = meeting.subject_persona_display_name;
+      }
+    }
+    if (meeting.persona_id === cleanId) {
+      if (meeting.persona_name_missing) nameMissing = true;
+      if (!candidateName && meeting.persona_display_name) {
+        candidateName = meeting.persona_display_name;
+      }
+    }
+    if (meeting.sponsor_persona_id === cleanId) {
+      if (meeting.sponsor_persona_name_missing) nameMissing = true;
+      if (!candidateName && meeting.sponsor_persona_display_name) {
+        candidateName = meeting.sponsor_persona_display_name;
+      }
+    }
+    const participant = (meeting.participants ?? []).find((p) => p.persona_id === cleanId);
+    if (participant) {
+      if (participant.persona_name_missing) nameMissing = true;
+      if (!candidateName && participant.persona_display_name) {
+        candidateName = participant.persona_display_name;
+      }
+    }
+    const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+    const reviewer = (gateConclusion?.reviewers ?? []).find((r) => r.persona_id === cleanId);
+    if (reviewer) {
+      if (reviewer.persona_name_missing) nameMissing = true;
+      if (!candidateName && reviewer.persona_display_name) {
+        candidateName = reviewer.persona_display_name;
+      }
+    }
+    for (const prop of [...(meeting.proposals ?? []), ...(meeting.synthesis?.proposals ?? [])]) {
+      if (prop.sponsor_persona_id === cleanId) {
+        if (prop.sponsor_persona_name_missing ?? prop.persona_name_missing) nameMissing = true;
+        const propName = prop.sponsor_persona_display_name ?? prop.persona_display_name;
+        if (!candidateName && propName) candidateName = propName;
+      }
+    }
+    for (const item of extractMeetingPreReadEntries(meeting.pre_read)) {
+      if (item.persona_id === cleanId) {
+        if (item.persona_name_missing) nameMissing = true;
+        if (!candidateName && item.persona_display_name) candidateName = item.persona_display_name;
+      }
+    }
+    for (const wb of meeting.writebacks ?? []) {
+      if (wb.persona_id === cleanId) {
+        if (wb.persona_name_missing) nameMissing = true;
+        if (!candidateName && wb.persona_display_name) candidateName = wb.persona_display_name;
+      }
+    }
+    if (meeting.anonymised_labels_revealed !== false) {
+      const positions = [
+        ...(Array.isArray(meeting.positions) ? meeting.positions : []),
+        ...(Array.isArray(meeting.rounds)
+          ? meeting.rounds.flatMap((r) => (Array.isArray(r.positions) ? r.positions : []))
+          : []),
+      ];
+      for (const pos of positions) {
+        if (pos.revealed_persona_id === cleanId || pos.persona_id === cleanId) {
+          if (pos.persona_name_missing) nameMissing = true;
+          if (!candidateName && pos.persona_display_name) candidateName = pos.persona_display_name;
+        }
+      }
+      const cap = (meeting.participant_capabilities ?? []).find((c) => c.persona_id === cleanId);
+      if (cap && !candidateName && cap.persona_display_name) {
+        candidateName = cap.persona_display_name;
+      }
+    }
+  }
+
+  if (nameMissing) {
+    return {
+      id: cleanId,
+      displayName: null,
+      nameMissing: true,
+    };
+  }
+  const normalized = formatMeetingSystemPersonaName(cleanId, candidateName, false, t);
+  return {
+    id: cleanId,
+    displayName: isDistinctDisplayName(normalized, cleanId) ? normalized.trim() : undefined,
+    nameMissing: false,
+  };
+}
+
+/**
+ * Build a render-time lookup map from persona IDs on this meeting's roster to
+ * their resolved display names. Returns an empty map when anonymised labels
+ * have not been revealed so hidden identities are never substituted into prose.
+ */
+export function buildMeetingPersonaNameMap(
+  meeting: MeetingDetail | undefined,
+  t: TFunction,
+): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  if (!meeting || meeting.anonymised_labels_revealed === false) {
+    return map;
+  }
+
+  const ids = new Set<string>();
+  const addId = (value?: string | null) => {
+    const clean = String(value ?? "").trim();
+    if (clean) ids.add(clean);
+  };
+
+  addId(meeting.chair_persona_id);
+  addId(meeting.subject_persona_id);
+  addId(meeting.persona_id);
+  addId(meeting.sponsor_persona_id);
+  for (const p of meeting.participants ?? []) addId(p.persona_id);
+  const gateConclusion = asGatePanelConclusion(meeting.conclusion);
+  for (const r of gateConclusion?.reviewers ?? []) addId(r.persona_id);
+  for (const pos of meeting.positions ?? []) {
+    addId(pos.revealed_persona_id);
+    addId(pos.persona_id);
+  }
+  for (const round of meeting.rounds ?? []) {
+    for (const pos of round.positions ?? []) {
+      addId(pos.revealed_persona_id);
+      addId(pos.persona_id);
+    }
+  }
+  for (const prop of [...(meeting.proposals ?? []), ...(meeting.synthesis?.proposals ?? [])]) {
+    addId(prop.sponsor_persona_id);
+  }
+  for (const item of extractMeetingPreReadEntries(meeting.pre_read)) addId(item.persona_id);
+  for (const wb of meeting.writebacks ?? []) addId(wb.persona_id);
+  for (const cap of meeting.participant_capabilities ?? []) addId(cap.persona_id);
+  if (meeting.label_reveal && typeof meeting.label_reveal === "object") {
+    for (const pid of Object.values(meeting.label_reveal)) addId(pid);
+  }
+
+  for (const id of ids) {
+    const subject = resolveMeetingPersonaSubject(id, meeting, t);
+    if (!subject.nameMissing && subject.displayName) {
+      map.set(id, subject.displayName);
+    }
+  }
+  return map;
+}
+
+/**
+ * Replace roster persona IDs in rendered prose with their display names at
+ * render time without mutating stored data or touching artifact-/strategy- IDs.
+ */
+export function replaceMeetingPersonaIds(
+  text: string | null | undefined,
+  personaNameMap?: ReadonlyMap<string, string>,
+): string {
+  if (!text) return "";
+  if (!personaNameMap || personaNameMap.size === 0) return text;
+  const ids = Array.from(personaNameMap.keys())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  if (ids.length === 0) return text;
+  const pattern = new RegExp(
+    `(?<![A-Za-z0-9_-])(?:${ids.map(escapeRegExp).join("|")})(?![A-Za-z0-9_-])`,
+    "g",
+  );
+  return text.replace(pattern, (matched) => personaNameMap.get(matched) ?? matched);
+}
+
 export function formatMeetingActor(
   actor: { id?: string | null; label?: string | null; role?: string | null; kind?: string | null },
   meeting: MeetingDetail | undefined,
   t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
 ): string {
   const label = actor.label?.trim() || "";
   const speakers = meetingSpeakerRoles(meeting);
@@ -206,16 +416,46 @@ export function formatMeetingActor(
       ? label
       : t("meetingsCenter.detail.followThrough.anonymousParticipant");
   }
+  const optInDetailFormatting = personaNameMap !== undefined;
+  const cleanId = optInDetailFormatting ? actor.id?.trim() || undefined : actor.id || undefined;
+  if (cleanId && personaNameMap?.has(cleanId)) {
+    return personaNameMap.get(cleanId)!;
+  }
   if (label && label !== actor.id && !RAW_ID_PATTERN.test(label) &&
       !/^(?:role:|#\?)/.test(label)) {
-    if (!scopedRole) return label;
+    if (!scopedRole) {
+      if (!optInDetailFormatting) return label;
+      const normalized = formatMeetingSystemPersonaName(cleanId, label, false, t);
+      return isDistinctDisplayName(normalized, cleanId) ? normalized.trim() : label;
+    }
   }
   if (actor.id === "human" || actor.id === "operator") return t("meetingsCenter.detail.followThrough.humanOwner");
   if (label && label === actor.id && !actor.kind && !RAW_ID_PATTERN.test(label) && !/^role:|^#\?/.test(label)) return label;
-  const participant = actor.id
-    ? meeting?.participants?.find((p) => p.persona_id === actor.id)
+  const participant = cleanId
+    ? meeting?.participants?.find((p) => p.persona_id === cleanId)
     : undefined;
-  if (isDistinctDisplayName(participant?.persona_display_name, actor.id)) {
+  if (optInDetailFormatting) {
+    const participantName = formatMeetingSystemPersonaName(
+      cleanId,
+      participant?.persona_display_name,
+      participant?.persona_name_missing,
+      t,
+    );
+    if (isDistinctDisplayName(participantName, cleanId)) {
+      return participantName.trim();
+    }
+    if (cleanId && cleanId === meeting?.chair_persona_id && !meeting?.chair_persona_name_missing) {
+      const chairName = formatMeetingSystemPersonaName(
+        cleanId,
+        meeting.chair_persona_display_name,
+        meeting.chair_persona_name_missing,
+        t,
+      );
+      if (isDistinctDisplayName(chairName, cleanId)) {
+        return chairName.trim();
+      }
+    }
+  } else if (isDistinctDisplayName(participant?.persona_display_name, actor.id)) {
     return participant.persona_display_name.trim();
   }
   const roundLabel = actor.id
@@ -254,6 +494,7 @@ export function formatMeetingActionWhen(
   value: string | null | undefined,
   meeting: MeetingDetail | undefined,
   t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
 ): string | null {
   if (!value) return null;
   if (/^\d{4}-\d\d-\d\d(?:T|$)/.test(value) && !Number.isNaN(Date.parse(value))) {
@@ -261,6 +502,29 @@ export function formatMeetingActionWhen(
   }
   // The owner supplies a relative review, not a deadline. Keep arbitrary prose
   // verbatim; localize only this structured owner format without making a date.
+  // Period-less relative review strings and render-time prose substitution apply
+  // only when a personaNameMap is passed (meeting-detail opt-in), preserving
+  // pre-task behavior for no-map callers such as Human Gate detail reuse.
+  if (personaNameMap !== undefined) {
+    const revealed = meeting?.anonymised_labels_revealed !== false;
+    const relative = /^Next (MT-\d+) (.+?) review for (\S+?)\.?$/.exec(value.trim());
+    if (relative) {
+      const actorId = relative[3];
+      const resolvedName = revealed ? personaNameMap.get(actorId) : undefined;
+      if (!revealed || resolvedName) {
+        const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });
+        return t("meetingsCenter.detail.followThrough.relativeReview", {
+          type,
+          actor:
+            resolvedName ??
+            formatMeetingActor({ id: actorId, label: actorId, kind: "persona" }, meeting, t, personaNameMap),
+          scope: revealed ? replaceMeetingPersonaIds(relative[2], personaNameMap) : relative[2],
+        });
+      }
+      return replaceMeetingPersonaIds(value, personaNameMap);
+    }
+    return revealed ? replaceMeetingPersonaIds(value, personaNameMap) : value;
+  }
   const relative = /^Next (MT-\d+) .+ review for (\S+)\.$/.exec(value);
   if (relative) {
     const type = t(`meetingsCenter.typeName.${relative[1]}`, { defaultValue: relative[1] });

@@ -1148,7 +1148,13 @@ describe("MeetingDetailPage (AC2, AC6, AC7)", () => {
     expect(
       await screen.findByTestId("meeting-detail-chair-primary"),
     ).toHaveTextContent("Alpha Macro Strategist");
-    expect(screen.getByTestId("meeting-detail-chair-id")).toHaveTextContent("(persona-alpha)");
+    // Operator decision 2026-12-02 08:3xZ (FE-MEETING-DETAIL-NO-PERSONA-ID-20261202):
+    // Named personas on MeetingDetailPage also omit parenthesized raw persona IDs,
+    // while strategy IDs and missing-name persona fallbacks remain unchanged.
+    expect(screen.queryByTestId("meeting-detail-chair-id")).not.toBeInTheDocument();
+    expect(screen.getByTestId("meeting-detail-strategy-id")).toHaveTextContent(
+      "(strategy-alpha-2330)",
+    );
     expect(
       screen.getByTestId("participant-persona-orphan-01-name-missing"),
     ).toHaveTextContent("Name missing");
@@ -1158,6 +1164,9 @@ describe("MeetingDetailPage (AC2, AC6, AC7)", () => {
     expect(
       screen.getByTestId("writeback-persona-persona-alpha-wb-display-01-primary"),
     ).toHaveTextContent("Alpha Macro Strategist");
+    expect(
+      screen.queryByTestId("writeback-persona-persona-alpha-wb-display-01-id"),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -3814,17 +3823,952 @@ describe("Meeting Center cards show no raw outcome code or persona id (FE-MEETIN
       ).toHaveTextContent(missingLabel);
       rules.unmount();
 
-      // 4. MeetingDetailPage stays unchanged: REVIEW code and chair persona id remain visible on detail
+      // 4. MeetingDetailPage keeps REVIEW outcome code unchanged while hiding named persona IDs
+      // (Operator decision 2026-12-02 08:3xZ, FE-MEETING-DETAIL-NO-PERSONA-ID-20261202)
       resetSharedQueryClientForTests();
       const detail = renderDetail("/management/meetings/mtg-c7bc36c4e4522551");
       expect(await screen.findByTestId("meeting-detail-outcome-code")).toHaveTextContent("REVIEW");
-      expect(screen.getByTestId("meeting-detail-chair-id")).toHaveTextContent(
-        "(persona-6507750312870d03a241)",
+      expect(screen.getByTestId("meeting-detail-chair-primary")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
       );
+      expect(screen.queryByTestId("meeting-detail-chair-id")).toBeNull();
       detail.unmount();
     }
 
     await i18n.changeLanguage("en-US");
     expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+  });
+});
+
+describe("FE-MEETING-DETAIL-NO-PERSONA-ID-20261202: MeetingDetailPage persona names", () => {
+  // Exact recorded BFF detail payloads from hosted dev (2026-12-02):
+  // ~/claude-evidence/meetings-center-20261201/mtg-c7bc_detail_2086a3aa7.json
+  // ~/claude-evidence/meetings-center-20261201/mtg-b6da_detail_2086a3aa7.json
+  const recordedMtgC7bcDetail = {
+    status: "closed",
+    source: "consultation",
+    id: "mtg-c7bc36c4e4522551",
+    meeting_id: "mtg-c7bc36c4e4522551",
+    meeting_type: "MT-2",
+    topic: "Optimisation review for persona-6507750312870d03a241: lessons:5",
+    topic_summary: {
+      kind: "optimisation_review",
+      subject_persona_id: "persona-6507750312870d03a241",
+      period: null,
+      lesson_count: 5,
+      has_note: false,
+    },
+    conclusion: {
+      proposal_count: 0,
+      adopted_action_count: 0,
+      rejected_action_count: 1,
+      has_dissent_memo: true,
+      convened_by_kind: "persona",
+    },
+    execution_state: {
+      status: "completed",
+      attempt_count: 1,
+      max_attempts: 3,
+      last_error: null,
+      updated_at: "2026-11-30T10:16:08.833365+00:00",
+    },
+    effective_status: "closed",
+    outcome: "REVIEW",
+    synthesis_unreadable_reason: "model_output_missing",
+    unreadable_reason: "model_output_missing",
+    operator_review: null,
+    evidence_refs: [
+      "facts:strategy_pool:persona-6507750312870d03a241@10",
+      "facts:registry_entry:artifact-persona-paper-039ad01f8bcd2b4aa466",
+      "facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+      "meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+      "pmem-eff5e8a9-5bf9-5463-b032-b047640b977c",
+    ],
+    chair_persona_id: "persona-6507750312870d03a241",
+    chair_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+    convened_by: {
+      id: "persona-6507750312870d03a241",
+      kind: "persona",
+    },
+    subject_ref: "persona:persona-6507750312870d03a241",
+    participants: [
+      {
+        persona_id: "persona-6507750312870d03a241",
+        role: "chair",
+        origin: "institutional",
+        style: "daily_learning_paper_momentum",
+        trading: true,
+        can_sponsor: true,
+        servant: false,
+        persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+      },
+      {
+        persona_id: "persona-risk-officer",
+        role: "risk_reviewer",
+        origin: "institutional",
+        style: "risk_governance",
+        trading: false,
+        can_sponsor: false,
+        servant: false,
+        persona_display_name: "Risk Officer",
+      },
+    ],
+    agenda: [
+      "Review previous work against its acceptance criterion (including pending owner pages)",
+      "Optimisation review for persona-6507750312870d03a241: lessons:5",
+    ],
+    case_file_items: [
+      {
+        excerpt:
+          '{"pool_version":10,"members":[{"artifact_ref":"artifact-persona-paper-039ad01f8bcd2b4aa466","stage":"active","risk_weight":1.0}],"pool_health":{"status":"unavailable","unavailable_reason":"health_inputs_unknown; virtual_book_high_water_history_missing; health_window_missing_or_invalid"},"change_reason":"paper pool reweight: refused; virtual_book_high_water_history_missing"}',
+        group: "facts",
+        item_id: "facts:strategy_pool:persona-6507750312870d03a241@10",
+        kind: "strategy_pool",
+        source_id: "persona-6507750312870d03a241@10",
+        source_owner: "persona",
+      },
+      {
+        excerpt:
+          '{"strategy_id":"strategy-persona-039ad01f8bcd2b4aa466","strategy_family":"close_to_close_momentum","approved_scope":"paper","artifact_state":"approved"}',
+        group: "facts",
+        item_id: "facts:registry_entry:artifact-persona-paper-039ad01f8bcd2b4aa466",
+        kind: "registry_entry",
+        source_id: "artifact-persona-paper-039ad01f8bcd2b4aa466",
+        source_owner: "registry",
+      },
+      {
+        excerpt:
+          '{"admitted_at":null,"aggregation":"equal_notional_per_underlying","artifact_id":"artifact-persona-paper-039ad01f8bcd2b4aa466","baseline":{"baseline_key":"tenant-dev/persona-6507750312870d03a241/artifact-persona-paper-039ad01f8bcd2b4aa466/sha256:f2fd6496","reason":"backtest_run_missing","status":"no_approve"}}',
+        group: "facts",
+        item_id: "facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+        kind: "member_virtual_book",
+        source_id: "artifact-persona-paper-039ad01f8bcd2b4aa466",
+        source_owner: "telemetry",
+      },
+      {
+        excerpt:
+          '{"state": "open", "owner": "persona-6507750312870d03a241", "deliverable": "One read-only research_note for artifact-persona-paper-039ad01f8bcd2b4aa466 covering the baseline lookup, pool version 6 health, and availability of evaluation matched to the registered strategy. Make no state changes."}',
+        item_id: "meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+        relevance_scope: "committee",
+        source_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        source_owner: "research",
+      },
+    ],
+    private_items_withheld: 0,
+    rounds: [
+      {
+        round: 1,
+        positions: [
+          {
+            accepted: [],
+            changed: false,
+            citations: [
+              "facts:strategy_pool:persona-6507750312870d03a241@10",
+              "facts:registry_entry:artifact-persona-paper-039ad01f8bcd2b4aa466",
+              "facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+              "meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+              "pmem-eff5e8a9-5bf9-5463-b032-b047640b977c",
+            ],
+            confidence: 0.82,
+            disputed: [],
+            label: "request_more_research",
+            persona_id: "persona-6507750312870d03a241",
+            revealed_persona_id: "persona-6507750312870d03a241",
+            persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            role: "chair",
+            stance:
+              "Unchanged position: do not recommend any optimisation or signal tuning. Pool health is unavailable.",
+            summary:
+              "My position is unchanged: the paper pool for persona-6507750312870d03a241 cannot be declared healthy and no signal tuning should be recommended. The prior read-only research_note action rt-action-ac71eba28b4007b1941a4c4adceab910 remains open with no submitted evidence.",
+          },
+          {
+            accepted: [],
+            changed: false,
+            citations: [
+              "facts:strategy_pool:persona-6507750312870d03a241@10",
+              "facts:registry_entry:artifact-persona-paper-039ad01f8bcd2b4aa466",
+            ],
+            confidence: 0.82,
+            disputed: [],
+            label: "hold_pending_research",
+            persona_id: "persona-risk-officer",
+            revealed_persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+            stance:
+              "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-039ad01f8bcd2b4aa466 unchanged.",
+            summary:
+              "Pool health is unavailable so no optimization or reweight is justified.",
+          },
+        ],
+      },
+      {
+        round: 2,
+        positions: [
+          {
+            accepted: ["Keep the recorded paper weight (1.0) and parameters unchanged pending research."],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-6507750312870d03a241@10"],
+            confidence: 0.82,
+            disputed: [],
+            label: "role:chair|style:daily_learning_paper_momentum#1",
+            persona_id: "persona-6507750312870d03a241",
+            revealed_persona_id: "persona-6507750312870d03a241",
+            persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            role: "chair",
+            stance: "Unchanged. Recommend request_more_research.",
+            summary:
+              "Position unchanged: do not recommend any optimisation or signal tuning for artifact-persona-paper-039ad01f8bcd2b4aa466.",
+          },
+          {
+            accepted: ["Chair (round 1): do not recommend any optimisation or signal tuning."],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-6507750312870d03a241@10"],
+            confidence: 0.84,
+            disputed: [],
+            label: "role:risk_reviewer|style:risk_governance#2",
+            persona_id: "persona-risk-officer",
+            revealed_persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+            stance:
+              "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-039ad01f8bcd2b4aa466 unchanged.",
+            summary:
+              "Risk position unchanged: hold the recorded paper weight (1.0) and parameters for artifact-persona-paper-039ad01f8bcd2b4aa466.",
+          },
+        ],
+      },
+    ],
+    label_reveal: {
+      request_more_research: "persona-6507750312870d03a241",
+      hold_pending_research: "persona-risk-officer",
+      "role:chair|style:daily_learning_paper_momentum#1": "persona-6507750312870d03a241",
+      "role:risk_reviewer|style:risk_governance#2": "persona-risk-officer",
+    },
+    anonymised_labels_revealed: true,
+    synthesis: {
+      action_reviews: [],
+      actions: [],
+      dissent_memo_id: "mem-1be2bb410d49c8a82126",
+      no_action_reason:
+        "The prior read-only diagnostic action rt-action-ac71eba28b4007b1941a4c4adceab910 is already open and unsubmitted on its original ticket.",
+      outcome: "REVIEW",
+      proposals: [],
+      summary:
+        "Synthesis empty or unreadable (model_output_missing); recorded as REVIEW with no proposal.",
+      tally: {
+        binding: false,
+        by_stance: {
+          "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-039ad01f8bcd2b4aa466 unchanged.": 1,
+        },
+      },
+      unreadable_reason: "model_output_missing",
+      cause: "model_output_missing",
+    },
+    prior_actions: [
+      {
+        acceptance_criterion:
+          "Record the exact baseline key and digest, as-of telemetry and registry record references, and replay result.",
+        action_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        assignee: "persona-6507750312870d03a241",
+        assignee_kind: "persona",
+        deliverable:
+          "One read-only research_note for artifact-persona-paper-039ad01f8bcd2b4aa466 covering the baseline lookup, pool version 6 health, and availability of evaluation matched to the registered strategy. Make no state changes.",
+        downstream: {
+          href: "/api/v1/research/tickets/rt-action-ac71eba28b4007b1941a4c4adceab910",
+          id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+          target: "research_tickets",
+        },
+        due_at: null,
+        evidence_available: false,
+        evidence_refs: [],
+        meeting_id: "mtg-e585f6a827ede4d4",
+        next_review: "Next MT-2 optimisation review for persona-6507750312870d03a241",
+        overdue: false,
+        owner: "persona-6507750312870d03a241",
+        required_actor: "persona-6507750312870d03a241",
+        revision: 0,
+        state: "open",
+        ticket_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            action_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+            ticket_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+            owner: "persona-6507750312870d03a241",
+            assignee: "persona-6507750312870d03a241",
+            assignee_kind: "persona",
+            next_review: "Next MT-2 optimisation review for persona-6507750312870d03a241",
+            state: "open",
+            required_actor: "persona-6507750312870d03a241",
+          },
+        },
+      },
+    ],
+    participant_capabilities: [
+      {
+        allowed_deliverables: ["research_note"],
+        can_be_assigned: true,
+        can_receive_persona_action: true,
+        denial_reasons: [],
+        persona_id: "persona-6507750312870d03a241",
+        reason: "owner_access_and_daily_workflow_verified",
+        status: "allowed",
+      },
+      {
+        allowed_deliverables: [],
+        can_be_assigned: false,
+        can_receive_persona_action: false,
+        denial_reasons: ["persona_not_enrolled_for_daily_execution"],
+        persona_id: "persona-risk-officer",
+        reason: "persona_not_enrolled_for_daily_execution",
+        status: "advisory_only",
+      },
+    ],
+    action_read: { status: "ok", pages: {} },
+    proposals: [],
+    writebacks: [
+      {
+        entry_id: "pmem-2491fd0a-6be2-5496-bc07-4c04c13bf44e",
+        persona_id: "persona-6507750312870d03a241",
+      },
+      {
+        entry_id: "pmem-1533c7f4-2895-55f3-b90a-b42a9fefebb1",
+        persona_id: "persona-risk-officer",
+      },
+    ],
+    usage: { calls: 5, participants: 2, rounds: 2 },
+    created_at: "2026-11-30T10:09:43Z",
+    closed_at: "2026-11-30T10:16:08Z",
+  };
+
+  const recordedMtgB6daDetail = {
+    status: "closed",
+    source: "consultation",
+    id: "mtg-b6daec0bc86b1651",
+    meeting_id: "mtg-b6daec0bc86b1651",
+    meeting_type: "MT-2",
+    topic:
+      "Optimisation review for persona-2448c7053e33ea48da47: lessons:4 (operator re-run after #8096 re-ask fix; prior mtg-4aa14e1dff8715bf dead-lettered)",
+    topic_summary: {
+      kind: "optimisation_review",
+      subject_persona_id: "persona-2448c7053e33ea48da47",
+      period: null,
+      lesson_count: 4,
+      has_note: true,
+    },
+    conclusion: {
+      proposal_count: 0,
+      adopted_action_count: 0,
+      rejected_action_count: 1,
+      has_dissent_memo: true,
+      convened_by_kind: "operator",
+    },
+    execution_state: {
+      status: "completed",
+      attempt_count: 1,
+      max_attempts: 3,
+      last_error: null,
+      updated_at: "2026-11-30T16:59:40.395935+00:00",
+    },
+    effective_status: "closed",
+    outcome: "completed_no_proposal",
+    synthesis_unreadable_reason: null,
+    unreadable_reason: null,
+    operator_review: null,
+    chair_persona_id: "persona-2448c7053e33ea48da47",
+    chair_persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+    convened_by: {
+      id: "pantheon-dev-admin-test",
+      kind: "operator",
+    },
+    participants: [
+      {
+        persona_id: "persona-2448c7053e33ea48da47",
+        role: "chair",
+        origin: "institutional",
+        style: "daily_learning_paper_momentum",
+        persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+      },
+      {
+        persona_id: "persona-risk-officer",
+        role: "risk_reviewer",
+        origin: "institutional",
+        style: "risk_governance",
+        persona_display_name: "Risk Officer",
+      },
+    ],
+    agenda: [
+      "Review previous work against its acceptance criterion (including pending owner pages)",
+      "Optimisation review for persona-2448c7053e33ea48da47: lessons:4 (operator re-run after #8096 re-ask fix; prior mtg-4aa14e1dff8715bf dead-lettered)",
+    ],
+    case_file_items: [
+      {
+        excerpt:
+          '{"pool_version":11,"members":[{"artifact_ref":"artifact-persona-paper-06d4775a9b6a8f63b311","stage":"active","risk_weight":1.0}]}',
+        group: "facts",
+        item_id: "facts:strategy_pool:persona-2448c7053e33ea48da47@11",
+        kind: "strategy_pool",
+        source_id: "persona-2448c7053e33ea48da47@11",
+        source_owner: "persona",
+      },
+      {
+        excerpt:
+          '{"ref":"facts:strategy_pool:persona-2448c7053e33ea48da47@11","status":"unavailable"}',
+        group: "facts",
+        item_id: "facts:registry_entry:facts:strategy_pool:persona-2448c7053e33ea48da47@11",
+        kind: "registry_entry",
+        source_id: "facts:strategy_pool:persona-2448c7053e33ea48da47@11",
+        source_owner: "registry",
+        status: "unavailable",
+        unavailable_reason:
+          "http_404:Registry entry not found: facts:strategy_pool:persona-2448c7053e33ea48da47@11",
+      },
+    ],
+    private_items_withheld: 0,
+    rounds: [
+      {
+        round: 1,
+        positions: [
+          {
+            accepted: [],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-2448c7053e33ea48da47@11"],
+            confidence: 0.72,
+            disputed: [],
+            label: "request_more_research",
+            persona_id: "persona-2448c7053e33ea48da47",
+            revealed_persona_id: "persona-2448c7053e33ea48da47",
+            persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+            role: "chair",
+            stance: "request_more_research: Defer all reweighting, parameter changes, and scope expansion.",
+            summary:
+              "The MT-2 optimisation review for the single-member MT-2 paper pool cannot proceed to any reweight.",
+          },
+          {
+            accepted: [],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-2448c7053e33ea48da47@11"],
+            confidence: 0.82,
+            disputed: [],
+            label: "request_more_research",
+            persona_id: "persona-risk-officer",
+            revealed_persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+            stance:
+              "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-06d4775a9b6a8f63b311 unchanged and approve no optimisation or reweight.",
+            summary:
+              "Risk review recommends no optimisation or reweight for persona-2448c7053e33ea48da47: pool health is unavailable, the strategy_pool registry entry and member artifact/virtual-book all return 404, and no evaluation evidence is retrievable.",
+          },
+        ],
+      },
+      {
+        round: 2,
+        positions: [
+          {
+            accepted: ["risk_reviewer: keep recorded paper weight (1.0) and parameters unchanged"],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-2448c7053e33ea48da47@11"],
+            confidence: 0.74,
+            disputed: [],
+            label: "role:chair|style:daily_learning_paper_momentum#1",
+            persona_id: "persona-2448c7053e33ea48da47",
+            revealed_persona_id: "persona-2448c7053e33ea48da47",
+            persona_display_name: "青禾｜2330 台股 Paper 學習 R3",
+            role: "chair",
+            stance:
+              "request_more_research: Defer all reweighting for artifact-persona-paper-06d4775a9b6a8f63b311.",
+            summary: "Round-2 chair position unchanged: defer all reweighting.",
+          },
+          {
+            accepted: ["I accept the chair's round-1 position."],
+            changed: false,
+            citations: ["facts:strategy_pool:persona-2448c7053e33ea48da47@11"],
+            confidence: 0.82,
+            disputed: [],
+            label: "role:risk_reviewer|style:risk_governance#2",
+            persona_id: "persona-risk-officer",
+            revealed_persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+            stance:
+              "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-06d4775a9b6a8f63b311 unchanged.",
+            summary:
+              "I maintain: keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-06d4775a9b6a8f63b311 unchanged.",
+          },
+        ],
+      },
+    ],
+    label_reveal: {
+      request_more_research: "persona-risk-officer",
+      "role:chair|style:daily_learning_paper_momentum#1": "persona-2448c7053e33ea48da47",
+      "role:risk_reviewer|style:risk_governance#2": "persona-risk-officer",
+    },
+    anonymised_labels_revealed: true,
+    synthesis: {
+      action_reviews: [],
+      actions: [],
+      dissent_memo_id: "mem-886f4bff7c8ea0257c1c",
+      no_action_reason:
+        "MT-2 optimisation review of the single-member MT-2 paper pool (artifact-persona-paper-06d4775a9b6a8f63b311, recorded weight 1.0) cannot proceed.",
+      outcome: "completed_no_proposal",
+      proposals: [],
+      summary:
+        "MT-2 optimisation review of the single-member MT-2 paper pool (artifact-persona-paper-06d4775a9b6a8f63b311, recorded weight 1.0) cannot proceed.",
+      tally: {
+        binding: false,
+        by_stance: {
+          "Keep the recorded paper weight (1.0) and parameters for artifact-persona-paper-06d4775a9b6a8f63b311 unchanged.": 1,
+        },
+      },
+    },
+    prior_actions: [],
+    participant_capabilities: [
+      {
+        allowed_deliverables: ["research_note"],
+        can_be_assigned: true,
+        can_receive_persona_action: true,
+        denial_reasons: [],
+        persona_id: "persona-2448c7053e33ea48da47",
+        reason: "owner_access_and_daily_workflow_verified",
+        status: "allowed",
+      },
+      {
+        allowed_deliverables: [],
+        can_be_assigned: false,
+        can_receive_persona_action: false,
+        denial_reasons: ["persona_not_enrolled_for_daily_execution"],
+        persona_id: "persona-risk-officer",
+        reason: "persona_not_enrolled_for_daily_execution",
+        status: "advisory_only",
+      },
+    ],
+    action_read: { status: "unavailable", reason: "stable_series_unavailable", pages: {} },
+    proposals: [],
+    writebacks: [
+      {
+        entry_id: "pmem-802c1227-225f-58b3-a968-669c5fc63757",
+        persona_id: "persona-2448c7053e33ea48da47",
+      },
+      {
+        entry_id: "pmem-063c86cc-1283-5d88-9382-e3bc979f56da",
+        persona_id: "persona-risk-officer",
+      },
+    ],
+    usage: { calls: 5, participants: 2, rounds: 2 },
+    created_at: "2026-11-30T16:53:38Z",
+    closed_at: "2026-11-30T16:59:39Z",
+  };
+
+  /**
+   * Collect visible text outside the three raw disclosures (技術明細／原始值,
+   * 來源細節, 原始議題).
+   */
+  function visibleTextOutsideRawDisclosures(root: HTMLElement): string {
+    const clone = root.cloneNode(true) as HTMLElement;
+    const rawSelectors = [
+      '[data-testid="meeting-action-technical"]',
+      '[data-testid^="meeting-capability-technical-"]',
+      '[data-testid^="case-file-source-details-"]',
+      '[data-testid="meeting-detail-raw-topic"]',
+    ];
+    for (const sel of rawSelectors) {
+      clone.querySelectorAll(sel).forEach((el) => el.remove());
+    }
+    return clone.textContent ?? "";
+  }
+
+  const BARE_PERSONA_ID_PATTERN = /(?:^|[^a-z0-9_-])persona-[a-z0-9-]+/gi;
+
+  it("renders recorded mtg-c7bc36c4e4522551 and mtg-b6daec0bc86b1651 in zh-TW and en-US with every disclosure open and zero named persona ids outside the three raw disclosures", async () => {
+    const snapshotC7bc = JSON.stringify(recordedMtgC7bcDetail);
+    const snapshotB6da = JSON.stringify(recordedMtgB6daDetail);
+
+    on("GET", "/bff/management/meetings/mtg-c7bc36c4e4522551", {
+      status: "ok",
+      owner: "consultation",
+      data: recordedMtgC7bcDetail,
+    });
+    on("GET", "/bff/management/meetings/mtg-b6daec0bc86b1651", {
+      status: "ok",
+      owner: "consultation",
+      data: recordedMtgB6daDetail,
+    });
+
+    for (const lang of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(lang);
+      const riskLabel = lang === "zh-TW" ? "風控官" : "Risk Officer";
+      const operatorLabel = lang === "zh-TW" ? "操作員" : "Operator";
+
+      // 1. Recorded mtg-c7bc36c4e4522551 (persona-convened, REVIEW, prior action with next_review)
+      resetSharedQueryClientForTests();
+      const c7bc = renderDetail("/management/meetings/mtg-c7bc36c4e4522551");
+      await screen.findByTestId("meeting-detail-page");
+      fireEvent.click(screen.getByTestId("meeting-label-reveal-toggle"));
+      c7bc.container.querySelectorAll("details").forEach((d) => {
+        d.open = true;
+      });
+
+      // Default view: REVIEW code unchanged, next_review and position prose use persona display names
+      expect(screen.getByTestId("meeting-detail-outcome-code")).toHaveTextContent("REVIEW");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(
+        screen.getByTestId("meeting-action-rt-action-ac71eba28b4007b1941a4c4adceab910"),
+      ).toHaveTextContent(
+        lang === "zh-TW"
+          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified)",
+      );
+      expect(screen.getByTestId("meeting-round-1")).toHaveTextContent(
+        "the paper pool for 澄川｜2317 台股 Paper 學習 R2 cannot be declared healthy",
+      );
+      expect(screen.getByTestId("meeting-capability-1")).toHaveTextContent(riskLabel);
+      // Artifact & strategy IDs unchanged
+      expect(c7bc.container).toHaveTextContent("artifact-persona-paper-039ad01f8bcd2b4aa466");
+      expect(c7bc.container).toHaveTextContent("strategy-persona-039ad01f8bcd2b4aa466");
+
+      // Operator speaker reveal uses persona display names
+      const revealC7bc = screen.getByTestId("meeting-label-reveal");
+      expect(within(revealC7bc).getByTestId("label-reveal-request_more_research")).toHaveTextContent(
+        "request_more_research → 澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(within(revealC7bc).getByTestId("label-reveal-hold_pending_research")).toHaveTextContent(
+        `hold_pending_research → ${riskLabel}`,
+      );
+      expect(
+        within(revealC7bc).getByTestId(
+          "label-reveal-role:chair|style:daily_learning_paper_momentum#1",
+        ),
+      ).toHaveTextContent("role:chair|style:daily_learning_paper_momentum#1 → 澄川｜2317 台股 Paper 學習 R2");
+      expect(
+        within(revealC7bc).getByTestId("label-reveal-role:risk_reviewer|style:risk_governance#2"),
+      ).toHaveTextContent(`role:risk_reviewer|style:risk_governance#2 → ${riskLabel}`);
+
+      // Record details: chair, convened-by, participants, writebacks show names only
+      expect(screen.getByTestId("meeting-detail-chair-primary")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.queryByTestId("meeting-detail-chair-id")).toBeNull();
+      expect(screen.getByTestId("meeting-detail-convened-by")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.getByTestId("meeting-detail-convened-by")).not.toHaveTextContent("persona:");
+      expect(
+        screen.getByTestId("participant-persona-6507750312870d03a241-primary"),
+      ).toHaveTextContent("澄川｜2317 台股 Paper 學習 R2");
+      expect(screen.queryByTestId("participant-persona-6507750312870d03a241-id")).toBeNull();
+      expect(screen.getByTestId("participant-persona-risk-officer-primary")).toHaveTextContent(
+        riskLabel,
+      );
+      expect(screen.queryByTestId("participant-persona-risk-officer-id")).toBeNull();
+      expect(
+        screen.getByTestId(
+          "writeback-persona-persona-6507750312870d03a241-pmem-2491fd0a-6be2-5496-bc07-4c04c13bf44e-primary",
+        ),
+      ).toHaveTextContent("澄川｜2317 台股 Paper 學習 R2");
+      expect(
+        screen.getByTestId(
+          "writeback-persona-persona-risk-officer-pmem-1533c7f4-2895-55f3-b90a-b42a9fefebb1-primary",
+        ),
+      ).toHaveTextContent(riskLabel);
+
+      // Case-file excerpts substitute named roster personas outside source details
+      // while preserving raw stored values inside source details and leaving artifact IDs unchanged
+      const virtualBookItem = screen.getByTestId(
+        "case-file-item-facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+      );
+      expect(virtualBookItem.querySelector(":scope > p")).toHaveTextContent(
+        "tenant-dev/澄川｜2317 台股 Paper 學習 R2/artifact-persona-paper-039ad01f8bcd2b4aa466/sha256:f2fd6496",
+      );
+      expect(
+        screen.getByTestId(
+          "case-file-source-details-facts:member_virtual_book:artifact-persona-paper-039ad01f8bcd2b4aa466",
+        ),
+      ).toHaveTextContent(
+        "tenant-dev/persona-6507750312870d03a241/artifact-persona-paper-039ad01f8bcd2b4aa466/sha256:f2fd6496",
+      );
+      const actionCaseItem = screen.getByTestId(
+        "case-file-item-meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+      );
+      expect(actionCaseItem.querySelector(":scope > p")).toHaveTextContent(
+        '"owner": "澄川｜2317 台股 Paper 學習 R2"',
+      );
+      expect(
+        screen.getByTestId(
+          "case-file-source-details-meeting_action:rt-action-ac71eba28b4007b1941a4c4adceab910",
+        ),
+      ).toHaveTextContent('"owner": "persona-6507750312870d03a241"');
+
+      // The three raw disclosures keep their exact stored values
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent(
+        "owner_id: persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent(
+        "next_review: Next MT-2 optimisation review for persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-0")).toHaveTextContent(
+        "persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-1")).toHaveTextContent(
+        "persona-risk-officer",
+      );
+      expect(
+        screen.getByTestId("case-file-source-details-facts:strategy_pool:persona-6507750312870d03a241@10"),
+      ).toHaveTextContent("facts:strategy_pool:persona-6507750312870d03a241@10");
+      expect(screen.getByTestId("meeting-detail-raw-topic")).toHaveTextContent(
+        "Optimisation review for persona-6507750312870d03a241: lessons:5",
+      );
+
+      // Outside the three raw disclosures ONLY: zero bare persona- IDs of named personas
+      const c7bcVisible = visibleTextOutsideRawDisclosures(c7bc.container);
+      expect(c7bcVisible.match(BARE_PERSONA_ID_PATTERN) ?? []).toEqual([]);
+      c7bc.unmount();
+
+      // 2. Recorded mtg-b6daec0bc86b1651 (operator-convened, risk review prose with persona id)
+      resetSharedQueryClientForTests();
+      const b6da = renderDetail("/management/meetings/mtg-b6daec0bc86b1651");
+      await screen.findByTestId("meeting-detail-page");
+      fireEvent.click(screen.getByTestId("meeting-label-reveal-toggle"));
+      b6da.container.querySelectorAll("details").forEach((d) => {
+        d.open = true;
+      });
+
+      expect(screen.getByTestId("meeting-round-1")).toHaveTextContent(
+        "Risk review recommends no optimisation or reweight for 青禾｜2330 台股 Paper 學習 R3: pool health is unavailable",
+      );
+      expect(screen.getByTestId("meeting-detail-convened-by-operator")).toHaveTextContent(
+        operatorLabel,
+      );
+      expect(screen.getByTestId("meeting-detail-convened-by")).not.toHaveTextContent("operator:");
+      expect(screen.getByTestId("meeting-detail-convened-by")).not.toHaveTextContent(
+        "pantheon-dev-admin-test",
+      );
+      expect(screen.getByTestId("meeting-detail-chair-primary")).toHaveTextContent(
+        "青禾｜2330 台股 Paper 學習 R3",
+      );
+      expect(screen.queryByTestId("meeting-detail-chair-id")).toBeNull();
+      expect(
+        screen.getByTestId("label-reveal-role:chair|style:daily_learning_paper_momentum#1"),
+      ).toHaveTextContent("role:chair|style:daily_learning_paper_momentum#1 → 青禾｜2330 台股 Paper 學習 R3");
+      expect(screen.getByTestId("label-reveal-request_more_research")).toHaveTextContent(
+        `request_more_research → ${riskLabel}`,
+      );
+      expect(
+        screen.getByTestId(
+          "writeback-persona-persona-2448c7053e33ea48da47-pmem-802c1227-225f-58b3-a968-669c5fc63757-primary",
+        ),
+      ).toHaveTextContent("青禾｜2330 台股 Paper 學習 R3");
+
+      // Raw disclosures preserved verbatim
+      expect(screen.getByTestId("meeting-capability-technical-0")).toHaveTextContent(
+        "persona-2448c7053e33ea48da47",
+      );
+      expect(
+        screen.getByTestId("case-file-source-details-facts:strategy_pool:persona-2448c7053e33ea48da47@11"),
+      ).toHaveTextContent("facts:strategy_pool:persona-2448c7053e33ea48da47@11");
+      expect(screen.getByTestId("meeting-detail-raw-topic")).toHaveTextContent(
+        "Optimisation review for persona-2448c7053e33ea48da47: lessons:4 (operator re-run after #8096 re-ask fix; prior mtg-4aa14e1dff8715bf dead-lettered)",
+      );
+
+      const b6daVisible = visibleTextOutsideRawDisclosures(b6da.container);
+      expect(b6daVisible.match(BARE_PERSONA_ID_PATTERN) ?? []).toEqual([]);
+      b6da.unmount();
+    }
+
+    // Stored BFF payloads were never mutated and zero non-GET requests were issued
+    expect(JSON.stringify(recordedMtgC7bcDetail)).toBe(snapshotC7bc);
+    expect(JSON.stringify(recordedMtgB6daDetail)).toBe(snapshotB6da);
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+    await i18n.changeLanguage("en-US");
+  });
+
+  it("keeps outside-roster persona ids as written, preserves missing-name fallbacks, and leaves strategy ids unchanged on detail page", async () => {
+    on("GET", "/bff/management/meetings/mtg-detail-edge-cases", {
+      status: "ok",
+      owner: "consultation",
+      data: {
+        id: "mtg-detail-edge-cases",
+        meeting_id: "mtg-detail-edge-cases",
+        meeting_type: "MT-2",
+        topic: "Optimisation review for persona-6507750312870d03a241",
+        status: "closed",
+        outcome: "proposals_issued",
+        chair_persona_id: "persona-6507750312870d03a241",
+        chair_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+        chair_persona_name_missing: false,
+        strategy_id: "strategy-persona-039ad01f8bcd2b4aa466",
+        strategy_display_name: "2317 Momentum Core",
+        strategy_name_missing: false,
+        convened_by: { kind: "persona", id: "persona-unnamed-99" },
+        participants: [
+          {
+            persona_id: "persona-6507750312870d03a241",
+            persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            persona_name_missing: false,
+            role: "chair",
+          },
+          {
+            persona_id: "persona-unnamed-99",
+            persona_display_name: null,
+            persona_name_missing: true,
+            role: "participant",
+          },
+        ],
+        pre_read: {
+          interpretations: [
+            {
+              persona_id: "persona-6507750312870d03a241",
+              persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+              persona_name_missing: false,
+              text: "Pre-read note for persona-6507750312870d03a241 comparing with persona-outside-roster-777.",
+            },
+          ],
+        },
+        rounds: [
+          {
+            round: 1,
+            positions: [
+              {
+                label: "chair#1",
+                role: "chair",
+                persona_id: "persona-6507750312870d03a241",
+                revealed_persona_id: "persona-6507750312870d03a241",
+                persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+                stance: "Support for persona-6507750312870d03a241",
+                rationale:
+                  "Roster member persona-6507750312870d03a241 checked; external persona-outside-roster-777 and unnamed persona-unnamed-99 stay as written.",
+              },
+            ],
+          },
+        ],
+        label_reveal: {
+          "chair#1": "persona-6507750312870d03a241",
+          "part#2": "persona-unnamed-99",
+        },
+        anonymised_labels_revealed: true,
+        synthesis: {
+          outcome: "proposals_issued",
+          summary:
+            "Summary for persona-6507750312870d03a241; outside persona-outside-roster-777 untouched; artifact-persona-paper-039ad01f8bcd2b4aa466 preserved.",
+          proposals: [
+            {
+              proposal_id: "prop-edge-1",
+              kind: "research_demand",
+              sponsor_persona_id: "persona-6507750312870d03a241",
+              sponsor_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+              sponsor_persona_name_missing: false,
+              strategy_id: "strategy-persona-039ad01f8bcd2b4aa466",
+              strategy_display_name: "2317 Momentum Core",
+              strategy_name_missing: false,
+              downstream: { target: "research_demand", id: "rd-99", status: "pending" },
+            },
+          ],
+        },
+        proposals: [
+          {
+            proposal_id: "prop-edge-1",
+            kind: "research_demand",
+            sponsor_persona_id: "persona-6507750312870d03a241",
+            sponsor_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            sponsor_persona_name_missing: false,
+            strategy_id: "strategy-persona-039ad01f8bcd2b4aa466",
+            strategy_display_name: "2317 Momentum Core",
+            strategy_name_missing: false,
+            downstream: { target: "research_demand", id: "rd-99", status: "pending" },
+          },
+        ],
+        case_file_items: [
+          {
+            item_id: "facts:edge-case-excerpt",
+            source_id: "edge-case-excerpt",
+            kind: "member_virtual_book",
+            source_owner: "telemetry",
+            excerpt:
+              '{"owner":"persona-6507750312870d03a241","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
+          },
+        ],
+        writebacks: [],
+      },
+    });
+
+    for (const lang of ["zh-TW", "en-US"] as const) {
+      await i18n.changeLanguage(lang);
+      const missingLabel = lang === "zh-TW" ? "名稱未登記" : "Name missing";
+      resetSharedQueryClientForTests();
+      const view = renderDetail("/management/meetings/mtg-detail-edge-cases");
+      await screen.findByTestId("meeting-detail-page");
+      fireEvent.click(screen.getByTestId("meeting-label-reveal-toggle"));
+      view.container.querySelectorAll("details").forEach((d) => {
+        d.open = true;
+      });
+
+      // Synthesis & rationale replace roster persona id, preserve outside-roster id and artifact id
+      expect(screen.getByTestId("meeting-detail-synthesis")).toHaveTextContent(
+        "Summary for 澄川｜2317 台股 Paper 學習 R2; outside persona-outside-roster-777 untouched; artifact-persona-paper-039ad01f8bcd2b4aa466 preserved.",
+      );
+      expect(screen.getByTestId("meeting-round-1")).toHaveTextContent(
+        "Roster member 澄川｜2317 台股 Paper 學習 R2 checked; external persona-outside-roster-777 and unnamed persona-unnamed-99 stay as written.",
+      );
+
+      // Case-file excerpt substitutes named roster persona while keeping outside-roster id and artifact id unchanged, and preserves raw excerpt inside source details
+      const edgeCaseItem = screen.getByTestId("case-file-item-facts:edge-case-excerpt");
+      expect(edgeCaseItem.querySelector(":scope > p")).toHaveTextContent(
+        '{"owner":"澄川｜2317 台股 Paper 學習 R2","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
+      );
+      expect(
+        screen.getByTestId("case-file-source-details-facts:edge-case-excerpt"),
+      ).toHaveTextContent(
+        '{"owner":"persona-6507750312870d03a241","external":"persona-outside-roster-777","artifact":"artifact-persona-paper-039ad01f8bcd2b4aa466"}',
+      );
+
+      // Pre-read & proposal sponsor hide named persona secondary id; strategy keeps secondary id
+      expect(screen.getByTestId("pre-read-persona-persona-6507750312870d03a241-primary")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.queryByTestId("pre-read-persona-persona-6507750312870d03a241-id")).toBeNull();
+      expect(screen.getByTestId("pre-read-item-persona-6507750312870d03a241")).toHaveTextContent(
+        "Pre-read note for 澄川｜2317 台股 Paper 學習 R2 comparing with persona-outside-roster-777.",
+      );
+      expect(screen.getByTestId("detail-proposal-sponsor-prop-edge-1-primary")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.queryByTestId("detail-proposal-sponsor-prop-edge-1-id")).toBeNull();
+      expect(screen.getByTestId("detail-proposal-strategy-prop-edge-1-id")).toHaveTextContent(
+        "(strategy-persona-039ad01f8bcd2b4aa466)",
+      );
+      expect(screen.getByTestId("meeting-detail-strategy-id")).toHaveTextContent(
+        "(strategy-persona-039ad01f8bcd2b4aa466)",
+      );
+
+      // Unnamed persona keeps id + name-missing badge in convened-by, participants, and speaker reveal
+      expect(screen.getByTestId("meeting-detail-convened-by-primary")).toHaveTextContent(
+        "persona-unnamed-99",
+      );
+      expect(screen.getByTestId("meeting-detail-convened-by-name-missing")).toHaveTextContent(
+        missingLabel,
+      );
+      expect(screen.getByTestId("participant-persona-unnamed-99-primary")).toHaveTextContent(
+        "persona-unnamed-99",
+      );
+      expect(screen.getByTestId("participant-persona-unnamed-99-name-missing")).toHaveTextContent(
+        missingLabel,
+      );
+      expect(screen.getByTestId("label-reveal-persona-part#2-primary")).toHaveTextContent(
+        "persona-unnamed-99",
+      );
+      expect(screen.getByTestId("label-reveal-persona-part#2-name-missing")).toHaveTextContent(
+        missingLabel,
+      );
+
+      view.unmount();
+    }
+
+    await i18n.changeLanguage("en-US");
   });
 });

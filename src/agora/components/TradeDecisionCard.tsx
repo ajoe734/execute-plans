@@ -22,8 +22,16 @@ import {
 import { interaction } from "@/lib/bff-v1/agora/interaction";
 import { useAgoraWriteAccess, type AgoraWriteAccess } from "@/agora/useAgoraWriteAccess";
 
-import { getTradingIntent, submitTradingIntentHandoff, tradingIntentProgress, withdrawTradingIntent,
-  type TradingIntentDetail, type IntentStage } from "@/lib/bff-v1/agora/tradingIntents";
+import {
+  getTradingIntent,
+  isPaperHandoffAction,
+  submitTradingIntentHandoff,
+  tradingIntentProgress,
+  withdrawTradingIntent,
+  type IntentStage,
+  type PaperHandoffActionProposal,
+  type TradingIntentDetail,
+} from "@/lib/bff-v1/agora/tradingIntents";
 
 function newUUID(): string {
   return crypto.randomUUID();
@@ -522,8 +530,18 @@ function DecisionCardBody({
         </div>
 
         {(intentRef || event.intent_ref) && (
-          <IntentStatus key={`${intentRef || event.intent_ref}:${writeAccess.actorId}`}
-            intentId={(intentRef || event.intent_ref)!} etag={etag} access={writeAccess} />
+          <IntentStatus
+            key={`${intentRef || event.intent_ref}:${writeAccess.actorId}`}
+            intentId={(intentRef || event.intent_ref)!}
+            etag={etag}
+            access={writeAccess}
+            fallback={{
+              strategyId: ev.strategy_id,
+              strategySpecRegistryId: ev.strategy_spec_registry_id,
+              symbol: ev.subject.symbol,
+              suggestedAction: ev.suggested_action,
+            }}
+          />
         )}
         {(!writeAccess.writeAllowed || writeAccess.loading) && (
           <p role="status">{writeAccess.loading ? t("agora.tradingRoom.decisionCard.checkingWrite") : writeAccess.writeDisabledReason}</p>
@@ -919,12 +937,36 @@ function DecisionCardBody({
   );
 }
 
-function IntentStatus({ intentId, etag, access }: { intentId: string; etag?: string; access: AgoraWriteAccess }) {
+interface IntentEventFallback {
+  strategyId?: string;
+  strategySpecRegistryId?: string;
+  symbol?: string;
+  suggestedAction?: TradingDecisionEvent["suggested_action"];
+}
+
+function nonEmptyText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function IntentStatus({
+  intentId,
+  etag,
+  access,
+  fallback,
+}: {
+  intentId: string;
+  etag?: string;
+  access: AgoraWriteAccess;
+  fallback?: IntentEventFallback;
+}) {
   const { i18n, t } = useTranslation();
   const [detail, setDetail] = useState<TradingIntentDetail | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [showPaperForm, setShowPaperForm] = useState(false);
+  const [paperQuantity, setPaperQuantity] = useState("");
+  const [paperLimitPrice, setPaperLimitPrice] = useState("");
   useEffect(() => {
     let active = true;
     setBusy(true);
@@ -937,14 +979,60 @@ function IntentStatus({ intentId, etag, access }: { intentId: string; etag?: str
     return () => { active = false; };
   }, [intentId, revision, t]);
   const writable = access.writeAllowed && !access.loading && !!access.actorId && !!etag && !busy;
-  async function act(stage: IntentStage | "withdraw") {
+
+  const dataRecord = detail?.data as Record<string, unknown> | undefined;
+  const subjectRecord =
+    dataRecord?.subject && typeof dataRecord.subject === "object" && !Array.isArray(dataRecord.subject)
+      ? (dataRecord.subject as Record<string, unknown>)
+      : null;
+
+  const resolvedStrategyId =
+    nonEmptyText(detail?.data.strategy_id) ??
+    nonEmptyText(subjectRecord?.strategy_ref) ??
+    nonEmptyText(fallback?.strategyId);
+  const resolvedStrategySpecRegistryId =
+    nonEmptyText(detail?.data.strategy_spec_registry_id) ??
+    nonEmptyText(fallback?.strategySpecRegistryId);
+  const resolvedSymbol =
+    nonEmptyText(subjectRecord?.symbol) ??
+    nonEmptyText(dataRecord?.symbol) ??
+    nonEmptyText(fallback?.symbol);
+  const resolvedAction =
+    nonEmptyText(dataRecord?.suggested_action) ??
+    nonEmptyText(dataRecord?.action) ??
+    nonEmptyText(fallback?.suggestedAction);
+  const resolvedDirection =
+    nonEmptyText(dataRecord?.direction) ??
+    (resolvedAction === "reduce" ? "reduce" : resolvedAction === "exit" ? "exit" : "long");
+
+  function intentWithFallback(): TradingIntentDetail["data"] {
+    const base = detail!.data;
+    const sameStrategyId = base.strategy_id === resolvedStrategyId;
+    const sameRegistryId = base.strategy_spec_registry_id === resolvedStrategySpecRegistryId;
+    if (sameStrategyId && sameRegistryId) return base;
+    return {
+      ...base,
+      ...(resolvedStrategyId ? { strategy_id: resolvedStrategyId } : {}),
+      ...(resolvedStrategySpecRegistryId ? { strategy_spec_registry_id: resolvedStrategySpecRegistryId } : {}),
+    };
+  }
+
+  async function act(stage: IntentStage | "withdraw", proposal?: PaperHandoffActionProposal) {
     if (!writable || !detail || !(stage === "withdraw" ? detail.allowedActions.withdraw : detail.allowedActions.submit_handoff)) return;
     setBusy(true);
     setError(null);
     try {
       const options = { ifMatch: etag!, idempotencyKey: newUUID(), requestId: newUUID() };
-      if (stage === "withdraw") await withdrawTradingIntent(intentId, options);
-      else await submitTradingIntentHandoff(detail.data, stage, access.actorId!, options);
+      if (stage === "withdraw") {
+        await withdrawTradingIntent(intentId, options);
+      } else if (stage === "paper") {
+        await submitTradingIntentHandoff(intentWithFallback(), "paper", access.actorId!, options, proposal);
+      } else {
+        await submitTradingIntentHandoff(intentWithFallback(), "shadow", access.actorId!, options);
+      }
+      setShowPaperForm(false);
+      setPaperQuantity("");
+      setPaperLimitPrice("");
     } catch (err) {
       setError(err instanceof Error ? err.message : t("agora.tradingRoom.intent.actionFailed"));
       setBusy(false);
@@ -952,11 +1040,53 @@ function IntentStatus({ intentId, etag, access }: { intentId: string; etag?: str
     }
     setRevision((value) => value + 1);
   }
+
+  async function handleConfirmPaper() {
+    if (!writable || !detail || !detail.allowedActions.submit_handoff) return;
+    if (!isPaperHandoffAction(resolvedAction)) {
+      setError(t("agora.tradingRoom.intent.paperActionUnsupported"));
+      return;
+    }
+    if (!resolvedSymbol) {
+      setError(t("agora.tradingRoom.intent.paperSymbolMissing"));
+      return;
+    }
+    const trimmedQty = paperQuantity.trim();
+    const parsedQty = trimmedQty ? Number(trimmedQty) : Number.NaN;
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+      setError(t("agora.tradingRoom.intent.paperQuantityInvalid"));
+      return;
+    }
+    const trimmedLimit = paperLimitPrice.trim();
+    let parsedLimit: number | undefined;
+    if (trimmedLimit !== "") {
+      const value = Number(trimmedLimit);
+      if (!Number.isFinite(value) || value <= 0) {
+        setError(t("agora.tradingRoom.intent.paperLimitPriceInvalid"));
+        return;
+      }
+      parsedLimit = value;
+    }
+    await act("paper", {
+      action: resolvedAction,
+      symbol: resolvedSymbol,
+      direction: resolvedDirection,
+      quantity: parsedQty,
+      ...(parsedLimit !== undefined ? { limit_price: parsedLimit } : {}),
+    });
+  }
+
+  const missing = t("agora.performance.notReported");
   const lifecycleLabel = (state: string) => t(`agora.tradingRoom.intent.lifecycle.${state}`, { defaultValue: state });
   const stageLabel = (stage: string) => t(`agora.tradingRoom.intent.stages.${stage}`, { defaultValue: stage });
+  const actionLabel = (action: string | undefined) =>
+    action ? t(`agora.tradingRoom.intent.paperActions.${action}`, { defaultValue: action }) : missing;
   const progress = detail ? tradingIntentProgress(detail) : null;
-  const missing = t("agora.performance.notReported");
   const formatNumber = (value: number | null) => (value === null ? missing : value.toLocaleString(i18n.resolvedLanguage));
+  const paperFormVisible = showPaperForm && !!detail?.allowedActions.submit_handoff;
+  const qtyInputId = `paper-handoff-quantity-${intentId}`;
+  const limitInputId = `paper-handoff-limit-price-${intentId}`;
+
   return <section aria-label={t("agora.tradingRoom.intent.label")} data-testid={`trade-intent-status-${intentId}`} style={{ color: "#c4ccda", fontSize: 12 }}>
     <p>{t("agora.tradingRoom.intent.id", { id: intentId })}</p>
     <p role="status">{busy ? t("agora.tradingRoom.intent.loading") : detail ? t("agora.tradingRoom.intent.status", { value: lifecycleLabel(detail.lifecycle_state) }) : t("agora.tradingRoom.intent.statusUnknown")}</p>
@@ -1001,9 +1131,99 @@ function IntentStatus({ intentId, etag, access }: { intentId: string; etag?: str
       {stageLabel(handoff.requested_stage)}：{lifecycleLabel(handoff.state)}
     </p>)}
     {error && <p role="alert">{error}</p>}
-    <button disabled={!writable || !detail?.allowedActions.submit_handoff} onClick={() => act("shadow")}>{t("agora.tradingRoom.intent.sendShadow")}</button>{" "}
-    <button disabled={!writable || !detail?.allowedActions.submit_handoff} onClick={() => act("paper")}>{t("agora.tradingRoom.intent.requestPaper")}</button>{" "}
-    <button disabled={!writable || !detail?.allowedActions.withdraw} onClick={() => act("withdraw")}>{t("agora.tradingRoom.intent.withdraw")}</button>{" "}
-    <button disabled={busy} onClick={() => setRevision((value) => value + 1)}>{t("agora.tradingRoom.intent.refresh")}</button>
+    <button type="button" disabled={!writable || !detail?.allowedActions.submit_handoff} onClick={() => act("shadow")}>{t("agora.tradingRoom.intent.sendShadow")}</button>{" "}
+    <button
+      type="button"
+      disabled={!writable || !detail?.allowedActions.submit_handoff}
+      onClick={() => {
+        setError(null);
+        setShowPaperForm((open) => !open);
+      }}
+    >
+      {t("agora.tradingRoom.intent.requestPaper")}
+    </button>{" "}
+    <button type="button" disabled={!writable || !detail?.allowedActions.withdraw} onClick={() => act("withdraw")}>{t("agora.tradingRoom.intent.withdraw")}</button>{" "}
+    <button type="button" disabled={busy} onClick={() => setRevision((value) => value + 1)}>{t("agora.tradingRoom.intent.refresh")}</button>
+    {paperFormVisible && (
+      <div
+        data-testid={`paper-handoff-form-${intentId}`}
+        style={{
+          marginTop: 8,
+          padding: 10,
+          borderRadius: 6,
+          border: "1px solid #2a2e38",
+          background: "#121620",
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
+        <div style={{ fontWeight: 600, color: "#f0ece4" }}>{t("agora.tradingRoom.intent.paperFormTitle")}</div>
+        <div style={{ color: "#8c96a6", fontSize: 11 }}>
+          {t("agora.tradingRoom.intent.paperFormSummary", {
+            symbol: resolvedSymbol ?? missing,
+            action: actionLabel(resolvedAction),
+          })}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div>
+            <label htmlFor={qtyInputId} style={{ display: "block", color: "#c4ccda", marginBottom: 2 }}>
+              {t("agora.tradingRoom.intent.paperQuantityLabel")}
+            </label>
+            <input
+              id={qtyInputId}
+              type="number"
+              min="1"
+              step="any"
+              placeholder={t("agora.tradingRoom.intent.paperQuantityPlaceholder")}
+              value={paperQuantity}
+              onChange={(e) => setPaperQuantity(e.target.value)}
+              data-testid={`paper-handoff-quantity-${intentId}`}
+              style={{ width: "100%", padding: "4px 8px", borderRadius: 4, border: "1px solid #2a2e38", background: "#171b22", color: "#f0ece4" }}
+            />
+          </div>
+          <div>
+            <label htmlFor={limitInputId} style={{ display: "block", color: "#c4ccda", marginBottom: 2 }}>
+              {t("agora.tradingRoom.intent.paperLimitPriceLabel")}
+            </label>
+            <input
+              id={limitInputId}
+              type="number"
+              min="0"
+              step="any"
+              placeholder={t("agora.tradingRoom.intent.paperLimitPricePlaceholder")}
+              value={paperLimitPrice}
+              onChange={(e) => setPaperLimitPrice(e.target.value)}
+              data-testid={`paper-handoff-limit-price-${intentId}`}
+              style={{ width: "100%", padding: "4px 8px", borderRadius: 4, border: "1px solid #2a2e38", background: "#171b22", color: "#f0ece4" }}
+            />
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            type="button"
+            disabled={!writable || !detail?.allowedActions.submit_handoff}
+            onClick={handleConfirmPaper}
+            data-testid={`paper-handoff-submit-${intentId}`}
+            style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid #22c55e", background: "rgba(34, 197, 94, 0.15)", color: "#4ade80", fontWeight: 600 }}
+          >
+            {t("agora.tradingRoom.intent.paperConfirm")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPaperForm(false);
+              setPaperQuantity("");
+              setPaperLimitPrice("");
+              setError(null);
+            }}
+            data-testid={`paper-handoff-cancel-${intentId}`}
+            style={{ padding: "4px 12px", borderRadius: 4, border: "1px solid #2a2e38", background: "#171b22", color: "#c4ccda" }}
+          >
+            {t("agora.tradingRoom.intent.paperCancel")}
+          </button>
+        </div>
+      </div>
+    )}
   </section>;
 }

@@ -42,6 +42,7 @@ import {
 import { CaseFileViewPanel } from "@/management/components/case-file/CaseFileViewPanel";
 import {
   asGatePanelConclusion,
+  buildMeetingPersonaNameMap,
   collectGatePanelReviewers,
   formatMeetingOutcomeDisplay,
   formatMeetingSpeakerLabel,
@@ -54,17 +55,21 @@ import {
   isGatePanelMeeting,
   meetingLastError,
   meetingTopicText,
+  replaceMeetingPersonaIds,
+  resolveMeetingPersonaSubject,
 } from "./meetingDisplay";
 
 function BffSubjectInline({
   id,
   displayName,
   nameMissing,
+  showSecondaryId = true,
   testIdPrefix,
 }: {
   id?: string | null;
   displayName?: string | null;
   nameMissing?: boolean | null;
+  showSecondaryId?: boolean;
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
@@ -80,7 +85,7 @@ function BffSubjectInline({
       >
         {resolved.primaryText}
       </span>
-      {resolved.secondaryId ? (
+      {showSecondaryId && resolved.secondaryId ? (
         <code
           className="font-mono text-[11px] text-muted-foreground"
           data-testid={testIdPrefix ? `${testIdPrefix}-id` : undefined}
@@ -262,6 +267,9 @@ export const MeetingDetailPage = () => {
   }
 
   const m = stripPrivateMemory(read.data);
+  const personaNameMap = buildMeetingPersonaNameMap(m, t);
+  const renderPersonaText = (value?: string | null) =>
+    replaceMeetingPersonaIds(value, personaNameMap);
   const isGatePanel = isGatePanelMeeting(m);
   const gateReviewers = isGatePanel ? collectGatePanelReviewers(m, t) : [];
   const gateMemos =
@@ -269,8 +277,11 @@ export const MeetingDetailPage = () => {
   const typeLabel = isGatePanel
     ? t("meetingsCenter.typeName.gate_panel")
     : t(`meetingsCenter.typeName.${m.meeting_type}`, { defaultValue: m.meeting_type });
-  const topic = isGatePanel ? formatGatePanelTitle(m, t) : meetingTopicText(m, t);
-  const agendaItems = formatAgenda(m.agenda).filter((item) => item !== m.topic?.trim() && item !== topic);
+  const rawTopic = isGatePanel ? formatGatePanelTitle(m, t) : meetingTopicText(m, t);
+  const topic = renderPersonaText(rawTopic);
+  const agendaItems = formatAgenda(m.agenda).filter(
+    (item) => item !== m.topic?.trim() && item !== rawTopic && item !== topic,
+  );
   const preReadItems = extractPreReadList(m.pre_read).filter(
     (item) => item.text?.trim() || item.summary?.trim() || item.citations?.length,
   );
@@ -485,14 +496,14 @@ export const MeetingDetailPage = () => {
                 <p className="text-xs text-destructive" data-testid="meeting-detail-gate-vetoed-by">
                   {t("meetingsCenter.detail.gatePanel.vetoedByFmt", {
                     vetoedBy: Array.isArray(gateConclusion.vetoed_by)
-                      ? gateConclusion.vetoed_by.join(", ")
-                      : String(gateConclusion.vetoed_by),
+                      ? gateConclusion.vetoed_by.map((entry) => renderPersonaText(entry)).join(", ")
+                      : renderPersonaText(String(gateConclusion.vetoed_by)),
                   })}
                 </p>
               ) : null}
               {Array.isArray(gateConclusion?.reasons) && gateConclusion.reasons.length > 0 ? (
                 <p className="text-xs text-muted-foreground" data-testid="meeting-detail-gate-reasons">
-                  {t("meetingsCenter.detail.gatePanel.reasonsLabel")}: {gateConclusion.reasons.join(" · ")}
+                  {t("meetingsCenter.detail.gatePanel.reasonsLabel")}: {gateConclusion.reasons.map((entry) => renderPersonaText(entry)).join(" · ")}
                 </p>
               ) : null}
             </>
@@ -501,7 +512,7 @@ export const MeetingDetailPage = () => {
               {failed && executionError ? (
                 <p className="text-sm">{t("meetingsCenter.failureReason", { reason: reasonCodeDisplay(executionError, t).text })}</p>
               ) : null}
-              {m.synthesis?.summary ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{m.synthesis.summary}</p> : null}
+              {m.synthesis?.summary ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{renderPersonaText(m.synthesis.summary)}</p> : null}
               {!outcomeText && !m.synthesis?.summary && !failed ? (
                 <p className="text-sm text-muted-foreground">{t("meetingsCenter.detail.noSynthesis")}</p>
               ) : null}
@@ -511,7 +522,7 @@ export const MeetingDetailPage = () => {
                   <span className="font-medium">{t("meetingsCenter.detail.stanceDistribution")}</span>
                   {stanceCounts.length > 0
                     ? stanceCounts.map(([stance, count]) => (
-                        <span key={stance}>{labelForStance(stance)} {count}</span>
+                        <span key={stance}>{renderPersonaText(labelForStance(stance))} {count}</span>
                       ))
                     : <>
                         {typeof tally?.support === "number" ? <span>{t("meetingsCenter.detail.legacySupport")} {tally.support}</span> : null}
@@ -519,7 +530,7 @@ export const MeetingDetailPage = () => {
                       </>}
                 </div>
               ) : null}
-              {m.synthesis?.dissent_summary ? <p className="break-words text-sm">{m.synthesis.dissent_summary}</p> : null}
+              {m.synthesis?.dissent_summary ? <p className="break-words text-sm">{renderPersonaText(m.synthesis.dissent_summary)}</p> : null}
             </>
           )}
         </div>
@@ -771,7 +782,7 @@ export const MeetingDetailPage = () => {
                   className="mt-1 rounded border border-border bg-background p-2.5 text-sm text-foreground whitespace-pre-wrap"
                   data-testid="meeting-review-recorded-note"
                 >
-                  {operatorReview.note ?? "—"}
+                  {operatorReview.note ? renderPersonaText(operatorReview.note) : "—"}
                 </p>
               </div>
               <p className="text-muted-foreground">
@@ -894,7 +905,7 @@ export const MeetingDetailPage = () => {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono">
             <div>
               Subject: {m.attribution_record.subject_kind ?? "—"}:{" "}
-              {m.attribution_record.subject_id ?? m.attribution_record.agora_user_id ?? "—"}
+              {renderPersonaText(m.attribution_record.subject_id ?? m.attribution_record.agora_user_id) || "—"}
             </div>
             <div>Direction: {m.attribution_record.direction ?? "—"}</div>
             <div>Sample Size: {m.attribution_record.sample_size ?? "—"}</div>
@@ -926,18 +937,25 @@ export const MeetingDetailPage = () => {
       {/* Follow-through first: previous decisions, then what this meeting adopted. */}
       {!isGatePanel ? (
         <Card className="space-y-4 p-4 sm:p-6" data-testid="meeting-detail-follow-through">
-          <PriorActionsSection meeting={m} read={m.prior_actions} focusedActionId={focusedActionId} />
+          <PriorActionsSection
+            meeting={m}
+            read={m.prior_actions}
+            focusedActionId={focusedActionId}
+            personaNameMap={personaNameMap}
+          />
           <AdoptedActionsSection
             meeting={m}
             actions={m.adopted_actions ?? []}
             noActionReason={m.no_action_reason}
             decisionKind={m.decision_kind}
             focusedActionId={focusedActionId}
+            personaNameMap={personaNameMap}
           />
           <ParticipantCapabilities
             meeting={m}
             items={m.participant_capabilities ?? []}
             revealed={m.anonymised_labels_revealed !== false}
+            personaNameMap={personaNameMap}
           />
         </Card>
       ) : null}
@@ -970,13 +988,23 @@ export const MeetingDetailPage = () => {
                           >
                             {rev.displayName}
                           </strong>
-                          {rev.personaId && rev.displayName !== rev.personaId ? (
+                          {rev.nameMissing && rev.personaId && rev.displayName !== rev.personaId ? (
                             <code
                               className="font-mono text-xs text-muted-foreground"
                               data-testid={`gate-panel-reviewer-id-${rowId}`}
                             >
                               ({rev.personaId})
                             </code>
+                          ) : null}
+                          {rev.nameMissing ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] py-0 px-1"
+                              data-name-missing="true"
+                              data-testid={`gate-panel-reviewer-name-missing-${rowId}`}
+                            >
+                              {t("common.nameMissing", { defaultValue: "Name missing" })}
+                            </Badge>
                           ) : null}
                           <Badge
                             variant="outline"
@@ -998,7 +1026,7 @@ export const MeetingDetailPage = () => {
                       </div>
                       {rev.rationale ? (
                         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
-                          {rev.rationale}
+                          {renderPersonaText(rev.rationale)}
                         </p>
                       ) : null}
                       {rev.claims.length > 0 ? (
@@ -1008,7 +1036,7 @@ export const MeetingDetailPage = () => {
                               key={clIndex}
                               data-testid={`gate-panel-reviewer-${rowId}-claim-${clIndex}`}
                             >
-                              <span>{cl.claim}</span>
+                              <span>{renderPersonaText(cl.claim)}</span>
                               {cl.cited_item_ids.length > 0 ? (
                                 <span className="ml-2 font-mono text-xs text-muted-foreground">
                                   ({cl.cited_item_ids.join(", ")})
@@ -1058,7 +1086,7 @@ export const MeetingDetailPage = () => {
                         {" · "}
                         {t(`meetingsCenter.detail.${round.round === 1 ? "independentRound" : round.round === 2 ? "responseRound" : "evidenceRound"}`)}
                       </h3>
-                      {round.evidence_note ? <p className="break-words text-sm text-muted-foreground">{round.evidence_note}</p> : null}
+                      {round.evidence_note ? <p className="break-words text-sm text-muted-foreground">{renderPersonaText(round.evidence_note)}</p> : null}
                     </div>
                     {round.positions.length === 0 ? <p className="text-sm text-muted-foreground">{t("meetingsCenter.detail.noPositions")}</p> : null}
                     <ul className="divide-y divide-border rounded-md border border-border bg-muted/10">
@@ -1066,8 +1094,15 @@ export const MeetingDetailPage = () => {
                         const revealedId = canRevealLabels && showReveal
                           ? position.revealed_persona_id ?? labelReveal?.[position.label] ?? position.persona_id
                           : undefined;
-                        const participant = revealedId ? m.participants.find((item) => item.persona_id === revealedId) : undefined;
-                        const name = revealedId ? position.persona_display_name ?? participant?.persona_display_name : undefined;
+                        const revealedSubject = revealedId
+                          ? resolveMeetingPersonaSubject(
+                              revealedId,
+                              m,
+                              t,
+                              position.persona_display_name,
+                              position.persona_name_missing,
+                            )
+                          : undefined;
                         const replies = round.round > 1
                           ? [
                               { label: "accepted", entries: position.accepted },
@@ -1084,9 +1119,14 @@ export const MeetingDetailPage = () => {
                               <strong data-testid={`round-${round.round}-anon-label-${position.label}`}>
                                 {speakerLabel(position.label, position.role)}
                               </strong>
-                              {revealedId ? (
+                              {revealedId && revealedSubject ? (
                                 <span data-testid={`round-${round.round}-revealed-${position.label}`} className="break-all text-muted-foreground">
-                                  {name || revealedId}
+                                  <BffSubjectInline
+                                    id={revealedId}
+                                    displayName={revealedSubject.displayName}
+                                    nameMissing={revealedSubject.nameMissing}
+                                    showSecondaryId={false}
+                                  />
                                 </span>
                               ) : null}
                               {round.round > 1 && typeof position.changed === "boolean" ? (
@@ -1095,9 +1135,9 @@ export const MeetingDetailPage = () => {
                                 </Badge>
                               ) : null}
                             </div>
-                            {position.stance ? <p className="break-words text-sm font-medium">{labelForStance(position.stance)}</p> : null}
+                            {position.stance ? <p className="break-words text-sm font-medium">{renderPersonaText(labelForStance(position.stance))}</p> : null}
                             {position.rationale || position.summary ? (
-                              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{position.rationale || position.summary}</p>
+                              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{renderPersonaText(position.rationale || position.summary)}</p>
                             ) : null}
                             {replies.map(({ label, entries }) => {
                               const text = Array.isArray(entries)
@@ -1107,7 +1147,7 @@ export const MeetingDetailPage = () => {
                                 <div key={label} className="text-sm">
                                   <span className="font-medium">{t(`meetingsCenter.detail.${label}`)}</span>
                                   <ul className="ml-4 list-disc break-words">
-                                    {text.map((entry, entryIndex) => <li key={entryIndex}>{entry}</li>)}
+                                    {text.map((entry, entryIndex) => <li key={entryIndex}>{renderPersonaText(entry)}</li>)}
                                   </ul>
                                 </div>
                               ) : null;
@@ -1149,9 +1189,21 @@ export const MeetingDetailPage = () => {
               <details className="rounded-md border border-border p-3 text-xs">
                 <summary className="cursor-pointer font-medium">{t("meetingsCenter.detail.operatorRevealTitle")}</summary>
                 <ul className="mt-2 space-y-1 break-all font-mono" data-testid="meeting-label-reveal">
-                  {Object.entries(labelReveal).map(([anonLabel, personaId]) => (
-                    <li key={anonLabel} data-testid={`label-reveal-${anonLabel}`}>{anonLabel} → {personaId}</li>
-                  ))}
+                  {Object.entries(labelReveal).map(([anonLabel, personaId]) => {
+                    const revealSubject = resolveMeetingPersonaSubject(personaId, m, t);
+                    return (
+                      <li key={anonLabel} data-testid={`label-reveal-${anonLabel}`}>
+                        {anonLabel} →{" "}
+                        <BffSubjectInline
+                          id={personaId}
+                          displayName={revealSubject.displayName}
+                          nameMissing={revealSubject.nameMissing}
+                          showSecondaryId={false}
+                          testIdPrefix={`label-reveal-persona-${anonLabel}`}
+                        />
+                      </li>
+                    );
+                  })}
                 </ul>
               </details>
             ) : null}
@@ -1201,7 +1253,7 @@ export const MeetingDetailPage = () => {
                       className="whitespace-pre-wrap break-words text-sm text-foreground"
                       data-testid="meeting-memo-summary"
                     >
-                      {memo.summary}
+                      {renderPersonaText(memo.summary)}
                     </p>
                   ) : null}
                 </li>
@@ -1234,12 +1286,24 @@ export const MeetingDetailPage = () => {
                     {p.kind ? <Badge variant="outline">{p.kind}</Badge> : null}
                     <span className="inline-flex items-center gap-1">
                       {t("meetingsCenter.detail.sponsor")}{" "}
-                      <BffSubjectInline
-                        id={p.sponsor_persona_id}
-                        displayName={p.sponsor_persona_display_name ?? p.persona_display_name}
-                        nameMissing={p.sponsor_persona_name_missing ?? p.persona_name_missing}
-                        testIdPrefix={`detail-proposal-sponsor-${p.proposal_id}`}
-                      />
+                      {(() => {
+                        const sponsorSubject = resolveMeetingPersonaSubject(
+                          p.sponsor_persona_id,
+                          m,
+                          t,
+                          p.sponsor_persona_display_name ?? p.persona_display_name,
+                          p.sponsor_persona_name_missing ?? p.persona_name_missing,
+                        );
+                        return (
+                          <BffSubjectInline
+                            id={p.sponsor_persona_id}
+                            displayName={sponsorSubject.displayName}
+                            nameMissing={sponsorSubject.nameMissing}
+                            showSecondaryId={false}
+                            testIdPrefix={`detail-proposal-sponsor-${p.proposal_id}`}
+                          />
+                        );
+                      })()}
                     </span>
                     {p.strategy_id || p.strategy_display_name ? (
                       <span className="inline-flex items-center gap-1">
@@ -1311,6 +1375,12 @@ export const MeetingDetailPage = () => {
                   <ul className="space-y-2">
                     {m.case_file_items.map((item, index) => {
                       const itemContent = caseItemContent(item);
+                      const displayedItemContent = itemContent
+                        ? renderPersonaText(itemContent)
+                        : undefined;
+                      const rawSourceText =
+                        item.raw_text ||
+                        (displayedItemContent !== itemContent ? itemContent : undefined);
                       return (
                         <li
                           key={item.item_id}
@@ -1320,16 +1390,25 @@ export const MeetingDetailPage = () => {
                           className="space-y-1 rounded-md border border-border p-3 text-sm target:border-primary"
                         >
                           <h3 className="font-medium">{t("meetingsCenter.detail.citationLink", { number: index + 1 })}</h3>
-                          {itemContent ? (
-                            <p className="whitespace-pre-wrap break-words">{itemContent}</p>
+                          {displayedItemContent ? (
+                            <p className="whitespace-pre-wrap break-words">{displayedItemContent}</p>
                           ) : (
                             <p>{item.status === "unavailable" ? t("meetingsCenter.detail.caseUnavailable") : t("meetingsCenter.detail.referenceOnlyNote")}</p>
                           )}
-                          {item.unavailable_reason ? <p className="break-words">{reasonCodeDisplay(item.unavailable_reason, t).text}</p> : null}
-                          <details className="text-xs text-muted-foreground">
+                          {item.unavailable_reason ? (
+                            <p className="break-words">
+                              {renderPersonaText(reasonCodeDisplay(item.unavailable_reason, t).text)}
+                            </p>
+                          ) : null}
+                          <details
+                            className="text-xs text-muted-foreground"
+                            data-testid={`case-file-source-details-${item.item_id}`}
+                          >
                             <summary className="cursor-pointer">{t("meetingsCenter.detail.referenceDetails")}</summary>
                             <p className="break-all font-mono">{[item.item_id, item.source_id, item.kind, item.source_owner, item.relevance_scope].filter(Boolean).join(" · ")}</p>
-                            {item.raw_text && item.raw_text !== itemContent ? <p className="whitespace-pre-wrap break-words">{item.raw_text}</p> : null}
+                            {rawSourceText && rawSourceText !== displayedItemContent ? (
+                              <p className="whitespace-pre-wrap break-words">{rawSourceText}</p>
+                            ) : null}
                             {item.agora_user_id || item.trader_id || item.account_id || item.broker_ids?.length ? (
                               <p className="break-all font-mono">{[item.agora_user_id ?? item.trader_id, item.account_id, ...(Array.isArray(item.broker_ids) ? item.broker_ids : [])].filter(Boolean).join(" · ")}</p>
                             ) : null}
@@ -1345,7 +1424,7 @@ export const MeetingDetailPage = () => {
               <section className="space-y-2" data-testid="meeting-detail-agenda">
                 <h3 className="text-sm font-semibold">{t("meetingsCenter.detail.agendaTitle")}</h3>
                 <ol className="list-inside list-decimal space-y-1 text-sm">
-                  {agendaItems.map((item, index) => <li key={index} className="break-words">{item}</li>)}
+                  {agendaItems.map((item, index) => <li key={index} className="break-words">{renderPersonaText(item)}</li>)}
                 </ol>
               </section>
             ) : null}
@@ -1353,13 +1432,28 @@ export const MeetingDetailPage = () => {
               <section className="space-y-2" data-testid="meeting-detail-pre-read">
                 <h3 className="text-sm font-semibold">{t("meetingsCenter.detail.preReadTitle")}</h3>
                 <ul className="space-y-2">
-                  {preReadItems.map((item, index) => (
-                    <li key={`${item.persona_id}-${index}`} data-testid={`pre-read-item-${item.persona_id}`} className="space-y-1 rounded-md border border-border p-3 text-sm">
-                        <BffSubjectInline id={item.persona_id} displayName={item.persona_display_name} nameMissing={item.persona_name_missing} />
-                      {item.text || item.summary ? <p className="whitespace-pre-wrap break-words">{item.text || item.summary}</p> : null}
-                      {Array.isArray(item.citations) && item.citations.length ? <p className="break-all text-xs text-muted-foreground">{item.citations.join(", ")}</p> : null}
-                    </li>
-                  ))}
+                  {preReadItems.map((item, index) => {
+                    const preReadSubject = resolveMeetingPersonaSubject(
+                      item.persona_id,
+                      m,
+                      t,
+                      item.persona_display_name,
+                      item.persona_name_missing,
+                    );
+                    return (
+                      <li key={`${item.persona_id}-${index}`} data-testid={`pre-read-item-${item.persona_id}`} className="space-y-1 rounded-md border border-border p-3 text-sm">
+                        <BffSubjectInline
+                          id={item.persona_id}
+                          displayName={preReadSubject.displayName}
+                          nameMissing={preReadSubject.nameMissing}
+                          showSecondaryId={false}
+                          testIdPrefix={`pre-read-persona-${item.persona_id}`}
+                        />
+                        {item.text || item.summary ? <p className="whitespace-pre-wrap break-words">{renderPersonaText(item.text || item.summary)}</p> : null}
+                        {Array.isArray(item.citations) && item.citations.length ? <p className="break-all text-xs text-muted-foreground">{item.citations.join(", ")}</p> : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ) : null}
@@ -1385,12 +1479,24 @@ export const MeetingDetailPage = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs text-muted-foreground">
               <div>
                 {t("meetingsCenter.detail.roles.chair")}{" "}
-                <BffSubjectInline
-                  id={m.chair_persona_id}
-                  displayName={m.chair_persona_display_name}
-                  nameMissing={m.chair_persona_name_missing}
-                  testIdPrefix="meeting-detail-chair"
-                />
+                {(() => {
+                  const chairSubject = resolveMeetingPersonaSubject(
+                    m.chair_persona_id,
+                    m,
+                    t,
+                    m.chair_persona_display_name,
+                    m.chair_persona_name_missing,
+                  );
+                  return (
+                    <BffSubjectInline
+                      id={m.chair_persona_id}
+                      displayName={chairSubject.displayName}
+                      nameMissing={chairSubject.nameMissing}
+                      showSecondaryId={false}
+                      testIdPrefix="meeting-detail-chair"
+                    />
+                  );
+                })()}
               </div>
               {m.strategy_id || m.strategy_display_name ? (
                 <div>
@@ -1403,13 +1509,36 @@ export const MeetingDetailPage = () => {
                   />
                 </div>
               ) : null}
-              <div>
+              <div data-testid="meeting-detail-convened-by">
                 {t("meetingsCenter.detail.convenedBy")}{" "}
-                <code className="text-foreground">
-                  {m.convened_by
-                    ? `${m.convened_by.kind}${m.convened_by.id ? `:${m.convened_by.id}` : ""}`
-                    : "—"}
-                </code>
+                {!m.convened_by ? (
+                  <code className="text-foreground">—</code>
+                ) : String(m.convened_by.kind ?? "").trim().toLowerCase() === "operator" ? (
+                  <span
+                    className="font-sans font-semibold text-foreground"
+                    data-testid="meeting-detail-convened-by-operator"
+                  >
+                    {t("meetingsCenter.detail.convenedByOperator")}
+                  </span>
+                ) : String(m.convened_by.kind ?? "").trim().toLowerCase() === "persona" ||
+                  Boolean(m.convened_by.id && personaNameMap.has(m.convened_by.id.trim())) ? (
+                  (() => {
+                    const convenedSubject = resolveMeetingPersonaSubject(m.convened_by.id, m, t);
+                    return (
+                      <BffSubjectInline
+                        id={convenedSubject.id}
+                        displayName={convenedSubject.displayName}
+                        nameMissing={convenedSubject.nameMissing}
+                        showSecondaryId={false}
+                        testIdPrefix="meeting-detail-convened-by"
+                      />
+                    );
+                  })()
+                ) : (
+                  <code className="text-foreground">
+                    {`${m.convened_by.kind}${m.convened_by.id ? `:${renderPersonaText(m.convened_by.id)}` : ""}`}
+                  </code>
+                )}
               </div>
             </div>
 
@@ -1419,38 +1548,48 @@ export const MeetingDetailPage = () => {
                 {t("meetingsCenter.detail.participantCount", { count: m.participants.length })}
               </h2>
               <div className="flex flex-wrap gap-2">
-                {m.participants.map((p) => (
-                  <div
-                    key={`${p.persona_id}-${p.role ?? ""}`}
-                    data-testid={`meeting-participant-${p.persona_id}`}
-                    className="rounded border border-border bg-muted/20 px-2.5 py-1.5 text-xs space-y-0.5"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <BffSubjectInline
-                        id={p.persona_id}
-                        displayName={p.persona_display_name}
-                        nameMissing={p.persona_name_missing}
-                        testIdPrefix={`participant-${p.persona_id}`}
-                      />
-                      {p.role ? <Badge variant="outline">{labelForRole(p.role)}</Badge> : null}
-                      {p.origin ? <Badge variant="secondary">{t(`meetingsCenter.detail.origins.${p.origin}`, { defaultValue: p.origin })}</Badge> : null}
-                      {p.servant || p.origin === "private_servant" ? (
-                        <Badge variant="outline" data-testid={`servant-flag-${p.persona_id}`}>
-                          {t("meetingsCenter.detail.origins.private_servant")}
-                        </Badge>
+                {m.participants.map((p) => {
+                  const participantSubject = resolveMeetingPersonaSubject(
+                    p.persona_id,
+                    m,
+                    t,
+                    p.persona_display_name,
+                    p.persona_name_missing,
+                  );
+                  return (
+                    <div
+                      key={`${p.persona_id}-${p.role ?? ""}`}
+                      data-testid={`meeting-participant-${p.persona_id}`}
+                      className="rounded border border-border bg-muted/20 px-2.5 py-1.5 text-xs space-y-0.5"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <BffSubjectInline
+                          id={p.persona_id}
+                          displayName={participantSubject.displayName}
+                          nameMissing={participantSubject.nameMissing}
+                          showSecondaryId={false}
+                          testIdPrefix={`participant-${p.persona_id}`}
+                        />
+                        {p.role ? <Badge variant="outline">{labelForRole(p.role)}</Badge> : null}
+                        {p.origin ? <Badge variant="secondary">{t(`meetingsCenter.detail.origins.${p.origin}`, { defaultValue: p.origin })}</Badge> : null}
+                        {p.servant || p.origin === "private_servant" ? (
+                          <Badge variant="outline" data-testid={`servant-flag-${p.persona_id}`}>
+                            {t("meetingsCenter.detail.origins.private_servant")}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {p.agora_user_id || p.trader_id || p.account_id ? (
+                        <div className="text-[11px] font-mono text-muted-foreground">
+                          {p.agora_user_id ?? p.trader_id ? `trader:${p.agora_user_id ?? p.trader_id}` : ""}
+                          {p.account_id ? ` · account:${p.account_id}` : ""}
+                          {Array.isArray(p.broker_ids) && p.broker_ids.length > 0
+                            ? ` · brokers:${p.broker_ids.join(",")}`
+                            : ""}
+                        </div>
                       ) : null}
                     </div>
-                    {p.agora_user_id || p.trader_id || p.account_id ? (
-                      <div className="text-[11px] font-mono text-muted-foreground">
-                        {p.agora_user_id ?? p.trader_id ? `trader:${p.agora_user_id ?? p.trader_id}` : ""}
-                        {p.account_id ? ` · account:${p.account_id}` : ""}
-                        {Array.isArray(p.broker_ids) && p.broker_ids.length > 0
-                          ? ` · brokers:${p.broker_ids.join(",")}`
-                          : ""}
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
             {/* 9. Per-Participant Memory Writeback IDs (never private memory text) */}
@@ -1470,22 +1609,32 @@ export const MeetingDetailPage = () => {
                 <p className="text-xs text-muted-foreground">{t("meetingsCenter.detail.noWritebacks")}</p>
               ) : (
                 <ul className="space-y-1 text-xs font-mono">
-                  {m.writebacks.map((wb) => (
-                    <li
-                      key={`${wb.persona_id}-${wb.entry_id}`}
-                      data-testid={`writeback-${wb.persona_id}-${wb.entry_id}`}
-                    >
-                      <BffSubjectInline
-                        id={wb.persona_id}
-                        displayName={wb.persona_display_name}
-                        nameMissing={wb.persona_name_missing}
-                        testIdPrefix={`writeback-persona-${wb.persona_id}-${wb.entry_id}`}
-                      />{" "}
-                      → <code>{wb.entry_id}</code>
-                      {wb.status ? ` (${wb.status})` : ""}
-                      {wb.written_at ? ` · ${wb.written_at}` : ""}
-                    </li>
-                  ))}
+                  {m.writebacks.map((wb) => {
+                    const wbSubject = resolveMeetingPersonaSubject(
+                      wb.persona_id,
+                      m,
+                      t,
+                      wb.persona_display_name,
+                      wb.persona_name_missing,
+                    );
+                    return (
+                      <li
+                        key={`${wb.persona_id}-${wb.entry_id}`}
+                        data-testid={`writeback-${wb.persona_id}-${wb.entry_id}`}
+                      >
+                        <BffSubjectInline
+                          id={wb.persona_id}
+                          displayName={wbSubject.displayName}
+                          nameMissing={wbSubject.nameMissing}
+                          showSecondaryId={false}
+                          testIdPrefix={`writeback-persona-${wb.persona_id}-${wb.entry_id}`}
+                        />{" "}
+                        → <code>{wb.entry_id}</code>
+                        {wb.status ? ` (${wb.status})` : ""}
+                        {wb.written_at ? ` · ${wb.written_at}` : ""}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>

@@ -2,6 +2,8 @@ import { ObjectListPage } from "./ObjectListPage";
 import { lists } from "@/lib/bff-v1";
 import { useT } from "@/platform/hooks";
 import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/platform/components/StatusBadge";
+import { RiskBadge } from "@/platform/components/RiskBadge";
 import type { Tool, McpServer, Skill, Channel, ListEnvelope } from "@/lib/bff-v1";
 import { Inbox } from "lucide-react";
 
@@ -35,6 +37,62 @@ const scopeTone = (s: string) => {
   return "text-status-success";
 };
 
+const TOOL_CATEGORY_KEYS: Readonly<Record<string, string>> = {
+  brokered_persona_tool: "riskCenter.tool.category.brokered_persona_tool",
+  gateway_builtin: "riskCenter.tool.category.gateway_builtin",
+};
+
+const TOOL_SIDE_EFFECT_KEYS: Readonly<Record<string, string>> = {
+  read_only: "riskCenter.tool.sideEffect.read_only",
+  records_proposal_never_applied: "riskCenter.tool.sideEffect.records_proposal_never_applied",
+};
+
+const SKILL_STATUS_KEYS: Readonly<Record<string, string>> = {
+  active: "riskCenter.skill.active",
+  dormant: "riskCenter.skill.dormant",
+};
+
+type TranslateFn = ReturnType<typeof useT>;
+
+export function formatToolCategory(category: string | undefined, t: TranslateFn): string {
+  const raw = typeof category === "string" ? category.trim() : "";
+  if (!raw) return "—";
+  if (Object.prototype.hasOwnProperty.call(TOOL_CATEGORY_KEYS, raw)) {
+    return t(TOOL_CATEGORY_KEYS[raw], { defaultValue: raw });
+  }
+  return raw;
+}
+
+export function formatToolSideEffect(sideEffect: string | undefined, t: TranslateFn): string {
+  const raw = typeof sideEffect === "string" ? sideEffect.trim() : "";
+  if (!raw) return "—";
+  if (Object.prototype.hasOwnProperty.call(TOOL_SIDE_EFFECT_KEYS, raw)) {
+    return t(TOOL_SIDE_EFFECT_KEYS[raw], { defaultValue: raw });
+  }
+  return raw;
+}
+
+export function formatSkillStatus(status: string | undefined, t: TranslateFn): string {
+  const raw = typeof status === "string" ? status.trim() : "";
+  if (!raw) return "—";
+  const key = raw.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(SKILL_STATUS_KEYS, key)) {
+    return t(SKILL_STATUS_KEYS[key], { defaultValue: raw });
+  }
+  return raw;
+}
+
+const renderObjectNameCell = <T extends { id?: string; name?: string }>(r: T) => (
+  <div>
+    <div className="font-medium">{r.name}</div>
+    {r.id && r.name && r.id !== r.name && (
+      <div className="font-mono text-xs text-muted-foreground" data-testid="object-secondary-id">
+        {r.id}
+      </div>
+    )}
+  </div>
+);
+
 export const ToolsList = () => {
   const t = useT();
   return (
@@ -50,11 +108,43 @@ export const ToolsList = () => {
             "The BFF returned an empty tools registry. Create, import, publish, and retire actions stay disabled until a governed capability command returns a command id or audit receipt.",
         }),
       )}
-      extraColumns={[
-        { key: "cat", header: t("table.category"), cell: (r) => <span className="text-xs tracking-wide text-muted-foreground">{r.category}</span> },
-        { key: "ver", header: t("table.version"), cell: (r) => <span className="text-mono text-xs">{r.version}</span> },
-        { key: "in", header: t("table.inputs"), cell: (r) => <span className="text-mono text-xs">{r.inputs}</span> },
-        { key: "used", header: t("table.usedBy"), cell: (r) => <span className="text-mono text-xs">{r.usedBy}</span> },
+      columns={[
+        { key: "name", header: t("common.name"), cell: renderObjectNameCell },
+        {
+          key: "status",
+          header: t("common.state"),
+          cell: (r) => {
+            const rawStatus = (r.status ?? r.state)?.trim();
+            if (rawStatus?.toLowerCase() === "dormant") {
+              return <span className="text-xs text-muted-foreground">{t("riskCenter.skill.dormant")}</span>;
+            }
+            return <StatusBadge state={rawStatus} />;
+          },
+        },
+        { key: "risk", header: t("common.risk"), cell: (r) => <RiskBadge level={r.risk} /> },
+        {
+          key: "cat",
+          header: t("table.category"),
+          cell: (r) => <span className="text-xs tracking-wide text-muted-foreground">{formatToolCategory(r.category, t)}</span>,
+        },
+        {
+          key: "side",
+          header: t("riskCenter.tool.col.sideEffect"),
+          cell: (r) => <span className="text-xs text-muted-foreground">{formatToolSideEffect(r.side_effect, t)}</span>,
+        },
+        {
+          key: "desc",
+          header: t("table.description"),
+          cell: (r) => <span className="text-xs text-muted-foreground">{r.description?.trim() || "—"}</span>,
+        },
+        {
+          key: "used",
+          header: t("riskCenter.tool.col.usedBy"),
+          cell: (r) =>
+            typeof r.usedBy === "number" && Number.isFinite(r.usedBy)
+              ? <span className="text-mono text-xs">{r.usedBy}</span>
+              : <span className="text-xs text-muted-foreground" title={t("riskCenter.tool.usedByUnknown")}>—</span>,
+        },
       ]}
     />
   );
@@ -106,10 +196,23 @@ export const SkillsList = () => {
             "The BFF returned no production skills. Create, publish, sandbox-run, and retire actions stay disabled until a governed skill runner or command receipt is exposed.",
         }),
       )}
-      extraColumns={[
-        { key: "desc", header: t("table.description"), cell: (r) => <span className="text-xs text-muted-foreground">{r.description ?? "—"}</span> },
-        { key: "status", header: t("table.state"), cell: (r) => <span className="text-xs">{r.status === "active" ? t("riskCenter.skill.active") : r.status === "dormant" ? t("riskCenter.skill.dormant") : r.status || "—"}</span> },
-        { key: "caller", header: "Caller", cell: (r) => <span className="text-mono text-xs">{r.caller ?? "—"}</span> },
+      columns={[
+        { key: "name", header: t("common.name"), cell: renderObjectNameCell },
+        {
+          key: "status",
+          header: t("common.state"),
+          cell: (r) => <span className="text-xs">{formatSkillStatus(r.status ?? r.state, t)}</span>,
+        },
+        {
+          key: "desc",
+          header: t("table.description"),
+          cell: (r) => <span className="text-xs text-muted-foreground">{r.description?.trim() || "—"}</span>,
+        },
+        {
+          key: "caller",
+          header: t("table.caller"),
+          cell: (r) => <span className="text-mono text-xs">{r.caller?.trim() || "—"}</span>,
+        },
       ]}
     />
   );

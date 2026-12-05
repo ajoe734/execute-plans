@@ -8,31 +8,102 @@ import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
-/** Chinese sentence for the latest decision; unknown tokens fall back to a generic phrase, never a raw code. */
+/**
+ * Explicit backend reason codes (trade journey outcome.reason_code) -> label key.
+ * Lifecycle codes describe the paper decision, not a refusal; only risk-gate codes may use risk wording.
+ */
+const LIFECYCLE_REASONS: Record<string, "pendingSettlement" | "expiredNoPrice" | "supersededByPublication" | "partiallyFilled"> = {
+  pending_settlement: "pendingSettlement",
+  expired_no_price: "expiredNoPrice",
+  target_session_not_reconciled_by_expiry: "expiredNoPrice",
+  superseded_by_publication: "supersededByPublication",
+  partially_filled: "partiallyFilled",
+};
+const REASON_KEYS: Record<string, string> = {
+  insufficient_cash: "cash",
+  insufficient_buying_power: "cash",
+  insufficient_initial_margin: "cash",
+  insufficient_position: "position",
+  sell_without_holdings: "position",
+  single_name_limit: "singleName",
+  risk_gate_rejected: "riskRule",
+  reason_not_recorded: "notRecorded",
+  broker_record_missing: "variance",
+  broker_fill_mismatch: "variance",
+  position_variance: "variance",
+  cash_variance: "variance",
+  reconciliation_check_failed: "variance",
+  reconciliation_evidence_incomplete: "evidenceIncomplete",
+  reconciliation_identity_unverified: "identityUnverified",
+  reconciliation_failed: "reconciliationFailed",
+  runtime_unhealthy_at_reconciliation: "deferred",
+  broker_unavailable_at_reconciliation: "deferred",
+  reconciliation_deferred_runtime_unhealthy: "deferred",
+  reconciliation_deferred_broker_unavailable: "deferred",
+};
+
+/** Exact risk-gate refusal codes seen in the backend (execution expression policy / risk gate evidence). */
+const LIFECYCLE_STATUS = new Set(["pendingSettlement", "expiredNoPrice", "supersededByPublication", "partiallyFilled"]);
+/** Own-property-only lookup: backend codes are arbitrary strings (e.g. "constructor", "__proto__"). */
+function own<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+function reasonLabel(t: TFunction, reason: string): string | null {
+  if (!reason) return null;
+  const key = own(REASON_KEYS, reason);
+  // Arbitrary backend passthrough: unknown codes are neutral, never risk wording and never shown raw.
+  return t(`mgmt.cockpit.today.reason.${key ?? "other"}`);
+}
+
+/**
+ * Backend decision_status values (trade_journey TERMINAL_STATUSES + pulse states + paper lifecycle).
+ * Each maps to an exact label key; anything else gets the neutral statusOther label.
+ */
+const STATUS_KEYS: Record<string, string> = {
+  filled: "filled",
+  completed: "completed",
+  completed_with_variance: "completedWithVariance",
+  no_order: "noOrder",
+  unreconciled: "unreconciled",
+  rejected: "refused",
+  failed: "failed",
+  cancelled: "cancelled",
+  expired: "expired",
+  partially_filled: "partiallyFilled",
+  waiting_human: "waitingHuman",
+  blocked: "blocked",
+  executing: "statusExecuting",
+  incomplete: "statusIncomplete",
+  pending_settlement: "pendingSettlement",
+  expired_no_price: "expiredNoPrice",
+  superseded_by_publication: "supersededByPublication",
+  open: "pending",
+  available: "pending",
+  running: "pending",
+  in_progress: "pending",
+};
+const STATUS_WITH_REASON = new Set(["refused", "failed", "noOrder", "blocked", "unreconciled", "completedWithVariance", "pending"]);
+
+/** Sentence for the latest decision from exact status/reason mappings; unknown tokens never show raw codes or risk wording. */
 export function decisionText(t: TFunction, d: CockpitTodayItem["decision"]): string {
   const action = (d.action ?? "").toLowerCase();
   const status = (d.status ?? "").toLowerCase();
-  if (!action && !status) return t("mgmt.cockpit.today.noDecision");
+  if (!action && !status && d.quantity === null) return t("mgmt.cockpit.today.noDecision");
   const reason = (d.reason ?? "").toLowerCase();
-  let reasonText: string | null = null;
-  if (reason) {
-    if (/single.?name|concentration|position.?limit/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.singleName");
-    else if (/cash|insufficient|buying.?power/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.cash");
-    else if (/market.?closed|session|outside/.test(reason)) reasonText = t("mgmt.cockpit.today.reason.session");
-    else reasonText = t("mgmt.cockpit.today.reason.other");
-  }
+  if (status === "unavailable" || status === "not_observed") return t(`mgmt.cockpit.today.${status === "unavailable" ? "noDecision" : "notObserved"}`);
   if (action === "hold" || action === "no_action" || action === "none") return t("mgmt.cockpit.today.hold");
-  const actionText = action === "buy" ? t("mgmt.cockpit.today.buy") : action === "sell" ? t("mgmt.cockpit.today.sell") : t("mgmt.cockpit.today.otherAction");
+  const actionText = action === "buy" ? t("mgmt.cockpit.today.buy") : action === "sell" ? t("mgmt.cockpit.today.sell") : null;
   const qty = d.quantity !== null ? t("mgmt.cockpit.today.shares", { count: d.quantity }) : "";
-  if (/fill/.test(status)) return `${actionText}${qty} ${t("mgmt.cockpit.today.filled")}`;
-  if (/reject|refus|block|denied/.test(status)) {
-    return `${actionText}${qty} ${t("mgmt.cockpit.today.refused")}${reasonText ? `：${reasonText}` : ""}`;
-  }
-  if (/fail|error|cancel|expire/.test(status)) {
-    return `${actionText}${qty} ${t("mgmt.cockpit.today.failed")}${reasonText ? `：${reasonText}` : ""}`;
-  }
-  if (/unavailable|missing/.test(status)) return t("mgmt.cockpit.today.noDecision");
-  return `${actionText}${qty} ${t("mgmt.cockpit.today.pending")}${reasonText ? `：${reasonText}` : ""}`;
+  // Null/unknown action never reads as an order: show quantity with an "action not provided" label.
+  const head = actionText !== null ? `${actionText}${qty}` : `${t("mgmt.cockpit.today.actionMissing")}${qty ? `（${qty.trim()}）` : ""}`;
+  const knownStatusKey = own(STATUS_KEYS, status);
+  const lifecycle = own(LIFECYCLE_REASONS, reason) ?? (knownStatusKey && LIFECYCLE_STATUS.has(knownStatusKey) ? knownStatusKey : null);
+  if (lifecycle) return `${head} ${t(`mgmt.cockpit.today.lifecycle.${lifecycle}`)}`;
+  const statusKey = knownStatusKey ?? "statusOther";
+  const reasonText = STATUS_WITH_REASON.has(statusKey) ? reasonLabel(t, reason) : null;
+  const tail = reasonText ? `：${reasonText}` : "";
+  const label = LIFECYCLE_STATUS.has(statusKey) ? t(`mgmt.cockpit.today.lifecycle.${statusKey}`) : t(`mgmt.cockpit.today.${statusKey}`);
+  return `${head} ${label}${tail}`;
 }
 
 const cycleTone: Record<string, string> = {

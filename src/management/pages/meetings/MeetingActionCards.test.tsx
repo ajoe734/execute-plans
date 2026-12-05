@@ -6,6 +6,7 @@ import i18n from "@/i18n";
 import hostedShape from "../../../../docs/deployment/evidence/FE-MEETING-ACTION-READABILITY-20261130/w48-redacted.json";
 import {
   normalizeMeetingAction,
+  projectMeetingActionIdentity,
   type MeetingDetail,
   normalizePriorActions,
   resolveMeetingActionEvidenceHref,
@@ -31,6 +32,7 @@ import {
   ParticipantCapabilities,
   PriorActionsSection,
 } from "./MeetingActionCards";
+import { buildMeetingPersonaNameMap, formatMeetingActionWhen } from "./meetingDisplay";
 
 const work = (over: Partial<HumanInboxMeetingAction> = {}): HumanInboxMeetingAction => ({
   ticketId: "rt-action-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -229,7 +231,10 @@ describe("meeting action follow-through", () => {
     })!;
     wrap(<PriorActionsSection read={{ state: "ok", items: [a, pending] }} />);
     expect(screen.getAllByTestId("meeting-action-owner")[0]).toHaveTextContent("Alice");
-    expect(screen.getAllByTestId("meeting-action-result")[0]).toHaveTextContent(/not accepted yet/i);
+    expect(screen.getAllByTestId("meeting-action-state")[0]).toHaveTextContent("Accepted");
+    expect(screen.getAllByTestId("meeting-action-result")[0]).toHaveTextContent(
+      /accepted by the reviewer/i,
+    );
     expect(screen.getAllByTestId("meeting-action-result")[1]).toHaveTextContent(/dispatch pending/i);
     const links = screen.getByTestId("meeting-action-evidence").querySelectorAll("a");
     expect(links).toHaveLength(1);
@@ -237,6 +242,12 @@ describe("meeting action follow-through", () => {
     expect(screen.getByTestId("meeting-action-evidence")).toHaveTextContent("note-action-fee-1");
     expect(screen.getByText("Needs sources")).toBeInTheDocument();
     expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent("Accepted");
+    expect(screen.getAllByTestId("meeting-action-state")[0]).toContainElement(
+      screen.getByTestId("meeting-action-live-status"),
+    );
+    expect(screen.queryByText("Live ticket status")).toBeNull();
+    expect(screen.getAllByTestId("meeting-action-technical")[0]).toHaveTextContent("state: submitted");
+    expect(screen.getAllByTestId("meeting-action-technical")[0]).toHaveTextContent("live_state: accepted");
     expect(screen.getByTestId("meeting-action-dispatch-error")).toHaveTextContent(
       /research_owner_http_503/,
     );
@@ -678,4 +689,1141 @@ describe("meeting action follow-through", () => {
       "/management/evidence?ref_id=evi-1217cd1c8ccc7274",
     );
   });
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`replaces roster persona ids in action cards and capabilities when a name map is passed while keeping technical details raw and Human Gate reuse unchanged (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const riskLabel = locale === "zh-TW" ? "風控官" : "Risk Officer";
+      const meeting = {
+        id: "mtg-c7bc36c4e4522551",
+        meeting_id: "mtg-c7bc36c4e4522551",
+        meeting_type: "MT-2",
+        status: "closed",
+        outcome: "REVIEW",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-6507750312870d03a241",
+        chair_persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+        participants: [
+          {
+            persona_id: "persona-6507750312870d03a241",
+            persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+            role: "chair",
+          },
+          {
+            persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+          },
+        ],
+        rounds: [],
+        case_file_items: [],
+        proposals: [],
+        writebacks: [],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(meeting, i18n.t.bind(i18n));
+
+      const recordedAction = normalizeMeetingAction({
+        action_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        ticket_id: "rt-action-ac71eba28b4007b1941a4c4adceab910",
+        owner: "persona-6507750312870d03a241",
+        assignee: "persona-6507750312870d03a241",
+        assignee_kind: "persona",
+        required_actor: "persona-6507750312870d03a241",
+        deliverable:
+          "Read-only research_note for persona-6507750312870d03a241 on artifact-persona-paper-039ad01f8bcd2b4aa466 (peer persona-outside-roster-999 excluded).",
+        acceptance_criterion:
+          "Verify baseline for persona-6507750312870d03a241 and persona-risk-officer.",
+        next_review: "Next MT-2 optimisation review for persona-6507750312870d03a241",
+        state: "open",
+        revision: 0,
+      })!;
+
+      const capabilities = [
+        {
+          label: "role:chair|style:daily_learning_paper_momentum#1",
+          persona_id: "persona-6507750312870d03a241",
+          persona_display_name: "澄川｜2317 台股 Paper 學習 R2",
+          status: "allowed",
+          reason: "owner_access_and_daily_workflow_verified",
+          can_receive_persona_action: true,
+          allowed_deliverables: ["research_note"],
+          limits: [],
+        },
+        {
+          label: "role:risk_reviewer|style:risk_governance#2",
+          persona_id: "persona-risk-officer",
+          persona_display_name: "Risk Officer",
+          status: "advisory_only",
+          reason: "persona_not_enrolled_for_daily_execution",
+          can_receive_persona_action: false,
+          allowed_deliverables: [],
+          limits: [],
+        },
+      ];
+
+      const { container } = wrap(
+        <div>
+          <PriorActionsSection
+            meeting={meeting}
+            read={{ state: "ok", items: [recordedAction] }}
+            personaNameMap={personaNameMap}
+          />
+          <AdoptedActionsSection
+            meeting={meeting}
+            actions={[]}
+            noActionReason="Deferred for persona-6507750312870d03a241 while waiting on persona-outside-roster-999."
+            personaNameMap={personaNameMap}
+          />
+          <ParticipantCapabilities
+            meeting={meeting}
+            items={capabilities}
+            revealed
+            personaNameMap={personaNameMap}
+          />
+        </div>,
+      );
+
+      for (const el of container.querySelectorAll("details")) el.open = true;
+
+      const actionCard = screen.getByTestId("meeting-action-rt-action-ac71eba28b4007b1941a4c4adceab910");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(
+        "澄川｜2317 台股 Paper 學習 R2",
+      );
+      expect(actionCard).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：於 澄川｜2317 台股 Paper 學習 R2 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "Next review: At 澄川｜2317 台股 Paper 學習 R2’s next Optimisation Review (optimisation; date not specified)",
+      );
+      expect(actionCard).toHaveTextContent("artifact-persona-paper-039ad01f8bcd2b4aa466");
+      expect(actionCard).toHaveTextContent("persona-outside-roster-999");
+      expect(screen.getByTestId("meeting-action-criterion")).toHaveTextContent(
+        `Verify baseline for 澄川｜2317 台股 Paper 學習 R2 and ${riskLabel}.`,
+      );
+      expect(screen.getByTestId("meeting-adopted-actions-empty")).toHaveTextContent(
+        "Deferred for 澄川｜2317 台股 Paper 學習 R2 while waiting on persona-outside-roster-999.",
+      );
+      expect(screen.getByTestId("meeting-capability-1")).toHaveTextContent(riskLabel);
+
+      // Technical details raw disclosures retain stored persona IDs verbatim
+      const techAction = screen.getByTestId("meeting-action-technical");
+      expect(techAction).toHaveTextContent("owner_id: persona-6507750312870d03a241");
+      expect(techAction).toHaveTextContent(
+        "next_review: Next MT-2 optimisation review for persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-0")).toHaveTextContent(
+        "persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("meeting-capability-technical-1")).toHaveTextContent(
+        "persona-risk-officer",
+      );
+
+      // Without a name map (Human Gate detail reuse), prose stays verbatim
+      cleanup();
+      wrap(
+        <MeetingActionResponseCard
+          work={work({
+            deliverable: "Read-only research_note for persona-6507750312870d03a241",
+            requestedMaterial: "Read-only research_note for persona-6507750312870d03a241",
+            acceptanceCriterion: "Check persona-6507750312870d03a241 baseline.",
+          })}
+        />,
+      );
+      expect(screen.getByTestId("inbox-meeting-action-deliverable")).toHaveTextContent(
+        "Read-only research_note for persona-6507750312870d03a241",
+      );
+      expect(screen.getByTestId("inbox-meeting-action-criterion")).toHaveTextContent(
+        "Check persona-6507750312870d03a241 baseline.",
+      );
+    });
+  }
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`preserves pre-task Human Gate / no-map formatting with meeting, actor identity, and period-less next_review in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const humanGateMeeting = {
+        meeting_id: "mtg-human-gate-regression",
+        meeting_type: "MT-2",
+        status: "closed",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-alpha",
+        chair_persona_display_name: "Alpha",
+        participants: [
+          {
+            persona_id: "persona-risk-officer",
+            persona_display_name: "Risk Officer",
+            role: "risk_reviewer",
+          },
+        ],
+        rounds: [],
+      } as unknown as MeetingDetail;
+      const chairRoleLabel = locale === "zh-TW" ? "主席" : "Chair";
+
+      // Matches HumanGateDetail.tsx supplying meeting to MeetingActionResponseCard without personaNameMap.
+      wrap(
+        <MeetingActionResponseCard
+          meeting={humanGateMeeting}
+          work={work({
+            owner: "persona-risk-officer",
+            assignee: "persona-risk-officer",
+            ownerDisplayName: "Risk Officer",
+            assigneeKind: "persona",
+            requiredActor: "persona-alpha",
+            resumesWith: "persona-risk-officer",
+            nextReview: "Next MT-2 optimisation review for persona-alpha",
+            deliverable: "Read-only research_note for persona-alpha",
+            requestedMaterial: "Read-only research_note for persona-alpha",
+            acceptanceCriterion: "Check persona-alpha baseline.",
+          })}
+        />,
+      );
+
+      const card = screen.getByTestId("inbox-meeting-action-card");
+      // Actor label and participant-resolved resumes actor keep pre-task literal "Risk Officer" (no zh-TW system normalization).
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Risk Officer");
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toHaveTextContent("Risk Officer");
+      expect(card).not.toHaveTextContent("風控官");
+      // Chair-only actor without a participant row keeps pre-task role fallback (no chair_persona_display_name fallback).
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chairRoleLabel);
+      expect(screen.getByTestId("meeting-action-next")).not.toHaveTextContent("Alpha");
+      // Period-less next_review stays verbatim without a personaNameMap.
+      expect(card).toHaveTextContent("Next MT-2 optimisation review for persona-alpha");
+      expect(card).not.toHaveTextContent("尚未指定日期");
+      expect(card).not.toHaveTextContent("date not specified");
+      // Prose stays verbatim.
+      expect(screen.getByTestId("inbox-meeting-action-deliverable")).toHaveTextContent(
+        "Read-only research_note for persona-alpha",
+      );
+      expect(screen.getByTestId("inbox-meeting-action-criterion")).toHaveTextContent(
+        "Check persona-alpha baseline.",
+      );
+
+      // Participant-resolved owner (no ownerDisplayName) and period-terminated next_review also retain pre-task behavior.
+      cleanup();
+      wrap(
+        <MeetingActionResponseCard
+          meeting={humanGateMeeting}
+          work={work({
+            owner: "persona-risk-officer",
+            assignee: "persona-risk-officer",
+            assigneeKind: "persona",
+            requiredActor: "persona-alpha",
+            nextReview: "Next MT-2 optimisation review for persona-alpha.",
+          })}
+        />,
+      );
+      const secondCard = screen.getByTestId("inbox-meeting-action-card");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Risk Officer");
+      expect(secondCard).not.toHaveTextContent("風控官");
+      expect(secondCard).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：於 主席 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "Next review: At Chair’s next Optimisation Review (optimisation; date not specified)",
+      );
+      expect(secondCard).not.toHaveTextContent("Alpha");
+
+      // Opted-in meeting-detail caller on an unrevealed meeting still hides raw persona IDs in period-less next_review.
+      cleanup();
+      const unrevealedMeeting = {
+        ...humanGateMeeting,
+        anonymised_labels_revealed: false,
+      } as unknown as MeetingDetail;
+      const unrevealedAction = normalizeMeetingAction({
+        ticket_id: "rt-action-unrevealed",
+        owner: "persona-alpha",
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        next_review: "Next MT-2 optimisation review for persona-alpha",
+        state: "open",
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={unrevealedAction}
+            meeting={unrevealedMeeting}
+            personaNameMap={buildMeetingPersonaNameMap(unrevealedMeeting, i18n.t.bind(i18n))}
+          />
+        </ul>,
+      );
+      const unrevealedCard = screen.getByTestId("meeting-action-rt-action-unrevealed");
+      expect(unrevealedCard).not.toHaveTextContent("persona-alpha");
+      expect(unrevealedCard).not.toHaveTextContent("Alpha");
+      expect(unrevealedCard).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+    });
+  }
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`preserves outside-roster and unresolved persona ids in revealed opted-in period-less next_review while keeping named-roster localization and unrevealed protection (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const revealedMeeting = {
+        meeting_id: "mtg-next-review-external-id",
+        meeting_type: "MT-2",
+        status: "closed",
+        anonymised_labels_revealed: true,
+        chair_persona_id: "persona-alpha",
+        chair_persona_display_name: "Alpha",
+        participants: [],
+        rounds: [],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(revealedMeeting, t);
+
+      // Outside-roster ID in period-less and period-terminated next_review stays as written
+      const periodLessExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(periodLessExternal).toBe(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+      );
+      expect(periodLessExternal).not.toContain("Persona participant");
+      expect(periodLessExternal).not.toContain("Persona 參與者");
+
+      const periodExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777.",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(periodExternal).toBe(
+        "Next MT-2 optimisation review for persona-outside-roster-777.",
+      );
+
+      // Named roster persona still localizes cleanly
+      const namedRoster = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-alpha",
+        revealedMeeting,
+        t,
+        personaNameMap,
+      );
+      expect(namedRoster).toBe(
+        locale === "zh-TW"
+          ? "於 Alpha 的下一次優化會議檢視（optimisation；尚未指定日期）"
+          : "At Alpha’s next Optimisation Review (optimisation; date not specified)",
+      );
+
+      // Unresolved / unnamed roster persona preserves its ID instead of generic role substitution
+      const unnamedRosterMeeting = {
+        ...revealedMeeting,
+        participants: [
+          {
+            persona_id: "persona-unnamed-99",
+            persona_display_name: null,
+            persona_name_missing: true,
+            role: "participant",
+          },
+        ],
+      } as unknown as MeetingDetail;
+      const unnamedNameMap = buildMeetingPersonaNameMap(unnamedRosterMeeting, t);
+      const unresolvedRoster = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-unnamed-99",
+        unnamedRosterMeeting,
+        t,
+        unnamedNameMap,
+      );
+      expect(unresolvedRoster).toBe("Next MT-2 optimisation review for persona-unnamed-99");
+      expect(unresolvedRoster).not.toContain("Persona participant");
+      expect(unresolvedRoster).not.toContain("Persona 參與者");
+
+      // Rendered MeetingActionRow keeps outside-roster ID in period-less next_review verbatim
+      const externalAction = normalizeMeetingAction({
+        ticket_id: "rt-action-external-next-review",
+        owner: "persona-alpha",
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        next_review: "Next MT-2 optimisation review for persona-outside-roster-777",
+        state: "open",
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={externalAction}
+            meeting={revealedMeeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      const row = screen.getByTestId("meeting-action-rt-action-external-next-review");
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent("Alpha");
+      expect(row).toHaveTextContent(
+        locale === "zh-TW"
+          ? "下次檢視：Next MT-2 optimisation review for persona-outside-roster-777"
+          : "Next review: Next MT-2 optimisation review for persona-outside-roster-777",
+      );
+      expect(row).not.toHaveTextContent("Persona participant");
+      expect(row).not.toHaveTextContent("Persona 參與者");
+
+      // Unrevealed meeting still protects against leaking any persona ID in period-less next_review
+      const unrevealedMeeting = {
+        ...revealedMeeting,
+        anonymised_labels_revealed: false,
+      } as unknown as MeetingDetail;
+      const unrevealedExternal = formatMeetingActionWhen(
+        "Next MT-2 optimisation review for persona-outside-roster-777",
+        unrevealedMeeting,
+        t,
+        buildMeetingPersonaNameMap(unrevealedMeeting, t),
+      );
+      expect(unrevealedExternal).not.toContain("persona-outside-roster-777");
+      expect(unrevealedExternal).toContain(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+    });
+  }
+
+  for (const locale of ["zh-TW", "en-US"] as const) {
+    it(`drives primary state, result, next step, and technical snapshot from live accepted revision 4 for operator and anonymous viewer (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const ticketId = "rt-action-16f4b51de06f6629684a6ab4402dbc5a";
+      const chairId = "persona-ee7112a829d38b9135ac";
+      const chairName = "恆岳｜2330 台股 Paper 學習 R1";
+      const operatorMeeting = {
+        ...structuredClone(hostedShape.operator),
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        chair_persona_id: chairId,
+        chair_persona_display_name: chairName,
+        label_reveal: { "role:chair|style:quality": chairId },
+        participants: [
+          { persona_id: chairId, persona_display_name: chairName, role: "chair" },
+          { persona_id: "persona-risk-officer", persona_display_name: "Risk Officer", role: "risk_reviewer" },
+        ],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(operatorMeeting, t);
+
+      const rawOperatorAction = {
+        action_id: ticketId,
+        ticket_id: ticketId,
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        acceptance_criterion: "Verify baseline key and pool health without changing trading state.",
+        next_review: `Next MT-1 pool evolution review for ${chairId}.`,
+        state: "open",
+        required_actor: chairId,
+        overdue: true,
+        revision: 0,
+        evidence_refs: [],
+        evidence_available: false,
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            action_id: ticketId,
+            ticket_id: ticketId,
+            state: "accepted",
+            revision: 4,
+            required_actor: null,
+            overdue: false,
+            evidence_refs: [
+              {
+                kind: "research_note",
+                artifact_id: "note-action-rev4-accepted",
+                checksum: "80cde747e5b5beafaf37d76089ce3688e18130462385d7276e9686e07648e083",
+              },
+            ],
+            review_decision: {
+              decision: "accept",
+              review_source: "mtg-10c3352ec89c3bfd",
+              reviewed_at: "2026-12-02T22:56:44Z",
+              reviewed_by: "consultation-svc",
+              submission_revision: 3,
+            },
+          },
+        },
+      };
+      const snapshotBefore = structuredClone(rawOperatorAction);
+      const operatorAction = normalizeMeetingAction(rawOperatorAction)!;
+
+      const { container: opContainer } = wrap(
+        <AdoptedActionsSection
+          meeting={operatorMeeting}
+          actions={[operatorAction]}
+          personaNameMap={personaNameMap}
+        />,
+      );
+      for (const el of opContainer.querySelectorAll("details")) el.open = true;
+
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "已驗收" : "Accepted",
+      );
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer",
+      );
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      expect(screen.queryByTestId("meeting-action-overdue")).toBeNull();
+      expect(screen.queryByTestId("meeting-action-evidence-unavailable")).toBeNull();
+      expect(screen.getByTestId("meeting-action-evidence")).toHaveTextContent(
+        "note-action-rev4-accepted",
+      );
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chairName);
+      const opTech = screen.getByTestId("meeting-action-technical");
+      expect(opTech).toHaveTextContent("state: open");
+      expect(opTech).toHaveTextContent("revision: 0");
+      expect(opTech).toHaveTextContent("live_state: accepted");
+      expect(opTech).toHaveTextContent("live_revision: 4");
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/${encodeURIComponent(`meeting_action:${ticketId}`)}`,
+      );
+      expect(rawOperatorAction).toEqual(snapshotBefore);
+
+      // Anonymous unrevealed viewer sees the same accepted primary review with no pending next step
+      // and zero leaked identity or direct Research ticket href.
+      cleanup();
+      const viewerMeeting = {
+        ...structuredClone(hostedShape.viewer),
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        anonymised_labels_revealed: false,
+        label_reveal: {},
+      } as unknown as MeetingDetail;
+      const viewerAction = normalizeMeetingAction({
+        ...rawOperatorAction,
+        owner: null,
+        assignee: null,
+        owner_id: null,
+        owner_label: "#?",
+        required_actor: "#?",
+        next_review: "Next MT-1 pool evolution review for #?.",
+      })!;
+
+      const { container: viewerContainer } = wrap(
+        <AdoptedActionsSection
+          meeting={viewerMeeting}
+          actions={[viewerAction]}
+          personaNameMap={buildMeetingPersonaNameMap(viewerMeeting, t)}
+        />,
+      );
+      for (const el of viewerContainer.querySelectorAll("details")) el.open = true;
+
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "已驗收" : "Accepted",
+      );
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer",
+      );
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+      expect(viewerContainer).not.toHaveTextContent(chairId);
+      expect(viewerContainer).not.toHaveTextContent(chairName);
+      expect(viewerContainer.querySelector('a[href*="/api/v1/research/tickets/"]')).toBeNull();
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/${encodeURIComponent(`meeting_action:${ticketId}`)}`,
+      );
+      const viewerTech = screen.getByTestId("meeting-action-technical");
+      expect(viewerTech).toHaveTextContent("state: open");
+      expect(viewerTech).toHaveTextContent("revision: 0");
+      expect(viewerTech).toHaveTextContent("live_state: accepted");
+      expect(viewerTech).toHaveTextContent("live_revision: 4");
+    });
+
+    it(`renders live submitted awaiting review and live returned status + reason on frozen open snapshots (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const chairId = "persona-ee7112a829d38b9135ac";
+      const chairName = "恆岳｜2330 台股 Paper 學習 R1";
+      const meeting = {
+        ...structuredClone(hostedShape.operator),
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        chair_persona_id: chairId,
+        chair_persona_display_name: chairName,
+        participants: [{ persona_id: chairId, persona_display_name: chairName, role: "chair" }],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(meeting, t);
+
+      // 1. Live submitted with live reviewer actor
+      const liveSubmitted = normalizeMeetingAction({
+        ticket_id: "rt-action-live-submitted",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "open",
+        required_actor: chairId,
+        revision: 0,
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            state: "submitted",
+            revision: 3,
+            required_actor: "chair-reviewer",
+          },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={liveSubmitted} meeting={meeting} personaNameMap={personaNameMap} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "已提交，尚未驗收" : "Submitted, not yet accepted",
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW"
+          ? "已提交，等待審查（尚未驗收）"
+          : "Submitted; awaiting review (not accepted yet)",
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent("chair-reviewer");
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("state: open");
+
+      // 2. Live submitted with required_actor: null does not carry stale frozen assignee forward
+      cleanup();
+      const liveSubmittedNoNext = normalizeMeetingAction({
+        ticket_id: "rt-action-live-submitted-null-actor",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "open",
+        required_actor: chairId,
+        revision: 0,
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            state: "submitted",
+            revision: 3,
+            required_actor: null,
+          },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={liveSubmittedNoNext}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW"
+          ? "已提交，等待審查（尚未驗收）"
+          : "Submitted; awaiting review (not accepted yet)",
+      );
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+
+      // 3. Live returned shows returning status, live review reason, and live required actor
+      cleanup();
+      const liveReturned = normalizeMeetingAction({
+        ticket_id: "rt-action-live-returned",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "open",
+        required_actor: "operator",
+        revision: 0,
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            state: "returned",
+            revision: 2,
+            required_actor: chairId,
+            review_decision: {
+              decision: "return",
+              reason: `Missing observation dates for ${chairId}`,
+            },
+          },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={liveReturned} meeting={meeting} personaNameMap={personaNameMap} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "退回修正" : "Returned for correction",
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW" ? "審查者已退回" : "Returned by the reviewer",
+      );
+      expect(screen.getByTestId("meeting-action-review-reason")).toHaveTextContent(
+        `Missing observation dates for ${chairName}`,
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chairName);
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.queryByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeNull();
+      expect(screen.getByTestId("meeting-action-technical")).toHaveTextContent("state: open");
+    });
+
+    it(`never presents denied, unavailable, missing, unknown, or dispatch_pending live reads as acceptance and preserves historic snapshots and Human Gate view (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const meeting = hostedShape.operator as unknown as MeetingDetail;
+      const openText = locale === "zh-TW" ? "待處理" : "Open";
+      const notExecutedText = locale === "zh-TW" ? "尚未執行" : "Not executed yet";
+      const acceptedText = locale === "zh-TW" ? "已驗收" : "Accepted";
+
+      // 1. Denied live read with stray accepted state must stay open/not executed and show forbidden row
+      const deniedAction = normalizeMeetingAction({
+        ...hostedShape.ticket,
+        ticket_id: "rt-action-live-denied",
+        live_owner_status: {
+          status: "denied",
+          action_state: "accepted",
+          reason: "research_owner_http_403",
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={deniedAction} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openText);
+      expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent(acceptedText);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedText);
+      expect(screen.getByTestId("meeting-action-next")).toBeInTheDocument();
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        locale === "zh-TW" ? "無權限讀取即時工單狀態" : "Live ticket status permission denied",
+      );
+      expect(screen.getByTestId("meeting-action-state")).not.toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(
+        screen.getByText(locale === "zh-TW" ? "即時工單狀態" : "Live ticket status"),
+      ).toBeInTheDocument();
+
+      // 2. Unavailable live read with stray accepted ticket must stay open/not executed and show unavailable row
+      cleanup();
+      const unavailableAction = normalizeMeetingAction({
+        ...hostedShape.ticket,
+        ticket_id: "rt-action-live-unavailable",
+        live_owner_status: {
+          status: "unavailable",
+          reason: "research_owner_http_503",
+          ticket: { state: "accepted", revision: 4, required_actor: null },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={unavailableAction} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openText);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedText);
+      expect(screen.getByTestId("meeting-action-next")).toBeInTheDocument();
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        "research_owner_http_503",
+      );
+
+      // 3. Missing/unknown live lifecycle values preserve frozen snapshot behavior
+      for (const liveOwnerStatus of [
+        null,
+        { status: "ok" },
+        { status: "ok", action_state: "unknown" },
+        { status: "not_recorded", action_state: "accepted" },
+      ]) {
+        cleanup();
+        const fallbackAction = normalizeMeetingAction({
+          ...hostedShape.ticket,
+          ticket_id: "rt-action-live-fallback",
+          live_owner_status: liveOwnerStatus,
+        })!;
+        wrap(
+          <ul>
+            <MeetingActionRow action={fallbackAction} meeting={meeting} />
+          </ul>,
+        );
+        expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openText);
+        expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedText);
+        expect(screen.getByTestId("meeting-action-next")).toBeInTheDocument();
+        expect(screen.getByTestId("meeting-action-rt-action-live-fallback")).not.toHaveTextContent(
+          acceptedText,
+        );
+      }
+
+      // 4. dispatch_pending without a real ticket ignores stray live status
+      cleanup();
+      const pendingAction = normalizeMeetingAction({
+        source_action_id: "chair-pending-stray-live",
+        assignee: "operator",
+        deliverable: "External filing",
+        state: "dispatch_pending",
+        dispatch_error: "research_owner_http_503",
+        live_owner_status: { status: "ok", action_state: "accepted" },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow action={pendingAction} meeting={meeting} />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(
+        locale === "zh-TW" ? "待分派工單" : "Dispatch pending",
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(
+        locale === "zh-TW" ? "工單分派待完成" : "Ticket dispatch pending",
+      );
+
+      // 5. Historic snapshot (no adopted actions) and shared Human Gate card remain intact
+      cleanup();
+      const historicalMeeting = hostedShape.historical as unknown as MeetingDetail;
+      wrap(<AdoptedActionsSection meeting={historicalMeeting} actions={[]} />);
+      expect(screen.getByTestId("meeting-adopted-actions-empty")).toBeInTheDocument();
+
+      cleanup();
+      wrap(
+        <MeetingActionResponseCard
+          meeting={meeting}
+          work={work({
+            state: "open",
+            canRespond: false,
+            responseAction: undefined,
+            requiredActor: hostedShape.ticket.assignee,
+            owner: hostedShape.ticket.assignee,
+            assigneeKind: "persona",
+          })}
+        />,
+      );
+      expect(screen.getByTestId("inbox-meeting-action-state")).toHaveTextContent(openText);
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(openText);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedText);
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+    });
+
+    it(`keeps live ok required_actor authoritative when state is unchanged and preserves explicit snapshot executed provenance under invalid live reads (${locale})`, async () => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const chairId = "persona-ee7112a829d38b9135ac";
+      const chairName = "恆岳｜2330 台股 Paper 學習 R1";
+      const meeting = {
+        ...structuredClone(hostedShape.operator),
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        chair_persona_id: chairId,
+        chair_persona_display_name: chairName,
+        participants: [{ persona_id: chairId, persona_display_name: chairName, role: "chair" }],
+      } as unknown as MeetingDetail;
+      const personaNameMap = buildMeetingPersonaNameMap(meeting, t);
+      const submittedBadge = locale === "zh-TW" ? "已提交，尚未驗收" : "Submitted, not yet accepted";
+      const submittedResult =
+        locale === "zh-TW"
+          ? "已提交，等待審查（尚未驗收）"
+          : "Submitted; awaiting review (not accepted yet)";
+      const inProgressBadge = locale === "zh-TW" ? "進行中" : "In progress";
+      const executedResult = locale === "zh-TW" ? "已執行" : "Executed";
+      const notExecutedResult = locale === "zh-TW" ? "尚未執行" : "Not executed yet";
+      const acceptedBadge = locale === "zh-TW" ? "已驗收" : "Accepted";
+      const acceptedResult = locale === "zh-TW" ? "審查者已驗收" : "Accepted by the reviewer";
+
+      // 1a. Same lifecycle state with live required_actor: null clears frozen required_actor
+      const sameStateNullActor = normalizeMeetingAction({
+        ticket_id: "rt-action-same-state-null-actor",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "submitted",
+        revision: 3,
+        required_actor: "old-reviewer",
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            state: "submitted",
+            revision: 4,
+            required_actor: null,
+          },
+        },
+      })!;
+      const { container: sameStateContainer } = wrap(
+        <ul>
+          <MeetingActionRow
+            action={sameStateNullActor}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      for (const el of sameStateContainer.querySelectorAll("details")) el.open = true;
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(submittedBadge);
+      expect(screen.getByTestId("meeting-action-state")).toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(submittedResult);
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      const sameStateTech = screen.getByTestId("meeting-action-technical");
+      expect(sameStateTech).toHaveTextContent("required_actor: old-reviewer");
+      expect(sameStateTech).toHaveTextContent("revision: 3");
+      expect(sameStateTech).toHaveTextContent("live_state: submitted");
+      expect(sameStateTech).toHaveTextContent("live_revision: 4");
+
+      // 1b. Same lifecycle state with updated live required_actor supersedes frozen required_actor
+      cleanup();
+      const sameStateUpdatedActor = normalizeMeetingAction({
+        ticket_id: "rt-action-same-state-new-actor",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "submitted",
+        revision: 3,
+        required_actor: "old-reviewer",
+        live_owner_status: {
+          status: "ok",
+          ticket: {
+            state: "submitted",
+            revision: 4,
+            required_actor: "new-reviewer",
+          },
+        },
+      })!;
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={sameStateUpdatedActor}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent("new-reviewer");
+      expect(screen.getByTestId("meeting-action-next")).not.toHaveTextContent("old-reviewer");
+
+      // 1c. Unrevealed viewer preserves live required_actor: null (no fabricated "#?" next step)
+      //     and still redacts a live persona required_actor without leaking identity
+      cleanup();
+      const viewerMeeting = {
+        ...structuredClone(hostedShape.viewer),
+        meeting_id: "mtg-34ee6bcfe9cf8d22",
+        anonymised_labels_revealed: false,
+        label_reveal: {},
+      } as unknown as MeetingDetail;
+      const viewerSameStateNull = projectMeetingActionIdentity(
+        normalizeMeetingAction({
+          ticket_id: "rt-action-viewer-same-state-null",
+          owner: chairId,
+          assignee: chairId,
+          assignee_kind: "persona",
+          deliverable: "research_note",
+          state: "submitted",
+          revision: 3,
+          required_actor: chairId,
+          live_owner_status: {
+            status: "ok",
+            ticket: {
+              state: "submitted",
+              revision: 4,
+              required_actor: null,
+            },
+          },
+        })!,
+        viewerMeeting,
+      );
+      expect(viewerSameStateNull.live_owner_status?.required_actor).toBeNull();
+      const { container: viewerNullContainer } = wrap(
+        <ul>
+          <MeetingActionRow
+            action={viewerSameStateNull}
+            meeting={viewerMeeting}
+            personaNameMap={buildMeetingPersonaNameMap(viewerMeeting, t)}
+          />
+        </ul>,
+      );
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+      expect(viewerNullContainer).not.toHaveTextContent(chairId);
+      expect(viewerNullContainer).not.toHaveTextContent(chairName);
+
+      cleanup();
+      const viewerLivePersona = projectMeetingActionIdentity(
+        normalizeMeetingAction({
+          ticket_id: "rt-action-viewer-live-persona",
+          owner: chairId,
+          assignee: chairId,
+          assignee_kind: "persona",
+          deliverable: "research_note",
+          state: "open",
+          revision: 0,
+          required_actor: "operator",
+          live_owner_status: {
+            status: "ok",
+            ticket: {
+              state: "returned",
+              revision: 2,
+              required_actor: chairId,
+            },
+          },
+        })!,
+        viewerMeeting,
+      );
+      const { container: viewerLivePersonaContainer } = wrap(
+        <ul>
+          <MeetingActionRow
+            action={viewerLivePersona}
+            meeting={viewerMeeting}
+            personaNameMap={buildMeetingPersonaNameMap(viewerMeeting, t)}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(
+        locale === "zh-TW" ? "匿名參與者" : "Anonymous participant",
+      );
+      expect(viewerLivePersonaContainer).not.toHaveTextContent(chairId);
+      expect(viewerLivePersonaContainer).not.toHaveTextContent(chairName);
+
+      // 2a. Explicit snapshot executed: true is preserved when live owner read is unavailable with stray accepted ticket
+      cleanup();
+      const explicitExecutedUnavailable = normalizeMeetingAction({
+        ticket_id: "rt-action-explicit-executed-503",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "in_progress",
+        executed: true,
+        revision: 1,
+        required_actor: chairId,
+        live_owner_status: {
+          status: "unavailable",
+          reason: "research_owner_http_503",
+          ticket: { state: "accepted", revision: 4, required_actor: null },
+        },
+      })!;
+      expect(explicitExecutedUnavailable.executed).toBe(true);
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={explicitExecutedUnavailable}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(inProgressBadge);
+      expect(screen.getByTestId("meeting-action-state")).not.toHaveTextContent(acceptedBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(executedResult);
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        "research_owner_http_503",
+      );
+      expect(screen.getByTestId("meeting-action-state")).not.toContainElement(
+        screen.getByTestId("meeting-action-live-status"),
+      );
+
+      // 2b. Explicit snapshot executed: true is also preserved when live owner read is denied with stray accepted state
+      cleanup();
+      const explicitExecutedDenied = normalizeMeetingAction({
+        ticket_id: "rt-action-explicit-executed-403",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "in_progress",
+        executed: true,
+        revision: 1,
+        required_actor: chairId,
+        live_owner_status: {
+          status: "denied",
+          reason: "research_owner_http_403",
+          action_state: "accepted",
+        },
+      })!;
+      expect(explicitExecutedDenied.executed).toBe(true);
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={explicitExecutedDenied}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(inProgressBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(executedResult);
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        locale === "zh-TW" ? "無權限讀取即時工單狀態" : "Live ticket status permission denied",
+      );
+
+      // 2c. Without explicit snapshot executed, unavailable/denied stray accepted live data never infers executed: true
+      cleanup();
+      const inferredSuppressed = normalizeMeetingAction({
+        ticket_id: "rt-action-inferred-suppressed-503",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "in_progress",
+        revision: 1,
+        required_actor: chairId,
+        live_owner_status: {
+          status: "unavailable",
+          reason: "research_owner_http_503",
+          ticket: { state: "accepted", revision: 4, required_actor: null },
+        },
+      })!;
+      expect(inferredSuppressed.executed).toBe(false);
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={inferredSuppressed}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(inProgressBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(notExecutedResult);
+      expect(screen.getByTestId("meeting-action-live-status")).toHaveTextContent(
+        "research_owner_http_503",
+      );
+
+      // 2d. Explicit snapshot executed: false retains precedence in normalization while valid ok live accepted still drives primary card
+      cleanup();
+      const explicitFalseWithLiveOk = normalizeMeetingAction({
+        ticket_id: "rt-action-explicit-false-live-ok",
+        owner: chairId,
+        assignee: chairId,
+        assignee_kind: "persona",
+        deliverable: "research_note",
+        state: "open",
+        executed: false,
+        revision: 0,
+        required_actor: chairId,
+        live_owner_status: {
+          status: "ok",
+          ticket: { state: "accepted", revision: 4, required_actor: null },
+        },
+      })!;
+      expect(explicitFalseWithLiveOk.executed).toBe(false);
+      wrap(
+        <ul>
+          <MeetingActionRow
+            action={explicitFalseWithLiveOk}
+            meeting={meeting}
+            personaNameMap={personaNameMap}
+          />
+        </ul>,
+      );
+      expect(screen.getByTestId("meeting-action-state")).toHaveTextContent(acceptedBadge);
+      expect(screen.getByTestId("meeting-action-result")).toHaveTextContent(acceptedResult);
+      expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+    });
+  }
 });

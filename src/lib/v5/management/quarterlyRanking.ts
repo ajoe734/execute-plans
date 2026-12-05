@@ -1,7 +1,7 @@
 // 2026-05-22 PM12-006 — Quarterly Ranking view-model.
 
 import { buildLinkSet, type ManagementLinkSet } from "./links";
-import type { LeagueRecommendedAction, PersonaLeagueTier } from "./personaLeague";
+import type { LeagueRecommendedAction, PersonaLeagueTier, RankingExclusionDetail } from "./personaLeague";
 
 export type QuarterlyEligibility = "eligible" | "insufficient_data" | "disqualified";
 
@@ -19,6 +19,7 @@ export interface QuarterlyScoreBreakdown {
 export interface QuarterlyRankingFormula {
   formulaId: string;
   version: string;
+  /** Effective date (ISO) of `version` from the served version history; absent when the backend does not send it. */
   activeFrom: string;
   weights: {
     pnl: number;
@@ -62,6 +63,12 @@ export interface QuarterlyRankingRow {
   humanInterventionPenalty: number;
   eligibility: QuarterlyEligibility;
   disqualificationReason?: string;
+  /** Backend reason codes + numbers; the page maps them to Chinese text (never prints raw codes). */
+  exclusionCodes?: string[];
+  exclusionDetails?: RankingExclusionDetail[];
+  partialPeriod?: boolean;
+  partialPeriodStart?: string | null;
+  tierLabel?: string;
   recommendation?: LeagueRecommendedAction;
   evidenceRefs: string[];
   links: ManagementLinkSet;
