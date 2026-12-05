@@ -942,6 +942,23 @@ function formatMeetingTicketNextStep(
   );
 }
 
+/** Match only the current submitted version; missing diagnostics mean unknown history. */
+export function describeFailedChairReview(ticket: MeetingActionItem, t: TFunction, isAnonymous = false) {
+  const ref = ticket.last_failed_chair_review;
+  if (isAnonymous || !ref || ticket.state !== "submitted" ||
+      ref.action_id !== (ticket.ticket_id ?? ticket.action_id) ||
+      ref.origin_meeting_id !== ticket.origin_meeting_id ||
+      ticket.revision == null || String(ref.submitted_revision) !== String(ticket.revision)) return null;
+  const at = ref.reviewed_at && Number.isFinite(Date.parse(ref.reviewed_at))
+    ? safeDateTime(ref.reviewed_at) : t("research.tickets.reviewTimeUnknown");
+  return {
+    text: t(`research.tickets.failedReview.${ref.detail === "criterion_changed" ? "criterion" : ref.detail === "incomplete_evidence_set" ? "evidence" : "unknown"}`, { at, revision: ref.submitted_revision }),
+    next: t("research.tickets.failedReview.next"),
+    href: ref.reviewing_meeting_href,
+    linkText: t("research.tickets.failedReview.meeting", { meeting: ref.reviewing_meeting_id }),
+  };
+}
+
 export interface MeetingResearchTicketSummary {
   subject: string | null;
   primaryLabel: string;
@@ -951,6 +968,7 @@ export interface MeetingResearchTicketSummary {
   ownerText: string;
   whenText: string;
   nextStepText: string;
+  failedReview: ReturnType<typeof describeFailedChairReview>;
   authoredTitle: string | null;
   authoredDeliverable: string | null;
   acceptanceCriterion: string | null;
@@ -993,7 +1011,8 @@ export function describeMeetingResearchTicket(
     ? t("research.tickets.owner", { owner: owner.display })
     : t("research.tickets.ownerUnknown");
   const whenText = formatMeetingTicketTiming(ticket, t, effectiveMap, owner.isAnonymous);
-  const nextStepText = formatMeetingTicketNextStep(ticket, t, effectiveMap, owner);
+  const failedReview = describeFailedChairReview(ticket, t, isAnonymous);
+  const nextStepText = failedReview?.next ?? formatMeetingTicketNextStep(ticket, t, effectiveMap, owner);
 
   const rawTitle = ticket.title?.trim() || null;
   const rawDeliverable = ticket.deliverable?.trim() || null;
@@ -1027,6 +1046,7 @@ export function describeMeetingResearchTicket(
     ownerText,
     whenText,
     nextStepText,
+    failedReview,
     authoredTitle,
     authoredDeliverable,
     acceptanceCriterion: ticket.acceptance_criterion ?? null,
