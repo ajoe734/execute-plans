@@ -6,8 +6,8 @@
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
   "base_sha": "1c86b633fcaa7458a1890c15090351b43b15321f",
-  "generated_at_utc": "2026-12-06T06:44:30Z",
-  "summary": "Extended adaptRankingExclusion in src/lib/bff-v1/management.ts to read partial_period_start_at and then partial_period_date (plus camelCase and metrics fallbacks) in addition to existing aliases so quarterly rows from the backend render the existing Taipei-date partial-period text ('部分期間（自 2026-12-03 起）') instead of falling back to the no-start copy. Added hosted-shape UI and adapter tests in RankingCenterTradingRanks.test.tsx. No wording, layout, or BFF changes.",
+  "generated_at_utc": "2026-12-06T07:06:00Z",
+  "summary": "Extended adaptRankingExclusion in src/lib/bff-v1/management.ts to read partial_period_start_at and then partial_period_date (plus camelCase and metrics fallbacks) in addition to existing aliases so quarterly rows from the backend render the existing Taipei-date partial-period text ('部分期間（自 2026-12-03 起）') instead of falling back to the no-start copy. Added hosted-shape UI and adapter tests in RankingCenterTradingRanks.test.tsx. No wording, layout, or BFF changes. Re-submitted new head after PR #1196 pull_request CI hit an unrelated pre-existing SSE connection race in e2e/11-handoff-sla.spec.ts (recorded as a residual finding).",
   "changed_files": [
     "src/lib/bff-v1/management.ts",
     "src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
@@ -17,8 +17,18 @@
     "src/management/pages/oversight/QuarterlyRanking.tsx (no wording, layout, or reasonLines changes)",
     "src/management/pages/oversight/PersonaLeague.tsx (unchanged)",
     "src/i18n/locales/zh-TW.ts and src/i18n/locales/en-US.ts (no copy changes)",
+    "e2e/11-handoff-sla.spec.ts (out-of-scope pre-existing E2E harness race; recorded as residual finding instead of bundling into this task)",
     "Backend / BFF (frontend-only fix; no BFF change)"
   ],
+  "ci_red_diagnosis": {
+    "prior_head_sha": "df6d35d3e7065b075d6c9df847112410938bec9f",
+    "prior_push_run_id": 47619472918,
+    "prior_push_conclusion": "success",
+    "prior_pr_run_id": 47619478920,
+    "prior_pr_failed_job": "Component merge gate (job 145987157287) -> Smoke acceptance (job 145990359597)",
+    "failing_test": "e2e/11-handoff-sla.spec.ts:484:3 › F11 handoff reopen SLA › reopen defaults to preserving the original SLA deadline",
+    "root_cause": "Pre-existing standalone harness race unrelated to Ranking Center or src/lib/bff-v1/management.ts: e2e/11-handoff-sla.spec.ts imports zero src/ modules and installHandoffEventRecorder (lines 425-436) constructs EventSource without awaiting the 'open' event before postReopen runs, so publishReopenedEvent can fire while HandoffSlaHarness.openSseResponses is still empty. With FIXTURE_E2E_RETRIES=0 in scripts/run-fixture-e2e.mjs, a single race fails Component merge gate; identical head df6d35d3e passed all 53 fixture E2E tests in push run 47619472918."
+  },
   "acceptance_mapping": {
     "AC1": {
       "status": "verified_locally",
@@ -78,16 +88,20 @@
       "summary": "0 errors, 0 warnings"
     },
     {
-      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "command": "GitHub Actions Branch CI Gate push run 47619472918 (identical code diff at df6d35d3e)",
       "exit_code": 0,
-      "summary": "Vite production build succeeded cleanly; dist/ cleaned after verification"
-    },
-    {
-      "command": "git diff --check",
-      "exit_code": 0,
-      "summary": "No whitespace or conflict marker errors"
+      "summary": "Commit trailers, Generated files guard, Component merge gate (lint, unit/integration, BFF contract, typecheck:app, typecheck:agora, build, bundle credential scan, 53/53 fixture E2E), and Smoke acceptance all passed; fresh PR CI gate will be verified green on the new head before handoff."
     }
   ],
   "runtime_budget": "No recurring job, emitter, or persistent writer added or changed.",
-  "residual_findings": []
+  "residual_findings": [
+    {
+      "id": "RESIDUAL-FE-HANDOFF-SLA-SSE-RACE-20261206",
+      "repo": "ajoe734/execute-plans",
+      "location": "e2e/11-handoff-sla.spec.ts:425-436",
+      "summary": "installHandoffEventRecorder creates EventSource('/bff/events/stream?channel=handoff') without awaiting the 'open' event before postReopen invokes HandoffSlaHarness.publishReopenedEvent, causing intermittent 'handoff.reopened SSE event should be published' timeouts in Branch CI Gate (FIXTURE_E2E_RETRIES=0).",
+      "observed_evidence": "PR #1196 pull_request run 47619478920 (job 145987157287) failed on e2e/11-handoff-sla.spec.ts:484 while push run 47619472918 on identical commit df6d35d3e7065b075d6c9df847112410938bec9f passed all 53 fixture E2E tests.",
+      "recommended_fix": "Await source open (with error/timeout rejection) inside installHandoffEventRecorder before returning so HandoffSlaHarness.handleSse registers the response before postReopen runs. Requires its own problem-register class/task outside FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206."
+    }
+  ]
 }
