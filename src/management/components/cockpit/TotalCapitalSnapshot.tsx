@@ -46,6 +46,11 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale }: TotalC
         </p>
       ) : (
         <div className="space-y-1">
+          {capital.unavailableReason != null && (
+            <p className="text-xs text-status-warning" data-testid="cockpit-capital-unavailable">
+              {t("mgmt.cockpit.capital.snapshotUnavailable", { reason: reasonText(capital.unavailableReason) })}
+            </p>
+          )}
           {cell(t("mgmt.cockpit.capital.nav"), capital.nav)}
           {cell(t("mgmt.cockpit.capital.cash"), capital.cash)}
           {cell(t("mgmt.cockpit.capital.holdings"), capital.holdings)}
