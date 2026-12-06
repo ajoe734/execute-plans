@@ -1,0 +1,93 @@
+{
+  "task_id": "FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206",
+  "title": "Ranking Center shows the quarterly partial-period start date the backend sends",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "1c86b633fcaa7458a1890c15090351b43b15321f",
+  "generated_at_utc": "2026-12-06T06:44:30Z",
+  "summary": "Extended adaptRankingExclusion in src/lib/bff-v1/management.ts to read partial_period_start_at and then partial_period_date (plus camelCase and metrics fallbacks) in addition to existing aliases so quarterly rows from the backend render the existing Taipei-date partial-period text ('部分期間（自 2026-12-03 起）') instead of falling back to the no-start copy. Added hosted-shape UI and adapter tests in RankingCenterTradingRanks.test.tsx. No wording, layout, or BFF changes.",
+  "changed_files": [
+    "src/lib/bff-v1/management.ts",
+    "src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+    "docs/deployment/evidence/FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206/evidence.json"
+  ],
+  "unchanged_boundaries": [
+    "src/management/pages/oversight/QuarterlyRanking.tsx (no wording, layout, or reasonLines changes)",
+    "src/management/pages/oversight/PersonaLeague.tsx (unchanged)",
+    "src/i18n/locales/zh-TW.ts and src/i18n/locales/en-US.ts (no copy changes)",
+    "Backend / BFF (frontend-only fix; no BFF change)"
+  ],
+  "acceptance_mapping": {
+    "AC1": {
+      "status": "verified_locally",
+      "detail": "adaptRankingExclusion in src/lib/bff-v1/management.ts reads partial_period_start_at (then partialPeriodStartAt) and then partial_period_date (then partialPeriodDate) ahead of the existing aliases (partial_period_start, partialPeriodStart, partial_period.{start_at,start,period_start}) plus metrics.{partial_period,partial_period_start_at,partial_period_date} fallbacks. Empty or whitespace-only values fall through via per-field nullableString checks."
+    },
+    "AC2": {
+      "status": "verified_locally",
+      "detail": "With hosted-shape fields (partial_period: true, partial_period_start_at: '2026-12-03T00:00:00Z', partial_period_date: '2026-12-03'), QuarterlyRankingPage renders the existing mgmt.rankingCenter.partialPeriod text with the Asia/Taipei date ('部分期間（自 2026-12-03 起）'). When partial_period_start_at is '2026-12-02T16:00:00Z' and partial_period_date is '2026-12-02', partial_period_start_at takes precedence and formats as Asia/Taipei '2026-12-03'. The no-start text ('部分期間（起始日後端未提供）') renders only when partial_period is true and no start field is present. No wording or layout changes."
+    },
+    "AC3": {
+      "status": "verified_locally",
+      "detail": "Added UI and adapter tests in src/management/pages/oversight/RankingCenterTradingRanks.test.tsx covering: hosted-shape quarterly row (partial_period: true, partial_period_start_at, partial_period_date, no partial_period object) -> dated text; partial_period_date-only fallback -> dated text; partial_period_start_at precedence with Taipei timezone conversion -> dated text; partial_period: true with no start -> no-start text; partial_period: false -> neither text; existing object-shape case (partial_period: { start_at }) untouched and passing; adapter unit test covering precedence, empty-string fallback, metrics fallback, legacy aliases, no-start, and explicit false."
+    },
+    "AC4": {
+      "status": "pending_hosted_deploy",
+      "detail": "Read-only hosted acceptance to be run by coordinator 8ec3dea7 after the frontend containing this change is merged and served on hosted dev (confirming quarterly tab shows dated partial-period text for each trading persona and scripts/accept-ranking-center-hosted-readonly.mjs exits 0). Existing Ranking Center probe unit tests (24/24) verified locally."
+    },
+    "AC5": {
+      "status": "verified",
+      "detail": "Runtime budget: no recurring job, no emitter, and no persistent writer added or changed."
+    }
+  },
+  "verification": [
+    {
+      "command": "npx vitest run src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+      "exit_code": 0,
+      "summary": "1 test file passed, 16/16 tests passed (14 existing + 2 new covering hosted-shape rendering and adapter precedence/fallbacks)"
+    },
+    {
+      "command": "npx vitest run src/management/pages/oversight",
+      "exit_code": 0,
+      "summary": "19 test files passed, 397/397 tests passed"
+    },
+    {
+      "command": "npx vitest run src/lib/bff-v1/__tests__/management-pm12.test.ts src/lib/bff-v1/__tests__/management.test.ts",
+      "exit_code": 0,
+      "summary": "2 test files passed, 102/102 tests passed"
+    },
+    {
+      "command": "npx vitest run src/management/components/cockpit",
+      "exit_code": 0,
+      "summary": "2 test files passed, 10/10 tests passed"
+    },
+    {
+      "command": "node --test scripts/accept-ranking-center-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "summary": "24/24 tests passed (including headless Chromium probe regression cases)"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0,
+      "summary": "tsc -p tsconfig.app.json --noEmit passed with 0 errors"
+    },
+    {
+      "command": "npx eslint src/lib/bff-v1/management.ts src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+      "exit_code": 0,
+      "summary": "0 errors, 0 warnings"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "summary": "Vite production build succeeded cleanly; dist/ cleaned after verification"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0,
+      "summary": "No whitespace or conflict marker errors"
+    }
+  ],
+  "runtime_budget": "No recurring job, emitter, or persistent writer added or changed.",
+  "residual_findings": []
+}

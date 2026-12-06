@@ -272,6 +272,66 @@ describe("Ranking Center shows the trading personas' real ranks", () => {
     expect(unranked.textContent).not.toContain("mystery_code");
   });
 
+  it("renders quarterly hosted-shape partial_period_start_at / partial_period_date with Taipei date, no-start only when absent, and nothing when false", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const rows = [
+      trader("persona-hosted-both", "衡岳", 1, 843.08, {
+        partial_period: true,
+        partial_period_start_at: "2026-12-03T00:00:00Z",
+        partial_period_date: "2026-12-03",
+        metrics: {
+          pnl: 843.08,
+          pnl_return: 0.0084308,
+          total_trades: 12,
+          latest_telemetry_at: "2026-12-06T06:00:00Z",
+          partial_period: true,
+          partial_period_start_at: "2026-12-03T00:00:00Z",
+          partial_period_date: "2026-12-03",
+        },
+      }),
+      trader("persona-date-only", "澄川", 2, 436.05, {
+        partial_period: true,
+        partial_period_date: "2026-12-03",
+      }),
+      trader("persona-start-at-taipei", "青禾", 3, 124.09, {
+        partial_period: true,
+        partial_period_start_at: "2026-12-02T16:00:00Z",
+        partial_period_date: "2026-12-02",
+      }),
+      trader("persona-no-start", "無起始日角色", 4, 50, {
+        partial_period: true,
+      }),
+      trader("persona-full-period", "完整期間角色", 5, 10, {
+        partial_period: false,
+      }),
+    ];
+    mockBackend({ rolling: rollingWire(rows), quarterly: rows });
+
+    renderPage(<QuarterlyRankingPage />);
+    const quarterlyRows = bodyRowTexts(screen.getAllByRole("table")[0]);
+    expect(quarterlyRows).toHaveLength(5);
+
+    expect(quarterlyRows[0]).toContain("衡岳");
+    expect(quarterlyRows[0]).toContain("部分期間（自 2026-12-03 起）");
+    expect(quarterlyRows[0]).not.toContain("部分期間（起始日後端未提供）");
+
+    expect(quarterlyRows[1]).toContain("澄川");
+    expect(quarterlyRows[1]).toContain("部分期間（自 2026-12-03 起）");
+    expect(quarterlyRows[1]).not.toContain("部分期間（起始日後端未提供）");
+
+    expect(quarterlyRows[2]).toContain("青禾");
+    expect(quarterlyRows[2]).toContain("部分期間（自 2026-12-03 起）");
+    expect(quarterlyRows[2]).not.toContain("部分期間（起始日後端未提供）");
+
+    expect(quarterlyRows[3]).toContain("無起始日角色");
+    expect(quarterlyRows[3]).toContain("部分期間（起始日後端未提供）");
+    expect(quarterlyRows[3]).not.toContain("部分期間（自 ");
+
+    expect(quarterlyRows[4]).toContain("完整期間角色");
+    expect(quarterlyRows[4]).not.toContain("部分期間（自 ");
+    expect(quarterlyRows[4]).not.toContain("部分期間（起始日後端未提供）");
+  });
+
   it("renders Chinese labels on zh-TW and says the recommendation column is empty in Chinese", async () => {
     await i18n.changeLanguage("zh-TW");
     mockBackend({ rolling: rollingWire(SHIPPED), quarterly: SHIPPED });
@@ -315,6 +375,69 @@ describe("adapters keep unranked rows unranked", () => {
     const rows = adaptQuarterlyRankingRows({ data: { items: [{ persona_id: "p1", rank: null }, { persona_id: "p2", rank: 4 }] } })!;
     expect(Number.isNaN(rows[0].currentRank)).toBe(true);
     expect(rows[1].currentRank).toBe(4);
+  });
+
+  it("quarterly adapter reads partial_period_start_at then partial_period_date while keeping existing aliases", () => {
+    const rows = adaptQuarterlyRankingRows({
+      data: {
+        items: [
+          {
+            persona_id: "hosted-both",
+            rank: 1,
+            partial_period: true,
+            partial_period_start_at: "2026-12-03T00:00:00Z",
+            partial_period_date: "2026-12-02",
+          },
+          {
+            persona_id: "date-fallback",
+            rank: 2,
+            partial_period: true,
+            partial_period_start_at: "",
+            partial_period_date: "2026-12-03",
+          },
+          {
+            persona_id: "metrics-fallback",
+            rank: 3,
+            metrics: {
+              partial_period: true,
+              partial_period_start_at: "2026-12-03T00:00:00Z",
+              partial_period_date: "2026-12-03",
+            },
+          },
+          {
+            persona_id: "legacy-flat",
+            rank: 4,
+            partial_period: true,
+            partial_period_start: "2026-11-15T00:00:00Z",
+          },
+          {
+            persona_id: "legacy-object",
+            rank: 5,
+            partial_period: { start_at: "2026-11-20T00:00:00Z" },
+          },
+          {
+            persona_id: "no-start",
+            rank: 6,
+            partial_period: true,
+          },
+          {
+            persona_id: "explicit-false",
+            rank: 7,
+            partial_period: false,
+            partial_period_start_at: "2026-12-03T00:00:00Z",
+          },
+        ],
+      },
+    })!;
+    expect(rows.map((r) => ({ id: r.personaId, partialPeriod: r.partialPeriod, partialPeriodStart: r.partialPeriodStart }))).toEqual([
+      { id: "hosted-both", partialPeriod: true, partialPeriodStart: "2026-12-03T00:00:00Z" },
+      { id: "date-fallback", partialPeriod: true, partialPeriodStart: "2026-12-03" },
+      { id: "metrics-fallback", partialPeriod: true, partialPeriodStart: "2026-12-03T00:00:00Z" },
+      { id: "legacy-flat", partialPeriod: true, partialPeriodStart: "2026-11-15T00:00:00Z" },
+      { id: "legacy-object", partialPeriod: true, partialPeriodStart: "2026-11-20T00:00:00Z" },
+      { id: "no-start", partialPeriod: true, partialPeriodStart: null },
+      { id: "explicit-false", partialPeriod: false, partialPeriodStart: "2026-12-03T00:00:00Z" },
+    ]);
   });
 
   it("formula adapter takes the effective date of the served version from the history", () => {
