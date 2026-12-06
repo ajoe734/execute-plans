@@ -221,14 +221,14 @@ export const OneRingCockpitPage = () => {
   const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.overviewLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
   const capitalFallback = !!model && model.view !== "overview";
   const { data: fallbackCapital, loading: fallbackCapitalLoading, error: fallbackCapitalError = null } = useV5Live(
-    (signal) => (capitalFallback ? mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }) : Promise.resolve(undefined)),
+    (signal) => (capitalFallback ? mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }) : Promise.resolve(null)),
     [capitalFallback],
     { cacheKey: "oversight.portfolioBook.summary" },
   );
   const { data: countdown, loading: quarterlyLoading, error: quarterlyError = null } = useV5Live((signal) => mgmt.quarterlyRanking.countdownLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.countdown" });
   const formulaFallback = countdown?.view === "full";
   const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live(
-    (signal) => (formulaFallback ? mgmt.quarterlyRanking.formulaLiveOnly({ signal }) : Promise.resolve(undefined)),
+    (signal) => (formulaFallback ? mgmt.quarterlyRanking.formulaLiveOnly({ signal }) : Promise.resolve(null)),
     [formulaFallback],
     { cacheKey: "oversight.quarterlyRanking.formula" },
   );
@@ -236,14 +236,15 @@ export const OneRingCockpitPage = () => {
   const quarterlySnapshot = useMemo(
     () => !countdown ? undefined
       : countdown.view === "countdown" ? quarterlySnapshotFromCountdown(countdown)
-      : quarterlySnapshotFromLive(countdown.rows, quarterlyFormula),
+      : quarterlySnapshotFromLive(countdown.rows, quarterlyFormula ?? undefined),
     [countdown, quarterlyFormula],
   );
   const overviewServed = model?.view === "overview";
-  const capital = overviewServed ? model?.capital : fallbackCapital;
+  const capital = overviewServed ? model?.capital : (fallbackCapital ?? undefined);
   // Overview that omitted its capital block, or a fallback read that failed, is a named unavailable state.
   const capitalLoading = overviewServed ? false : loading || (capitalFallback && fallbackCapitalLoading);
   const capitalError = overviewServed ? (model && !model.capital ? true : null) : fallbackCapitalError;
+  const errorReason = (e: unknown): string | undefined => (e ? (e instanceof Error ? e.message : String(e)) : undefined);
   const quarterlyRowsLoading = quarterlyLoading;
   const quarterlyRowsError = quarterlyError;
   const sourceSummary = sourcesRes && !sourcesRes.unavailableReason ? sourcesRes : undefined;
@@ -277,7 +278,7 @@ export const OneRingCockpitPage = () => {
       {!model && (
         <LiveOnlyNotice
           title={loading ? t("common.loading", { defaultValue: "Loading..." }) : unavailableTitle}
-          body={loading ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." }) : unavailableBody}
+          body={loading ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." }) : [unavailableBody, errorReason(modelError)].filter(Boolean).join(" — ")}
         />
       )}
       {model && (
@@ -299,6 +300,7 @@ export const OneRingCockpitPage = () => {
           capital={capital}
           loading={capitalLoading}
           failed={!capital && !!capitalError}
+          reason={!capital ? errorReason(capitalError) ?? errorReason(modelError) : undefined}
           stale={!!capital && !!capitalError}
         />
         <CockpitToday
@@ -324,7 +326,7 @@ export const OneRingCockpitPage = () => {
         ) : (
           <LiveOnlyNotice
             title={t("mgmt.cockpit.quarterlyCountdown")}
-            body={quarterlyRowsLoading && !quarterlyRowsError ? t("mgmt.cockpit.quarterlyLoading") : t("mgmt.cockpit.quarterlyUnavailable")}
+            body={quarterlyRowsLoading && !quarterlyRowsError ? t("mgmt.cockpit.quarterlyLoading") : [t("mgmt.cockpit.quarterlyUnavailable"), errorReason(quarterlyRowsError)].filter(Boolean).join(" — ")}
             action={<Link to={canonicalCenterUrl("rankings", "quarterly")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
           />
         )}

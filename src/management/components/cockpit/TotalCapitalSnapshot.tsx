@@ -11,11 +11,13 @@ export interface TotalCapitalSnapshotProps {
   loading: boolean;
   failed: boolean;
   stale?: boolean;
+  /** Why the read failed (error message), shown with the unavailable state. */
+  reason?: string;
 }
 
 const KNOWN_REASONS = new Set(["no_current_session_valuation", "no_valued_ledger_sample", "currency_mismatch", "unavailable"]);
 
-export const TotalCapitalSnapshot = ({ capital, loading, failed, stale }: TotalCapitalSnapshotProps) => {
+export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason }: TotalCapitalSnapshotProps) => {
   const { t } = useTranslation();
   const reasonText = (reason: string | null) =>
     reason && KNOWN_REASONS.has(reason) ? t(`mgmt.cockpit.capital.reason.${reason}`) : t("mgmt.cockpit.capital.reason.other");
@@ -42,7 +44,7 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale }: TotalC
       </header>
       {!capital ? (
         <p className="text-sm text-muted-foreground">
-          {loading && !failed ? t("mgmt.cockpit.capital.loading") : t("mgmt.cockpit.capital.failed")}
+          {loading && !failed ? t("mgmt.cockpit.capital.loading") : [t("mgmt.cockpit.capital.failed"), reason].filter(Boolean).join(" — ")}
         </p>
       ) : (
         <div className="space-y-1">

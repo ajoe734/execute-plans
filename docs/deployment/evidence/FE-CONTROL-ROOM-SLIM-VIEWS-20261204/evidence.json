@@ -1,0 +1,57 @@
+{
+  "task_id": "FE-CONTROL-ROOM-SLIM-VIEWS-20261204",
+  "title": "Control room uses the countdown and cockpit overview views",
+  "owner": "Claude",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "register_class": "RC3 WP3.4 cockpit row (remediation coordinator f4c32790; chain owner 52a1dacf)",
+  "review_independence_exception": "Owner and reviewer are both Claude family because Antigravity and Codex have terminal quota (antigravity, antigravity2, codex1-1 terminal_quota; codex1_2, codex1_3, copilot, piastra configured zero capacity). Recorded per the chain owner resolution of 2026-12-05.",
+  "bff_contract_source": "BFF-CONTROL-ROOM-SLIM-VIEWS-20261204 merged as pantheon PR #8469 (merge 01a161e9c): evidence.json view_contract and services/control-plane/bff/BFF_API_CONTRACT.md. Markers: countdown = GET /bff/management/quarterly-ranking?view=countdown with data.view = meta.view = countdown (data: quarter, formula_version, eligible_count, disqualified_count, total_count, items); overview = GET /bff/management/cockpit?view=overview with data.view = meta.view = overview (capital in data.portfolio_book_summary, state in meta.surfaces.capital_snapshot, omitted sections in meta.not_requested_sections). Unknown view -> 422.",
+  "summary": "The control room reads the cockpit overview (which carries the capital block) and the quarterly countdown through the bff-v1 adapter: four reads instead of five hooks/six routes, no portfolio-book, no quarterly-ranking/formula, no full ranking when the BFF answers with the markers. An answer without markers (older BFF) is adapted with the existing default-read adapters and the page issues only the remaining default reads it issued before (portfolio-book, formula). Any other failure is a named unavailable state with its error message.",
+  "changed_files": [
+    "src/lib/bff-v1/paths.ts",
+    "src/lib/bff-v1/management.ts",
+    "src/lib/v5/management/cockpit.ts",
+    "src/management/pages/oversight/_core.tsx",
+    "src/management/components/cockpit/TotalCapitalSnapshot.tsx",
+    "src/i18n/locales/zh-TW.ts",
+    "src/i18n/locales/en-US.ts",
+    "src/management/components/cockpit/__tests__/ControlRoomSlimViews.test.tsx",
+    "src/management/pages/oversight/CockpitOverview.test.tsx",
+    "src/management/pages/oversight/LiveOnlyFallbacks.test.tsx"
+  ],
+  "compatibility_check_ac2": {
+    "question": "Does the older BFF actually meet the new frontend?",
+    "normal_root_switch": "No. A normal Root switch deploys the frontend and BFF as an exact pair, so the new page does not meet an older BFF there (chain owner resolution, conversation 52a1dacf, 2026-12-05). Acceptance 2 is kept as written.",
+    "cases_that_still_meet_older_bff": [
+      "A control room tab already loaded on the new frontend keeps running when a rollback restores the older BFF (rollback-tab case).",
+      "A failed deploy that leaves a mixed stack."
+    ],
+    "fallback_design": "Not a second read implementation: an older BFF ignores ?view, so its answer to ?view=overview is the default cockpit body and its answer to ?view=countdown is the default ranking list. Both are adapted by the existing default-read adapters (adaptCockpitSnapshot full branch, adaptQuarterlyRankingRows) without a second request; only portfolio-book and quarterly-ranking/formula are then read, exactly as before. Fallback triggers only on absent markers; a half-marked or wrongly marked body is rejected as unavailable, as is a marked countdown without counts.",
+    "proved_by": "ControlRoomSlimViews.test.tsx 'rollback-tab case' (new page against BFF responses without the view markers): one cockpit read, one default ranking read, one portfolio-book read, one formula read; same capital, competition and countdown values."
+  },
+  "acceptance_mapping": {
+    "AC1": "ControlRoomSlimViews.test.tsx 'marked responses': real loaders, path-routed fetch; exactly one request each to cockpit?view=overview and quarterly-ranking?view=countdown, zero to portfolio-book, quarterly-ranking/formula, default ranking or default cockpit. Other pages untouched (their adapters and paths are unchanged; the new adapters are only referenced by _core.tsx OneRingCockpitPage).",
+    "AC2": "Unmarked answers fall back once (see compatibility_check_ac2); 503 on both views shows the named unavailable cards with the error message and issues no fallback read ('any other failure' test). Capital overview failure (capital_snapshot unavailable) renders the card line 'mgmt.cockpit.capital.snapshotUnavailable' with the reason and null values, never zeros.",
+    "AC3": "The same card values on the same data: capital values equal adaptTradingCapital on the same block; competition, today, attention and system state come from the unchanged adaptCockpitTradingSections; the overview's not_requested sections are not read, so none is shown as failed (no 'did not finish loading' text asserted). adaptCockpitSnapshot accepts the overview without operator_home and still requires runtime_health/operator_home on the full body.",
+    "AC4": "Adapter tests (paths, marker detection, half-marked rejection, capital failure, countdown counts, fallback) and page tests are in ControlRoomSlimViews.test.tsx; capital card from overview block and countdown card from countdown view are component tests there; zh-TW and en-US key mgmt.cockpit.capital.snapshotUnavailable added; npm run typecheck passes; npm run lint 0 errors (166 pre-existing warnings); vitest src/management src/lib/bff-v1 176 files 2372 tests pass."
+  },
+  "changed_existing_test_assertions": [
+    {
+      "file": "src/management/pages/oversight/CockpitOverview.test.tsx",
+      "change": "The mocked hook key 'oversight.quarterlyRanking.list' is now 'oversight.quarterlyRanking.countdown' (data { view: 'full', rows }); test title and expected cache-key set reflect it. Still five hooks.",
+      "justification": "The countdown read replaces the list read by design; every value assertion is unchanged."
+    },
+    {
+      "file": "src/management/pages/oversight/LiveOnlyFallbacks.test.tsx",
+      "change": "Key 'quarterlyRanking.list' renamed to 'quarterlyRanking.countdown' and row arrays wrapped as { view: 'full', rows } through a local helper.",
+      "justification": "Same reason; loading, error, 0/0, count and stale-marker assertions are unchanged and still pass."
+    }
+  ],
+  "functional_evidence_only": "No VM, SSH or key access. Hosted acceptance (daytime and evening ten-round samples, browser check) is owned by the chain owner (52a1dacf) with the cockpit league coordinator (fce0cde2) after the release carrying all four round 7 tasks.",
+  "known_limitations_residual_findings": [
+    "On an older BFF the capital read starts after the cockpit answer (it needs the marker first), so the capital card settles one round trip later than before; only in the fallback.",
+    "pendingEvidenceGaps of the countdown snapshot is 0 on the countdown view because the view carries no evidence refs; no card renders it."
+  ]
+}
