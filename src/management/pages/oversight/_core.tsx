@@ -19,6 +19,7 @@ import { BffError } from "@/lib/bff-v1/errors";
 import { decideEvolutionReview, type EvolutionReviewDecision } from "@/lib/bff-v1/writes";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { agentPanel } from "@/management/components/agent/useAgentPanel";
+import type { QuarterlyCountdownRead } from "@/lib/bff-v1/management";
 import type { QuarterlyRankingFormula, QuarterlyRankingRow, QuarterlySnapshot } from "@/lib/v5/management/quarterlyRanking";
 import { TotalCapitalSnapshot } from "@/management/components/cockpit/TotalCapitalSnapshot";
 import { TradingCompetition } from "@/management/components/cockpit/TradingCompetition";
@@ -195,20 +196,57 @@ function quarterlySnapshotFromLive(
   };
 }
 
+/** Countdown view: counts, quarter and formula_version come from the one marked read; no rows or formula read. */
+function quarterlySnapshotFromCountdown(read: Extract<QuarterlyCountdownRead, { view: "countdown" }>): QuarterlySnapshot {
+  const quarter = read.quarter ?? currentQuarterId();
+  const cutoffDate = quarterCutoffDate(quarter);
+  return {
+    quarter,
+    cutoffDate,
+    daysRemaining: daysUntil(cutoffDate),
+    eligiblePersonas: read.eligibleCount,
+    disqualifiedPersonas: read.disqualifiedCount,
+    pendingEvidenceGaps: 0, // not rendered by the countdown card; the view carries no evidence refs
+    formulaVersion: read.formulaVersion ?? "—",
+  };
+}
+
 export const OneRingCockpitPage = () => {
   const { t } = useTranslation();
   const location = useLocation();
-  // Five reads (was seven): cockpit aggregate (also carries the backend-ranked competition rows),
-  // trading capital, quarterly rows + formula, and the data-source registry.
-  const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.getLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
-  const { data: capital, loading: capitalLoading, error: capitalError = null } = useV5Live((signal) => mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }), [], { cacheKey: "oversight.portfolioBook.summary" });
-  const { data: quarterlyRows, loading: quarterlyRowsLoading, error: quarterlyRowsError = null } = useV5Live((signal) => mgmt.quarterlyRanking.listLiveOnly(undefined, undefined, { signal }), [], { cacheKey: "oversight.quarterlyRanking.list" });
-  const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live((signal) => mgmt.quarterlyRanking.formulaLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.formula" });
+  // Four reads on a BFF that serves the slim views (FE-CONTROL-ROOM-SLIM-VIEWS-20261204): cockpit overview
+  // (carries the capital block), quarterly countdown, and the data-source registry summary. A BFF that answers
+  // without the view markers is an older release: the same page then falls back to the reads it issued before
+  // (portfolio-book for capital; the default ranking rows it already received plus the formula read).
+  const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.overviewLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
+  const capitalFallback = !!model && model.view !== "overview";
+  const { data: fallbackCapital, loading: fallbackCapitalLoading, error: fallbackCapitalError = null } = useV5Live(
+    (signal) => (capitalFallback ? mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }) : Promise.resolve(null)),
+    [capitalFallback],
+    { cacheKey: "oversight.portfolioBook.summary" },
+  );
+  const { data: countdown, loading: quarterlyLoading, error: quarterlyError = null } = useV5Live((signal) => mgmt.quarterlyRanking.countdownLiveOnly({ signal }), [], { cacheKey: "oversight.quarterlyRanking.countdown" });
+  const formulaFallback = countdown?.view === "full";
+  const { data: quarterlyFormula, error: quarterlyFormulaError = null } = useV5Live(
+    (signal) => (formulaFallback ? mgmt.quarterlyRanking.formulaLiveOnly({ signal }) : Promise.resolve(null)),
+    [formulaFallback],
+    { cacheKey: "oversight.quarterlyRanking.formula" },
+  );
   const { data: sourcesRes, loading: sourcesLoading, error: sourcesError = null } = useV5Live((signal) => readCockpitDataSources({ signal }), [], { cacheKey: "oversight.dataSources.cockpitSummary" });
   const quarterlySnapshot = useMemo(
-    () => quarterlySnapshotFromLive(quarterlyRows, quarterlyFormula),
-    [quarterlyFormula, quarterlyRows],
+    () => !countdown ? undefined
+      : countdown.view === "countdown" ? quarterlySnapshotFromCountdown(countdown)
+      : quarterlySnapshotFromLive(countdown.rows, quarterlyFormula ?? undefined),
+    [countdown, quarterlyFormula],
   );
+  const overviewServed = model?.view === "overview";
+  const capital = overviewServed ? model?.capital : (fallbackCapital ?? undefined);
+  // Overview that omitted its capital block, or a fallback read that failed, is a named unavailable state.
+  const capitalLoading = overviewServed ? false : loading || (capitalFallback && fallbackCapitalLoading);
+  const capitalError = overviewServed ? (model && !model.capital ? true : null) : fallbackCapitalError;
+  const errorReason = (e: unknown): string | undefined => (e ? (e instanceof Error ? e.message : String(e)) : undefined);
+  const quarterlyRowsLoading = quarterlyLoading;
+  const quarterlyRowsError = quarterlyError;
   const sourceSummary = sourcesRes && !sourcesRes.unavailableReason ? sourcesRes : undefined;
   const sourceUnavailableReason = sourcesRes?.unavailableReason ?? (sourcesError ? (sourcesError instanceof Error ? sourcesError.message : String(sourcesError)) : undefined);
   const trading = model?.trading;
@@ -240,7 +278,7 @@ export const OneRingCockpitPage = () => {
       {!model && (
         <LiveOnlyNotice
           title={loading ? t("common.loading", { defaultValue: "Loading..." }) : unavailableTitle}
-          body={loading ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." }) : unavailableBody}
+          body={loading ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." }) : [unavailableBody, errorReason(modelError)].filter(Boolean).join(" — ")}
         />
       )}
       {model && (
@@ -262,6 +300,7 @@ export const OneRingCockpitPage = () => {
           capital={capital}
           loading={capitalLoading}
           failed={!capital && !!capitalError}
+          reason={!capital ? errorReason(capitalError) ?? errorReason(modelError) : undefined}
           stale={!!capital && !!capitalError}
         />
         <CockpitToday
@@ -277,17 +316,17 @@ export const OneRingCockpitPage = () => {
         />
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        {quarterlySnapshot && quarterlyRows ? (
+        {quarterlySnapshot ? (
           <div className="space-y-1">
             <QuarterlyRankingCountdown snap={quarterlySnapshot} />
-            {(quarterlyRowsError ?? quarterlyFormulaError) && (
+            {(quarterlyRowsError ?? (formulaFallback ? quarterlyFormulaError : null)) && (
               <p className="text-xs text-status-warning" data-testid="quarterly-stale">{t("mgmt.cockpit.staleNote")}</p>
             )}
           </div>
         ) : (
           <LiveOnlyNotice
             title={t("mgmt.cockpit.quarterlyCountdown")}
-            body={quarterlyRowsLoading && !quarterlyRowsError ? t("mgmt.cockpit.quarterlyLoading") : t("mgmt.cockpit.quarterlyUnavailable")}
+            body={quarterlyRowsLoading && !quarterlyRowsError ? t("mgmt.cockpit.quarterlyLoading") : [t("mgmt.cockpit.quarterlyUnavailable"), errorReason(quarterlyRowsError)].filter(Boolean).join(" — ")}
             action={<Link to={canonicalCenterUrl("rankings", "quarterly")} className="text-xs text-primary hover:underline">{t("mgmt.actions.openDetail")} →</Link>}
           />
         )}
