@@ -43,7 +43,7 @@ import {
 } from "./workspaceValidation";
 import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
-import { agoraCopy } from "@/agora/i18n";
+import { agoraCopy, widgetDataStateCopy } from "@/agora/i18n";
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
@@ -312,7 +312,7 @@ function WorkspaceWidgetCard({
   queueUpdatedAt?: string | null;
   onSelectDecisionEvent?: (decisionEventId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const validation = validateTradingRoomWidgetSpec(widget);
   const entry = getWidgetRegistryEntry(widget.widgetType);
   const chartKinds = entry?.allowed_chart_kinds ?? [...CHART_SPEC_KINDS];
@@ -490,7 +490,7 @@ function WorkspaceWidgetCard({
                 data-state={resolved.state}
                 style={{ color: resolved.state === "denied" ? COLORS.danger : COLORS.muted, fontSize: 11, padding: "2px 0" }}
               >
-                {t(`agora.tradingRoom.editor.dataState.${resolved.state}`)}
+                {widgetDataStateCopy(i18n.language, resolved.state)}
                 {resolved.state === "stale" && resolved.asOf ? ` · ${resolved.asOf}` : ""}
               </div>
             ) : null}

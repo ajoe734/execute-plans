@@ -4137,13 +4137,6 @@ export default {
         needsReview: "需複核",
         etagRequiredSave: "儲存版面前必須取得工作區 ETag。",
         etagRequiredRollback: "回滾前必須取得工作區 ETag。",
-        dataState: {
-          loading: "資料載入中…",
-          empty: "此元件目前沒有資料。",
-          stale: "顯示過期資料",
-          denied: "無權存取此資料。",
-          unavailable: "資料無法取得。",
-        },
         updateFailed: "工作區更新失敗。",
         viewTabs: "工作區檢視",
         strategyState: "狀態",
