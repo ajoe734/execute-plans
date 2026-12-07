@@ -82,7 +82,10 @@
     "specs/agora/v13/capability_manifest_v1_12.json": "d35999b82e6b606f22de5baf4e6d260f03ce85d0cc871f5c1aa68145a0543188",
     "openapi/agora_v1_12.openapi.yaml": "88a707090a1e58ebe3159d530ab437f6f0bb0d130f26e396edf6f1de3678f53f",
     "specs/agora/v14/capability_manifest_v1_13.json": "9275d6a2fbcaa06cce334a9619cb33bcb5dbcadb38e9f3ada0ddb29bc70a867d",
-    "openapi/agora_v1_13.openapi.yaml": "56f12e43bb6041a0f83bf4ff69bf13ae86a335a38246f68a10f0a4ef3a856087"
+    "openapi/agora_v1_13.openapi.yaml": "56f12e43bb6041a0f83bf4ff69bf13ae86a335a38246f68a10f0a4ef3a856087",
+    "specs/agora/v3_1/chart_spec_v2.schema.json": "5ac6f713c2bb23b44d6adb0f0c468d6ee47af2bce49165a1ca7bc3ed60f41816",
+    "specs/agora/v3_1/widget_registry_v2.schema.json": "659ffc92d5ac789c7ad18be9939bef2c917af7bb16dd689a081c3825a3727031",
+    "specs/agora/v3_1/widget_spec_v2_1.schema.json": "75d2b042041f39ab2a17ec80d78318d02c0cdeef13ee796fbed497c1973fb559"
   },
   "required_definition_checksums": {
     "services/control-plane/specs/agora/v11/performance_truth.schema.json#/definitions/AdjustmentSuggestion": "4beb66a7c297d6fc8471687e8656c3e56725e54259b182b28c4ac749de0cc362",
@@ -141,8 +144,37 @@
     "services/control-plane/specs/agora/v13/candidate_member_truth_projection.schema.json#/definitions/ScoreSemanticsEntry": "6db56f38dfda15c5dd7be7e056d9c26ceb96ee333e52bf4f2d6c1f5e621c93bf",
     "services/control-plane/specs/agora/v13/candidate_member_truth_projection.schema.json#/definitions/UnavailableField": "106646eba2a84192d8143a48ae7e9a3f32e8de1251a288549ef42e8658b21942"
   },
-  "schema_count": 49,
+  "widget_registry": {
+    "source_commit": "ea986e738fccf20793c7db36812c8d6da28af901",
+    "release_manifest": {
+      "source_path": "services/control-plane/specs/agora/widget_registry.release.json",
+      "fe_path": "src/agora/widgets/registry.release.json",
+      "sha256": "sha256:934c0778b234b97183fad4847cecb33331dd103eeb478a02bb4cfd0bdc75d505"
+    },
+    "releases": {
+      "widget_registry.v1": {
+        "source_path": "services/control-plane/specs/agora/widget_registry.v1.json",
+        "fe_path": "src/agora/widgets/widget_registry.v1.json",
+        "sha256": "sha256:add7f379f4ff1f3c0c0930a566a269897cd497fb22ef53bbdfecb2b1d85c34d4",
+        "state": "active",
+        "created_at": "2026-06-20T00:00:00Z"
+      },
+      "widget_registry.v2": {
+        "source_path": "services/control-plane/specs/agora/widget_registry.v2.json",
+        "fe_path": "src/agora/widgets/widget_registry.v2.json",
+        "sha256": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+        "state": "active",
+        "created_at": "2026-12-07T00:00:00Z"
+      }
+    },
+    "schemas": {
+      "specs/agora/v3_1/chart_spec_v2.schema.json": "5ac6f713c2bb23b44d6adb0f0c468d6ee47af2bce49165a1ca7bc3ed60f41816",
+      "specs/agora/v3_1/widget_registry_v2.schema.json": "659ffc92d5ac789c7ad18be9939bef2c917af7bb16dd689a081c3825a3727031",
+      "specs/agora/v3_1/widget_spec_v2_1.schema.json": "75d2b042041f39ab2a17ec80d78318d02c0cdeef13ee796fbed497c1973fb559"
+    }
+  },
+  "schema_count": 52,
   "capability_count": 30,
   "operation_count": 99,
-  "generated_type_count": 208
+  "generated_type_count": 226
 }

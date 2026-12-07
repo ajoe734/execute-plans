@@ -1,78 +1,20 @@
+import type {
+  ChartSpecV1,
+  ChartSpecV2,
+  WidgetSpecV2,
+  WidgetSpecV2_1,
+} from "./types";
+
+export type { ChartSpecV1, ChartSpecV2, WidgetSpecV2, WidgetSpecV2_1 };
+
 export type DataAvailabilityStatus = "complete" | "partial" | "unavailable";
 
-export type ChartSpecKind =
-  | "metric"
-  | "table"
-  | "line"
-  | "area"
-  | "bar"
-  | "stacked_bar"
-  | "heatmap"
-  | "scatter"
-  | "network"
-  | "timeline"
-  | "sankey"
-  | "candlestick"
-  | "gauge";
-
-export type ChartEncodingType = "nominal" | "ordinal" | "quantitative" | "temporal" | "geo" | "boolean";
-
-export type ChartTransformType =
-  | "filter"
-  | "sort"
-  | "top_k"
-  | "aggregate"
-  | "window"
-  | "rolling_mean"
-  | "rolling_sum"
-  | "percent_change"
-  | "rank"
-  | "percentile"
-  | "normalize"
-  | "winsorize"
-  | "zscore"
-  | "bucket"
-  | "time_bucket"
-  | "join_by_key";
-
-export type WidgetInteractionKind =
-  | "open_candidate"
-  | "open_strategy"
-  | "open_position"
-  | "open_evidence"
-  | "open_research_run"
-  | "open_shadow_record"
-  | "filter_workspace"
-  | "cross_highlight"
-  | "add_to_monitoring"
-  | "remove_from_monitoring"
-  | "park_candidate"
-  | "request_more_research"
-  | "send_to_shadow"
-  | "request_widget_revision"
-  | "create_journal_note";
-
-export interface ChartEncoding {
-  field: string;
-  type: ChartEncodingType;
-  aggregate?: string;
-  format?: string;
-  label?: string;
-}
-
-export interface ChartSpecV1 {
-  spec_version: "1.0";
-  kind: ChartSpecKind;
-  encodings: Record<string, ChartEncoding>;
-  transforms?: Array<{ type: ChartTransformType; [key: string]: unknown }>;
-  tooltip_fields?: string[];
-  thresholds?: unknown[];
-  click_action?: {
-    kind: WidgetInteractionKind;
-    payload?: Record<string, unknown>;
-  };
-  options?: Record<string, unknown>;
-}
+export type ChartSpecKind = ChartSpecV1["kind"];
+export type ChartEncoding = ChartSpecV1["encodings"][string];
+export type ChartEncodingType = ChartEncoding["type"];
+export type ChartTransformType = NonNullable<ChartSpecV1["transforms"]>[number]["type"];
+export type WidgetInteraction = NonNullable<ChartSpecV1["click_action"]>;
+export type WidgetInteractionKind = WidgetInteraction["kind"];
 
 export interface WidgetPlacement {
   x: number;
@@ -105,10 +47,7 @@ export interface TradingRoomWidgetSpec {
     window?: string;
   };
   chartSpec: ChartSpecV1;
-  interactions: Array<{
-    kind: WidgetInteractionKind;
-    payload?: Record<string, unknown>;
-  }>;
+  interactions: WidgetInteraction[];
   placement: WidgetPlacement;
   minSize: WidgetSize;
   maxSize: WidgetSize;
