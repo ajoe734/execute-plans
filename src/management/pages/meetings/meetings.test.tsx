@@ -3100,8 +3100,8 @@ describe("Meeting Center readable cards and structured conclusion (FE-MEETINGS-C
       expect(qingheCard).not.toHaveTextContent("mtg-4aa14e1dff8715bf");
       expect(within(qingheCard).getByTestId("meeting-conclusion-mtg-b6daec0bc86b1651")).toHaveTextContent(
         lang === "zh-TW"
-          ? "結論：0 件提案 · 退回 1 項工作 · 已記錄異議備忘"
-          : "Conclusion: 0 proposals · 1 action rejected · dissent recorded",
+          ? "結論：0 件提案 · 1 項交辦或審查未生效 · 已記錄異議備忘"
+          : "Conclusion: 0 proposals · 1 assignment or review did not take effect · dissent recorded",
       );
       expect(within(qingheCard).getByTestId("meeting-operator-convened-mtg-b6daec0bc86b1651")).toHaveTextContent(
         lang === "zh-TW" ? "操作員召開" : "Operator convened",
@@ -3141,8 +3141,8 @@ describe("Meeting Center readable cards and structured conclusion (FE-MEETINGS-C
       expect(chengchuanCard).not.toHaveTextContent("MT-2");
       expect(within(chengchuanCard).getByTestId("meeting-conclusion-mtg-c7bc36c4e4522551")).toHaveTextContent(
         lang === "zh-TW"
-          ? "結論：0 件提案 · 退回 1 項工作 · 已記錄異議備忘"
-          : "Conclusion: 0 proposals · 1 action rejected · dissent recorded",
+          ? "結論：0 件提案 · 1 項交辦或審查未生效 · 已記錄異議備忘"
+          : "Conclusion: 0 proposals · 1 assignment or review did not take effect · dissent recorded",
       );
       const chengchuanOthers = within(chengchuanCard).getByTestId("meeting-other-participants-mtg-c7bc36c4e4522551");
       expect(chengchuanOthers).not.toHaveTextContent("澄川｜2317 台股 Paper 學習 R2");

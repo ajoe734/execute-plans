@@ -1,0 +1,104 @@
+{
+  "schema_version": "pantheon.fe-task-evidence.v1",
+  "task_id": "FE-STRICT-HEALTH-HARNESS-DETERMINISTIC-CLOCK-20261204",
+  "owner": "Codex2",
+  "reviewer": "Antigravity2",
+  "repository": "ajoe734/execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-STRICT-HEALTH-HARNESS-DETERMINISTIC-CLOCK-20261204",
+  "base_commit": "244849e91cf381db8d9d930030eaebac60b2ea48",
+  "implementation_commit": "6cee167910b8e3674b469b74437f602f5fd79872",
+  "review_status": "ready_for_independent_review",
+  "dependency": {
+    "task_id": "FE-DEPLOY-STRICT-HEALTH-PROBE-RETRY-20261115",
+    "status": "done",
+    "satisfied": true
+  },
+  "changes": [
+    "Only test_operator_live_strict_health_failures changes: unset SECONDS removes its Bash special-variable behavior, then initialize an ordinary counter advanced only by the existing virtual sleep.",
+    "run_test already isolates each case in a subshell; the clock change cannot escape this fixture.",
+    "Tighten the elapsed assertion from 180..181 to exactly 180 simulated seconds."
+  ],
+  "acceptance_evidence": {
+    "stages": [
+      "pre_candidate",
+      "pre_switch",
+      "post_switch",
+      "accepted_final"
+    ],
+    "fixed_controls": "Each stage in both controls: exactly 180 simulated seconds, 36 readiness calls, one anonymous request, result=1, and existing failed-status / attempt sequence / timestamp assertions pass.",
+    "bounded_timeout": "The unchanged shared verifier caps every readiness curl timeout to min(20, remaining). With the deterministic 5-second backoff the final timeout is 5 seconds; the existing fixture assertion passes in both controls.",
+    "anonymous_fail_closed": "Existing 200,403,500,000 anonymous failure cases retain one anonymous request, zero readiness calls and failed evidence assertions.",
+    "original_defect": "Original baseline succeeds normally but fails with the known two-second terminal evidence latency at observed=182. Corrected normal and delayed controls both pass all four stages."
+  },
+  "controls": {
+    "command": "python3 /tmp/fe-strict-clock-controls.py",
+    "exit_code": 0,
+    "reproduction": "Create temporary copies of baseline and corrected harnesses, set ROOT_DIR to this checkout, and run each with PANTHEON_TEST_FILTER=\"operator-live strict health deadline\" and timeout 120. For latency variants, insert the archived wrapper below after sourcing evidence_append. Add the diagnostic printf before the elapsed assertion. No production source is modified by the controls.",
+    "latency_injection": "  eval \"$(declare -f evidence_append | sed '1s/^evidence_append/original_evidence_append/')\"\n  evidence_append() {\n    if [[ \"$1\" == bff.strict_health.* && \"$2\" == failed && \"${MOCK_READY_STATUS_SEQUENCE:-}\" == 503 ]]; then\n      command sleep 2\n    fi\n    original_evidence_append \"$@\"\n  }\n",
+    "runner_source": "import json\nimport os\nfrom pathlib import Path\nimport shlex\nimport subprocess\nimport tempfile\n\nroot = Path.cwd()\nout = Path('/tmp/fe-strict-clock-validation')\nout.mkdir(exist_ok=True)\nbaseline = subprocess.check_output(['git', 'show', '244849e91cf381db8d9d930030eaebac60b2ea48:scripts/test-deploy-dev-vm.sh'], text=True)\nfixed = (root / 'scripts/test-deploy-dev-vm.sh').read_text()\narchived = Path('/tmp/pantheon-delivery-audit-20261201/root61-actual-delivery.dLRQy41P/root64-fe-test-clock-replay.BcSfT2ap/scripts')\ncontrol = (archived / 'test-fe-clock-control.sh').read_text()\nlatency = (archived / 'test-fe-clock-latency.sh').read_text()\nstart = '  eval \"$(declare -f evidence_append'\ndelay = latency[latency.index(start):latency.index('  local stage status result started', latency.index(start))]\nanchor = '  local stage status result started'\ndiagnostic = '''    printf 'clock-control stage=%s observed=%s readiness_attempts=%s result=%s anonymous=%s\\\\n' \"$stage\" \"$((SECONDS - started))\" \"$(grep -c '^curl:readyz:' \"$MOCK_CALL_LOG\")\" \"$result\" \"$(grep -c '^curl:anonymous:' \"$MOCK_CALL_LOG\")\"\n'''\nresults = []\nfor name, source, delayed, expected in [\n    ('baseline-control', baseline, False, 0),\n    ('baseline-latency', baseline, True, 1),\n    ('fixed-control', fixed, False, 0),\n    ('fixed-latency', fixed, True, 0),\n]:\n    source = source.replace('ROOT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"', 'ROOT_DIR=' + shlex.quote(str(root)), 1)\n    if delayed:\n        source = source.replace(anchor, delay + anchor, 1)\n    source = source.replace('    (( SECONDS - started', diagnostic + '    (( SECONDS - started', 1)\n    script = out / (name + '.sh')\n    script.write_text(source)\n    env = dict(os.environ, PANTHEON_TEST_FILTER='operator-live strict health deadline')\n    result = subprocess.run(['timeout', '120', 'bash', str(script)], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)\n    (out / (name + '.log')).write_text(result.stdout)\n    print(f'{name}: exit={result.returncode}, expected={expected}', flush=True)\n    print(result.stdout, flush=True)\n    results.append(dict(name=name, exit_code=result.returncode, expected_exit_code=expected, output=result.stdout))\n    if result.returncode != expected:\n        (out / 'controls.json').write_text(json.dumps(results, indent=2) + '\\n')\n        raise SystemExit(1)\n(out / 'controls.json').write_text(json.dumps(results, indent=2) + '\\n')\n",
+    "results": [
+      {
+        "name": "baseline-control",
+        "exit_code": 0,
+        "expected_exit_code": 0,
+        "output": "clock-control stage=pre_candidate observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=pre_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=post_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=accepted_final observed=180 readiness_attempts=36 result=1 anonymous=1\nok - operator-live strict health deadline and anonymous failures stay closed\ndeploy contract harness: 1 passed, 0 failed\n"
+      },
+      {
+        "name": "baseline-latency",
+        "exit_code": 1,
+        "expected_exit_code": 1,
+        "output": "clock-control stage=pre_candidate observed=182 readiness_attempts=36 result=1 anonymous=1\nassertion failed: strict health exceeded deadline\nnot ok - operator-live strict health deadline and anonymous failures stay closed\ndeploy contract harness: 0 passed, 1 failed\n"
+      },
+      {
+        "name": "fixed-control",
+        "exit_code": 0,
+        "expected_exit_code": 0,
+        "output": "clock-control stage=pre_candidate observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=pre_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=post_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=accepted_final observed=180 readiness_attempts=36 result=1 anonymous=1\nok - operator-live strict health deadline and anonymous failures stay closed\ndeploy contract harness: 1 passed, 0 failed\n"
+      },
+      {
+        "name": "fixed-latency",
+        "exit_code": 0,
+        "expected_exit_code": 0,
+        "output": "clock-control stage=pre_candidate observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=pre_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=post_switch observed=180 readiness_attempts=36 result=1 anonymous=1\nclock-control stage=accepted_final observed=180 readiness_attempts=36 result=1 anonymous=1\nok - operator-live strict health deadline and anonymous failures stay closed\ndeploy contract harness: 1 passed, 0 failed\n"
+      }
+    ]
+  },
+  "validation": [
+    {
+      "command": "bash -n scripts/test-deploy-dev-vm.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD --skip-merge",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/git/check_generated_files.py scripts/test-deploy-dev-vm.sh",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 1800 npm run test:deploy-release",
+      "exit_code": 0,
+      "summary": "Atomic symlink tests and atomic manifest tests pass; deploy contract harness: 75 passed, 0 failed",
+      "terminal_output": "\n> vite_react_shadcn_ts@0.0.0 test:deploy-release\n> python3 scripts/test-atomic-symlink-cas.py && python3 scripts/test-atomic-release-manifest.py && bash scripts/test-deploy-dev-vm.sh\n\ntest_bootstrap_is_noreplace_and_preserves_any_existing_live_path (__main__.AtomicSymlinkCasTest.test_bootstrap_is_noreplace_and_preserves_any_existing_live_path) ... ok\ntest_bootstrap_staged_target_race_is_moved_back_out_of_live (__main__.AtomicSymlinkCasTest.test_bootstrap_staged_target_race_is_moved_back_out_of_live) ... ok\ntest_exchange_commits_candidate_and_verifies_exchanged_predecessor (__main__.AtomicSymlinkCasTest.test_exchange_commits_candidate_and_verifies_exchanged_predecessor) ... ok\ntest_exchange_race_is_atomically_reversed_without_candidate_live (__main__.AtomicSymlinkCasTest.test_exchange_race_is_atomically_reversed_without_candidate_live) ... ok\ntest_missing_kernel_primitive_fails_without_mutation (__main__.AtomicSymlinkCasTest.test_missing_kernel_primitive_fails_without_mutation) ... ok\ntest_rejects_non_symlink_relative_and_mismatched_targets (__main__.AtomicSymlinkCasTest.test_rejects_non_symlink_relative_and_mismatched_targets) ... ok\ntest_remove_is_atomic_and_restores_a_raced_target (__main__.AtomicSymlinkCasTest.test_remove_is_atomic_and_restores_a_raced_target) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.016s\n\nOK\ntest_exclusive_stage_collision_preserves_existing_files (__main__.AtomicReleaseManifestTest.test_exclusive_stage_collision_preserves_existing_files) ... ok\ntest_injected_pre_replace_failure_preserves_bytes_and_cleans_stage (__main__.AtomicReleaseManifestTest.test_injected_pre_replace_failure_preserves_bytes_and_cleans_stage) ... ok\ntest_publish_replaces_manifest_with_durable_mode (__main__.AtomicReleaseManifestTest.test_publish_replaces_manifest_with_durable_mode) ... ok\ntest_rejects_source_and_destination_symlinks (__main__.AtomicReleaseManifestTest.test_rejects_source_and_destination_symlinks) ... ok\ntest_rejects_symlinked_and_out_of_store_release_directories (__main__.AtomicReleaseManifestTest.test_rejects_symlinked_and_out_of_store_release_directories) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.015s\n\nOK\nok - valid candidate succeeds and evidence hashes verify\nok - origin/dev lookup retries a transient git failure\nok - switch origin/dev lookup retries a transient git failure\nok - Agora pending/rejected or mismatched evidence cannot switch\nok - release candidate hash follows canonical LF contract\nok - canonical hash matches cross-repo pantheon fixture\nok - candidate asset and digest tampering reject before switch\nok - candidate pre-probe failure preserves exact previous\nok - BFF identity is exact and stable across the switch\nok - post-switch failure rolls back and re-probes\nok - public health retries are bounded and persistent 502 rolls back\nok - rollback validates the predecessor's own paired identity\nok - public manifest binds the GitHub archive digest\nok - external predecessor restore is fully re-probed\nok - durable evidence failure rolls back and re-finalizes\nok - durable evidence failure during prepare rejects candidate\nok - bootstrap installs only if absent and CAS-removes a failed candidate\nok - manual rollback drill restores and re-probes exact previous release\nok - rollback re-probe failure stays nonzero with previous live\nok - external live switch is preserved by rollback CAS\nok - active admitted pair survives new merges but rejects rewritten history\nok - out-of-order and expected-dev mismatches reject\nok - governed task-branch candidate can deploy out of order\nok - concurrent flock rejects\nok - same SHA with a different digest rejects\nok - exact same SHA and digest revalidates the live release\ndeddd90d0d5bf3cafef14f5941fc932d6807158d6e41daff87da9221d6f9ee51\n305105446e6919e49668c809942cffda6eeacf403d39371be15cf26cc3456006\n305105446e6919e49668c809942cffda6eeacf403d39371be15cf26cc3456006\n5454c75245392e9c9cdb5f53e9d21da6b18542cf8aec88d839cdc7a380ecb257\nca59a69ce80ea1b0b8ad9b0dd5168e5b00aaa04ea370ec968148103016399dbf\nca59a69ce80ea1b0b8ad9b0dd5168e5b00aaa04ea370ec968148103016399dbf\n8629fc3f852fcd2005c715a0b6ed6bdf71cdc300615d5ac1725157706c3919f8\n244e3df3311614b09276e7ac8afc02b98e6986fb9712e7a5a39375d8d0849027\n244e3df3311614b09276e7ac8afc02b98e6986fb9712e7a5a39375d8d0849027\n1c7a2702dff43c5f2b190382af874cfb40af0c117d79b9a420fdaf60e9c8badd\na8137b6212ece8e8247fed753f770c42f21952fd5785b9d0e4b1416c08354caa\na8137b6212ece8e8247fed753f770c42f21952fd5785b9d0e4b1416c08354caa\nceee6ac717927c13cc53047946f4bee0bf652dd14f334e5d24f15c54b14da015\na65ac9cc046cc35659233596472bb62d95150c9fd0d5a9143a0926c0d6f75d81\na65ac9cc046cc35659233596472bb62d95150c9fd0d5a9143a0926c0d6f75d81\n7312d363950d700d62b4e322df36da7a625484a5ebc6f60555db8b34c8c0149b\nef561be6d973b770a23098bbbb38998a380a9fed452f4ee6889b079c5721537e\nef561be6d973b770a23098bbbb38998a380a9fed452f4ee6889b079c5721537e\nok - interrupted candidate rolls forward or restores its exact predecessor\nok - emergency override cannot skip integrity or auth probes\nok - write, bearer, and skip-probe inputs fail closed\nok - operator-live persists only through the strict BFF path\nok - operator-live strict health retries recover at all four stages\nok - operator-live strict health deadline and anonymous failures stay closed\nok - paired write installs a qualified safe sibling and private locator\nok - write failure restores the paired safe sibling\nok - explicit restore switches safe before network and never rolls back to write\nconfirmed: read-only run 9001 accepted; write-proof run 9002 prepared; incumbent untouched\nok - restore accepts an already-safe accepted read-only release\nok - restore network failure preserves the safe release\nok - restore rejects a nonprivate or tampered locator before switch\nok - restore reaches safe sibling when Agora evidence is absent or rejected\nok - advanced dev write-proof on served candidate succeeds with guards\nok - prepared evidence missing durable copy rejects activation\nok - prepared evidence mismatched durable copy rejects activation\nok - prepared evidence symlinked durable copy rejects activation\nok - prepared evidence repeated prepare preserves locator and receipt\nok - prepared evidence rejected replay preserves original admission\nok - prepared evidence repeated prepare rechecks mandatory gate\nd2377892515f832013c64cef7e71e874c60117539b9fa32ce18e815e50624ac3\n1e65f2f4b83c9c068074a7acc4df333d68f920c02492561d81c07241adf9dacb\n1e65f2f4b83c9c068074a7acc4df333d68f920c02492561d81c07241adf9dacb\nok - prepared evidence prepare cannot mutate an interrupted public candidate\nok - prepared evidence fresh audit reuses exact locator\nok - prepared evidence fresh activation retains original admission\nok - prepared evidence write prepare replay preserves safe sibling\nok - prepared evidence live no-op prepare preserves manifest and receipt\nok - exact pair protocol prepare leaves incumbent untouched and writes receipt\nok - exact pair protocol activate in new process without rebuild\nok - exact pair protocol lease epoch mismatch rejected\nok - exact pair protocol lease delegation false rejected\nok - exact pair protocol tampered receipt rejected\nok - exact pair protocol predecessor CAS mismatch rejected\nok - exact pair protocol changed predecessor on replay rejected\nok - exact pair protocol idempotent replay succeeds\nok - exact pair protocol one-shot bypass is retired\nok - exact pair protocol wrong lease restore rejected\nok - exact pair protocol failed mandatory gate prepare rejected\nok - exact pair protocol explicit OpenClaw failure rejects fleet fallback\nok - exact pair protocol missing OpenClaw result rejects fleet fallback\nok - exact pair protocol forged receipt and unregistered lease rejected\nok - exact pair protocol schemaless receipt restore rejected\nok - exact pair protocol write predecessor retention\nok - exact pair protocol write replay idempotent\nok - exact pair protocol default watchdog restore succeeds\nok - exact pair protocol late watchdog restore succeeds\nok - exact pair protocol non-root runner prepares receipt into read-only release dir\nok - browser dependencies avoid routine apt and fail closed on missing runtime\nok - sealed return round-trips operator-live releases preserving bytes\nok - sealed return rejects bad seals, stale predecessor, and wrong profile\nok - sealed return rejects unmanaged paths and invalid leases\ndeploy contract harness: 75 passed, 0 failed\n",
+      "stdout_sha256": "af2c36a84c6dfdaaf30ac6550777300859c219ca8bbdc7c3595ca5169862fdc8"
+    }
+  ],
+  "unchanged_boundaries": [
+    "Shared production verifier and its 180-second real-time deadline, anonymous-auth policy, attempt evidence and per-request timeouts.",
+    "Required checks, workflows, exact-pair release process, deployment controller and compensation status."
+  ],
+  "source_sha256": {
+    "scripts/test-deploy-dev-vm.sh": "d8e61932159dedec837723d064ef1dc996539da927b21cb0e0a826c834774ab4",
+    "scripts/deploy-dev-vm.sh": "41eeedf70ceeb7a513deda7c6332f1d1f8b8e8bed2053c1532d23c91feb25cf4"
+  },
+  "deployment": {
+    "published_to_dev": false,
+    "note": "Source and isolated local fixtures only. No hosted deployment, real network/provider probe or write activity. Canonical review and supervisor merge follow this evidence commit."
+  }
+}
