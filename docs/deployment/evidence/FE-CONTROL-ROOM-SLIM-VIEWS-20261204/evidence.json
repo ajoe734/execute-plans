@@ -2,11 +2,11 @@
   "task_id": "FE-CONTROL-ROOM-SLIM-VIEWS-20261204",
   "title": "Control room uses the countdown and cockpit overview views",
   "owner": "Claude",
-  "reviewer": "Claude2",
+  "reviewer": "Antigravity",
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
   "register_class": "RC3 WP3.4 cockpit row (remediation coordinator f4c32790; chain owner 52a1dacf)",
-  "review_independence_exception": "Owner and reviewer are both Claude family because Antigravity and Codex have terminal quota (antigravity, antigravity2, codex1-1 terminal_quota; codex1_2, codex1_3, copilot, piastra configured zero capacity). Recorded per the chain owner resolution of 2026-12-05.",
+  "review_independence_exception": "None. Reviewer moved to Antigravity (different family from the Claude owner) by the chain owner on 2026-12-07 now that Antigravity has capacity again; the earlier Claude-family exception no longer applies.",
   "bff_contract_source": "BFF-CONTROL-ROOM-SLIM-VIEWS-20261204 merged as pantheon PR #8469 (merge 01a161e9c): evidence.json view_contract and services/control-plane/bff/BFF_API_CONTRACT.md. Markers: countdown = GET /bff/management/quarterly-ranking?view=countdown with data.view = meta.view = countdown (data: quarter, formula_version, eligible_count, disqualified_count, total_count, items); overview = GET /bff/management/cockpit?view=overview with data.view = meta.view = overview (capital in data.portfolio_book_summary, state in meta.surfaces.capital_snapshot, omitted sections in meta.not_requested_sections). Unknown view -> 422.",
   "summary": "The control room reads the cockpit overview (which carries the capital block) and the quarterly countdown through the bff-v1 adapter: four reads instead of five hooks/six routes, no portfolio-book, no quarterly-ranking/formula, no full ranking when the BFF answers with the markers. An answer without markers (older BFF) is adapted with the existing default-read adapters and the page issues only the remaining default reads it issued before (portfolio-book, formula). Any other failure is a named unavailable state with its error message.",
   "changed_files": [
