@@ -113,7 +113,8 @@ function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
     const data: Record<string, unknown> = {
       cockpit: adaptCockpitSnapshot(raw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
-      "quarterlyRanking.list": quarterlyRows,
+      // older-BFF shape of the countdown read: default rows, formula read separately
+      "quarterlyRanking.countdown": { view: "full", rows: quarterlyRows },
       "quarterlyRanking.formula": { version: "pm12-return-on-capital-v2" },
       dataSources: adaptCockpitSummaryRead(summaryBody),
     };
@@ -125,14 +126,14 @@ function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
 describe("cockpit from hosted-shape payloads", () => {
   beforeEach(() => mocks.useV5Live.mockReset());
 
-  it("issues exactly five reads (was seven) and the real loaders request none of the dropped routes", async () => {
+  it("issues exactly five hooks (was seven; countdown replaces list) and the real loaders request none of the dropped routes", async () => {
     liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     renderCockpit("zh-TW");
     const keys = new Set(mocks.useV5Live.mock.calls.map((c) => c[2]?.cacheKey));
     expect(keys).toEqual(new Set([
       "oversight.cockpit", "oversight.portfolioBook.summary",
-      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
+      "oversight.quarterlyRanking.countdown", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
     ]));
     const loaders = new Map<string, (signal: AbortSignal) => Promise<unknown>>();
     for (const c of mocks.useV5Live.mock.calls) loaders.set(c[2]?.cacheKey, c[0]);

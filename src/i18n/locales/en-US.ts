@@ -6584,6 +6584,7 @@ export default {
         pnlToday: "PnL today",
         totalPnl: "Total PnL",
         unavailable: "Cannot be computed ({{reason}})",
+        snapshotUnavailable: "The capital overview could not be computed ({{reason}}).",
         reason: {
           no_current_session_valuation: "no valuation yet today",
           no_valued_ledger_sample: "no valued ledger sample",

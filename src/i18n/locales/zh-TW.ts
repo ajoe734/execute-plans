@@ -6561,6 +6561,7 @@ export default {
         pnlToday: "今日損益",
         totalPnl: "總損益",
         unavailable: "無法計算（{{reason}}）",
+        snapshotUnavailable: "資金總覽暫時無法計算（{{reason}}）。",
         reason: {
           no_current_session_valuation: "今日尚無估值",
           no_valued_ledger_sample: "尚無已估值的帳本",

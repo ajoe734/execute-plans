@@ -284,6 +284,8 @@ export interface TradingCapital {
   currency: string | null;
   asOf: string | null;
   personas: TradingCapitalPersonaLine[];
+  /** Overview view only: reason the whole capital block is unavailable (never rendered raw). */
+  unavailableReason?: string | null;
 }
 
 export interface CockpitDataSourceSummary {
