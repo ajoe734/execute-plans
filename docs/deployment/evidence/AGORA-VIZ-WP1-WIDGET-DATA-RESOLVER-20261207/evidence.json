@@ -11,8 +11,7 @@
     "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
     "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
     "src/lib/bff-v1/agora/tradingRoom.ts",
-    "src/i18n/locales/en-US.ts",
-    "src/i18n/locales/zh-TW.ts"
+    "src/agora/i18n.ts"
   ],
   "retired": ["getWidgetData switch", "score 85 / confidence 0.85 defaults", "pos_default", "cand_default", "missing-to-zero expected_value"],
   "transport": "POST /bff/agora/trading-data/query (single BFF hop; no OpenClaw/MCP)",
