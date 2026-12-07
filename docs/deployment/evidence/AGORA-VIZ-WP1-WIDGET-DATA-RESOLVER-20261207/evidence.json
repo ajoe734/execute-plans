@@ -1,0 +1,29 @@
+{
+  "task_id": "AGORA-VIZ-WP1-WIDGET-DATA-RESOLVER-20261207",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "changed_files": [
+    "src/agora/widgets/WidgetDataResolver.ts",
+    "src/agora/widgets/WidgetDataResolver.test.ts",
+    "src/agora/widgets/useWidgetData.ts",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/i18n/locales/en-US.ts",
+    "src/i18n/locales/zh-TW.ts"
+  ],
+  "retired": ["getWidgetData switch", "score 85 / confidence 0.85 defaults", "pos_default", "cand_default", "missing-to-zero expected_value"],
+  "transport": "POST /bff/agora/trading-data/query (single BFF hop; no OpenClaw/MCP)",
+  "cache_key": "tenant | entitlement | registry_version | widget | type | data_source | params",
+  "states": ["ok", "empty", "stale", "denied", "unavailable", "loading"],
+  "verification": {
+    "vitest": "src/agora + src/lib/bff-v1/agora: 47 files, 849 tests passed",
+    "tsc": "tsc --noEmit clean"
+  },
+  "caveats": [
+    "SD_FREEZE_DATA_FACTOR.md was not available in the worktree; request/response shape (status/rows/as_of) is inferred and must be confirmed against the backend contract at review.",
+    "No live BFF verification; entitlementKey is currently derived from widget type because no entitlement provider exists in the FE."
+  ]
+}

@@ -8,6 +8,7 @@ import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } 
 import { WorkspaceGridEditor } from "./WorkspaceGridEditor";
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  queryTradingData: vi.fn().mockResolvedValue({ status: "empty", rows: [] }),
   listTradingRoomWorkspaceVersions: vi.fn().mockResolvedValue([
     {
       id: "ver-1",
@@ -295,6 +296,17 @@ describe("WorkspaceGridEditor component", () => {
 
     expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
     expect(screen.getByTestId("chart-render-notice").textContent).toContain("AWAITING TELEMETRY");
+  });
+
+  it("shows an explicit denied state and never fabricates rows when the data query is denied", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockResolvedValueOnce({ status: "denied", rows: [] });
+    const widget = dummyWorkspace.views[0].widgets[0];
+    render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={dummyWorkspace} />);
+    await waitFor(() =>
+      expect(screen.getByTestId(`workspace-widget-${widget.id}-data-state`).getAttribute("data-state")).toBe("denied"),
+    );
+    expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
   });
 
   it("wires events data to widgets correctly", () => {

@@ -4158,6 +4158,13 @@ export default {
         needsReview: "Needs review",
         etagRequiredSave: "Workspace ETag is required before saving layout changes.",
         etagRequiredRollback: "Workspace ETag is required before rollback.",
+        dataState: {
+          loading: "Loading data…",
+          empty: "No data for this widget.",
+          stale: "Showing stale data",
+          denied: "Access to this data was denied.",
+          unavailable: "Data is unavailable.",
+        },
         updateFailed: "Workspace update failed.",
         viewTabs: "Workspace views",
         strategyState: "State",

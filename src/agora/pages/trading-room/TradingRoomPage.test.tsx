@@ -16,6 +16,7 @@ const operationalReadinessMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  queryTradingData: vi.fn().mockResolvedValue({ status: "empty", rows: [] }),
   acceptTradingRoomWorkspaceProposalWithMeta: vi.fn(),
   acceptWidgetRevisionProposal: vi.fn(),
   createTradingRoomWorkspaceProposal: vi.fn(),

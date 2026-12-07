@@ -2874,3 +2874,84 @@ export function subscribeTradingRoomStream(options: TradingRoomStreamOptions): (
     setMode("closed");
   };
 }
+
+// ── Trading data query (WidgetDataResolver transport) ──────────────────────────
+
+export type TradingDataQueryStatus =
+  | "ok"
+  | "empty"
+  | "stale"
+  | "denied"
+  | "unavailable";
+
+export interface TradingDataQueryRequest {
+  widget_id: string;
+  widget_type: string;
+  data_source: string;
+  registry_version: string;
+  params?: Record<string, unknown>;
+}
+
+export interface TradingDataQueryResponse {
+  status: TradingDataQueryStatus;
+  rows: Record<string, unknown>[];
+  as_of?: string;
+  data_version?: string;
+  reason?: string;
+}
+
+const TRADING_DATA_STATUSES: readonly TradingDataQueryStatus[] = [
+  "ok",
+  "empty",
+  "stale",
+  "denied",
+  "unavailable",
+];
+
+/**
+ * POST /bff/agora/trading-data/query (TradingDataService.query_widget_data).
+ * Single BFF hop; no OpenClaw/MCP involvement. 401/403 map to `denied`;
+ * any other failure maps to `unavailable` — never to fabricated rows.
+ * Aborts propagate as the native AbortError so callers can discard them.
+ */
+export async function queryTradingData(
+  request: TradingDataQueryRequest,
+  options: { signal?: AbortSignal; baseUrl?: string } = {},
+): Promise<TradingDataQueryResponse> {
+  const url = `${resolvedBase(options.baseUrl)}/bff/agora/trading-data/query`;
+  const res = await bffSessionFetch(url, {
+    method: "POST",
+    credentials: "include",
+    signal: options.signal,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...authHeaders(),
+    },
+    body: JSON.stringify(request),
+  });
+  if (res.status === 401 || res.status === 403) {
+    return { status: "denied", rows: [], reason: `HTTP ${res.status}` };
+  }
+  if (!res.ok) {
+    return { status: "unavailable", rows: [], reason: `HTTP ${res.status}` };
+  }
+  const body = recordFrom(await parseJson(res));
+  const data = recordFrom(body.data ?? body);
+  const status = TRADING_DATA_STATUSES.find((s) => s === data.status);
+  if (!status) {
+    return { status: "unavailable", rows: [], reason: "INVALID_RESPONSE" };
+  }
+  const rows = arrayFrom(data.rows).filter(
+    (row): row is Record<string, unknown> =>
+      Boolean(row) && typeof row === "object" && !Array.isArray(row),
+  );
+  return {
+    status,
+    rows: status === "denied" || status === "unavailable" ? [] : rows,
+    as_of: typeof data.as_of === "string" ? data.as_of : undefined,
+    data_version:
+      typeof data.data_version === "string" ? data.data_version : undefined,
+    reason: typeof data.reason === "string" ? data.reason : undefined,
+  };
+}
