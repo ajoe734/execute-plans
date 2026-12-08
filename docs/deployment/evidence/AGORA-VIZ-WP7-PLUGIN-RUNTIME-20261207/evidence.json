@@ -59,5 +59,10 @@
       "denied data never mounts, ok->denied tears down DOM without leaking reason; denied->ok remounts; plugin rows are frozen clones capped at 10000"
     ],
     "verification": "tsc clean; vitest src/agora 37 files / 634 tests passed"
-  }
+  },
+  "round2_fixes": [
+    "mount() guarded by in-flight flag + monotonic generation; stale mounts abort and dispose; addListener/emit/async guard gated on generation",
+    "registryVersion validated via isSupportedWidgetRegistryVersion in admit(); unsupported fails closed as incompatible",
+    "tests: denied->ok overlapping updates single mount/zero leak, stale-generation inertness, valid/unsupported registryVersion"
+  ]
 }
