@@ -174,7 +174,10 @@ describe("Agora widget registry", () => {
     expect(CHART_ENCODING_CHANNELS).toHaveLength(18);
     expect(CHART_TRANSFORM_TYPES).toHaveLength(16);
     expect(WIDGET_INTERACTION_KINDS).toHaveLength(15);
-    expect(chartRendererForKind("metric")).toBe("recharts");
+    expect(chartRendererForKind("metric")).toBe("echarts");
+    expect(chartRendererForKind("line")).toBe("echarts");
+    expect(chartRendererForKind("area")).toBe("echarts");
+    expect(chartRendererForKind("bar")).toBe("echarts");
     expect(chartRendererForKind("network")).toBe("echarts");
     expect(chartRendererForKind("timeline")).toBe("builtin");
   });

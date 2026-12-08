@@ -1,4 +1,4 @@
-import "@/i18n";
+import i18n from "@/i18n";
 import type { TFunction } from "i18next";
 
 /** Resolve additive BFF copy keys without ever exposing a raw key to operators. */
@@ -154,4 +154,83 @@ export function workspaceAcceptConflictCopy(
   kind: WorkspaceAcceptConflictKey,
 ): string {
   return WORKSPACE_ACCEPT_CONFLICT_COPY[language?.toLowerCase().startsWith("zh") ? "zh" : "en"][kind];
+}
+
+export type VegaWidgetCopyKey =
+  | "unsupportedKind"
+  | "invalidSpec"
+  | "dataLimitExceeded"
+  | "renderFailed"
+  | "compatibilityUnavailable";
+
+export const VEGA_WIDGET_I18N_KEYS: Record<VegaWidgetCopyKey, string> = {
+  unsupportedKind: "agora.widgets.vega.unsupportedKind",
+  invalidSpec: "agora.widgets.vega.invalidSpec",
+  dataLimitExceeded: "agora.widgets.vega.dataLimitExceeded",
+  renderFailed: "agora.widgets.vega.renderFailed",
+  compatibilityUnavailable: "agora.widgets.vega.compatibilityUnavailable",
+};
+
+export const VEGA_WIDGET_COPY: Record<"en" | "zh", Record<VegaWidgetCopyKey, string>> = {
+  en: {
+    unsupportedKind: "This chart type is not supported by the advanced renderer.",
+    invalidSpec: "Chart specification failed validation and cannot be rendered.",
+    dataLimitExceeded: "Data exceeds the 10,000-row chart limit; please narrow the window.",
+    renderFailed: "Chart rendering failed; please refresh or adjust the configuration.",
+    compatibilityUnavailable: "This widget version requires an updated renderer and is currently unavailable.",
+  },
+  zh: {
+    unsupportedKind: "此圖表類型暫不支援進階檢視。",
+    invalidSpec: "圖表規格驗證未通過，無法顯示。",
+    dataLimitExceeded: "資料筆數超過圖表顯示上限（10,000 筆），請縮小時間區間。",
+    renderFailed: "圖表繪製發生錯誤，請重新整理或調整設定。",
+    compatibilityUnavailable: "此元件版本需要新版檢視引擎，目前暫時無法顯示。",
+  },
+};
+
+// Register canonical SD_FREEZE_VEGA_LITE §7 keys into i18next without exposing raw keys.
+if (typeof i18n?.addResourceBundle === "function") {
+  i18n.addResourceBundle(
+    "en-US",
+    "translation",
+    { agora: { widgets: { vega: VEGA_WIDGET_COPY.en } } },
+    true,
+    true,
+  );
+  i18n.addResourceBundle(
+    "zh-TW",
+    "translation",
+    { agora: { widgets: { vega: VEGA_WIDGET_COPY.zh } } },
+    true,
+    true,
+  );
+}
+
+/** Localized zh-TW / en-US copy for Vega-Lite adapter user-visible states (SD_FREEZE_VEGA_LITE §7). */
+export function vegaWidgetCopy(
+  language: string | undefined,
+  key: VegaWidgetCopyKey,
+): string {
+  return VEGA_WIDGET_COPY[language?.toLowerCase().startsWith("zh") ? "zh" : "en"][key];
+}
+
+/** Map typed Vega adapter / compatibility diagnostic codes to their canonical localized copy key. */
+export function vegaWidgetErrorToCopyKey(code: string): VegaWidgetCopyKey {
+  switch (code) {
+    case "UNSUPPORTED_VEGA_KIND":
+      return "unsupportedKind";
+    case "VEGA_DATA_LIMIT_EXCEEDED":
+      return "dataLimitExceeded";
+    case "VEGA_RENDER_FAILED":
+      return "renderFailed";
+    case "RENDERER_ADAPTER_UNAVAILABLE":
+    case "RENDERER_ADAPTER_RETIRED":
+    case "ADAPTER_NOT_ALLOWED":
+    case "REGISTRY_VERSION_UNSUPPORTED":
+    case "SPEC_VERSION_UNSUPPORTED":
+    case "VEGA_COMPATIBILITY_UNAVAILABLE":
+      return "compatibilityUnavailable";
+    default:
+      return "invalidSpec";
+  }
 }

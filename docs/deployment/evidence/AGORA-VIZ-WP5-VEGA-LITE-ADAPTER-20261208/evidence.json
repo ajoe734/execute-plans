@@ -1,0 +1,200 @@
+{
+  "schema_version": "1.0.0",
+  "task_id": "AGORA-VIZ-WP5-VEGA-LITE-ADAPTER-20261208",
+  "title": "WP-5 (v2.3): Lazy Vega-Lite adapter, Recharts retirement, CSP benchmark & zh-TW i18n",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "task_branch": "task/AGORA-VIZ-WP5-VEGA-LITE-ADAPTER-20261208",
+  "recorded_at_utc": "2026-12-08T05:37:00Z",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "delivery_state": "in_review",
+  "pinned_identities": {
+    "execute_plans_base_sha": "3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b",
+    "pantheon_origin_dev_sha": "6ae45e5a9733b83d0e285d1cf20110a5819d1580",
+    "source_sha256": {
+      "package.json": "7ceb6d8ecdf8701faa622e601f8f54e4ca1ff39e5894e76d2b3f429a595bf2a6",
+      "package-lock.json": "9c854178f30c9774e5d89d3e0a5d8ed5ef635f12202b92e35f1561b2f133699c",
+      "src/agora/i18n.ts": "a84f38306055f695baa37f9834e79ae6ce3f64a434839ee1f70b16be3f3f3c66",
+      "src/agora/widgets/ChartSpecRenderer.tsx": "8d82144a036f138c8e19a57d3212499e2df03a7cd319014a8dab39be144d5d8a",
+      "src/agora/widgets/registry.ts": "908a8b99882fda21a231730a862e12cc55dcb26303a3aa88504dba8e24c58e20",
+      "src/agora/widgets/adapters/types.ts": "aa872e60ffe113b5b5f1f9850e76cbe5f7b882e9dda5add8b765a20f132b09b1",
+      "src/agora/widgets/adapters/EChartsAdapter.tsx": "7a4730d42ba77984cd2f7138cfce790a3a5ff9f6e7a41e6b8432a390d623033b",
+      "src/agora/widgets/adapters/vegaLiteSecurity.ts": "0ef21842720b6c5f47c48567e750393973c1105f7813db4b31f8c22b8459eb2d",
+      "src/agora/widgets/adapters/selectionSync.ts": "e9a564071725329ae085609fab73426c15d937c741209dac55a784fe3909b473",
+      "src/agora/widgets/adapters/vegaLiteCompiler.ts": "3f690156a172ed77f4fb0b1101e85b92f7b7cb2eb3751d2a1041ec3baa525070",
+      "src/agora/widgets/adapters/VegaLiteChartAdapter.tsx": "753c2ec555bd343cfed2435d7d3e7199a92ef5cc8093c22dcd1f8134659fdbac",
+      "src/agora/trading-room/WorkspaceGridEditor.tsx": "2aaea6b71a105a6166802f8ed2252fb5c38e45f9893301938c44ebfb9ec5fa76"
+    }
+  },
+  "oss_a_handoff": {
+    "target_inventory_task": "PERSONA-TOOL-OSS-A-20261201",
+    "spec_reference": "SD_FREEZE_VEGA_LITE.md §2.1",
+    "lockfile_pinned_packages": [
+      {
+        "name": "vega",
+        "version": "6.4.0",
+        "license": "BSD-3-Clause",
+        "integrity": "sha512-rHXCq2LpEWCLMjXBEj7hocY9G0/i5TGYRayGGSj06VTF4+l2IG2Z7oeZKCjWbUh/7hTE/mVhbaOPB72wCElh6g=="
+      },
+      {
+        "name": "vega-lite",
+        "version": "6.5.0",
+        "license": "BSD-3-Clause",
+        "integrity": "sha512-fMXF6s0MrIg0UTWnLIfeFtgSLzVhyzSKobzGrh5rhS+mL6FOYFG3m7ouJ4U23gj65EK+gl9FIIT5w7wLNaAzkA=="
+      },
+      {
+        "name": "vega-interpreter",
+        "version": "2.3.2",
+        "license": "BSD-3-Clause",
+        "integrity": "sha512-JDAoi3taFcCDLujZG84TNNUXdkAZ5WsSHssx8lWVYaxb9Slsjk7v7PtRIYXpSlUwLaKGRBqoJ9KDs36Z0eMEIw=="
+      },
+      {
+        "name": "vega-loader",
+        "version": "5.1.3",
+        "license": "BSD-3-Clause",
+        "direct": false,
+        "integrity": "sha512-gJGoI262B5EEUGRFRY2mH+SJbVc+b4MTQfASNYpyIBqGxHqmjvNQqTyB+7bjReRYJjExjXL/MnKJmJHL6dAOwA=="
+      }
+    ]
+  },
+  "bundle_budget": {
+    "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && PANTHEON_BUNDLE_SKIP_BUILD=1 node scripts/bundle-budget-check.mjs",
+    "status": "PASS",
+    "build_digest_sha256": "12e12698e8d28574c03c15c188434f575035b0118d0d8942859f599c8442c67e",
+    "initial_entry": {
+      "file": "dist/assets/index-DfVBsjMl.js",
+      "raw_bytes": 1358640,
+      "gzip_bytes": 418750,
+      "budget_gzip_bytes": 819200,
+      "passed": true
+    },
+    "evidence_route": {
+      "file": "dist/assets/evidence-BDJBZGJH.js",
+      "raw_bytes": 199646,
+      "gzip_bytes": 47372,
+      "budget_gzip_bytes": 153600,
+      "passed": true
+    },
+    "agora_route": {
+      "js_file": "dist/assets/agora-BhR1ssym.js",
+      "js_raw_bytes": 840773,
+      "js_gzip_bytes": 201983,
+      "css_file": "dist/assets/agora-BuMfv59T.css",
+      "css_raw_bytes": 10749,
+      "css_gzip_bytes": 2355
+    },
+    "lazy_chunks": {
+      "echarts_adapter": {
+        "file": "dist/assets/EChartsAdapter-B414ATm1.js",
+        "raw_bytes": 1150301,
+        "gzip_bytes": 386407
+      },
+      "vega_lite_adapter": {
+        "file": "dist/assets/VegaLiteChartAdapter-CGpIhmKr.js",
+        "raw_bytes": 741353,
+        "gzip_bytes": 257316
+      }
+    },
+    "eager_isolation_verified": {
+      "index_html_preloads_echarts_or_vega": false,
+      "index_entry_imports_echarts_or_vega": false,
+      "agora_route_imports_echarts_or_vega": false
+    }
+  },
+  "csp_benchmark_10k_4leaf": {
+    "status": "PASS",
+    "browser": "chromium 159.0.8154.6",
+    "viewport": "1280x800",
+    "runtime": { "node": "v22.23.2", "cpus": 12, "ram_gib": 47.04 },
+    "csp_header_source": "pantheon:deploy/caddy/dev.Caddyfile.tmpl@6ae45e5a9733b83d0e285d1cf20110a5819d1580",
+    "matches_real_caddy_baseline": true,
+    "contains_unsafe_eval": false,
+    "deliberate_new_function_probe": { "blocked": true, "error_type": "EvalError", "probe_violations": 1 },
+    "vega_runtime_csp_violations": 0,
+    "external_network_requests": 0,
+    "unexpected_local_requests": 0,
+    "fixture": {
+      "rows": 10000,
+      "sha256": "b23e8fd971f7fc24063e01d1deba4b487802f384fac90ded7452b2915dff16ae",
+      "contains_finite_zero": true,
+      "contains_explicit_null_gap": true,
+      "contains_hostile_url_literal": true
+    },
+    "first_lazy_chunk_load_ms": 322.8,
+    "warmups": 5,
+    "samples": 30,
+    "single_view_line_ms": { "min": 159.3, "p50": 175.6, "p95": 211.0, "max": 222.2, "budget_p95_ms": 1000, "passed": true },
+    "single_view_candlestick_ms": { "min": 360.9, "p50": 405.0, "p95": 521.3, "max": 523.8, "budget_p95_ms": 1000, "passed": true },
+    "four_leaf_composition_ms": { "min": 411.9, "p50": 469.0, "p95": 562.2, "max": 626.3, "budget_p95_ms": 1000, "passed": true },
+    "four_leaf_local_selection_ms": { "min": 0.0, "p50": 0.0, "p95": 0.1, "max": 0.1, "budget_p95_ms": 200, "passed": true },
+    "parity_and_lifecycle": {
+      "row_count": 10000,
+      "zero_preserved": true,
+      "null_preserved": true,
+      "canvas_count_while_mounted": 1,
+      "mount_unmount_cycles": 10,
+      "remaining_canvases_after_dispose": 0,
+      "heap_before_bytes": 199000000,
+      "heap_after_bytes": 199000000,
+      "page_errors": 0,
+      "console_errors": 0
+    }
+  },
+  "retirement_ledger": {
+    "agora_recharts_renderer_deleted": true,
+    "agora_recharts_imports_remaining": 0,
+    "agora_recharts_test_mocks_remaining": 0,
+    "retired_adapter_fails_closed": true,
+    "migrated_kinds_to_lazy_echarts": ["metric", "line", "area", "bar"]
+  },
+  "residual_findings": [
+    {
+      "id": "RESIDUAL-RECHARTS-NON-AGORA-CONSUMERS",
+      "owning_followup": "RECHARTS-PACKAGE-REMOVE (SD_FREEZE_VEGA_LITE.md §2.3, Doc 08 §5.2)",
+      "severity": "medium",
+      "reason": "package.json retains recharts@^2.15.4 because 4 non-Agora files outside WP-5 artifact scope still import recharts directly",
+      "files": [
+        "src/components/ui/chart.tsx",
+        "src/management/pages/studios/FormulaStudio.tsx",
+        "src/management/components/detail/PersonaEvaluationsTab.tsx",
+        "src/management/components/detail/StrategyPerformanceTab.tsx"
+      ]
+    },
+    {
+      "id": "RESIDUAL-WORKSHOP-CARD-RECHARTS-LABEL",
+      "owning_followup": "RECHARTS-PACKAGE-REMOVE (SD_FREEZE_VEGA_LITE.md §2.3)",
+      "severity": "low",
+      "reason": "src/agora/components/workshopCardUtils.ts:106-108 is outside WP-5 artifact scope and still returns display label 'Recharts' for metric/line/area/bar/stacked_bar",
+      "files": ["src/agora/components/workshopCardUtils.ts"]
+    }
+  ],
+  "acceptance_mapping": {
+    "AC1_pins_lazy_loaders_and_recharts_retirement": "PASS (exact vega@6.4.0/vega-lite@6.5.0/vega-interpreter@2.3.2 lockfile pins + OSS-A ledger; lazy ECharts & Vega-Lite within 800 KiB cap; Agora RechartsRenderer removed and residual non-Agora recharts consumers logged per SD_FREEZE_VEGA_LITE.md §2.3)",
+    "AC2_csp_safe_compiler_loader_tooltips_utc": "PASS (closed SD_FREEZE_VEGA_LITE compiler, DENY_REMOTE_LOADER across all schemes, vega.parse ast:true + expressionInterpreter with 0 CSP violations under real Caddy CSP, textContent-only tooltip handler, governed UTC timestamps & scales)",
+    "AC3_benchmark_selection_sync_and_zh_tw_i18n": "PASS (10k/4-leaf p95 562.2ms <= 1000ms and selection p95 0.1ms <= 200ms under real Caddy CSP; echo-suppressed SelectionSyncCoordinator with 10/s rate cap; 5 exact zh-TW/en-US keys in src/agora/i18n.ts)"
+  },
+  "runtime_budget": {
+    "adds_recurring_job": false,
+    "adds_emitter": false,
+    "adds_persistent_writer": false,
+    "summary": "Browser-only in-memory Vega View and SelectionSyncCoordinator state disposed on unmount; zero persistent writers, queues, caches, or recurring jobs."
+  },
+  "verification": [
+    { "command": "npm run typecheck:agora && npm run lint && npm run typecheck:app", "exit_code": 0, "summary": "0 TS errors, 0 ESLint errors" },
+    { "command": "npx vitest run src/agora (all 38 files across widgets, trading-room, pages, plugins, components, hooks)", "exit_code": 0, "summary": "38 files, 658 tests passed" },
+    { "command": "npx vitest run src/lib/bff-v1/agora", "exit_code": 0, "summary": "13 files, 250 tests passed" },
+    { "command": "npx tsx scripts/check-agora-boundary.ts", "exit_code": 0, "summary": "0 boundary violations" },
+    { "command": "npx vitest run src/lib/bff-v1/__tests__/contract-drift.test.ts src/test/contract-generation-provenance.test.ts src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts", "exit_code": 0, "summary": "5 files, 88 tests passed" },
+    { "command": "npx vitest run src/management/pages/studios/FormulaStudio.test.tsx src/management/components/detail/__tests__/StrictLiveManagementSurfaces.test.tsx", "exit_code": 0, "summary": "2 files, 10 tests passed" },
+    { "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs", "exit_code": 0, "summary": "12 + 5 tests passed" },
+    { "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && PANTHEON_BUNDLE_SKIP_BUILD=1 node scripts/bundle-budget-check.mjs", "exit_code": 0, "summary": "Build, credential scan, and 800 KiB / 150 KiB bundle budget passed" },
+    { "command": "Headless Chromium 10k-row / 4-leaf benchmark under exact Caddy CSP (script-src 'self', no unsafe-eval)", "exit_code": 0, "summary": "0 Vega CSP violations, 0 network requests, 4-leaf p95 562.2ms, selection p95 0.1ms, 10 unmount cycles 0 leaked canvases" }
+  ],
+  "not_claimed": [
+    "Not merged into origin/dev",
+    "Not deployed to hosted dev (https://app.dev.mvl-cap.tw)",
+    "Not hosted-accepted; no live BFF probe or hosted Caddy readback was executed in this FE-only task"
+  ]
+}

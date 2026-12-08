@@ -527,10 +527,12 @@ export function isWidgetRendererAdapter(value: unknown): value is WidgetRenderer
   return typeof value === "string" && rendererAdapterSet.has(value);
 }
 
-export function chartRendererForKind(kind: ChartSpecKind): "builtin" | "echarts" | "recharts" {
-  if (kind === "metric" || kind === "line" || kind === "area" || kind === "bar") {
-    return "recharts";
-  }
+/**
+ * Default renderer adapter by chart kind after Agora Recharts retirement (SD_FREEZE_VEGA_LITE §2.3).
+ * Metric/line/area/bar route to ECharts; table/stacked_bar/timeline stay on builtin renderers.
+ * Explicit `vega_lite` or composed ChartSpec 2.0 specs are dispatched separately after capability checks.
+ */
+export function chartRendererForKind(kind: ChartSpecKind): "builtin" | "echarts" {
   if (kind === "table" || kind === "stacked_bar" || kind === "timeline") {
     return "builtin";
   }
