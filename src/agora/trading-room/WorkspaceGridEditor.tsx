@@ -16,6 +16,7 @@ import type {
   WorkspaceLayoutOperation,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import {
+  getTradingRoomWorkspaceWithMeta,
   listTradingRoomWorkspaceVersions,
   patchTradingRoomWorkspaceLayout,
   rollbackTradingRoomWorkspaceVersion,
@@ -25,6 +26,11 @@ import {
   type TradingRoomStrategyEntry,
   type TradingRoomStreamMode,
 } from "@/lib/bff-v1/agora/tradingRoom";
+import {
+  listLibraryInstallations,
+  type LibraryInstallation,
+  type LibraryWorkspaceApplyResult,
+} from "@/lib/bff-v1/agora/library";
 import {
   CHART_SPEC_KINDS,
   getActiveWidgetTypes,
@@ -47,7 +53,20 @@ import {
 } from "./workspaceValidation";
 import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
-import { agoraCopy, widgetDataReasonCopy, widgetDataStateCopy } from "@/agora/i18n";
+import {
+  LibraryBrowserPanel,
+  LibraryInstallBindingDialog,
+  LibrarySavePublishDialog,
+  type LibraryApplyMode,
+  type LibraryBrowserTab,
+} from "@/agora/library";
+import {
+  agoraCopy,
+  libraryCopy,
+  pluginBlockCopy,
+  widgetDataReasonCopy,
+  widgetDataStateCopy,
+} from "@/agora/i18n";
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
@@ -181,12 +200,14 @@ function mutationErrorMessage(error: unknown, fallback: string): string {
 
 function AddWidgetLibrary({
   onAdd,
+  onBrowseLibrary,
   onClose,
 }: {
   onAdd: (entry: WidgetRegistryEntry) => void;
+  onBrowseLibrary?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const entries = getActiveWidgetTypes()
     .map((widgetType) => getWidgetRegistryEntry(widgetType))
@@ -248,6 +269,17 @@ function AddWidgetLibrary({
               </button>
             </DialogPrimitive.Close>
           </header>
+
+          {onBrowseLibrary ? (
+            <button
+              data-testid="workspace-add-open-library"
+              onClick={onBrowseLibrary}
+              style={{ ...secondaryButtonStyle, marginBottom: 8, width: "100%" }}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "browseLibraryFromAddDialog")}
+            </button>
+          ) : null}
 
           {Object.entries(grouped).map(([category, categoryEntries]) => (
             <section key={category} style={{ marginTop: 10 }}>
@@ -399,6 +431,9 @@ function WorkspaceWidgetCard({
   onMenuToggle,
   onRemove,
   onRequestRevision,
+  onSaveToLibrary,
+  revokedInstallation,
+  onManageRevoked,
   widget,
   workspace,
   workspaceEvents = [],
@@ -416,6 +451,9 @@ function WorkspaceWidgetCard({
   onMenuToggle: () => void;
   onRemove: () => void;
   onRequestRevision: () => void;
+  onSaveToLibrary?: () => void;
+  revokedInstallation?: LibraryInstallation | null;
+  onManageRevoked?: (installation: LibraryInstallation) => void;
   widget: TradingRoomWidgetSpec;
   workspace?: TradingRoomWorkspace;
   workspaceEvents?: TradingDecisionEvent[];
@@ -449,7 +487,11 @@ function WorkspaceWidgetCard({
     registryVersion: pinnedRegistryVersion,
     refreshToken,
     enabled:
-      validation.ok && !isPlugin && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
+      validation.ok &&
+      !revokedInstallation &&
+      !isPlugin &&
+      !isDecisionQueueWidget(widget.widgetType) &&
+      widget.dataAvailability !== "unavailable",
   });
   const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
   const resolvedAvailability =
@@ -566,6 +608,16 @@ function WorkspaceWidgetCard({
               }}
             >
               <button onClick={onRequestRevision} style={menuButtonStyle} type="button">{t("agora.tradingRoom.editor.askServant")}</button>
+              {onSaveToLibrary ? (
+                <button
+                  data-testid={`workspace-widget-save-library-${widget.id}`}
+                  onClick={onSaveToLibrary}
+                  style={menuButtonStyle}
+                  type="button"
+                >
+                  {libraryCopy(i18n.language, "saveWidgetAction")}
+                </button>
+              ) : null}
               <button onClick={onDuplicate} style={menuButtonStyle} type="button">{t("agora.tradingRoom.editor.duplicateWidget")}</button>
               <button onClick={onRemove} style={dangerMenuButtonStyle} type="button">{t("agora.tradingRoom.editor.removeWidget")}</button>
               <div style={{ borderTop: `1px solid ${COLORS.border}`, marginTop: 4, paddingTop: 6 }}>
@@ -602,7 +654,45 @@ function WorkspaceWidgetCard({
         <span>{chartSpecSummary(widget.chartSpec)}</span>
       </div>
       <div style={{ minHeight: 0, flex: 1, padding: "0 10px 10px" }}>
-        {validation.ok && isDecisionQueueWidget(widget.widgetType) ? (
+        {revokedInstallation ? (
+          <div
+            data-testid={`workspace-widget-revoked-blocked-${widget.id}`}
+            role="alert"
+            style={{
+              background: "rgba(255, 107, 107, 0.12)",
+              border: `1px solid ${COLORS.danger}`,
+              borderRadius: 6,
+              color: COLORS.danger,
+              display: "grid",
+              gap: 6,
+              fontSize: 12,
+              marginTop: 8,
+              padding: 10,
+            }}
+          >
+            <strong>{pluginBlockCopy(i18n.language, "revoked")}</strong>
+            <div style={{ color: COLORS.textSoft, fontSize: 11 }}>
+              {libraryCopy(i18n.language, "revokedBannerBody")}
+            </div>
+            {onManageRevoked ? (
+              <div>
+                <button
+                  data-testid={`workspace-widget-revoked-replace-${widget.id}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onManageRevoked(revokedInstallation);
+                  }}
+                  style={secondaryButtonStyle}
+                  type="button"
+                >
+                  {revokedInstallation.updateAvailable
+                    ? libraryCopy(i18n.language, "chooseReplacementAction")
+                    : libraryCopy(i18n.language, "uninstallAction")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : validation.ok && isDecisionQueueWidget(widget.widgetType) ? (
           <DecisionQueueWidget
             events={workspaceEvents}
             onSelectEvent={onSelectDecisionEvent}
@@ -683,7 +773,7 @@ export function WorkspaceGridEditor({
   queueUpdatedAt,
   onSelectDecisionEvent,
 }: WorkspaceGridEditorProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isNarrowViewport = useIsNarrowViewport();
   const [baseWorkspace, setBaseWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
   const [draftWorkspace, setDraftWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
@@ -696,6 +786,21 @@ export function WorkspaceGridEditor({
   const [error, setError] = useState<string | null>(null);
   const [menuWidgetId, setMenuWidgetId] = useState<string | null>(null);
   const [showAddLibrary, setShowAddLibrary] = useState(false);
+  const [libraryBrowserOpen, setLibraryBrowserOpen] = useState(false);
+  const [libraryBrowserTab, setLibraryBrowserTab] = useState<LibraryBrowserTab>("all");
+  const [librarySaveDialog, setLibrarySaveDialog] = useState<{
+    open: boolean;
+    mode: "save_widget" | "save_template";
+    widget?: TradingRoomWidgetSpec | null;
+  }>({ open: false, mode: "save_template" });
+  const [libraryLifecycleDialog, setLibraryLifecycleDialog] = useState<{
+    open: boolean;
+    mode: LibraryApplyMode;
+    installation?: LibraryInstallation | null;
+    targetReleaseId?: string | null;
+  }>({ open: false, mode: "upgrade" });
+  const [installations, setInstallations] = useState<LibraryInstallation[]>([]);
+  const [installationsRevision, setInstallationsRevision] = useState(0);
   const [events, setEvents] = useState<PersonalizationEvent[]>([]);
   const [versions, setVersions] = useState<TradingRoomDashboardVersion[]>([]);
   const [versionError, setVersionError] = useState<string | null>(null);
@@ -743,6 +848,49 @@ export function WorkspaceGridEditor({
       cancelled = true;
     };
   }, [initialWorkspace.id, baseWorkspace.dashboardVersion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof listLibraryInstallations !== "function") return;
+    void listLibraryInstallations()
+      .then((rows) => {
+        if (cancelled) return;
+        setInstallations(
+          rows.filter(
+            (ins) =>
+              ins.workspaceId === draftWorkspace.id &&
+              (ins.status === "active" || ins.status === "revoked_blocked"),
+          ),
+        );
+      })
+      .catch(() => {
+        // Optional read-only Library installation status; never blocks Workspace editing.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftWorkspace.id, baseWorkspace.dashboardVersion, installationsRevision]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onGlobalApply = (event: Event) => {
+      const detail = (event as CustomEvent<LibraryWorkspaceApplyResult>).detail;
+      if (!detail?.workspace || detail.workspace.id !== draftWorkspace.id) return;
+      setBaseWorkspace(cloneWorkspace(detail.workspace));
+      setDraftWorkspace(cloneWorkspace(detail.workspace));
+      setCurrentEtag(detail.etag);
+      setPendingOps([]);
+      setEditMode(false);
+      setSaveState("idle");
+      setError(null);
+      setInstallationsRevision((prev) => prev + 1);
+      onWorkspaceChange?.(detail);
+    };
+    window.addEventListener("agora:workspace-library-applied", onGlobalApply);
+    return () => {
+      window.removeEventListener("agora:workspace-library-applied", onGlobalApply);
+    };
+  }, [draftWorkspace.id, onWorkspaceChange]);
 
   const views = useMemo(() => sortedViews(draftWorkspace), [draftWorkspace]);
   const activeView = views.find((view) => view.id === activeViewId) ?? views[0];
@@ -1020,6 +1168,44 @@ export function WorkspaceGridEditor({
     onWorkspaceChange?.(result);
   }
 
+  function handleLibraryWorkspaceApplied(result: LibraryWorkspaceApplyResult) {
+    setBaseWorkspace(cloneWorkspace(result.workspace));
+    setDraftWorkspace(cloneWorkspace(result.workspace));
+    setCurrentEtag(result.etag);
+    setPendingOps([]);
+    setEditMode(false);
+    setSaveState("idle");
+    setError(null);
+    setInstallationsRevision((prev) => prev + 1);
+    onWorkspaceChange?.(result);
+  }
+
+  async function handleRefreshWorkspaceFromServer() {
+    if (typeof getTradingRoomWorkspaceWithMeta !== "function") return;
+    try {
+      const fresh = await getTradingRoomWorkspaceWithMeta(draftWorkspace.id);
+      setBaseWorkspace(cloneWorkspace(fresh.workspace));
+      setDraftWorkspace(cloneWorkspace(fresh.workspace));
+      setCurrentEtag(fresh.etag);
+      setPendingOps([]);
+      setInstallationsRevision((prev) => prev + 1);
+      onWorkspaceChange?.(fresh);
+    } catch {
+      // Keep current state if refresh fails.
+    }
+  }
+
+  const revokedByWidgetId = useMemo(() => {
+    const map = new Map<string, LibraryInstallation>();
+    for (const ins of installations) {
+      if (ins.status !== "revoked_blocked") continue;
+      for (const wid of ins.installedWidgetIds ?? []) {
+        map.set(wid, ins);
+      }
+    }
+    return map;
+  }, [installations]);
+
   function handleWidgetSelectionChange(event: ChartSelectionEvent) {
     const coordinator = selectionCoordinatorRef.current;
     const published = coordinator?.publish({
@@ -1061,6 +1247,19 @@ export function WorkspaceGridEditor({
           onRequestRevision={() => {
             setMenuWidgetId(null);
             setRevisionTarget({ viewId, widgetId: widget.id });
+          }}
+          onSaveToLibrary={() => {
+            setMenuWidgetId(null);
+            setLibrarySaveDialog({ open: true, mode: "save_widget", widget });
+          }}
+          revokedInstallation={revokedByWidgetId.get(widget.id) ?? null}
+          onManageRevoked={(ins) => {
+            setLibraryLifecycleDialog({
+              open: true,
+              mode: ins.updateAvailable ? "upgrade" : "uninstall",
+              installation: ins,
+              targetReleaseId: ins.updateAvailable?.newerReleaseId ?? null,
+            });
           }}
           widget={widget}
           workspace={draftWorkspace}
@@ -1156,6 +1355,25 @@ export function WorkspaceGridEditor({
               type="button"
             >
               {t("agora.tradingRoom.editor.askServantHeader")}
+            </button>
+            <button
+              data-testid="workspace-open-library"
+              onClick={() => {
+                setLibraryBrowserTab("all");
+                setLibraryBrowserOpen(true);
+              }}
+              style={secondaryButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "openLibraryFromWorkspace")}
+            </button>
+            <button
+              data-testid="workspace-save-template"
+              onClick={() => setLibrarySaveDialog({ open: true, mode: "save_template" })}
+              style={secondaryButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "saveCurrentWorkspace")}
             </button>
             <button
               data-testid="workspace-header-version-history"
@@ -1254,8 +1472,116 @@ export function WorkspaceGridEditor({
         </div>
 
         {selectedWidget ? (
-          <div data-testid="workspace-selected-widget" style={{ color: COLORS.textSoft, fontSize: 12 }}>
-            {t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}
+          <div
+            data-testid="workspace-selected-widget"
+            style={{ alignItems: "center", color: COLORS.textSoft, display: "flex", flexWrap: "wrap", fontSize: 12, gap: 8 }}
+          >
+            <span>{t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}</span>
+            <button
+              data-testid="workspace-selected-save-widget"
+              onClick={() =>
+                setLibrarySaveDialog({ open: true, mode: "save_widget", widget: selectedWidget })
+              }
+              style={chipButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "saveWidgetAction")}
+            </button>
+          </div>
+        ) : null}
+
+        {installations.length > 0 ? (
+          <div
+            data-testid="workspace-library-installations-strip"
+            style={{
+              background: COLORS.panelInset,
+              border: `1px solid ${installations.some((i) => i.status === "revoked_blocked") ? COLORS.danger : COLORS.border}`,
+              borderRadius: 8,
+              display: "grid",
+              gap: 6,
+              padding: "8px 12px",
+            }}
+          >
+            {installations.some((i) => i.status === "revoked_blocked") ? (
+              <div data-testid="workspace-revoked-plugin-banner" role="alert" style={{ color: COLORS.danger, fontSize: 12 }}>
+                <strong>{libraryCopy(i18n.language, "revokedBannerTitle")}</strong>{" "}
+                <span style={{ color: COLORS.textSoft }}>{libraryCopy(i18n.language, "revokedBannerBody")}</span>
+              </div>
+            ) : null}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              {installations.map((ins) => (
+                <div
+                  data-testid={`workspace-installed-pin-${ins.installationId}`}
+                  key={ins.installationId}
+                  style={{
+                    alignItems: "center",
+                    background: COLORS.panel,
+                    border: `1px solid ${ins.status === "revoked_blocked" ? COLORS.danger : COLORS.borderStrong}`,
+                    borderRadius: 6,
+                    display: "inline-flex",
+                    flexWrap: "wrap",
+                    fontSize: 11,
+                    gap: 6,
+                    padding: "4px 8px",
+                  }}
+                >
+                  <span style={{ color: COLORS.text, fontWeight: 700 }}>
+                    {libraryCopy(i18n.language, "pinnedVersionLabel", {
+                      version: ins.pinnedReleaseVersion ?? "1.0.0",
+                    })}
+                  </span>
+                  {ins.updateAvailable ? (
+                    <button
+                      data-testid={`workspace-install-upgrade-${ins.installationId}`}
+                      onClick={() =>
+                        setLibraryLifecycleDialog({
+                          open: true,
+                          mode: "upgrade",
+                          installation: ins,
+                          targetReleaseId: ins.updateAvailable?.newerReleaseId ?? null,
+                        })
+                      }
+                      style={chipButtonStyle}
+                      type="button"
+                    >
+                      {libraryCopy(i18n.language, "updateAvailableBadge", {
+                        version: ins.updateAvailable.newerReleaseVersion,
+                      })}
+                    </button>
+                  ) : null}
+                  {ins.status === "active" && ins.previousInstallationId ? (
+                    <button
+                      data-testid={`workspace-install-rollback-${ins.installationId}`}
+                      onClick={() =>
+                        setLibraryLifecycleDialog({
+                          open: true,
+                          mode: "rollback",
+                          installation: ins,
+                        })
+                      }
+                      style={chipButtonStyle}
+                      type="button"
+                    >
+                      {libraryCopy(i18n.language, "rollbackAction")}
+                    </button>
+                  ) : null}
+                  <button
+                    data-testid={`workspace-install-uninstall-${ins.installationId}`}
+                    onClick={() =>
+                      setLibraryLifecycleDialog({
+                        open: true,
+                        mode: "uninstall",
+                        installation: ins,
+                      })
+                    }
+                    style={chipButtonStyle}
+                    type="button"
+                  >
+                    {libraryCopy(i18n.language, "uninstallAction")}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -1309,6 +1635,11 @@ export function WorkspaceGridEditor({
         {showAddLibrary ? (
           <AddWidgetLibrary
             onAdd={handleAddFromLibrary}
+            onBrowseLibrary={() => {
+              setShowAddLibrary(false);
+              setLibraryBrowserTab("all");
+              setLibraryBrowserOpen(true);
+            }}
             onClose={() => setShowAddLibrary(false)}
           />
         ) : null}
@@ -1483,6 +1814,76 @@ export function WorkspaceGridEditor({
         view={revisionView}
         widget={revisionWidget}
         workspace={draftWorkspace}
+      />
+
+      {libraryBrowserOpen ? (
+        <div
+          aria-label={libraryCopy(i18n.language, "drawerTitle")}
+          aria-modal="true"
+          data-testid="workspace-library-modal"
+          role="dialog"
+          style={{
+            alignItems: "center",
+            background: "rgba(6, 8, 14, 0.65)",
+            display: "flex",
+            inset: 0,
+            justifyContent: "center",
+            padding: 16,
+            position: "fixed",
+            zIndex: 55,
+          }}
+        >
+          <div
+            style={{
+              background: COLORS.panelElevated,
+              border: `1px solid ${COLORS.borderStrong}`,
+              borderRadius: 10,
+              maxHeight: "90vh",
+              maxWidth: 780,
+              overflowY: "auto",
+              padding: 16,
+              width: "100%",
+            }}
+          >
+            <LibraryBrowserPanel
+              initialTab={libraryBrowserTab}
+              onClose={() => setLibraryBrowserOpen(false)}
+              onRefreshWorkspace={handleRefreshWorkspaceFromServer}
+              onWorkspaceApplied={handleLibraryWorkspaceApplied}
+              targetViewId={activeView.id}
+              workspace={draftWorkspace}
+              workspaceEtag={currentEtag}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <LibrarySavePublishDialog
+        mode={librarySaveDialog.mode}
+        onClose={() => setLibrarySaveDialog((prev) => ({ ...prev, open: false }))}
+        onSaved={() => {
+          setLibrarySaveDialog((prev) => ({ ...prev, open: false }));
+          setInstallationsRevision((prev) => prev + 1);
+        }}
+        open={librarySaveDialog.open}
+        widget={librarySaveDialog.widget}
+        workspace={draftWorkspace}
+      />
+
+      <LibraryInstallBindingDialog
+        installation={libraryLifecycleDialog.installation}
+        mode={libraryLifecycleDialog.mode}
+        onApplied={(result) => {
+          handleLibraryWorkspaceApplied(result);
+          setLibraryLifecycleDialog((prev) => ({ ...prev, open: false }));
+        }}
+        onClose={() => setLibraryLifecycleDialog((prev) => ({ ...prev, open: false }))}
+        onRefreshWorkspace={handleRefreshWorkspaceFromServer}
+        open={libraryLifecycleDialog.open}
+        targetReleaseId={libraryLifecycleDialog.targetReleaseId}
+        targetViewId={activeView.id}
+        workspace={draftWorkspace}
+        workspaceEtag={currentEtag}
       />
     </section>
   );
