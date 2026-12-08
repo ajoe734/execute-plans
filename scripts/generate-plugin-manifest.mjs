@@ -24,6 +24,22 @@ const REVIEWED_DIR_REL = "src/agora/plugins/reviewed";
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 const sri384 = (data) => `sha384-${createHash("sha384").update(data).digest("base64")}`;
 
+const keyOf = (p) => `${p.plugin_id}@${p.plugin_version}`;
+
+/**
+ * Chunk isolation: a chunk holding a reviewed plugin may hold exactly that one module (plus Rollup
+ * virtual `\0` helpers). A plugin bundled into an app chunk, or sharing with another reviewed
+ * plugin, makes per-plugin SRI parity meaningless. Returns a problem string or null.
+ */
+export function chunkIsolationProblem(moduleIds, plugin, fileName) {
+  const ids = moduleIds.filter((i) => i && !i.includes("?") && !i.startsWith("\0")).map((i) => i.replaceAll("\\", "/"));
+  const foreign = ids.filter((id) => !id.endsWith(`/${plugin.source}`));
+  if (foreign.length) {
+    return `${plugin.source} was emitted into shared chunk ${fileName} together with ${foreign.length} other module(s) (${foreign.slice(0, 3).join(", ")}); reviewed plugins must be isolated`;
+  }
+  return null;
+}
+
 export function reviewedSourceRel(entry) {
   return `${REVIEWED_DIR_REL}/${camel(entry.plugin_id)}.${entry.plugin_version}.ts`;
 }
@@ -112,10 +128,9 @@ export function pluginManifestVitePlugin(root = repoRoot) {
         const ids = (out.moduleIds ?? [out.facadeModuleId]).filter((i) => i && !i.includes("?")).map((i) => i.replaceAll("\\", "/"));
         for (const p of allow.plugins) {
           if (!ids.some((id) => id.endsWith(`/${p.source}`))) continue;
-          // A reviewed plugin must ship in its own chunk: a shared chunk would make SRI parity meaningless.
-          if (ids.filter((id) => id.includes(`/${REVIEWED_DIR_REL}/`)).length !== 1) {
-            this.error(`[plugin-manifest] ${p.source} was emitted into shared chunk ${out.fileName}; reviewed plugins must be isolated`);
-          }
+          const problem = chunkIsolationProblem(out.moduleIds ?? [out.facadeModuleId], p, out.fileName);
+          if (problem) this.error(`[plugin-manifest] ${problem}`);
+          if (chunks.has(keyOf(p))) this.error(`[plugin-manifest] ${p.source} was emitted into more than one chunk`);
           chunks.set(`${p.plugin_id}@${p.plugin_version}`, { fileName: out.fileName, code: fs.readFileSync(path.join(outDir, out.fileName)) });
         }
       }
@@ -143,7 +158,16 @@ export function checkDist(distDir, root = repoRoot) {
     return [String(e.message)];
   }
   if (manifest.manifest_version !== MANIFEST_VERSION) problems.push(`manifest_version ${manifest.manifest_version}`);
-  const byKey = new Map(manifest.plugins.map((p) => [`${p.plugin_id}@${p.plugin_version}`, p]));
+  const byKey = new Map();
+  for (const mp of manifest.plugins ?? []) {
+    const k = keyOf(mp);
+    if (byKey.has(k)) problems.push(`${k}: duplicate plugin key in manifest`);
+    byKey.set(k, mp);
+  }
+  const sortedList = (l) => JSON.stringify([...(l ?? [])].sort());
+  const expectList = (status) => allow.plugins.filter((p) => p.status === status).map(keyOf);
+  if (sortedList(manifest.revoked) !== sortedList(expectList("revoked"))) problems.push("manifest.revoked != catalog revoked set");
+  if (sortedList(manifest.disabled) !== sortedList(expectList("disabled"))) problems.push("manifest.disabled != catalog disabled set");
   for (const p of allow.plugins) {
     const key = `${p.plugin_id}@${p.plugin_version}`;
     const m = byKey.get(key);
@@ -157,7 +181,12 @@ export function checkDist(distDir, root = repoRoot) {
       if (p.status === "active") problems.push(`${key}: active but no chunk`);
       continue;
     }
-    const file = path.join(distDir, m.chunk.file);
+    const distAbs = path.resolve(distDir);
+    const file = path.resolve(distAbs, String(m.chunk.file));
+    if (path.isAbsolute(String(m.chunk.file)) || (file !== distAbs && !file.startsWith(distAbs + path.sep))) {
+      problems.push(`${key}: chunk path ${m.chunk.file} escapes dist dir`);
+      continue;
+    }
     if (!fs.existsSync(file)) {
       problems.push(`${key}: chunk ${m.chunk.file} missing`);
       continue;
@@ -166,7 +195,7 @@ export function checkDist(distDir, root = repoRoot) {
     if (`sha256:${sha256Hex(bytes)}` !== m.chunk.sha256) problems.push(`${key}: chunk sha256 parity failure`);
     if (sri384(bytes) !== m.chunk.integrity) problems.push(`${key}: chunk SRI parity failure`);
   }
-  for (const k of byKey.keys()) if (!allow.plugins.some((p) => `${p.plugin_id}@${p.plugin_version}` === k)) problems.push(`${k}: in manifest but not in catalog`);
+  for (const k of byKey.keys()) if (!allow.plugins.some((p) => keyOf(p) === k)) problems.push(`${k}: in manifest but not in catalog`);
   return problems;
 }
 

@@ -93,4 +93,38 @@ describe("PluginRevocationStore", () => {
     expect(f).toHaveBeenCalledTimes(1);
     expect(timers.length).toBe(0);
   });
+
+  it("rejects non same-origin feed urls", () => {
+    for (const url of ["https://evil.example/m.json", "//evil.example/m.json", "plugin-manifest.json", "/a\\b"]) {
+      expect(() => new PluginRevocationStore({ url })).toThrow(/same-origin/);
+    }
+    expect(() => new PluginRevocationStore({ url: "/plugin-manifest.json?x=1" })).not.toThrow();
+  });
+
+  it("abort + re-acquire leaves exactly one live timer and no phantom failure backoff", async () => {
+    let rejectFirst: (e: unknown) => void = () => {};
+    const f = vi
+      .fn()
+      .mockImplementationOnce((_u, init: RequestInit) => new Promise((_res, rej) => { rejectFirst = rej; init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError"))); }))
+      .mockResolvedValue(feed({ revoked: [] }));
+    const live = new Set<number>();
+    let n = 0;
+    const store = new PluginRevocationStore({
+      fetchImpl: f as unknown as typeof fetch,
+      intervalMs: 1000,
+      setTimer: () => (live.add(++n), n),
+      clearTimer: (h) => void live.delete(h as number),
+    });
+    const r1 = store.acquire(); // first request hangs
+    r1(); // abort
+    const r2 = store.acquire(); // re-acquire while stale request settles
+    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    rejectFirst(new Error("late"));
+    await vi.waitFor(() => expect(live.size).toBe(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(live.size).toBe(1);
+    expect(f).toHaveBeenCalledTimes(2);
+    r2();
+    expect(live.size).toBe(0);
+  });
 });

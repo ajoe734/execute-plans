@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } from "@/lib/bff-v1/agora/tradingRoom";
+import { PLUGIN_CATALOG } from "@/agora/plugins/catalog";
 import { setAuthProvider } from "@/lib/bff-v1/headers";
 import {
   extractWidgetQueryParams,
@@ -658,5 +659,51 @@ describe("resolveWidgetPluginPin", () => {
     expect(resolveWidgetPluginPin({ render_mode: "chart_spec", plugin: pin } as never)).toBeNull();
     expect(resolveWidgetPluginPin({ render_mode: "plugin", plugin: pin } as never)).toEqual({ renderMode: "plugin", plugin: pin });
     expect(resolveWidgetPluginPin({ render_mode: "plugin" } as never)).toEqual({ renderMode: "plugin", plugin: null });
+  });
+
+  describe("plugin widgets", () => {
+    const e = PLUGIN_CATALOG.plugins[1];
+    const pin = { plugin_id: e.plugin_id, plugin_version: e.plugin_version, artifact_digest: e.artifact_digest, host_api_version: e.host_api_version };
+    const pluginWorkspace = (over: Record<string, unknown> = {}): TradingRoomWorkspace => ({
+      ...dummyWorkspace,
+      views: [
+        {
+          ...dummyWorkspace.views[0],
+          widgets: [
+            {
+              ...dummyWorkspace.views[0].widgets[0],
+              id: "widget-plugin",
+              widgetType: "candidate_funnel",
+              dataSource: "agora.candidate.members",
+              registry_version: "widget_registry.v2",
+              render_mode: "plugin",
+              plugin: pin,
+              chartSpec: { spec_version: "1.0", kind: "bar", encodings: { x: { field: "stage", type: "nominal" }, y: { field: "count", type: "quantitative" } } },
+              ...over,
+            } as unknown as TradingRoomWorkspace["views"][number]["widgets"][number],
+          ],
+        },
+      ],
+    });
+
+    it("renders a plugin widget with exactly one BFF query and one data-state banner", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace()} strategyId="strat-1" />);
+      await screen.findByTestId("plugin-widget-host");
+      await waitFor(() => expect(screen.getByTestId("plugin-widget-host").getAttribute("data-plugin-state")).toBe("ready"));
+      expect(screen.getAllByTestId("plugin-widget-host")).toHaveLength(1);
+      // The card must not render its own banner/query on top of the host's.
+      expect(screen.queryByTestId("workspace-widget-widget-plugin-data-state")).toBeNull();
+      expect(vi.mocked(queryTradingData).mock.calls.length).toBe(1);
+    });
+
+    it("never queries the BFF for a plugin widget whose dataAvailability is unavailable", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace({ dataAvailability: "unavailable" })} strategyId="strat-1" />);
+      expect((await screen.findByTestId("plugin-widget-data-unavailable")).textContent).toBeTruthy();
+      expect(queryTradingData).not.toHaveBeenCalled();
+    });
   });
 });

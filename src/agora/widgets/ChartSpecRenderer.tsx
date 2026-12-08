@@ -57,6 +57,7 @@ export interface ChartSpecRendererProps {
   cutoff?: string | null;
   params?: Record<string, unknown>;
   onPluginInteraction?: (event: PluginInteractionEvent) => void;
+  refreshToken?: unknown;
 }
 
 const UNSAFE_KEY_PATTERN = /(callback|dangerouslySetInnerHTML|eval|formatter|function|html|iframe|on[A-Z]|script)/u;
@@ -644,6 +645,7 @@ export function ChartSpecRenderer({
   cutoff,
   params,
   onPluginInteraction,
+  refreshToken,
 }: ChartSpecRendererProps) {
   if (renderMode === "plugin") {
     // Plugin errors are isolated per widget; an unpinned/unsupported plugin fails closed inside the host.
@@ -654,7 +656,9 @@ export function ChartSpecRenderer({
             cutoff={cutoff}
             dataSource={dataSource}
             height={height}
+            dataAvailability={dataAvailability}
             onInteraction={onPluginInteraction}
+            refreshToken={refreshToken}
             params={params}
             pin={plugin}
             registryVersion={registryVersion ?? WIDGET_REGISTRY_V2_VERSION}

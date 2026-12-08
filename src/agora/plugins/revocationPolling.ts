@@ -37,6 +37,7 @@ export class PluginRevocationStore {
 
   constructor(opts: RevocationFeedOptions = {}) {
     this.opts = { url: REVOCATION_FEED_URL, intervalMs: DEFAULT_POLL_INTERVAL_MS, ...opts };
+    if (!isSameOriginPath(this.opts.url)) throw new Error("revocation feed url must be a same-origin path");
   }
 
   /** Effective catalog = bundled catalog with feed downgrades applied. */
@@ -82,12 +83,17 @@ export class PluginRevocationStore {
   private stop(): void {
     this.controller?.abort();
     this.controller = null;
+    this.clearTimerHandle();
+  }
+
+  private clearTimerHandle(): void {
     if (this.timer !== null) (this.opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>)))(this.timer);
     this.timer = null;
   }
 
   private schedule(): void {
     if (this.refs === 0) return;
+    this.clearTimerHandle(); // never keep two pending timers (duplicate polling loop)
     const delay = Math.min(this.opts.intervalMs * 2 ** this.failures, MAX_BACKOFF_MS);
     this.timer = (this.opts.setTimer ?? setTimeout)(() => void this.tick(), delay);
   }
@@ -125,13 +131,20 @@ export class PluginRevocationStore {
         throw new Error(`revocation feed ${res.status}`);
       }
     } catch {
-      if (this.refs > 0) this.failures = Math.min(this.failures + 1, 16);
+      // A stale (aborted/superseded) request must not count as a failure of the live loop.
+      if (this.refs > 0 && this.controller === controller) this.failures = Math.min(this.failures + 1, 16);
     } finally {
       clearTimeout(timeout);
-      if (this.controller === controller) this.controller = null;
-      if (this.refs > 0) this.schedule();
+      if (this.controller === controller) {
+        this.controller = null;
+        if (this.refs > 0) this.schedule();
+      }
     }
   }
+}
+
+function isSameOriginPath(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//") && !url.includes("\\") && !/^\/[^?#]*:\/\//.test(url);
 }
 
 function toKeyList(v: unknown): string[] | null {

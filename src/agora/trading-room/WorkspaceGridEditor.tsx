@@ -437,6 +437,9 @@ function WorkspaceWidgetCard({
     : [...CHART_SPEC_KINDS];
   const widgetParams = extractWidgetQueryParams(widget);
   const pluginMode = resolveWidgetPluginPin(widget);
+  const isPlugin = pluginMode?.renderMode === "plugin";
+  const refreshToken = workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|");
+  // Plugin widgets own their single resolver query inside PluginWidgetHost; the card must not issue a second one.
   const resolved = useWidgetData({
     widgetType: widget.widgetType,
     strategyId,
@@ -444,14 +447,15 @@ function WorkspaceWidgetCard({
     params: widgetParams,
     dataSource: widget.dataSource,
     registryVersion: pinnedRegistryVersion,
-    refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
-    enabled: validation.ok && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
+    refreshToken,
+    enabled:
+      validation.ok && !isPlugin && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
   });
   const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
   const resolvedAvailability =
-    widget.dataAvailability === "unavailable" || resolved.state === "denied" || resolved.state === "unavailable"
+    widget.dataAvailability === "unavailable" || (!isPlugin && (resolved.state === "denied" || resolved.state === "unavailable"))
       ? "unavailable"
-      : resolved.state === "loading"
+      : !isPlugin && resolved.state === "loading"
         ? "partial"
         : widget.dataAvailability;
 
@@ -607,7 +611,7 @@ function WorkspaceWidgetCard({
           />
         ) : validation.ok ? (
           <>
-            {resolved.state !== "ok" ? (
+            {!isPlugin && resolved.state !== "ok" ? (
               <div
                 data-testid={`workspace-widget-${widget.id}-data-state`}
                 data-state={resolved.state}
@@ -636,6 +640,7 @@ function WorkspaceWidgetCard({
             widgetType={widget.widgetType}
             dataSource={widget.dataSource}
             dataAvailability={resolvedAvailability}
+            refreshToken={refreshToken}
             renderMode={pluginMode?.renderMode}
             plugin={pluginMode?.plugin}
             strategyId={strategyId}

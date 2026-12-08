@@ -29,5 +29,21 @@
     "Revocation feed is the static build manifest served same-origin; no live server/ETag deployment was verified.",
     "scripts/contract-drift-check.mjs gained a plugin allowlist assertion but the full script could not run locally (PANTHEON_CONTRACT_ROOT checkout unavailable).",
     "TradingRoomWidgetSpec 2.0 still has no typed plugin pin; wiring reads render_mode/plugin from the record (WidgetSpec 2.1 shape) via a carrier type."
-  ]
+  ],
+  "rework_round_2": {
+    "defects_addressed": [
+      "PluginWidgetHost no longer skips revocation polling in test mode; injectable revocationStore seam; live revocation + 10x store/ResizeObserver/DOM cleanup tests",
+      "revocationPolling: stale aborted request no longer counts failures or reschedules; schedule() clears prior timer; same-origin url enforced",
+      "WorkspaceWidgetCard disables its own useWidgetData for plugin widgets (single BFF query), no duplicate banner; host honours dataAvailability=unavailable and refreshToken; WorkspaceGridEditor plugin component tests",
+      "generate-plugin-manifest: chunk isolation rejects any foreign module in a plugin chunk; checkDist verifies revoked/disabled parity, duplicate keys, chunk path traversal",
+      "all 9 zh-TW PluginBlockReason copy states covered; CSP test also guards Function constructor, inline handler attributes, javascript: URLs and string timers"
+    ],
+    "verification": {
+      "vitest src/agora": "42 files / 680 tests passed",
+      "tsc --noEmit": "clean",
+      "eslint": "0 errors",
+      "not_run": "vite build + --check dist (build requires VITE_GCP_IDENTITY_API_KEY public config absent in worker env)"
+    },
+    "known_gap": "onPluginInteraction is not yet routed from WorkspaceWidgetCard (no consumer defined for plugin interaction events in the workspace)"
+  }
 }
