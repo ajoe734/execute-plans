@@ -32,6 +32,7 @@ export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
 export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1"] as const;
 export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0"] as const;
 export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
+export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 43 as const;
 
 export const MAX_CHART_DEPTH = 4 as const;
 export const MAX_CHART_LEAVES = 8 as const;

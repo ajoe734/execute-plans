@@ -148,11 +148,11 @@ export const AGORA_CONTRACT_SNAPSHOT = {
     "services/control-plane/specs/agora/v13/candidate_member_truth_projection.schema.json#/definitions/UnavailableField": "106646eba2a84192d8143a48ae7e9a3f32e8de1251a288549ef42e8658b21942"
   },
   "widgetRegistry": {
-    "source_commit": "ea986e738fccf20793c7db36812c8d6da28af901",
+    "source_commit": "49fac4ae9b9c99fb906e668eeab0625cd541ba6f",
     "release_manifest": {
       "source_path": "services/control-plane/specs/agora/widget_registry.release.json",
       "fe_path": "src/agora/widgets/registry.release.json",
-      "sha256": "sha256:934c0778b234b97183fad4847cecb33331dd103eeb478a02bb4cfd0bdc75d505"
+      "sha256": "sha256:7cba709061e627cc0f6e1ad4b821cb0825174790c719534a19630278aa6bccbd"
     },
     "releases": {
       "widget_registry.v1": {
@@ -165,7 +165,7 @@ export const AGORA_CONTRACT_SNAPSHOT = {
       "widget_registry.v2": {
         "source_path": "services/control-plane/specs/agora/widget_registry.v2.json",
         "fe_path": "src/agora/widgets/widget_registry.v2.json",
-        "sha256": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+        "sha256": "sha256:a58865fa5718983e180de851840f375cb5ea91c3a9418807964157155b3ccd28",
         "state": "active",
         "created_at": "2026-12-07T00:00:00Z"
       }
@@ -179,11 +179,11 @@ export const AGORA_CONTRACT_SNAPSHOT = {
 } as const;
 
 export const AGORA_WIDGET_REGISTRY_SNAPSHOT = {
-  "source_commit": "ea986e738fccf20793c7db36812c8d6da28af901",
+  "source_commit": "49fac4ae9b9c99fb906e668eeab0625cd541ba6f",
   "release_manifest": {
     "source_path": "services/control-plane/specs/agora/widget_registry.release.json",
     "fe_path": "src/agora/widgets/registry.release.json",
-    "sha256": "sha256:934c0778b234b97183fad4847cecb33331dd103eeb478a02bb4cfd0bdc75d505"
+    "sha256": "sha256:7cba709061e627cc0f6e1ad4b821cb0825174790c719534a19630278aa6bccbd"
   },
   "releases": {
     "widget_registry.v1": {
@@ -196,7 +196,7 @@ export const AGORA_WIDGET_REGISTRY_SNAPSHOT = {
     "widget_registry.v2": {
       "source_path": "services/control-plane/specs/agora/widget_registry.v2.json",
       "fe_path": "src/agora/widgets/widget_registry.v2.json",
-      "sha256": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+      "sha256": "sha256:a58865fa5718983e180de851840f375cb5ea91c3a9418807964157155b3ccd28",
       "state": "active",
       "created_at": "2026-12-07T00:00:00Z"
     }
@@ -3906,7 +3906,7 @@ export interface WidgetSpecV2_1_plugin_pin_with_config {
 
 export type WidgetDataStatus = "ok" | "degraded" | "unavailable";
 
-export type WidgetUnavailableReason = "UNWIRED_WIDGET_TYPE" | "STALE_DATA" | "SOURCE_UNAVAILABLE" | "TENANT_MISMATCH" | "FILTERED_CUTOFF" | "DATA_MISSING" | "LIVE_PROFILE_NO_FIXTURES" | "RULE_NOT_FOUND" | "RULE_DIGEST_MISMATCH" | "DATASET_NOT_ENTITLED" | "DATASET_UNAVAILABLE" | "WINDOW_TOO_LARGE" | "INVALID_RULE" | "INVALID_REQUEST" | "INSUFFICIENT_HISTORY";
+export type WidgetUnavailableReason = "UNWIRED_WIDGET_TYPE" | "STALE_DATA" | "SOURCE_UNAVAILABLE" | "TENANT_MISMATCH" | "FILTERED_CUTOFF" | "DATA_MISSING" | "LIVE_PROFILE_NO_FIXTURES" | "RULE_NOT_FOUND" | "RULE_DIGEST_MISMATCH" | "DATASET_NOT_ENTITLED" | "DATASET_UNAVAILABLE" | "WINDOW_TOO_LARGE" | "INVALID_RULE" | "INVALID_REQUEST" | "INSUFFICIENT_HISTORY" | "PIT_VIOLATION" | "RATE_LIMITED" | "COST_CAP_EXCEEDED";
 
 export interface WidgetLineageRef {
   "source_name": string;
