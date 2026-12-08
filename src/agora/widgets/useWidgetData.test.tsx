@@ -15,7 +15,7 @@ vi.mock("@/lib/bff-v1/headers", () => ({
 
 describe("useWidgetData", () => {
   it("uses bffSession identity (dev cookie session) and shares one entitlementKey across widget types", async () => {
-    const query = vi.fn(async () => ({
+    const query = vi.fn(async (_req?: unknown) => ({
       widget_type: "x", status: "ok", source: "s", as_of: "", cutoff: "", lineage: [], data: { rows: [{ a: 1 }] },
     }));
     const resolver = new WidgetDataResolver(query as never);
