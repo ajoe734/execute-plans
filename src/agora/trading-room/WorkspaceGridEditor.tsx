@@ -29,6 +29,8 @@ import {
   CHART_SPEC_KINDS,
   getActiveWidgetTypes,
   getWidgetRegistryEntry,
+  getWidgetRegistryEntryForVersion,
+  isChartSpecKind,
   WIDGET_REGISTRY_VERSION,
   type ChartSpecKind,
   type WidgetRegistryEntry,
@@ -43,7 +45,7 @@ import {
 } from "./workspaceValidation";
 import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
-import { agoraCopy, widgetDataStateCopy } from "@/agora/i18n";
+import { agoraCopy, widgetDataReasonCopy, widgetDataStateCopy } from "@/agora/i18n";
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
@@ -281,6 +283,92 @@ function AddWidgetLibrary({
   );
 }
 
+type PinnedRegistryCarrier = {
+  registry_version?: string;
+  registryVersion?: string;
+  dependency_pins?: {
+    registry?: {
+      version?: string;
+    };
+  };
+};
+
+/**
+ * Resolve the record-pinned widget registry version for a widget/workspace.
+ * Preserves explicit pins (`widget_registry.v2`, `widget_registry.v1`, etc.)
+ * and falls back to `WIDGET_REGISTRY_VERSION` only for legacy v1 records with
+ * no explicit pin. Never resolves `"latest"`.
+ */
+export function resolveRecordPinnedRegistryVersion(
+  widget: TradingRoomWidgetSpec,
+  workspace?: TradingRoomWorkspace | null,
+): string {
+  const widgetRecord = widget as TradingRoomWidgetSpec & PinnedRegistryCarrier;
+  const workspaceRecord = (workspace ?? null) as (TradingRoomWorkspace & PinnedRegistryCarrier) | null;
+  const candidate =
+    widgetRecord.registry_version ??
+    widgetRecord.registryVersion ??
+    widgetRecord.dependency_pins?.registry?.version ??
+    workspaceRecord?.registry_version ??
+    workspaceRecord?.registryVersion;
+  if (typeof candidate === "string" && candidate.trim().length > 0) {
+    return candidate.trim();
+  }
+  return WIDGET_REGISTRY_VERSION;
+}
+
+const FACTOR_SERIES_PARAM_KEYS = [
+  "rule_ref",
+  "rule_digest",
+  "dataset_ref",
+  "instrument",
+  "frequency",
+  "window",
+] as const;
+
+/**
+ * Extract full query params from a widget spec for `POST /bff/agora/trading-data/query`.
+ * Preserves `filters`, optional `params`, `window`, `limit`, and non-empty `sort`.
+ * For `factor_series` (BE `FactorSeriesParams` uses `extra="forbid"`), keeps only
+ * the six allowlisted factor-series fields so extraneous query metadata never causes 422/INVALID_REQUEST.
+ */
+export function extractWidgetQueryParams(widget: TradingRoomWidgetSpec): Record<string, unknown> {
+  const rawQuery = widget.query as TradingRoomWidgetSpec["query"] & {
+    params?: Record<string, unknown>;
+  };
+  const merged: Record<string, unknown> = {};
+  if (rawQuery?.filters && typeof rawQuery.filters === "object" && !Array.isArray(rawQuery.filters)) {
+    for (const [key, value] of Object.entries(rawQuery.filters)) {
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  if (rawQuery?.params && typeof rawQuery.params === "object" && !Array.isArray(rawQuery.params)) {
+    for (const [key, value] of Object.entries(rawQuery.params)) {
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  if (widget.widgetType === "factor_series") {
+    const factorParams: Record<string, unknown> = {};
+    for (const key of FACTOR_SERIES_PARAM_KEYS) {
+      if (merged[key] !== undefined) factorParams[key] = merged[key];
+    }
+    if (factorParams.window === undefined && rawQuery?.window !== undefined) {
+      factorParams.window = rawQuery.window;
+    }
+    return factorParams;
+  }
+  if (rawQuery?.window !== undefined && merged.window === undefined) {
+    merged.window = rawQuery.window;
+  }
+  if (rawQuery?.limit !== undefined && merged.limit === undefined) {
+    merged.limit = rawQuery.limit;
+  }
+  if (rawQuery?.sort && Object.keys(rawQuery.sort).length > 0 && merged.sort === undefined) {
+    merged.sort = rawQuery.sort;
+  }
+  return merged;
+}
+
 function WorkspaceWidgetCard({
   editMode,
   selected = false,
@@ -295,6 +383,7 @@ function WorkspaceWidgetCard({
   onRemove,
   onRequestRevision,
   widget,
+  workspace,
   workspaceEvents = [],
   strategyId,
   dataCutoff,
@@ -309,6 +398,7 @@ function WorkspaceWidgetCard({
   onRemove: () => void;
   onRequestRevision: () => void;
   widget: TradingRoomWidgetSpec;
+  workspace?: TradingRoomWorkspace;
   workspaceEvents?: TradingDecisionEvent[];
   selected?: boolean;
   onSelect?: () => void;
@@ -318,16 +408,24 @@ function WorkspaceWidgetCard({
 }) {
   const { t, i18n } = useTranslation();
   const validation = validateTradingRoomWidgetSpec(widget);
-  const entry = getWidgetRegistryEntry(widget.widgetType);
-  const chartKinds = entry?.allowed_chart_kinds ?? [...CHART_SPEC_KINDS];
+  const pinnedRegistryVersion = resolveRecordPinnedRegistryVersion(widget, workspace);
+  const pinnedEntryResult = getWidgetRegistryEntryForVersion(widget.widgetType, pinnedRegistryVersion);
+  const entry = pinnedEntryResult.ok ? pinnedEntryResult.entry : undefined;
+  const chartKinds: ChartSpecKind[] = entry?.allowed_chart_kinds
+    ? (entry.allowed_chart_kinds as readonly string[]).filter(isChartSpecKind)
+    : [...CHART_SPEC_KINDS];
+  const widgetParams = extractWidgetQueryParams(widget);
   const resolved = useWidgetData({
     widgetType: widget.widgetType,
     strategyId,
     cutoff: dataCutoff,
-    registryVersion: WIDGET_REGISTRY_VERSION,
+    params: widgetParams,
+    dataSource: widget.dataSource,
+    registryVersion: pinnedRegistryVersion,
     refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
     enabled: validation.ok && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
   });
+  const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
   const resolvedAvailability =
     widget.dataAvailability === "unavailable" || resolved.state === "denied" || resolved.state === "unavailable"
       ? "unavailable"
@@ -495,6 +593,7 @@ function WorkspaceWidgetCard({
               >
                 {widgetDataStateCopy(i18n.language, resolved.state)}
                 {resolved.state === "stale" && resolved.asOf ? ` · ${resolved.asOf}` : ""}
+                {resolved.state === "unavailable" && reasonDetail ? ` · ${reasonDetail}` : ""}
               </div>
             ) : null}
           <ChartSpecRenderer
@@ -890,6 +989,7 @@ export function WorkspaceGridEditor({
             setRevisionTarget({ viewId, widgetId: widget.id });
           }}
           widget={widget}
+          workspace={draftWorkspace}
           workspaceEvents={workspaceEvents}
           strategyId={draftWorkspace.strategyId}
           dataCutoff={dataCutoff}

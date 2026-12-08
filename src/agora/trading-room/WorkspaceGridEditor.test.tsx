@@ -6,7 +6,11 @@ import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } from "@/lib/bff-v1/agora/tradingRoom";
 import { setAuthProvider } from "@/lib/bff-v1/headers";
-import { WorkspaceGridEditor } from "./WorkspaceGridEditor";
+import {
+  extractWidgetQueryParams,
+  resolveRecordPinnedRegistryVersion,
+  WorkspaceGridEditor,
+} from "./WorkspaceGridEditor";
 
 setAuthProvider({ getToken: () => null, getTenantId: () => "t1", getUserId: () => "u1" });
 
@@ -529,5 +533,137 @@ describe("WorkspaceGridEditor component", () => {
     });
 
     expect(onWorkspaceChange).toHaveBeenCalled();
+  });
+
+  it("forwards full widget query params and record-pinned registryVersion to queryTradingData", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockClear();
+    vi.mocked(queryTradingData).mockResolvedValueOnce({
+      widget_type: "candidate_ranking_table",
+      status: "ok",
+      source: "agora.candidate.members",
+      as_of: "2026-12-08T00:00:00Z",
+      cutoff: "2026-12-08T00:00:00Z",
+      lineage: [],
+      data: { candidates: [{ candidate_id: "cand-1", score: 0.91 }] },
+      unavailable_reason: null,
+    });
+
+    const pinnedWorkspace: TradingRoomWorkspace = {
+      ...dummyWorkspace,
+      views: [
+        {
+          ...dummyWorkspace.views[0],
+          widgets: [
+            {
+              ...dummyWorkspace.views[0].widgets[0],
+              id: "widget-pinned-v2",
+              widgetType: "candidate_ranking_table",
+              dataSource: "agora.candidate.members",
+              chartSpec: {
+                spec_version: "1.0",
+                kind: "table",
+                encodings: {
+                  x: { field: "candidate_id", type: "nominal" },
+                  y: { field: "score", type: "quantitative" },
+                },
+              },
+              query: {
+                filters: { strategy_id: "strat-1", sector: "semiconductor", min_score: 0.7 },
+                limit: 50,
+                window: "30d",
+                sort: { score: "desc" },
+              },
+              registry_version: "widget_registry.v2",
+            } as TradingRoomWorkspace["views"][number]["widgets"][number],
+          ],
+        },
+      ],
+    };
+
+    render(
+      <WorkspaceGridEditor
+        dataCutoff="2026-12-08T00:00:00Z"
+        initialEtag="etag-123"
+        initialWorkspace={pinnedWorkspace}
+      />,
+    );
+
+    await waitFor(() => expect(queryTradingData).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(queryTradingData).mock.calls[0][0]).toEqual({
+      tenant_id: "t1",
+      user_id: "u1",
+      widget_type: "candidate_ranking_table",
+      cutoff: "2026-12-08T00:00:00Z",
+      params: {
+        strategy_id: "strat-1",
+        sector: "semiconductor",
+        min_score: 0.7,
+        limit: 50,
+        window: "30d",
+        sort: { score: "desc" },
+      },
+    });
+  });
+
+  it("extracts factor_series params cleanly and resolves record-pinned registryVersion without defaulting to latest", () => {
+    const baseWidget = dummyWorkspace.views[0].widgets[0];
+    const factorWidget = {
+      ...baseWidget,
+      widgetType: "factor_series",
+      query: {
+        filters: {
+          strategy_id: "strat-1",
+          rule_ref: "rule-mom-1",
+          rule_digest: "sha256:abc",
+          dataset_ref: "tw_price_daily",
+          instrument: "2330.TW",
+          frequency: "1d",
+          window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+        },
+        limit: 250,
+        sort: { ts: "asc" as const },
+      },
+      dependency_pins: { registry: { version: "widget_registry.v2" } },
+    } as typeof baseWidget;
+
+    expect(extractWidgetQueryParams(factorWidget)).toEqual({
+      rule_ref: "rule-mom-1",
+      rule_digest: "sha256:abc",
+      dataset_ref: "tw_price_daily",
+      instrument: "2330.TW",
+      frequency: "1d",
+      window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+    });
+    expect(resolveRecordPinnedRegistryVersion(factorWidget, dummyWorkspace)).toBe("widget_registry.v2");
+    expect(resolveRecordPinnedRegistryVersion(baseWidget, dummyWorkspace)).toBe("widget_registry.v1");
+  });
+
+  it("displays zh-TW localized reason when pinned registry version is unsupported without querying BFF", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockClear();
+
+    const unsupportedPinWorkspace: TradingRoomWorkspace = {
+      ...dummyWorkspace,
+      views: [
+        {
+          ...dummyWorkspace.views[0],
+          widgets: [
+            {
+              ...dummyWorkspace.views[0].widgets[0],
+              id: "widget-bad-pin",
+              registry_version: "latest",
+            } as TradingRoomWorkspace["views"][number]["widgets"][number],
+          ],
+        },
+      ],
+    };
+
+    render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={unsupportedPinWorkspace} />);
+    const stateNode = await screen.findByTestId("workspace-widget-widget-bad-pin-data-state");
+    expect(stateNode.getAttribute("data-state")).toBe("unavailable");
+    expect(stateNode.textContent).toContain("註冊表版本不受支援");
+    expect(stateNode.textContent).not.toContain("REGISTRY_VERSION_UNSUPPORTED");
+    expect(queryTradingData).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,17 @@ import type {
   WidgetRevisionProposal,
   WorkspaceLayoutOperation,
 } from "./tradingRoomTypes";
+import type {
+  TradingDataLineageRef,
+  TradingDataQueryRequest,
+  TradingDataQueryResponse,
+  TradingDataQueryStatus,
+  WidgetDataQueryRequest,
+  WidgetDataQueryResponse,
+  WidgetDataStatus,
+  WidgetLineageRef,
+  WidgetUnavailableReason,
+} from "./types";
 import {
   BffError,
   normalizeBffErrorEnvelope,
@@ -332,6 +343,41 @@ export interface AcceptTradingRoomWorkspaceProposalRequest {
 export interface TradingRoomWorkspaceMutationOptions {
   ifMatch?: string | null;
   idempotencyKey?: string;
+}
+
+/**
+ * Sentinel If-Match value required by BE accept_workspace_proposal (PR #8571,
+ * SD_FREEZE_LIBRARY_PERSISTENCE §1.3) when creating a strategy's first workspace.
+ */
+export const WORKSPACE_NONE_ETAG = '"tr-workspace:none"' as const;
+
+const proposalBaseWorkspaceEtagMap = new WeakMap<
+  TradingRoomWorkspaceProposal,
+  string
+>();
+
+/** Return the baseWorkspaceEtag captured from proposal response metadata, if present. */
+export function getProposalBaseWorkspaceEtag(
+  proposal: TradingRoomWorkspaceProposal | null | undefined,
+): string | null {
+  if (!proposal) return null;
+  return proposalBaseWorkspaceEtagMap.get(proposal) ?? null;
+}
+
+function captureProposalBaseWorkspaceEtag(
+  proposal: TradingRoomWorkspaceProposal,
+  rawEnvelope: unknown,
+): TradingRoomWorkspaceProposal {
+  const root = recordFrom(rawEnvelope);
+  const meta = recordFrom(root.meta);
+  const generator = recordFrom(meta.generator);
+  const candidate =
+    stringFrom(generator.baseWorkspaceEtag).trim() ||
+    stringFrom(meta.baseWorkspaceEtag).trim();
+  if (candidate) {
+    proposalBaseWorkspaceEtagMap.set(proposal, candidate);
+  }
+  return proposal;
 }
 
 export interface TradingRoomWorkspaceResult {
@@ -871,7 +917,7 @@ function fallbackErrorCode(status: number): ErrorCode {
   if (status === 401) return "AUTH_REQUIRED";
   if (status === 403) return "PERMISSION_DENIED";
   if (status === 404) return "RESOURCE_NOT_FOUND";
-  if (status === 409 || status === 412) return "STATE_CONFLICT";
+  if (status === 409 || status === 412 || status === 428) return "STATE_CONFLICT";
   if (status === 429) return "RATE_LIMITED";
   if (status === 501) return "CAPABILITY_MISSING";
   if (status >= 500) return "BACKEND_UNAVAILABLE";
@@ -1230,7 +1276,10 @@ export async function createTradingRoomWorkspaceProposal(
     await throwTypedBffError(res, "POST", url);
   }
   const responseBody = await parseJson(res);
-  return normalizeWorkspaceProposal(responseBody);
+  return captureProposalBaseWorkspaceEtag(
+    normalizeWorkspaceProposal(responseBody),
+    responseBody,
+  );
 }
 
 /** Get a previously generated Trading Room workspace proposal. */
@@ -1250,7 +1299,10 @@ export async function getTradingRoomWorkspaceProposal(
     await throwTypedBffError(res, "GET", url);
   }
   const responseBody = await parseJson(res);
-  return normalizeWorkspaceProposal(responseBody);
+  return captureProposalBaseWorkspaceEtag(
+    normalizeWorkspaceProposal(responseBody),
+    responseBody,
+  );
 }
 
 /** Accept a preview proposal and materialize the generated workspace shell. */
@@ -1260,7 +1312,7 @@ export async function acceptTradingRoomWorkspaceProposal(
   body: AcceptTradingRoomWorkspaceProposalRequest = {
     expectedStatus: "preview",
   },
-  options?: { idempotencyKey?: string },
+  options?: TradingRoomWorkspaceMutationOptions,
   baseUrl?: string,
 ): Promise<TradingRoomWorkspace> {
   const result = await acceptTradingRoomWorkspaceProposalWithMeta(
@@ -1273,25 +1325,31 @@ export async function acceptTradingRoomWorkspaceProposal(
   return result.workspace;
 }
 
-/** Accept a preview proposal and keep its workspace ETag/version metadata. */
+/**
+ * Accept a preview proposal and keep its workspace ETag/version metadata.
+ * Always sends `If-Match` (supplied workspace ETag or `WORKSPACE_NONE_ETAG`
+ * when creating a first workspace) to satisfy atomic CAS preconditions
+ * (PR #8571 / SD_FREEZE_LIBRARY_PERSISTENCE §1.3) and avoid HTTP 428.
+ */
 export async function acceptTradingRoomWorkspaceProposalWithMeta(
   strategyId: string,
   proposalId: string,
   body: AcceptTradingRoomWorkspaceProposalRequest = {
     expectedStatus: "preview",
   },
-  options?: { idempotencyKey?: string },
+  options?: TradingRoomWorkspaceMutationOptions,
   baseUrl?: string,
 ): Promise<TradingRoomWorkspaceResult> {
   const base = resolvedBase(baseUrl);
   const url = `${base}/bff/agora/strategies/${encodeURIComponent(strategyId)}/trading-room/proposals/${encodeURIComponent(proposalId)}/accept`;
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-    ...authHeaders(),
-  };
-  if (options?.idempotencyKey)
-    headers["Idempotency-Key"] = options.idempotencyKey;
+  const resolvedIfMatch =
+    typeof options?.ifMatch === "string" && options.ifMatch.trim().length > 0
+      ? options.ifMatch.trim()
+      : WORKSPACE_NONE_ETAG;
+  const headers = mutationHeaders({
+    ...options,
+    ifMatch: resolvedIfMatch,
+  });
   const res = await bffSessionFetch(url, {
     method: "POST",
     credentials: "include",
@@ -2877,36 +2935,17 @@ export function subscribeTradingRoomStream(options: TradingRoomStreamOptions): (
 
 // ── Trading data query (WidgetDataResolver transport) ──────────────────────────
 
-/** Mirrors BE `WidgetDataQueryRequest` (extra=forbid). */
-export interface TradingDataQueryRequest {
-  tenant_id: string;
-  user_id: string;
-  widget_type: string;
-  cutoff?: string;
-  params: Record<string, unknown>;
-}
-
-export type TradingDataQueryStatus = "ok" | "degraded" | "unavailable";
-
-export interface TradingDataLineageRef {
-  source_name: string;
-  record_count: number;
-  point_in_time: string;
-  query_hash: string;
-  pipeline_version: string;
-}
-
-/** Mirrors BE `WidgetDataQueryResponse` (inside AgoraEnvelope.data). */
-export interface TradingDataQueryResponse {
-  widget_type: string;
-  status: TradingDataQueryStatus;
-  source: string;
-  as_of: string;
-  cutoff: string;
-  lineage: TradingDataLineageRef[];
-  data: Record<string, unknown>;
-  unavailable_reason: string | null;
-}
+export type {
+  TradingDataLineageRef,
+  TradingDataQueryRequest,
+  TradingDataQueryResponse,
+  TradingDataQueryStatus,
+  WidgetDataQueryRequest,
+  WidgetDataQueryResponse,
+  WidgetDataStatus,
+  WidgetLineageRef,
+  WidgetUnavailableReason,
+};
 
 function transportFailure(
   request: TradingDataQueryRequest,

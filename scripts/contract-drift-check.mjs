@@ -21,6 +21,7 @@ const schemaRootRel = "services/control-plane/specs/agora";
 const openapiRootRel = "services/control-plane/openapi";
 const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_13.json`;
 const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
+const tradingDataModelsSourceRel = "bff/agora/trading_data/models.py";
 const requiredWidgetRegistryVersions = [
   "widget_registry.v1",
   "widget_registry.v2",
@@ -229,6 +230,138 @@ function resolveWidgetRegistrySourceCommit(pantheonRoot, repoRelPaths) {
     );
   }
   return commit;
+}
+
+export function parseTradingDataModels(sourceText) {
+  const requiredEnums = ["WidgetDataStatus", "WidgetUnavailableReason"];
+  const requiredModels = ["WidgetLineageRef", "WidgetDataQueryRequest", "WidgetDataQueryResponse"];
+  const lines = sourceText.split(/\r?\n/);
+  const enums = new Map();
+  const models = new Map();
+  let current = null;
+
+  function mapPythonType(rawType, defaultExpr) {
+    const trimmed = rawType.trim();
+    const literalMatch = trimmed.match(/^Literal\[(.+)\]$/);
+    if (literalMatch) {
+      const literals = [...literalMatch[1].matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) =>
+        literal(m[1] ?? m[2]),
+      );
+      if (literals.length > 0) return literals.join(" | ");
+    }
+    const optionalMatch = trimmed.match(/^Optional\[(.+)\]$/);
+    if (optionalMatch) {
+      return `${mapPythonType(optionalMatch[1], "")} | null`;
+    }
+    const listMatch = trimmed.match(/^List\[(.+)\]$/);
+    if (listMatch) {
+      return `Array<${mapPythonType(listMatch[1], "")}>`;
+    }
+    const dictMatch = trimmed.match(/^Dict\[([^,]+),\s*(.+)\]$/);
+    if (dictMatch) {
+      return `Record<${mapPythonType(dictMatch[1], "")}, ${mapPythonType(dictMatch[2], "")}>`;
+    }
+    if (trimmed === "str") return "string";
+    if (trimmed === "int" || trimmed === "float") return "number";
+    if (trimmed === "bool") return "boolean";
+    if (trimmed === "Any") {
+      return defaultExpr.includes("default_factory=dict") ? "Record<string, unknown>" : "unknown";
+    }
+    return cleanTypeName(trimmed);
+  }
+
+  for (const rawLine of lines) {
+    const classMatch = rawLine.match(/^class\s+([A-Za-z_][A-Za-z0-9_]*)\(([^)]+)\):\s*$/);
+    if (classMatch) {
+      const [, name, bases] = classMatch;
+      if (bases.includes("Enum")) {
+        current = { kind: "enum", name, values: [] };
+        enums.set(name, current);
+      } else if (bases.includes("BaseModel")) {
+        current = { kind: "model", name, fields: [] };
+        models.set(name, current);
+      } else {
+        current = null;
+      }
+      continue;
+    }
+    if (!current) continue;
+    if (/^\S/.test(rawLine)) {
+      current = null;
+      continue;
+    }
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("model_config")) continue;
+
+    if (current.kind === "enum") {
+      const memberMatch = trimmed.match(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"([^"]+)"|'([^']+)')\s*(?:#.*)?$/);
+      if (memberMatch) {
+        current.values.push(memberMatch[1] ?? memberMatch[2]);
+      }
+    } else if (current.kind === "model") {
+      const fieldMatch = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=#]+?)(?:\s*=\s*([^#]+?))?\s*(?:#.*)?$/);
+      if (fieldMatch) {
+        const [, fieldName, fieldType, defaultExpr = ""] = fieldMatch;
+        const cleanDefault = defaultExpr.trim();
+        const isOptional = /^Optional\[/.test(fieldType.trim()) && cleanDefault === "None";
+        current.fields.push({
+          name: fieldName,
+          optional: isOptional,
+          tsType: mapPythonType(fieldType, cleanDefault),
+        });
+      }
+    }
+  }
+
+  for (const name of requiredEnums) {
+    const entry = enums.get(name);
+    if (!entry || entry.values.length === 0) {
+      throw new Error(`Canonical trading_data/models.py missing required enum ${name}`);
+    }
+  }
+  for (const name of requiredModels) {
+    const entry = models.get(name);
+    if (!entry || entry.fields.length === 0) {
+      throw new Error(`Canonical trading_data/models.py missing required model ${name}`);
+    }
+  }
+
+  const declarations = [];
+  for (const name of requiredEnums) {
+    const entry = enums.get(name);
+    const union = entry.values.map((v) => literal(v)).join(" | ");
+    declarations.push({
+      name,
+      text: `export type ${name} = ${union};\n`,
+    });
+  }
+  for (const name of requiredModels) {
+    const entry = models.get(name);
+    const fieldLines = entry.fields.map(
+      (f) => `  ${literal(f.name)}${f.optional ? "?" : ""}: ${f.tsType};`,
+    );
+    declarations.push({
+      name,
+      text: `export interface ${name} {\n${fieldLines.join("\n")}\n}\n`,
+    });
+  }
+
+  declarations.push(
+    { name: "TradingDataQueryStatus", text: "export type TradingDataQueryStatus = WidgetDataStatus;\n" },
+    { name: "TradingDataLineageRef", text: "export type TradingDataLineageRef = WidgetLineageRef;\n" },
+    { name: "TradingDataQueryRequest", text: "export type TradingDataQueryRequest = WidgetDataQueryRequest;\n" },
+    { name: "TradingDataQueryResponse", text: "export type TradingDataQueryResponse = WidgetDataQueryResponse;\n" },
+  );
+
+  return declarations;
+}
+
+export function loadTradingDataModelDeclarations(pantheonRoot) {
+  const fullPath = controlPlanePath(pantheonRoot, tradingDataModelsSourceRel);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Canonical trading_data models missing: ${fullPath}`);
+  }
+  return parseTradingDataModels(readText(fullPath));
 }
 
 export function loadWidgetRegistryContracts(pantheonRoot) {
@@ -504,6 +637,7 @@ function loadBundle(pantheonRoot) {
   }
 
   const widgetRegistry = loadWidgetRegistryContracts(pantheonRoot);
+  const tradingDataDeclarations = loadTradingDataModelDeclarations(pantheonRoot);
 
   const schemaEntries = Object.keys(files)
     .filter((rel) => rel.startsWith("specs/agora/") && rel.endsWith(".schema.json"))
@@ -580,6 +714,7 @@ function loadBundle(pantheonRoot) {
     routePaths,
     requiredDefinitionChecksums,
     widgetRegistry,
+    tradingDataDeclarations,
   };
 }
 
@@ -848,6 +983,12 @@ function collectDeclarations(bundle) {
     }
   }
 
+  for (const decl of bundle.tradingDataDeclarations || []) {
+    if (seenNames.has(decl.name)) continue;
+    seenNames.add(decl.name);
+    declarations.push(decl);
+  }
+
   return declarations;
 }
 
@@ -909,7 +1050,7 @@ function generateTypes(bundle) {
   const schemaFiles = bundle.schemas.map((entry) => entry.rel);
   const snapshot = buildSnapshot(bundle, capabilities, declarations);
 
-  const sourceLine = `// Source: Pantheon ${bundle.requestedBundleRel} + ${widgetRegistryReleaseSourceRel}.`;
+  const sourceLine = `// Source: Pantheon ${bundle.requestedBundleRel} + ${widgetRegistryReleaseSourceRel} + ${tradingDataModelsSourceRel}.`;
   const text = [
     "// Generated by scripts/contract-drift-check.mjs --write.",
     sourceLine,
