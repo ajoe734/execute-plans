@@ -14,9 +14,11 @@ export interface TradingCompetitionProps {
   stale?: boolean;
   /** Section served from the BFF last-good cache. */
   lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
-export const TradingCompetition = ({ rows, loading, failed, stale, lastGood }: TradingCompetitionProps) => {
+export const TradingCompetition = ({ rows, loading, failed, stale, lastGood, rereadPending }: TradingCompetitionProps) => {
   const { t } = useTranslation();
   const asOf = rows?.map((r) => r.asOf).filter((v): v is string => !!v).sort().pop() ?? null;
   return (
@@ -30,6 +32,9 @@ export const TradingCompetition = ({ rows, loading, failed, stale, lastGood }: T
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">
           {loading && !failed ? t("mgmt.cockpit.competition.loading") : t("mgmt.cockpit.competition.unavailable")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="competition-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="cockpit-competition-empty">

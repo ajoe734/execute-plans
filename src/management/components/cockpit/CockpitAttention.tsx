@@ -30,6 +30,8 @@ export interface CockpitAttentionProps {
   incomplete: boolean;
   /** Section served from the BFF last-good cache. */
   lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
 const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
@@ -59,7 +61,7 @@ const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
   );
 };
 
-export const CockpitAttention = ({ active, stale, loading, incomplete, lastGood }: CockpitAttentionProps) => {
+export const CockpitAttention = ({ active, stale, loading, incomplete, lastGood, rereadPending }: CockpitAttentionProps) => {
   const { t } = useTranslation();
   const now = Date.now();
   return (
@@ -68,6 +70,9 @@ export const CockpitAttention = ({ active, stale, loading, incomplete, lastGood 
       {active === undefined ? (
         <p className="text-sm text-muted-foreground">
           {incomplete || !loading ? t("mgmt.cockpit.attention.incomplete") : t("mgmt.cockpit.attention.loading")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="attention-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : (
         <>

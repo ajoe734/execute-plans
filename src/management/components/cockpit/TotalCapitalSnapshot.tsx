@@ -13,13 +13,15 @@ export interface TotalCapitalSnapshotProps {
   stale?: boolean;
   /** Section served from the BFF last-good cache. */
   lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
   /** Why the read failed (error message), shown with the unavailable state. */
   reason?: string;
 }
 
 const KNOWN_REASONS = new Set(["no_current_session_valuation", "no_valued_ledger_sample", "currency_mismatch", "unavailable"]);
 
-export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, lastGood }: TotalCapitalSnapshotProps) => {
+export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, lastGood, rereadPending }: TotalCapitalSnapshotProps) => {
   const { t } = useTranslation();
   const reasonText = (reason: string | null) =>
     reason && KNOWN_REASONS.has(reason) ? t(`mgmt.cockpit.capital.reason.${reason}`) : t("mgmt.cockpit.capital.reason.other");
@@ -47,12 +49,16 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, 
       {!capital ? (
         <p className="text-sm text-muted-foreground">
           {loading && !failed ? t("mgmt.cockpit.capital.loading") : [t("mgmt.cockpit.capital.failed"), reason].filter(Boolean).join(" — ")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="capital-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : (
         <div className="space-y-1">
           {capital.unavailableReason != null && (
             <p className="text-xs text-status-warning" data-testid="cockpit-capital-unavailable">
               {t("mgmt.cockpit.capital.snapshotUnavailable", { reason: reasonText(capital.unavailableReason) })}
+              {rereadPending && <span className="ml-1" data-testid="capital-reread-note">{t("mgmt.cockpit.rereadNote")}</span>}
             </p>
           )}
           {cell(t("mgmt.cockpit.capital.nav"), capital.nav)}
