@@ -32,6 +32,7 @@ export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
 export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1"] as const;
 export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0"] as const;
 export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
+export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 43 as const;
 
 export const MAX_CHART_DEPTH = 4 as const;
 export const MAX_CHART_LEAVES = 8 as const;
@@ -527,10 +528,12 @@ export function isWidgetRendererAdapter(value: unknown): value is WidgetRenderer
   return typeof value === "string" && rendererAdapterSet.has(value);
 }
 
-export function chartRendererForKind(kind: ChartSpecKind): "builtin" | "echarts" | "recharts" {
-  if (kind === "metric" || kind === "line" || kind === "area" || kind === "bar") {
-    return "recharts";
-  }
+/**
+ * Default renderer adapter by chart kind after Agora Recharts retirement (SD_FREEZE_VEGA_LITE §2.3).
+ * Metric/line/area/bar route to ECharts; table/stacked_bar/timeline stay on builtin renderers.
+ * Explicit `vega_lite` or composed ChartSpec 2.0 specs are dispatched separately after capability checks.
+ */
+export function chartRendererForKind(kind: ChartSpecKind): "builtin" | "echarts" {
   if (kind === "table" || kind === "stacked_bar" || kind === "timeline") {
     return "builtin";
   }

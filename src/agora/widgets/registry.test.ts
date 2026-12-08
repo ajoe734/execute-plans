@@ -25,6 +25,7 @@ import {
   WIDGET_REGISTRY_RELEASE_MANIFEST,
   WIDGET_REGISTRY_V1_VERSION,
   WIDGET_REGISTRY_V2,
+  WIDGET_REGISTRY_V2_ENTRY_COUNT,
   WIDGET_REGISTRY_V2_VERSION,
   chartRendererForKind,
   decodeLegacyChartSpecV1,
@@ -120,20 +121,21 @@ describe("Agora widget registry", () => {
       fs.readFileSync(registryV2Path, "utf8"),
     ) as typeof WIDGET_REGISTRY_V2;
     const sourceV1Types = sourceV1.entries.map((entry) => entry.widget_type).sort();
+    const sourceV2Types = sourceV2.entries.map((entry) => entry.widget_type).sort();
     const frontendV1Types = WIDGET_REGISTRY.entries.map((entry) => entry.widget_type).sort();
     const frontendV2Types = WIDGET_REGISTRY_V2.entries.map((entry) => entry.widget_type).sort();
 
     expect(WIDGET_REGISTRY.entries).toHaveLength(WIDGET_REGISTRY_ENTRY_COUNT);
-    expect(WIDGET_REGISTRY_V2.entries).toHaveLength(WIDGET_REGISTRY_ENTRY_COUNT);
+    expect(WIDGET_REGISTRY_V2.entries).toHaveLength(WIDGET_REGISTRY_V2_ENTRY_COUNT);
     expect(WIDGET_REGISTRY_V2.registry_version).toBe("widget_registry.v2");
     expect(WIDGET_REGISTRY_V2.supersedes).toBe("widget_registry.v1");
     expect(frontendV1Types).toEqual(sourceV1Types);
-    expect(frontendV2Types).toEqual(sourceV1Types);
-    expect(sourceV2.entries.map((entry) => entry.widget_type).sort()).toEqual(sourceV1Types);
+    expect(frontendV2Types).toEqual(sourceV2Types);
+    expect(sourceV2Types).toEqual([...sourceV1Types, "factor_series"].sort());
     expect(getActiveWidgetTypes(WIDGET_REGISTRY_V1_VERSION).sort()).toEqual(sourceV1Types);
-    expect(getActiveWidgetTypes(WIDGET_REGISTRY_V2_VERSION).sort()).toEqual(sourceV1Types);
+    expect(getActiveWidgetTypes(WIDGET_REGISTRY_V2_VERSION).sort()).toEqual(sourceV2Types);
     expect(new Set(frontendV1Types).size).toBe(WIDGET_REGISTRY_ENTRY_COUNT);
-    expect(new Set(frontendV2Types).size).toBe(WIDGET_REGISTRY_ENTRY_COUNT);
+    expect(new Set(frontendV2Types).size).toBe(WIDGET_REGISTRY_V2_ENTRY_COUNT);
   });
 
   it("records exact canonical hashes for v1, v2, release manifest, and v3_1 schemas", () => {
@@ -174,7 +176,10 @@ describe("Agora widget registry", () => {
     expect(CHART_ENCODING_CHANNELS).toHaveLength(18);
     expect(CHART_TRANSFORM_TYPES).toHaveLength(16);
     expect(WIDGET_INTERACTION_KINDS).toHaveLength(15);
-    expect(chartRendererForKind("metric")).toBe("recharts");
+    expect(chartRendererForKind("metric")).toBe("echarts");
+    expect(chartRendererForKind("line")).toBe("echarts");
+    expect(chartRendererForKind("area")).toBe("echarts");
+    expect(chartRendererForKind("bar")).toBe("echarts");
     expect(chartRendererForKind("network")).toBe("echarts");
     expect(chartRendererForKind("timeline")).toBe("builtin");
   });

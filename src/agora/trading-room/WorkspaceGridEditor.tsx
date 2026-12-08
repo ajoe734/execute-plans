@@ -35,7 +35,8 @@ import {
   type ChartSpecKind,
   type WidgetRegistryEntry,
 } from "@/agora/widgets/registry";
-import ChartSpecRenderer from "@/agora/widgets/ChartSpecRenderer";
+import ChartSpecRenderer, { type ChartSelectionEvent } from "@/agora/widgets/ChartSpecRenderer";
+import { SelectionSyncCoordinator } from "@/agora/widgets/adapters/selectionSync";
 import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
 import {
@@ -387,6 +388,8 @@ function WorkspaceWidgetCard({
   workspaceEvents = [],
   strategyId,
   dataCutoff,
+  onSelectionEvent,
+  activeGroupSelections,
 }: {
   strategyId?: string | null;
   dataCutoff?: string | null;
@@ -405,6 +408,8 @@ function WorkspaceWidgetCard({
   streamMode?: TradingRoomStreamMode;
   queueUpdatedAt?: string | null;
   onSelectDecisionEvent?: (decisionEventId: string) => void;
+  onSelectionEvent?: (event: ChartSelectionEvent) => void;
+  activeGroupSelections?: Readonly<Record<string, ChartSelectionEvent>>;
 }) {
   const { t, i18n } = useTranslation();
   const validation = validateTradingRoomWidgetSpec(widget);
@@ -598,8 +603,19 @@ function WorkspaceWidgetCard({
             ) : null}
           <ChartSpecRenderer
             data={resolvedAvailability === "unavailable" ? [] : resolved.rows}
+            externalSelection={
+              activeGroupSelections
+                ? Object.values(activeGroupSelections).find((ev) => ev.sourceWidgetId !== widget.id) ?? null
+                : null
+            }
             height={170}
+            language={i18n.language}
+            onSelectionChange={(event) => {
+              onSelectionEvent?.({ ...event, sourceWidgetId: widget.id });
+            }}
+            registryVersion={pinnedRegistryVersion}
             spec={widget.chartSpec}
+            widgetId={widget.id}
             widgetType={widget.widgetType}
             dataSource={widget.dataSource}
             dataAvailability={resolvedAvailability}
@@ -657,6 +673,18 @@ export function WorkspaceGridEditor({
   const [versions, setVersions] = useState<TradingRoomDashboardVersion[]>([]);
   const [versionError, setVersionError] = useState<string | null>(null);
   const [revisionTarget, setRevisionTarget] = useState<{ viewId: string; widgetId: string } | null>(null);
+  const selectionCoordinatorRef = useRef<SelectionSyncCoordinator | null>(null);
+  if (!selectionCoordinatorRef.current) {
+    selectionCoordinatorRef.current = new SelectionSyncCoordinator();
+  }
+  const [activeGroupSelections, setActiveGroupSelections] = useState<Record<string, ChartSelectionEvent>>({});
+
+  useEffect(() => {
+    const coordinator = selectionCoordinatorRef.current;
+    return () => {
+      coordinator?.clear();
+    };
+  }, []);
 
   useEffect(() => {
     setBaseWorkspace(cloneWorkspace(initialWorkspace));
@@ -965,6 +993,23 @@ export function WorkspaceGridEditor({
     onWorkspaceChange?.(result);
   }
 
+  function handleWidgetSelectionChange(event: ChartSelectionEvent) {
+    const coordinator = selectionCoordinatorRef.current;
+    const published = coordinator?.publish({
+      sourceWidgetId: event.sourceWidgetId,
+      groupId: event.groupId,
+      selectionId: event.selectionId,
+      selectionType: event.selectionType,
+      fields: event.fields,
+      value: event.value,
+    });
+    if (!published) return;
+    setActiveGroupSelections((prev) => ({
+      ...prev,
+      [published.groupId]: published,
+    }));
+  }
+
   function renderWidgetCard(widget: TradingRoomWidgetSpec, viewId: string, stacked = false) {
     return (
       <div
@@ -973,9 +1018,11 @@ export function WorkspaceGridEditor({
         style={stacked ? { minHeight: 260, width: "100%" } : undefined}
       >
         <WorkspaceWidgetCard
+          activeGroupSelections={activeGroupSelections}
           editMode={editMode}
           onSelect={() => setSelectedWidgetId(widget.id)}
           onSelectDecisionEvent={onSelectDecisionEvent}
+          onSelectionEvent={handleWidgetSelectionChange}
           queueUpdatedAt={queueUpdatedAt}
           selected={selectedWidgetId === widget.id}
           streamMode={streamMode}
