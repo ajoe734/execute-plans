@@ -11,7 +11,7 @@
     "adopted": [
       "_core.tsx OneRingCockpitPage: when an overview response (view marker 'overview') lists trading_pulse/today/attention/capital_snapshot in incompleteSections or carries capital unavailableReason read_timeout, one setTimeout of COCKPIT_TIMEOUT_REREAD_MS (8000) calls the existing useV5Live refresh of the cockpit overview. A ref marks the mount as attempted, so no second automatic re-read.",
       "The timer is cleared on unmount and when the hook reports its own refetch (manual or v5 event refresh) before it fires; no other hook is re-issued (hook count stays five).",
-      "holdShownSections: a section that had data in the shown response is not replaced by a cut state from the next response; its previous last-good note is kept.",
+      "holdShownSections: a section that had data in the shown response is held whenever the next response lists it cut OR leaves it missing/failed (null competition/today/attention, capital absent or unavailableReason set) even with incomplete_sections empty; valid empty sections stay replaceable. Its previous last-good note is kept.",
       "Four cards take optional rereadPending and show mgmt.cockpit.rereadNote beside their existing incomplete message while the re-read is pending; zh-TW and en-US keys added."
     ],
     "not_changed": [
@@ -19,9 +19,9 @@
     ]
   },
   "tests": {
-    "new": "src/management/pages/oversight/CockpitTimeoutReread.test.tsx (9 tests, fake timers, hosted-shape fixture: 3 trading personas + 169 retired probes, capital no_current_session_valuation, cut = incomplete_sections + capital read_timeout, cache = meta.last_good_sections with served_from cache and last_known_at)",
-    "cases": ["cut first response -> exactly one refresh at 8000 ms (not at 7999), cards then show cached values with data time 2026-12-08 12:31", "no cut -> no re-read", "response without overview marker -> no re-read", "second cut -> no third read, no pending note", "unmount before timer -> no read, zero timers", "refreshing before timer -> cancelled", "first-response values kept when re-read cuts them", "zh-TW and en-US labels"],
-    "run": "vitest run src/management/pages/oversight src/management/components/cockpit src/lib/bff-v1/__tests__/management.test.ts: 25 files, 521 tests passed",
+    "new": "src/management/pages/oversight/CockpitTimeoutReread.test.tsx (10 tests, fake timers, hosted-shape fixture: 3 trading personas + 169 retired probes, capital no_current_session_valuation, cut = incomplete_sections + capital read_timeout, cache = meta.last_good_sections with served_from cache and last_known_at)",
+    "cases": ["cut first response -> exactly one refresh at 8000 ms (not at 7999), cards then show cached values with data time 2026-12-08 12:31", "no cut -> no re-read", "response without overview marker -> no re-read", "second cut -> no third read, no pending note", "unmount before timer -> no read, zero timers", "refreshing before timer -> cancelled", "first-response values kept when re-read cuts them", "first-response values kept when re-read fails a section without listing it incomplete (capital_read_error, omitted sections)", "zh-TW and en-US labels"],
+    "run": "vitest run src/management/pages/oversight src/management/components/cockpit src/lib/bff-v1/__tests__/management.test.ts: oversight dir 20 files 407 tests passed after the hold fix; tsc exit 0",
     "existing_tests": "No existing test changed, weakened or deleted.",
     "typecheck": "npm run typecheck (tsc -p tsconfig.app.json --noEmit): exit 0",
     "lint": "eslint on touched dirs: 0 errors, 18 pre-existing warnings"

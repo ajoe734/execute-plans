@@ -207,6 +207,24 @@ describe("cockpit timeout re-read once", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("a section that fails in the re-read without being listed incomplete keeps its first value", async () => {
+    // first: only today is cut; the re-read drops competition and attention and errors capital, with incomplete_sections empty
+    const failed = overview([]) as { data: Record<string, unknown>; meta: { surfaces: Record<string, unknown> } };
+    delete failed.data.trading_pulse;
+    delete failed.data.attention;
+    failed.data.portfolio_book_summary = { currency: "TWD", unavailable_reasons: { capital_snapshot: "capital_read_error" }, persona_breakdown: [] };
+    failed.meta.surfaces.capital_snapshot = { status: "unavailable", reason: "capital_read_error" };
+    setup([overview(["today"]), failed]);
+    await advance(COCKPIT_TIMEOUT_REREAD_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("cockpit-competition-row")).toHaveLength(3);
+    expect(screen.getByTestId("cockpit-capital")).toHaveTextContent("TWD 301,403.22");
+    expect(screen.getByTestId("cockpit-capital")).not.toHaveTextContent("無法讀取");
+    expect(screen.getByTestId("cockpit-attention")).toHaveTextContent("澄川");
+    // today answered in the re-read and is replaced by the new value
+    expect(screen.getByTestId("cockpit-today")).not.toHaveTextContent("尚未完成讀取");
+  });
+
   it("has zh-TW and en-US labels for the note", async () => {
     const pick = (o: unknown) => (o as { mgmt: { cockpit: { rereadNote?: string } } }).mgmt.cockpit.rereadNote;
     expect(pick((zhTW as { default?: unknown }).default ?? zhTW)).toBeTruthy();

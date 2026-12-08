@@ -229,7 +229,6 @@ function cutCockpitSections(model: ManagementCockpitSnapshot | undefined): Set<"
 function holdShownSections(prev: ManagementCockpitSnapshot | undefined, next: ManagementCockpitSnapshot | undefined): ManagementCockpitSnapshot | undefined {
   if (!prev || !next || prev.view !== "overview" || next.view !== "overview" || !prev.trading || !next.trading) return next;
   const cut = cutCockpitSections(next);
-  if (cut.size === 0) return next;
   const trading = { ...next.trading };
   const lastGood = { ...(next.lastGood ?? {}) };
   let capital = next.capital;
@@ -239,10 +238,12 @@ function holdShownSections(prev: ManagementCockpitSnapshot | undefined, next: Ma
     trading.incompleteSections = trading.incompleteSections.filter((n) => n !== name);
     if (prev.lastGood?.[name]) lastGood[name] = prev.lastGood[name]; else delete lastGood[name];
   };
-  if (cut.has("trading_pulse") && prev.trading.competition) { trading.competition = prev.trading.competition; hold("trading_pulse"); }
-  if (cut.has("today") && prev.trading.today) { trading.today = prev.trading.today; hold("today"); }
-  if (cut.has("attention") && prev.trading.attention) { trading.attention = prev.trading.attention; hold("attention"); }
-  if (cut.has("capital_snapshot") && prev.capital && prev.capital.unavailableReason == null) { capital = prev.capital; hold("capital_snapshot"); }
+  // Hold when the re-read marks the section cut or leaves it missing/failed (a null section, or capital absent/unavailable);
+  // a valid empty section (empty list) is a real answer and stays replaceable.
+  if (prev.trading.competition && (cut.has("trading_pulse") || !next.trading.competition)) { trading.competition = prev.trading.competition; hold("trading_pulse"); }
+  if (prev.trading.today && (cut.has("today") || !next.trading.today)) { trading.today = prev.trading.today; hold("today"); }
+  if (prev.trading.attention && (cut.has("attention") || !next.trading.attention)) { trading.attention = prev.trading.attention; hold("attention"); }
+  if (prev.capital && prev.capital.unavailableReason == null && (cut.has("capital_snapshot") || !next.capital || next.capital.unavailableReason != null)) { capital = prev.capital; hold("capital_snapshot"); }
   if (!changed) return next;
   return { ...next, trading, capital, lastGood: Object.keys(lastGood).length > 0 ? lastGood : undefined };
 }
