@@ -295,6 +295,7 @@ export const OneRingCockpitPage = () => {
           loading={loading}
           failed={!trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
           stale={!!trading?.competition && !!modelError}
+          lastGood={trading?.competition ? model?.lastGood?.trading_pulse : undefined}
         />
         <TotalCapitalSnapshot
           capital={capital}
@@ -302,17 +303,20 @@ export const OneRingCockpitPage = () => {
           failed={!capital && !!capitalError}
           reason={!capital ? errorReason(capitalError) ?? errorReason(modelError) : undefined}
           stale={!!capital && !!capitalError}
+          lastGood={capital && overviewServed ? model?.lastGood?.capital_snapshot : undefined}
         />
         <CockpitToday
           items={trading?.today?.items}
           loading={loading}
           incomplete={incomplete.includes("today") || (!!model && !trading?.today)}
+          lastGood={trading?.today ? model?.lastGood?.today : undefined}
         />
         <CockpitAttention
           active={trading?.attention?.active}
           stale={trading?.attention?.stale ?? []}
           loading={loading}
           incomplete={incomplete.includes("attention") || (!!model && !trading?.attention)}
+          lastGood={trading?.attention ? model?.lastGood?.attention : undefined}
         />
       </div>
       <div className="grid gap-4 md:grid-cols-2">

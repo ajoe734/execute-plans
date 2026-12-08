@@ -4366,3 +4366,31 @@ describe("cited evidence client (FE-EVIDENCE-CITED-20261125)", () => {
     expect(placeholder?.externalUrl).toBeNull();
   });
 });
+
+describe("cockpit overview last-good markers (FE-COCKPIT-SECTION-LAST-GOOD-20261207)", () => {
+  const body = (lastGood?: string[]) => ({
+    data: {
+      id: "management-cockpit", view: "overview", snapshot_at: "2026-12-07T19:45:00Z", runtime_health: { overall_status: "ok" },
+      incomplete_sections: [],
+      today: { items: [], meta: { surfaces: { today: { status: "degraded", staleness: { served_from: "cache", last_known_at: "2026-12-07T19:41:07Z" } } } } },
+      portfolio_book_summary: { totalNav: 301403.22, currency: "TWD", unavailable_reasons: {}, persona_breakdown: [] },
+    },
+    meta: {
+      view: "overview", ...(lastGood ? { last_good_sections: lastGood } : {}),
+      surfaces: { capital_snapshot: { status: "degraded", staleness: { served_from: "cache", last_known_at: "2026-12-07T19:40:00Z" } } },
+    },
+  });
+
+  it("maps last_good_sections with the per-section last_known_at", async () => {
+    const { adaptCockpitSnapshot } = await import("../management");
+    expect(adaptCockpitSnapshot(body(["today", "capital_snapshot"]))?.lastGood).toEqual({
+      today: { lastKnownAt: "2026-12-07T19:41:07Z" }, capital_snapshot: { lastKnownAt: "2026-12-07T19:40:00Z" },
+    });
+  });
+
+  it("omits lastGood when the markers are absent or the list is empty", async () => {
+    const { adaptCockpitSnapshot } = await import("../management");
+    expect(adaptCockpitSnapshot(body())).not.toHaveProperty("lastGood");
+    expect(adaptCockpitSnapshot(body([]))).not.toHaveProperty("lastGood");
+  });
+});

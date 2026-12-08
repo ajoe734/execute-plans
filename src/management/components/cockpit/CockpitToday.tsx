@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
+import type { CockpitLastGood, CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
@@ -117,9 +117,11 @@ export interface CockpitTodayProps {
   loading: boolean;
   /** Names the section when the backend did not finish it. */
   incomplete: boolean;
+  /** Section served from the BFF last-good cache. */
+  lastGood?: CockpitLastGood;
 }
 
-export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) => {
+export const CockpitToday = ({ items, loading, incomplete, lastGood }: CockpitTodayProps) => {
   const { t } = useTranslation();
   const location = useLocation();
   return (
@@ -154,6 +156,11 @@ export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) 
             );
           })}
         </ul>
+      )}
+      {lastGood && (
+        <p className="mt-1 text-xs text-status-warning" data-testid="today-last-good">
+          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
+        </p>
       )}
     </Card>
   );
