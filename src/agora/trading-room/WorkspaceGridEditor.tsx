@@ -29,10 +29,12 @@ import {
   CHART_SPEC_KINDS,
   getActiveWidgetTypes,
   getWidgetRegistryEntry,
+  WIDGET_REGISTRY_VERSION,
   type ChartSpecKind,
   type WidgetRegistryEntry,
 } from "@/agora/widgets/registry";
 import ChartSpecRenderer from "@/agora/widgets/ChartSpecRenderer";
+import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
 import {
   formatSensitivityLabel,
@@ -41,7 +43,7 @@ import {
 } from "./workspaceValidation";
 import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
-import { agoraCopy } from "@/agora/i18n";
+import { agoraCopy, widgetDataStateCopy } from "@/agora/i18n";
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
@@ -294,7 +296,11 @@ function WorkspaceWidgetCard({
   onRequestRevision,
   widget,
   workspaceEvents = [],
+  strategyId,
+  dataCutoff,
 }: {
+  strategyId?: string | null;
+  dataCutoff?: string | null;
   editMode: boolean;
   menuOpen: boolean;
   onChangeChart: (kind: ChartSpecKind) => void;
@@ -310,10 +316,24 @@ function WorkspaceWidgetCard({
   queueUpdatedAt?: string | null;
   onSelectDecisionEvent?: (decisionEventId: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const validation = validateTradingRoomWidgetSpec(widget);
   const entry = getWidgetRegistryEntry(widget.widgetType);
   const chartKinds = entry?.allowed_chart_kinds ?? [...CHART_SPEC_KINDS];
+  const resolved = useWidgetData({
+    widgetType: widget.widgetType,
+    strategyId,
+    cutoff: dataCutoff,
+    registryVersion: WIDGET_REGISTRY_VERSION,
+    refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
+    enabled: validation.ok && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
+  });
+  const resolvedAvailability =
+    widget.dataAvailability === "unavailable" || resolved.state === "denied" || resolved.state === "unavailable"
+      ? "unavailable"
+      : resolved.state === "loading"
+        ? "partial"
+        : widget.dataAvailability;
 
   return (
     <section
@@ -466,14 +486,26 @@ function WorkspaceWidgetCard({
             updatedAt={queueUpdatedAt}
           />
         ) : validation.ok ? (
+          <>
+            {resolved.state !== "ok" ? (
+              <div
+                data-testid={`workspace-widget-${widget.id}-data-state`}
+                data-state={resolved.state}
+                style={{ color: resolved.state === "denied" ? COLORS.danger : COLORS.muted, fontSize: 11, padding: "2px 0" }}
+              >
+                {widgetDataStateCopy(i18n.language, resolved.state)}
+                {resolved.state === "stale" && resolved.asOf ? ` · ${resolved.asOf}` : ""}
+              </div>
+            ) : null}
           <ChartSpecRenderer
-            data={widget.dataAvailability === "unavailable" ? [] : getWidgetData(widget.widgetType, workspaceEvents)}
+            data={resolvedAvailability === "unavailable" ? [] : resolved.rows}
             height={170}
             spec={widget.chartSpec}
             widgetType={widget.widgetType}
             dataSource={widget.dataSource}
-            dataAvailability={widget.dataAvailability}
+            dataAvailability={resolvedAvailability}
           />
+          </>
         ) : (
           <div data-testid={`workspace-widget-${widget.id}-validation`} style={{ color: COLORS.danger, fontSize: 12 }}>
             {validation.messages.join(" ")}
@@ -482,42 +514,6 @@ function WorkspaceWidgetCard({
       </div>
     </section>
   );
-}
-
-function getWidgetData(widgetType: string, events: TradingDecisionEvent[]): Record<string, unknown>[] | undefined {
-  if (widgetType === "signal_decision_queue" || widgetType === "overview_decision_queue") {
-    return events.map((ev) => ({
-      event_id: ev.decision_event_id,
-      event_type: ev.event_kind,
-      instrument: ev.subject.symbol,
-      status: ev.state,
-      suggested_action: ev.suggested_action,
-      triggered_at: ev.triggered_at,
-    }));
-  }
-  if (widgetType === "position_action_queue") {
-    const posEvents = events.filter(
-      (ev) => ev.event_kind === "add" || ev.event_kind === "reduce" || ev.event_kind === "exit"
-    );
-    return posEvents.map((ev) => ({
-      position_id: ev.position_ref || "pos_default",
-      instrument: ev.subject.symbol,
-      action_type: ev.event_kind,
-      status: ev.state,
-      triggered_at: ev.triggered_at,
-    }));
-  }
-  if (widgetType === "candidate_ranking_table") {
-    const candEvents = events.filter((ev) => ev.event_kind === "entry" || ev.candidate_ref);
-    return candEvents.map((ev) => ({
-      candidate_id: ev.candidate_ref || "cand_default",
-      instrument: ev.subject.symbol,
-      score: Math.round(ev.confidence?.value * 100 || 85),
-      confidence: ev.confidence?.value || 0.85,
-      expected_value: ev.expected_value?.net || 0,
-    }));
-  }
-  return undefined;
 }
 
 function pendingEventTotal(strategy: TradingRoomStrategyEntry): number {
@@ -895,6 +891,8 @@ export function WorkspaceGridEditor({
           }}
           widget={widget}
           workspaceEvents={workspaceEvents}
+          strategyId={draftWorkspace.strategyId}
+          dataCutoff={dataCutoff}
         />
       </div>
     );

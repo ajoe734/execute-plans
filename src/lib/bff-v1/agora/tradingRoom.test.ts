@@ -25,6 +25,7 @@ import {
   patchTradingRoomWorkspaceLayout,
   rollbackTradingRoomWorkspaceVersion,
   getTradingRoom,
+  queryTradingData,
   getDecisionEvent,
   getTradingRoomSystemSuggestions,
   getDecisionEventSystemSuggestions,
@@ -2215,3 +2216,63 @@ describe("getTradingRoomPaperBook & getTraderImitationComparison (FE-AGORA-SERVA
   });
 });
 
+
+describe("queryTradingData — POST /bff/agora/trading-data/query", () => {
+  const req = {
+    tenant_id: "t1",
+    user_id: "u1",
+    widget_type: "signal_decision_queue",
+    cutoff: "2026-12-07T00:00:00Z",
+    params: { strategy_id: "s1" },
+  };
+  const beData = {
+    widget_type: "signal_decision_queue",
+    status: "ok",
+    source: "agora.trading.events",
+    as_of: "2026-12-07T00:00:00Z",
+    cutoff: "2026-12-07T00:00:00Z",
+    lineage: [{ source_name: "agora.trading.events", record_count: 1, point_in_time: "2026-12-07T00:00:00Z", query_hash: "h", pipeline_version: "v1" }],
+    data: { events: [{ event_id: "e1" }], event_count: 1 },
+    unavailable_reason: null,
+  };
+
+  it("posts only the BE-allowed request fields and parses the AgoraEnvelope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok({ data: beData }));
+    globalThis.fetch = fetchMock;
+    const res = await queryTradingData(req, { baseUrl: BASE });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/bff\/agora\/trading-data\/query$/);
+    expect(init.method).toBe("POST");
+    expect(Object.keys(JSON.parse(init.body as string)).sort()).toEqual(
+      ["cutoff", "params", "tenant_id", "user_id", "widget_type"],
+    );
+    expect(res).toMatchObject({ status: "ok", source: "agora.trading.events", data: { events: [{ event_id: "e1" }] } });
+    expect(res.lineage[0].record_count).toBe(1);
+  });
+
+  it("preserves degraded status and unavailable_reason", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      ok({ data: { ...beData, status: "unavailable", data: {}, lineage: [], unavailable_reason: "TENANT_MISMATCH" } }),
+    );
+    expect(await queryTradingData(req, { baseUrl: BASE })).toMatchObject({
+      status: "unavailable",
+      unavailable_reason: "TENANT_MISMATCH",
+    });
+  });
+
+  it("maps 401/403 to FORBIDDEN, other HTTP errors to TRANSPORT_ERROR, bad bodies to INVALID_RESPONSE", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 403));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("FORBIDDEN");
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 500));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("TRANSPORT_ERROR");
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({ data: { status: "weird" } }));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("INVALID_RESPONSE");
+  });
+
+  it("propagates AbortError from the signal", async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new DOMException("x", "AbortError"));
+    await expect(queryTradingData(req, { baseUrl: BASE, signal: new AbortController().signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+});
