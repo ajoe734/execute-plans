@@ -158,24 +158,6 @@ vi.mock("echarts-for-react", async () => {
   };
 });
 
-vi.mock("recharts", async () => {
-  const ReactModule = await import("react");
-  const Box = ({ children }: { children?: React.ReactNode }) => ReactModule.createElement("div", null, children);
-  return {
-    Area: () => null,
-    AreaChart: Box,
-    Bar: () => null,
-    BarChart: Box,
-    CartesianGrid: () => null,
-    Line: () => null,
-    LineChart: Box,
-    ResponsiveContainer: Box,
-    Tooltip: () => null,
-    XAxis: () => null,
-    YAxis: () => null,
-  };
-});
-
 const dummyWorkspace: TradingRoomWorkspace = {
   id: "ws-test-123",
   userId: "user-1",
