@@ -1,0 +1,43 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit4_fe
+
+ ✓ .audit/plugin-freshness.test.ts > v2.3 plugin status freshness requirements against actual bundled host > positive control: a received revocation blocks the mounted host 26ms
+ × .audit/plugin-freshness.test.ts > v2.3 plugin status freshness requirements against actual bundled host > does not mount before any authoritative status is known 11ms
+   → expected 'ready' not to be 'ready' // Object.is equality
+ × .audit/plugin-freshness.test.ts > v2.3 plugin status freshness requirements against actual bundled host > stops the already mounted host after >120s status outage 8ms
+   → expected 'ready' not to be 'ready' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  .audit/plugin-freshness.test.ts > v2.3 plugin status freshness requirements against actual bundled host > does not mount before any authoritative status is known
+AssertionError: expected 'ready' not to be 'ready' // Object.is equality
+ ❯ .audit/plugin-freshness.test.ts:28:43
+     26|  it("does not mount before any authoritative status is known",async()=…
+     27|   const {host}=setup(vi.fn().mockRejectedValue(new Error("offline")));
+     28|   expect((await host.mount()).status).not.toBe("ready");
+       |                                           ^
+     29|  });
+     30|  it("stops the already mounted host after >120s status outage",async()…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  .audit/plugin-freshness.test.ts > v2.3 plugin status freshness requirements against actual bundled host > stops the already mounted host after >120s status outage
+AssertionError: expected 'ready' not to be 'ready' // Object.is equality
+ ❯ .audit/plugin-freshness.test.ts:38:38
+     36|   host.recheck();
+     37|   host.update({state:"ok",rows:[{stage:"after-expiry",count:4}]});
+     38|   expect(host.getState().status).not.toBe("ready");
+       |                                      ^
+     39|  });
+     40| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 1 passed (3)
+   Start at  21:28:03
+   Duration  1.74s (transform 669ms, setup 626ms, collect 332ms, tests 47ms, environment 433ms, prepare 68ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit4_evidence/frontend/plugin-freshness.json

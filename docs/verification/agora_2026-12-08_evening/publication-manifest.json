@@ -1,0 +1,204 @@
+{
+  "schema": "agora.audit_publication.v1",
+  "frontend_source_sha": "1f228445b71639d45729e6420c54a040d8726f6b",
+  "backend_source_sha": "3c188663bc0b45a84a9c0f8ac6b69662e07a74ce",
+  "parent_audit_commit": "292445fa9d2054162e4069e8f773b939a81266b6",
+  "task_reference": "AGORA-VIZ-AUDIT-EVIDENCE-FE-20261208",
+  "canonical_task_state": "not read or modified",
+  "companion_pr": "https://github.com/ajoe734/pantheon/pull/8612",
+  "counts": {
+    "existing": 336,
+    "additional": 22,
+    "total": 358,
+    "passed": 346,
+    "failed": 12
+  },
+  "files": [
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/README.md",
+      "bytes": 3347,
+      "sha256": "3158d118cacd06edd4c18066cf73e0aa49d01cb0084cb45d0237e0b7a3980ddb"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/archive-manifest.json",
+      "bytes": 5386,
+      "sha256": "a259425a7ddf4ba2cd146faab0d66e5e94ac638a9af942751b19c6e758da86e5"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/README.md",
+      "bytes": 20237,
+      "sha256": "0b847d41a02f06fc26ac941357eead7bd6a7ff2ec552abe86a72ff2410e37cfc"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/bundle-budget.log",
+      "bytes": 327,
+      "sha256": "4aa7eb32da4ae5d0fe2b761efbc465e903197de6a3cbf673077c16d7f0df4365"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/bundle-route-closure.json",
+      "bytes": 21804,
+      "sha256": "359b3f4e4e982e48c6f3432d5fbaa74191ed6ea2042b9fe3c025ed1cac75f8cd"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/bundle-route-closure.log",
+      "bytes": 1339,
+      "sha256": "dbe0dc9d8aa469bfc117f0cc439dd3acd2e13f019d6e404d84bb4f76d3544e89"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/contract-drift-final.log",
+      "bytes": 124,
+      "sha256": "d54a872a73e4d273a2dc8e0bf7b6467bb9def64c8a2d3bde6a29e8e6fb464803"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/contract-drift.log",
+      "bytes": 159,
+      "sha256": "e323660541448052a307f83171a2a9e630f03b686f0b464ee9319edf46d478e5"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/direction-contract.json",
+      "bytes": 15068,
+      "sha256": "c35eb687703734d1ae620ec65e11d8fbc43550fcff8a613778b7d41b6a15241c"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/direction-contract.log",
+      "bytes": 10730,
+      "sha256": "3a4e581ad55ef4447a1c0b8255d8260e502c44e1b291bbb10ae2a50b9aad04a7"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/direction-contract.test.tsx",
+      "bytes": 9690,
+      "sha256": "e4d96caeb0fb31d85cc6b05746eb8a8b9767ac11ca88d535767d449d9a94973d"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/evidence-manifest.json",
+      "bytes": 5225,
+      "sha256": "e8c360bcf1e95ae11eb552b866c0c54e3178b430ca3d77d9020ed939cbf30645"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/firebase-source-delta.json",
+      "bytes": 389,
+      "sha256": "de2e8ee72e760ed41a5842912ae5f36fbe605030f926f0b94684d5e12c9a22a6"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/focused-suite.json",
+      "bytes": 41513,
+      "sha256": "318684ef8eaeffb1e60e347f22751cff729e7702c33a2fc501dda2b96dcf61a6"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/focused-suite.log",
+      "bytes": 37296,
+      "sha256": "5f411557ec507136801922b0caa9bb7b9c6cc2c57e504b1951d68749f307ad63"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/library-i18n-scan.json",
+      "bytes": 4373,
+      "sha256": "810b577c6faba044ffa8a0b952488de951cb7334d3225d253113fae7ca73a3ff"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/measure-route-closure.mjs",
+      "bytes": 3131,
+      "sha256": "6c03e7a355af243c076d97ad306b61f12356fe185a022824e85958472628a51e"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/npm-ci.log",
+      "bytes": 1386,
+      "sha256": "6f0367870ab5ed93aa561737376a2819c31291d7092d455acd328a30f4d34c51"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/original-config-attempt.log",
+      "bytes": 1848,
+      "sha256": "c42a9bf16324ab7db7472af2b9df301f8ca6e1670440a7ef8c604662f6107475"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-authority.json",
+      "bytes": 5301,
+      "sha256": "b72aa5c70ae19be19ff22727897160b0dac750506f697fe41df437b1c24ec83a"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-authority.log",
+      "bytes": 2734,
+      "sha256": "2903eeb426c317b80f477766885a8962a19fd82c32cdc799433ca14bf0ab0920"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-authority.test.ts",
+      "bytes": 3826,
+      "sha256": "190ead671af480419b68401d9512cb02a8bea83298d6889c8f1160ecda7979ce"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-freshness.json",
+      "bytes": 2368,
+      "sha256": "ad5fa4b7eb76317c8b38dca6d1a124d12b7bbd5de27beae18f0be5c91973098a"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-freshness.log",
+      "bytes": 2572,
+      "sha256": "176a8428198dcffcbf5f2456f03b45e7bbb320797974f8a49fc12d26ed9a487b"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-freshness.test.ts",
+      "bytes": 2477,
+      "sha256": "b8e42adf1d136af68581d3a3f3bd7a532202638aacacdd602fc2e5fe7d49b0d9"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-manifest-check.log",
+      "bytes": 94,
+      "sha256": "127e2ea7b4c820e7c4b71a1f77a2ea5c06c4f033e63effef49916f7b0f990762"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/plugin-manifest.json",
+      "bytes": 1325,
+      "sha256": "f85771f520de6cdc19383088aadffcafcdbb3ca313f0924bf5d619367ed54214"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/production-build.log",
+      "bytes": 43348,
+      "sha256": "1377a6186fd63bcedb88a8760723d0cfa45e5e9f8d16a68078e14467fd754635"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/production-manifest.json",
+      "bytes": 262808,
+      "sha256": "65d2120faa6cb4a1c26e17f9c0b0f8adf1b1cb4c0f8a5344e75dbd016a4059df"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/regression-suite.json",
+      "bytes": 77006,
+      "sha256": "d76859ee8f12650e504cd81d4aa771ba7b550a2646a92ac4f7c4e4c43c7ca01e"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/regression-suite.log",
+      "bytes": 41616,
+      "sha256": "b3127b57cd7d4a56c39e2aebf4d06c1403f4a735fa7c4da9dfd19630539ce81f"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/source-excerpts.txt",
+      "bytes": 46447,
+      "sha256": "1a4509cdd3c0319ff671d5e0c1f8672c6d074aa3a3840857f4d832116b8c08a6"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/summary.json",
+      "bytes": 35066,
+      "sha256": "412551de2cb1e86a2441fd082a725f9586e2972d1df696a01450e8812cc235eb"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/typecheck-agora.log",
+      "bytes": 235,
+      "sha256": "2c7844ab98bb36114b13dd772f5a5765cb6d703a99dd3bf940779dc807e7bcbf"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/typecheck-app.log",
+      "bytes": 231,
+      "sha256": "46165516c2f5f306fafb1b22ba8318cc5611f70396d0d6641efdd2971b48d481"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/frontend/vitest.audit4.config.ts",
+      "bytes": 506,
+      "sha256": "ea8efa8359ece26b64b47e1ac71d927ec244c353b8d8f7529dd936464a36e80b"
+    },
+    {
+      "path": "docs/verification/agora_2026-12-08_evening/publication-review.json",
+      "bytes": 819,
+      "sha256": "d4a4ae912418ef792a8c2cbc101f9f1cd35d8c34b2641dfbcaa8dd293fe3fcae"
+    }
+  ],
+  "self_hash_excluded": true
+}

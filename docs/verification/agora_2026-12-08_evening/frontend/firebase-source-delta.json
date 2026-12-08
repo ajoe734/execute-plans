@@ -1,0 +1,14 @@
+{
+  "base": "3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b",
+  "head": "1f228445b71639d45729e6420c54a040d8726f6b",
+  "firebase_lock_entries_checked": 45,
+  "firebase_changed_entries": [],
+  "auth_source_paths_checked": [
+    "src/integrations/gcp",
+    "src/pages/Auth.tsx",
+    "src/lib/auth",
+    "src/lib/bff-v1/headers.ts"
+  ],
+  "changed_auth_paths": [],
+  "firebase_version": "12.16.0"
+}

@@ -1,0 +1,301 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit4_fe
+
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > decideOnEvent — If-Match, Idempotency-Key, X-Request-Id > forwards all three headers when provided 8ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > decideOnEvent — If-Match, Idempotency-Key, X-Request-Id > sends X-Request-Id without If-Match when only requestId provided 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > decideOnEvent — If-Match, Idempotency-Key, X-Request-Id > does NOT send mutation headers when options are omitted 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > decideOnEvent — If-Match, Idempotency-Key, X-Request-Id > POSTs to the correct decisions URL with encoded event ID 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > decideOnEvent — If-Match, Idempotency-Key, X-Request-Id > sends Content-Type application/json 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > listDecisionEvents — ETag in response > returns items and etag from response header 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > listDecisionEvents — ETag in response > returns null etag when server omits ETag header 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > listDecisionEvents — ETag in response > uses GET and sends no mutation headers 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > listDecisionEvents — ETag in response > appends event_kind filter to query string 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoom — read-only, no mutation headers > uses GET and sends no X-Request-Id, If-Match, or Idempotency-Key 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoom — read-only, no mutation headers > normalizes missing live aggregate sections to safe UI defaults 3ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > getTradingRoom sends Authorization and X-Tenant-Id when the auth provider has a token 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > getTradingRoom omits Authorization when the auth provider has no token 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > listDecisionEvents forwards Authorization 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > listDecisionEvents ignores a public build bearer when browser auth storage is empty 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > decideOnEvent forwards Authorization alongside If-Match/Idempotency-Key/X-Request-Id 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > createTradingRoomWorkspaceProposal forwards Authorization 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Authorization header forwarding > getAuthProvider reflects the provider set via setAuthProvider 0ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getAgoraPerformanceAttribution (Agora owner route, not Management) > reads strategy attribution through the BFF with auth headers and no mutation headers 5ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getAgoraPerformanceAttribution (Agora owner route, not Management) > forwards page token and throws typed BffError for attribution errors 4ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getDecisionEvent — returns null on 404 > returns null for 404 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > creates a workspace proposal with strategyVersion and Idempotency-Key 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > normalizes canonical BFF availability across proposal summaries, views, and widgets 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > gets a workspace proposal and sends no mutation headers 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > throws typed BffError when a workspace proposal is missing 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > accepts a workspace proposal real BFF envelope and returns data.workspace 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > accepts a workspace proposal with ETag and version metadata 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > forwards explicit workspace ETag as If-Match on replace and captures baseWorkspaceEtag from proposal meta 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > propagates typed 428 precondition errors on accept 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > fetches the accepted workspace by workspaceId when accept omits embedded workspace 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > gets an accepted workspace and throws typed BffError on 404 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > gets an accepted workspace with current ETag metadata 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > looks up the scoped saved workspace with exact URL encoding, ETag and session 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > rejects scoped lookup with typed BffError on 404 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > rejects scoped lookup with typed BffError on 403 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > rejects scoped lookup with typed BffError on 503 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > normalizes canonical BFF availability in accepted workspaces 3ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > patches workspace layout with If-Match and Idempotency-Key 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > lists workspace versions and rolls back a version with ETag metadata 4ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > creates a widget revision proposal with proposedSpec and Idempotency-Key 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > accepts a widget revision proposal with If-Match and keep-copy action 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 403 widget revision creation failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 404 widget revision creation failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 412 widget revision accept failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 422 widget revision validation failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > fails closed on malformed widget revision proposal envelopes 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 403 proposal creation failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 409 proposal read failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 412 accept failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 422 accept validation failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > preserves typed 501 workspace load capability failures 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > Trading Room workspace proposal routes > creates a typed fallback BffError when BFF omits an error envelope 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > error handling > decideOnEvent throws on 412 with message from error envelope 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > error handling > decideOnEvent throws on 409 (idempotency replay conflict) 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > error handling > listDecisionEvents throws on non-2xx 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > governed decision receipts > preserves intent_ref in both the decision response and reloaded event 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > retains per-event ETags on queue and detail reads 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > system suggestions & shadow comparison BFF client (FE-AGORA-SYSTEM-SUGGESTIONS-20261116) > filters out unvalidated and luck_or_unsupported hypotheses on the client boundary 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > system suggestions & shadow comparison BFF client (FE-AGORA-SYSTEM-SUGGESTIONS-20261116) > fetches decision-event system suggestions via GET with no mutation headers 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > system suggestions & shadow comparison BFF client (FE-AGORA-SYSTEM-SUGGESTIONS-20261116) > fetches query-filtered system suggestions and surfaces 503 owner outage as unavailable 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > system suggestions & shadow comparison BFF client (FE-AGORA-SYSTEM-SUGGESTIONS-20261116) > fetches shadow comparisons and never classifies paper proxy as actual fill 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > system suggestions & shadow comparison BFF client (FE-AGORA-SYSTEM-SUGGESTIONS-20261116) > reads decision lock and returns null on 404 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoomShadowComparison — Agora owner route > reads the owner-scoped route, never the Management attribution route 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoomShadowComparison — Agora owner route > maps the caller's own undecided event to a typed empty state 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoomShadowComparison — Agora owner route > answers not_found for an unknown or foreign decision (identical 404) 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > subscribeTradingRoomStream (SA AD-AG-06) > subscribes to the authenticated stream and reports decision changes without reload 54ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > subscribeTradingRoomStream (SA AD-AG-06) > falls back to polling at once when the stream is rejected for auth (401) 3ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > subscribeTradingRoomStream (SA AD-AG-06) > falls back to bounded polling after repeated stream failures 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoomPaperBook & getTraderImitationComparison (FE-AGORA-SERVANT-CORE-20261127) > reads the caller's paper fills and positions labelled pantheon_paper_proxy with no order route 2ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > getTradingRoomPaperBook & getTraderImitationComparison (FE-AGORA-SERVANT-CORE-20261127) > reads the owner-scoped trader imitation comparison with 1,000-resample bootstrap intervals and luck label 5ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > queryTradingData — POST /bff/agora/trading-data/query > posts only the BE-allowed request fields and parses the AgoraEnvelope 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > queryTradingData — POST /bff/agora/trading-data/query > preserves degraded status and unavailable_reason 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > queryTradingData — POST /bff/agora/trading-data/query > maps 401/403 to FORBIDDEN, other HTTP errors to TRANSPORT_ERROR, bad bodies to INVALID_RESPONSE 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > queryTradingData — POST /bff/agora/trading-data/query > propagates AbortError from the signal 1ms
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts > queryTradingData — POST /bff/agora/trading-data/query > forwards full factor_series params verbatim using generated query types 1ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows loading state before data resolves 35ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > restores the saved workspace on remount via GET with no proposal POST 206ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders the BFF-backed strategy switcher after load 135ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > creates the preview only after a genuine 404 96ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on lookup status 401 59ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders each strategy as a selectable lens 75ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on lookup status 403 67ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on lookup status 409 71ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > enters the highest-value ready strategy workspace by default 100ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows queue summary strip in the default entry when no strategy is ready 23ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders readiness rows instead of an inert aggregate table when no strategy is ready 20ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders workshop intake as the default entry when the BFF returns no strategies 44ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on lookup status 500 27ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on lookup status 503 23ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > does not create a proposal on a network failure 31ms
+stderr | src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the strategy title, readiness state, and monitoring state
+Warning: An update to PaperBookPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PaperBookPanel (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:486:108)
+    at div
+    at div
+    at div
+    at TradingRoomWorkspace (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:1117:33)
+Warning: An update to PaperBookPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PaperBookPanel (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:486:108)
+    at div
+    at div
+    at div
+    at TradingRoomWorkspace (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:1117:33)
+
+stderr | src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the strategy title, readiness state, and monitoring state
+Warning: An update to TradingRoomWorkspace inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TradingRoomWorkspace (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:1117:33)
+Warning: An update to TradingRoomWorkspace inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TradingRoomWorkspace (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:1117:33)
+Warning: An update to TradingRoomWorkspace inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at TradingRoomWorkspace (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/pages/trading-room/TradingRoomWorkspace.tsx:1117:33)
+
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > ignores a late response from the previous strategy 73ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace saved workspace restore > explicit regeneration creates a new proposal without restoring 66ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > never draws readiness not_configured with reason no_workshop_strategies as a red UNAVAILABLE badge 32ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders zh-TW readiness labels without duplicated words and one plain phrase when source identity is missing 38ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > routes the default entry workshop CTA through the parent callback 36ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the strategy title, readiness state, and monitoring state 54ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the risk banner when risk state is not normal 4ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders null for RiskBanner when state is normal 1ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > generates a proposal and renders WorkspaceProposalPreview 42ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders the decision event queue with loaded events 155ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > accepts a proposal and displays the WorkspaceGridEditor 55ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > forwards proposal baseWorkspaceEtag as If-Match when replacing an existing workspace 48ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows loading state for event queue while events are pending 129ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > reuses the same Idempotency-Key and If-Match when retrying accept after a transient 503 failure 56ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders a strategy workspace view when strategyId is provided 121ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > clears stale proposal on 412 conflict, renders zh-TW message, and restores latest workspace on retry 120ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > clears stale proposal and shows zh-TW precondition copy on 428 43ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > marks the correct strategy as selected in the switcher 105ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > handles proposal creation failure and offers a retry button 67ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the TradingEventQueue and expands event details on click 11ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders the PositionActionQueue with positions 5ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders empty position message when position queue is empty 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders TradingRoomGenerationProgress with 9 steps 18ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > TradingRoomWorkspace component suite > renders read-only paper book fills and positions with plain simulation labels and no order action (AC4) 34ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > filters events to the selected strategy in the workspace view 130ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows error state when getTradingRoom fails 16ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > offers explicit setup for a missing book and never ensures on mount 72ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > sends one attempt during a two-minute wait, then re-reads and hides setup 33ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > shows conflict reason and retries with a new attempt key 47ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > calls getTradingRoom via the BFF module (not direct fetch) 128ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > calls listDecisionEvents via the BFF module (not direct fetch) 55ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > shows timeout reason and retries with a new attempt key 44ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > keeps the existing book readback without a setup action 21ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book first use > read failures offer a read retry without provisioning 44ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper presentation locale contract > keeps all paper-book and shadow copy in parity without internal codes 20ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper presentation locale contract > renders labelled fallback and hides unknown payloads in zh-TW 14ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper presentation locale contract > renders labelled fallback and hides unknown payloads in en-US 15ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > parses runtime_binding_status and runtime_binding_reason_code from GET /bff/agora/trading-room/paper-book with one request 38ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > shows header status line and plain reason for paused in zh-TW and en-US 13ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > shows header status line and plain reason for pending_pause in zh-TW and en-US 7ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > shows header status line and plain reason for draining in zh-TW and en-US 5ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > renders nothing new when runtime_binding_status is active or missing 4ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_stale to category marketDataStale without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > explains source snapshot, producer identity, and downstream stale or empty truth 59ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > keeps a fresh empty result distinct from unavailable readiness 58ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_stale_refresh to category marketDataStale without raw codes or timing promises 4ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_missing to category marketDataMissing without raw codes or timing promises 6ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_insufficient to category marketDataMissing without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_invalid to category marketDataInvalid without raw codes or timing promises 2ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_bar_mismatch to category marketDataInvalid without raw codes or timing promises 2ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_non_official_lineage to category marketDataInvalid without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code market_input_calendar_unverifiable to category marketDataInvalid without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code unknown_future_reason_code to category generic without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code null to category generic without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > maps reason code undefined to category generic without raw codes or timing promises 3ms
+ ✓ src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx > Paper book paused/pausing/draining binding state and reason (FE-AGORA-PAPER-BOOK-PAUSED-STATE-REASON-R2-20261202) > shows paused status in PaperBookPanel without adding buttons, extra requests, or paper-book-ensure 8ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows position action queue panel 80ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > does not show risk banner when risk state is normal 41ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows risk banner when risk state is not normal 37ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > creates a workspace proposal for the selected strategy version 53ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > falls back to strategy_spec_registry_id when no route strategyVersion is provided 92ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > loads an explicit strategy route even when the aggregate has no selected strategy 69ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > does not mark an explicit route as ready when readiness context is blocked 62ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows V11 generation progress while proposal generation is pending 44ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders all V11 proposal view thumbnails and widget counts 95ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > renders the proposal preview as a native dark Trading Room surface 69ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > prioritizes task and proposal state behind explicit narrow pane controls 122ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows proposal data availability, warnings, and personalization without raw backend wording 56ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > accepts the proposal and renders the accepted workspace shell 77ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > 先調整版面 accepts the reviewed preview and opens the workspace in edit mode 88ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > canonical frontend path builders are reflected in OpenAPI text 5ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > ActionCommandStatus is a named schema and does not contain requires_* success states 0ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > ErrorCode runtime list is represented in OpenAPI or final docs 2ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > SSE channel runtime list is represented in AsyncAPI or final docs 1ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > Evidence capability map has a capability for every accepted evidence kind 1ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > Agora generated types carry the v1.13 dynamic Trading Room bundle snapshot 1ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > BFF v1 contract drift > dynamic Trading Room generated types are usable by frontend clients 0ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > Evolution run outcome fields (BFF_API_CONTRACT.md retrain run outcome) > passes the six structured fields through and never defaults them 1ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > Evolution run outcome fields (BFF_API_CONTRACT.md retrain run outcome) > normalizes AlphaFactory card replay, revalidation, strategy_state, and surface fields (BFF-EVO-ALPHA-PAGE-TRUTH-20261107) 2ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > Evolution run outcome fields (BFF_API_CONTRACT.md retrain run outcome) > covers optional holdings instrument fields (instrument_id, instrument_kind/kind, contract_month, multiplier, margin_reserved, reason_code) and tolerates their absence (INSTRUMENT-AWARE-TELEMETRY-BFF-DRIFT-20261107) 1ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts > Evolution run outcome fields (BFF_API_CONTRACT.md retrain run outcome) > covers optional performance attribution summary.instrument_learning and summary.instrument_breakdown fields and tolerates their absence (FE-ATTRIBUTION-INSTRUMENT-LEARNING-20261110) 1ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > subscribes to the trading-room stream and refreshes the decision queue without reload 293ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > keeps the accepted workspace shell and widgets on the dark Trading Room surface 113ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > saves drag and resize operations with workspace ETag and idempotency key 107ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > removes and restores widgets through layout operations without deleting the widget 143ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > duplicates an existing widget and changes chart kind via the widget menu 129ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > adds a registered widget from the controlled widget library 114ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > rolls back a prior workspace version with the current workspace ETag 71ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > opens widget adjustment drawer from widget click and applies a backend revision proposal 139ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > opens widget adjustment from the widget menu and keeps original plus modified copy 165ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > cancels a widget revision proposal without applying or mutating the workspace 119ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > adjusts again with a fresh proposal and never applies the stale proposal 167ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > disables widget revision proposal submit while layout changes are unsaved 125ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > clears stale proposal state on typed 403 during regeneration 62ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > clears stale proposal state on typed 412 If-Match conflict 86ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > clears stale proposal state on typed 409 accept conflict 59ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > keeps proposal preview visible on typed 422 accept validation failure 53ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > surfaces typed 501 proposal generation failure without falling back 40ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > does not jump to the old recipe placeholder for selected strategies 53ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > never exposes a missing raw i18n key 2ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > keeps Trading Room proposal catalogs in zh-TW/en-US parity 1ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > keeps agora.shell in exact zh-TW/en-US key parity with zero dead keys and full shell string coverage 4ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > keeps agora.drawers in exact zh-TW/en-US key parity with zero dead keys across global drawer sources 10ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > fails on any missing zh-TW or en-US key used by Agora trading-room or performance code 7ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > detects a missing grid-editor key the way the guard scans source 0ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > keeps the grid-editor, live-queue, intent, candidate-review and rule-vs-human catalogs in parity 7ms
+ ✓ src/agora/i18n.guard.test.ts > Agora locale policy > rejects the mixed-language literals found by the hosted audit 19ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > expands event detail panel when row is clicked 67ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows confidence and calibration in expanded detail 55ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows probability and CI interval in expanded detail 72ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows expected value breakdown in expanded detail 56ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows rationale claims in expanded detail 60ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows risk notes in expanded detail 53ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows evidence refs in expanded detail 54ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows invalidation conditions in expanded detail 43ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows no_order_route_proof in expanded detail 41ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows trader decision buttons in expanded detail 61ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > calls decideOnEvent with ifMatch, idempotencyKey, and requestId when trader clicks approve 60ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows confirmation after successful trader decision 62ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows error message when decideOnEvent fails 61ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > binds actual committed output and accepts unchanged bytes in a descendant 75ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > collapses event detail when row is clicked again 66ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows suggested action in expanded detail 50ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > refuses to bind uncommitted generated bytes to HEAD 38ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > rejects newly generated bytes attributed to the previous runtime even with a matching digest 81ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > shows Ask Personas button and opens consultation panel on click 62ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > opens modify linkage panel and submits modifications on confirm 80ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > resolves the canonical pool from the active StrategySpec and opens the shared BFF drawer 53ms
+ ✓ src/agora/pages/trading-room/TradingRoomPage.test.tsx > TradingRoomPage > keeps candidate review unavailable when the canonical lookup has no pool 34ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > rejects unknown, placeholder and unrelated runtime commits 115ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > rejects an annotated tag object even when it peels to the correct output commit 63ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > rejects contract, output path, algorithm and digest changes 40ms
+ ✓ src/test/contract-generation-provenance.test.ts > contract generation Git provenance > checks inherited schema bytes against the declared backend contract commit 140ms
+
+ Test Files  6 passed (6)
+      Tests  223 passed (223)
+   Start at  21:31:03
+   Duration  9.05s (transform 2.93s, setup 902ms, collect 4.54s, tests 8.10s, environment 2.41s, prepare 518ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit4_evidence/frontend/regression-suite.json

@@ -1,0 +1,35 @@
+{
+  "manifest_version": "plugin_build_manifest.v1",
+  "catalog_version": "widget_plugin_catalog.v1",
+  "host_api_version": "1.0.0",
+  "plugins": [
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.0.0",
+      "widget_type": "candidate_funnel",
+      "host_api_version": "1.0.0",
+      "status": "active",
+      "artifact_digest": "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+      "chunk": {
+        "file": "assets/candidateFunnelBars.1.0.0-BZws_NvZ.js",
+        "sha256": "sha256:5421e4504dc61a78b2667d50289f5e6e89d5e55e7e006f6a7fce237136c88324",
+        "integrity": "sha384-FFWMIEmSsISoM4A0JjJZj4/8QCiOksO8rKFZ5hEoe8WaTmykD88LGnscsHuyeJ2b"
+      }
+    },
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.1.0",
+      "widget_type": "candidate_funnel",
+      "host_api_version": "1.0.0",
+      "status": "active",
+      "artifact_digest": "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+      "chunk": {
+        "file": "assets/candidateFunnelBars.1.1.0-Bxuy7q-4.js",
+        "sha256": "sha256:fb3e18b7c88a7c336de31ef31968f3d276c503598993b46518281b9d4ed33db8",
+        "integrity": "sha384-mOD9uVV4sJjNyO4+d5L53FzPIwQuMLxehpCisn83P4t4aVDs1jLpQwEMuFMzgDMq"
+      }
+    }
+  ],
+  "revoked": [],
+  "disabled": []
+}

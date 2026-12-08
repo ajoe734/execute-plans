@@ -1,0 +1,471 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit4_fe
+
+stderr | src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+    at module.exports (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at HTMLCanvasElementImpl.getContext (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+    at HTMLCanvasElement.getContext (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+    at file:///workspace/scratch/cf851ce4a273/audit4_fe/node_modules/vega-scenegraph/src/util/canvas/context.js:4:13
+    at processTicksAndRejections (node:internal/process/task_queues:104:5) undefined
+
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > pins exact compatible Vega tuple and enforces DENY_REMOTE_LOADER across all URI schemes 4ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > compiles all allowed kinds (including candlestick & timeline) and executes through vega-interpreter AST with zero network calls 245ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > rejects unsupported kinds, forbidden transforms, raw Vega keys, conflicting timeline bindings, and zone-less timestamps 2ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > enforces admission boundaries: 10,000-row cap, 64 facet cells, 80,000 projected marks, and Registry capability 2ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > evaluates closed presentation transforms (filter, sort nulls-last stable, top_k) deterministically 1ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > renders text-only tooltips without HTML execution and formats UTC timestamps 15ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > prevents linked-selection echo loops and enforces <= 10/s requery rate cap 1ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx > Vega-Lite adapter security, compiler, runtime, selection sync, and i18n (SD_FREEZE_VEGA_LITE) > survives 10 rapid mount/unmount cycles cleanly and surfaces localized zh-TW/EN Vega copy 51ms
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders views and control strip with correct reactive states
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders honest empty state notice when there is no chart data
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders views and control strip with correct reactive states 90ms
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > wires events data to widgets correctly
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > re-renders the in-view decision queue when the live event feed changes
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > projects widgets as ordered stacked cards below 900px without changing desktop coordinates
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > keeps the draggable grid at and above the 900px breakpoint
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders honest empty state notice when there is no chart data 20ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > shows an explicit denied state and never fabricates rows when the data query is denied 25ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > wires events data to widgets correctly 22ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > re-renders the in-view decision queue when the live event feed changes 27ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > projects widgets as ordered stacked cards below 900px without changing desktop coordinates 14ms
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > asks the trader to pick a widget when the header ask-servant button has no selection
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > keeps the draggable grid at and above the 900px breakpoint 14ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > asks the trader to pick a widget when the header ask-servant button has no selection 26ms
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens directly in edit mode with zh-TW edit, version and rollback labels
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens the widget library dialog in edit mode and adds a registered widget
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:425:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:917:32)
+
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens the revision drawer for the selected widget from the header ask-servant button 100ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens directly in edit mode with zh-TW edit, version and rollback labels 44ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens the widget library dialog in edit mode and adds a registered widget 82ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > saves modified layout as new version calling patchTradingRoomWorkspaceLayout 78ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > handles rollback calling rollbackTradingRoomWorkspaceVersion 34ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > forwards full widget query params and record-pinned registryVersion to queryTradingData 49ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > extracts factor_series params cleanly and resolves record-pinned registryVersion without defaulting to latest 1ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > displays zh-TW localized reason when pinned registry version is unsupported without querying BFF 19ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > resolveWidgetPluginPin > returns the pin only for render_mode=plugin records 0ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > resolveWidgetPluginPin > plugin widgets > renders a plugin widget with exactly one BFF query and one data-state banner 96ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > resolveWidgetPluginPin > plugin widgets > never queries the BFF for a plugin widget whose dataAvailability is unavailable 21ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx > resolveWidgetPluginPin > Library toolbar and save/browse integration (WP-8 FE) > opens the Library modal from the workspace header and opens Save Workspace Template dialog 55ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > queries GET /bff/agora/library/search with all filter parameters 6ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > handles asset CRUD with Idempotency-Key, If-Match, ETag, and replay detection 5ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > handles publish preview, release publish, lifecycle actions, and sharing grants 3ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > handles collections and portable export/import including 256 KiB guard 4ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > handles installation preview/apply/list/get and upgrade/rollback/uninstall converging onto canonical workspace result 3ms
+ ✓ src/lib/bff-v1/agora/library.test.ts > Agora Library BFF client (agora.library.v1) > throws typed BffError with detail_type for unlist-at-apply (409) and cross-account masked denial (404) 1ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Journey 1 & 2: Save private Vega Widget & Template, collect/organize/search, publish with sanitization, manage grants, and enforce cross-account 404 denial 298ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Journey 3: Vega Widget recipient-binding preview/apply, transient 503 retry with identical Idempotency-Key, and 412 CAS conflict recovery 39ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Journey 4: Reviewed Plugin install -> pinned preservation on v1.1.0 publish -> explicit upgrade -> rollback -> safety revocation blocking in WorkspaceGridEditor 187ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Journey 5: Workspace Template unlist-at-apply rejection, unavailable source draft fallback, partial optional deselection copied draft, and uninstall preserving unrelated widgets 108ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Journey 6: Portable export/import validates digests, forbidden content, >256 KiB cap, restricted sensitivity, and creates unverified private draft without mutating workspace 76ms
+ ✓ src/agora/library/LibraryJourneys.test.tsx > Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE) > Global Library drawer renders browser panel and closes cleanly 25ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > catalog integrity > every catalog entry's digest equals sha256 of its bundled source 5ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > resolvePluginPin > admits a reviewed, pinned, compatible plugin 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > resolvePluginPin > rejects unpinned / remote-style pins 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > resolvePluginPin > blocks missing, incompatible, digest-mismatched, disabled, revoked 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > resolvePluginPin > host API compatibility is same-major, not newer than host 0ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > loadPlugin > refuses an artifact whose bytes do not match the pinned digest 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > mounts, updates, themes, resizes, forwards allowed interactions, disposes with zero listeners 47ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > drops interactions not allowed by the registry entry 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > leaks no listeners across repeated mount/unmount 21ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > error boundary: a throwing plugin is blocked locally and cleaned up 2ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > a mount-time throw is contained 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > revocation after mount blocks on the next lifecycle call and tears down 6ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > revocation landing during load never mounts the plugin 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > PluginHost lifecycle > private access: denied/unavailable data is never delivered to plugin code 0ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > install / reload / upgrade / rollback > install → reload → upgrade → rollback, each pin loading its own digest 43ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > fails closed on unknown status and incomplete D1 review 0ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > blocks on rejected promises from async plugin methods 5ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > ok -> denied tears plugin DOM down; denied -> ok remounts 28ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > gives plugins frozen row snapshots 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > denied -> ok with overlapping update() calls mounts once and leaks nothing 23ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > a stale mount aborted by denial does not strand a later readable update 21ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > post-teardown callbacks from an old generation are inert 1ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts > review fixes > validates registryVersion: supported works, unsupported fails closed as incompatible 2ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > sends the BE wire request and passes rows verbatim without fabricated defaults 6ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > maps BE status/reason per SD D4 1ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > adapter payloads reach the renderer as rows (events/funnel/evidence/points) 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > isolates cache by tenant, user, entitlement, registry version, strategy and cutoff 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > clears the whole cache on identity or entitlement change 1ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > keeps cache across >=2 widget types under one session-level scope 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > does not let a late response from a prior identity repopulate the cache 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > clears the whole cache on TENANT_MISMATCH / FORBIDDEN 1ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > denies without querying when identity is missing 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > rejects on abort and does not cache 2ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > maps thrown transport failure to unavailable with empty rows 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > forwards full widget params including factor_series params without injecting strategy_id 1ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > extracts positions and risk rows (array, nested object, and flat risk_metrics payload) 0ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts > WidgetDataResolver > fails closed on unsupported or 'latest' registryVersion and unapproved dataSource without querying BFF 1ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders migrated metric, line, area, and bar kinds through lazy ECharts (Recharts retired) 94ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'network' through lazy ECharts without the vulnerable lines series 5ms
+stderr | src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > enforces Registry capability for Vega-Lite, rejects retired Recharts, and routes permitted composed ChartSpec 2.0 to lazy Vega-Lite
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+    at module.exports (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at HTMLCanvasElementImpl.getContext (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+    at HTMLCanvasElement.getContext (/workspace/scratch/cf851ce4a273/audit4_fe/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+    at file:///workspace/scratch/cf851ce4a273/audit4_fe/node_modules/vega-scenegraph/src/util/canvas/context.js:4:13
+    at processTicksAndRejections (node:internal/process/task_queues:104:5) undefined
+
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'sankey' through lazy ECharts without the vulnerable lines series 4ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'candlestick' through lazy ECharts without the vulnerable lines series 3ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'gauge' through lazy ECharts without the vulnerable lines series 3ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'heatmap' through lazy ECharts without the vulnerable lines series 3ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders 'scatter' through lazy ECharts without the vulnerable lines series 3ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders table, timeline, and stacked_bar without external chart execution 6ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > rejects unsafe callbacks, html, scripts, and arbitrary interaction kinds 2ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > fires only allowlisted declarative interactions using canonical params 10ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > decodes legacy saved click_action.payload via bounded decoder and rejects un-decoded payload 5ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > enforces Registry capability for Vega-Lite, rejects retired Recharts, and routes permitted composed ChartSpec 2.0 to lazy Vega-Lite 353ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders honest ChartNotice and does not fabricate fake data when data is undefined 2ms
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > renders correct status details for different widgetTypes when data is missing 5ms
+stderr | src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > a live feed revocation unmounts the running plugin and shows zh-TW copy
+Warning: An update to PluginWidgetHost inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PluginWidgetHost (/workspace/scratch/cf851ce4a273/audit4_fe/src/agora/plugins/PluginWidgetHost.tsx:20:104)
+
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > forwards strategyId/cutoff/params/dataSource to the resolver hook 53ms
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > a live feed revocation unmounts the running plugin and shows zh-TW copy 28ms
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > leaks no listeners, observers, store subscriptions or DOM across 10x mount/unmount 57ms
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > has product-safe zh-TW copy for all 9 PluginBlockReason states 1ms
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > renders zh-TW product copy for blocked states without raw reason codes 13ms
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > executes under a CSP-equivalent: no eval / Function / inline-handler / inline-script 7ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > sends If-None-Match after the first 200 and treats 304 as no change 55ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > a landed revocation downgrades the catalog, notifies, and is never undone by a later feed 57ms
+ ✓ src/agora/plugins/pluginManifest.test.ts > plugin build manifest generator > allowlist: every catalog digest equals the reviewed source sha256 3ms
+ ✓ src/agora/plugins/pluginManifest.test.ts > plugin build manifest generator > detects chunk tamper, missing chunk, and catalog/manifest drift 5ms
+ ✓ src/agora/plugins/pluginManifest.test.ts > plugin build manifest generator > chunk isolation rejects a plugin bundled with app modules or another plugin 0ms
+ ✓ src/agora/plugins/pluginManifest.test.ts > plugin build manifest generator > checkDist flags revoked/disabled drift, duplicate keys and chunk path traversal 2ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > is fail-static and backs off (capped) on errors / invalid feeds 1119ms
+ ✓ src/agora/widgets/ChartSpecRenderer.plugin.test.tsx > ChartSpecRenderer plugin mode > delegates to PluginWidgetHost with resolver params and ignores caller rows 55ms
+ ✓ src/agora/widgets/ChartSpecRenderer.plugin.test.tsx > ChartSpecRenderer plugin mode > isolates a crashing plugin host in an error boundary without taking down siblings 25ms
+ ✓ src/agora/widgets/ChartSpecRenderer.plugin.test.tsx > ChartSpecRenderer plugin mode > an unpinned plugin widget fails closed with product copy 4ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > keeps one request in flight, and stops/aborts when the last holder releases 1ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > rejects non same-origin feed urls 1ms
+ ✓ src/agora/plugins/revocationPolling.test.ts > PluginRevocationStore > abort + re-acquire leaves exactly one live timer and no phantom failure backoff 62ms
+ ✓ src/agora/plugins/PluginWidgetHost.test.tsx > PluginWidgetHost > renders the pinned plugin from resolver data 36ms
+ ✓ src/agora/plugins/PluginWidgetHost.test.tsx > PluginWidgetHost > shows product-safe copy for an unpinned widget and a revoked artifact 9ms
+ ✓ src/agora/plugins/PluginWidgetHost.test.tsx > PluginWidgetHost > denied data shows denied copy 3ms
+
+ Test Files  12 passed (12)
+      Tests  113 passed (113)
+   Start at  21:26:50
+   Duration  8.25s (transform 1.81s, setup 1.12s, collect 4.17s, tests 4.23s, environment 3.58s, prepare 756ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit4_evidence/frontend/focused-suite.json

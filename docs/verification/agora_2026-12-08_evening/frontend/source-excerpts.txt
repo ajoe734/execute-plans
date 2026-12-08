@@ -1,0 +1,1040 @@
+Frontend SHA: 1f228445b71639d45729e6420c54a040d8726f6b
+Read-only source excerpts; line numbers refer to the pinned repository.
+
+FILE src/agora/trading-room/workspaceValidation.ts L40-L83
+   40 export function validateTradingRoomWidgetSpec(widget: TradingRoomWidgetSpec): TradingRoomWidgetValidation {
+   41   const entry = getWidgetRegistryEntry(widget.widgetType);
+   42   if (!entry) {
+   43     return {
+   44       ok: false,
+   45       title: "Widget type 未註冊",
+   46       messages: [`${widget.widgetType} 不在 Agora widget registry。`],
+   47     };
+   48   }
+   49 
+   50   const messages: string[] = [];
+   51   if (entry.status !== "active") {
+   52     messages.push(`${entry.display_name} 目前不是 active widget。`);
+   53   }
+   54   if (!entry.allowed_data_sources.includes(widget.dataSource)) {
+   55     messages.push(`${widget.dataSource} 不是 ${entry.display_name} 的允許 data source。`);
+   56   }
+   57 
+   58   const grammarFailure = validateChartSpecGrammar(widget.chartSpec);
+   59   if (grammarFailure) {
+   60     messages.push(grammarFailure.message);
+   61   } else if (!entry.allowed_chart_kinds.includes(widget.chartSpec.kind)) {
+   62     messages.push(`${widget.chartSpec.kind} 不是 ${entry.display_name} 的允許 ChartSpec kind。`);
+   63   }
+   64 
+   65   for (const transform of widget.chartSpec.transforms ?? []) {
+   66     if (!entry.allowed_transforms.includes(transform.type)) {
+   67       messages.push(`${transform.type} 不是 ${entry.display_name} 的允許 transform。`);
+   68     }
+   69   }
+   70 
+   71   const interactions = [...(widget.interactions ?? []), widget.chartSpec.click_action].filter(Boolean);
+   72   for (const interaction of interactions) {
+   73     const kind = interaction?.kind;
+   74     if (!isWidgetInteractionKind(kind) || isBlockedInteractionKind(kind) || !entry.allowed_interactions.includes(kind)) {
+   75       messages.push(`${String(kind)} 不是 ${entry.display_name} 的允許 interaction。`);
+   76     }
+   77   }
+   78 
+   79   if (sensitivityRank(widget.sensitivity) < sensitivityRank(entry.sensitivity)) {
+   80     messages.push(`${entry.display_name} 需要 ${formatSensitivityLabel(entry.sensitivity)}，proposal 降為 ${formatSensitivityLabel(widget.sensitivity)}。`);
+   81   }
+   82 
+   83   return {
+
+FILE src/agora/trading-room/WorkspaceGridEditor.tsx L331-L424
+  331   render_mode?: string;
+  332   renderMode?: string;
+  333   plugin?: PluginPin | null;
+  334 };
+  335 
+  336 /** WidgetSpec 2.1 plugin pin carried on the record; absent for every non-plugin widget. */
+  337 export function resolveWidgetPluginPin(
+  338   widget: TradingRoomWidgetSpec,
+  339 ): { renderMode: "plugin"; plugin: PluginPin | null } | null {
+  340   const record = widget as TradingRoomWidgetSpec & PluginPinCarrier;
+  341   if ((record.render_mode ?? record.renderMode) !== "plugin") return null;
+  342   return { renderMode: "plugin", plugin: record.plugin ?? null };
+  343 }
+  344 
+  345 /**
+  346  * Resolve the record-pinned widget registry version for a widget/workspace.
+  347  * Preserves explicit pins (`widget_registry.v2`, `widget_registry.v1`, etc.)
+  348  * and falls back to `WIDGET_REGISTRY_VERSION` only for legacy v1 records with
+  349  * no explicit pin. Never resolves `"latest"`.
+  350  */
+  351 export function resolveRecordPinnedRegistryVersion(
+  352   widget: TradingRoomWidgetSpec,
+  353   workspace?: TradingRoomWorkspace | null,
+  354 ): string {
+  355   const widgetRecord = widget as TradingRoomWidgetSpec & PinnedRegistryCarrier;
+  356   const workspaceRecord = (workspace ?? null) as (TradingRoomWorkspace & PinnedRegistryCarrier) | null;
+  357   const candidate =
+  358     widgetRecord.registry_version ??
+  359     widgetRecord.registryVersion ??
+  360     widgetRecord.dependency_pins?.registry?.version ??
+  361     workspaceRecord?.registry_version ??
+  362     workspaceRecord?.registryVersion;
+  363   if (typeof candidate === "string" && candidate.trim().length > 0) {
+  364     return candidate.trim();
+  365   }
+  366   return WIDGET_REGISTRY_VERSION;
+  367 }
+  368 
+  369 const FACTOR_SERIES_PARAM_KEYS = [
+  370   "rule_ref",
+  371   "rule_digest",
+  372   "dataset_ref",
+  373   "instrument",
+  374   "frequency",
+  375   "window",
+  376 ] as const;
+  377 
+  378 /**
+  379  * Extract full query params from a widget spec for `POST /bff/agora/trading-data/query`.
+  380  * Preserves `filters`, optional `params`, `window`, `limit`, and non-empty `sort`.
+  381  * For `factor_series` (BE `FactorSeriesParams` uses `extra="forbid"`), keeps only
+  382  * the six allowlisted factor-series fields so extraneous query metadata never causes 422/INVALID_REQUEST.
+  383  */
+  384 export function extractWidgetQueryParams(widget: TradingRoomWidgetSpec): Record<string, unknown> {
+  385   const rawQuery = widget.query as TradingRoomWidgetSpec["query"] & {
+  386     params?: Record<string, unknown>;
+  387   };
+  388   const merged: Record<string, unknown> = {};
+  389   if (rawQuery?.filters && typeof rawQuery.filters === "object" && !Array.isArray(rawQuery.filters)) {
+  390     for (const [key, value] of Object.entries(rawQuery.filters)) {
+  391       if (value !== undefined) merged[key] = value;
+  392     }
+  393   }
+  394   if (rawQuery?.params && typeof rawQuery.params === "object" && !Array.isArray(rawQuery.params)) {
+  395     for (const [key, value] of Object.entries(rawQuery.params)) {
+  396       if (value !== undefined) merged[key] = value;
+  397     }
+  398   }
+  399   if (widget.widgetType === "factor_series") {
+  400     const factorParams: Record<string, unknown> = {};
+  401     for (const key of FACTOR_SERIES_PARAM_KEYS) {
+  402       if (merged[key] !== undefined) factorParams[key] = merged[key];
+  403     }
+  404     if (factorParams.window === undefined && rawQuery?.window !== undefined) {
+  405       factorParams.window = rawQuery.window;
+  406     }
+  407     return factorParams;
+  408   }
+  409   if (rawQuery?.window !== undefined && merged.window === undefined) {
+  410     merged.window = rawQuery.window;
+  411   }
+  412   if (rawQuery?.limit !== undefined && merged.limit === undefined) {
+  413     merged.limit = rawQuery.limit;
+  414   }
+  415   if (rawQuery?.sort && Object.keys(rawQuery.sort).length > 0 && merged.sort === undefined) {
+  416     merged.sort = rawQuery.sort;
+  417   }
+  418   return merged;
+  419 }
+  420 
+  421 function WorkspaceWidgetCard({
+  422   editMode,
+  423   selected = false,
+  424   onSelect,
+
+FILE src/agora/trading-room/WorkspaceGridEditor.tsx L466-L495
+  466   activeGroupSelections?: Readonly<Record<string, ChartSelectionEvent>>;
+  467 }) {
+  468   const { t, i18n } = useTranslation();
+  469   const validation = validateTradingRoomWidgetSpec(widget);
+  470   const pinnedRegistryVersion = resolveRecordPinnedRegistryVersion(widget, workspace);
+  471   const pinnedEntryResult = getWidgetRegistryEntryForVersion(widget.widgetType, pinnedRegistryVersion);
+  472   const entry = pinnedEntryResult.ok ? pinnedEntryResult.entry : undefined;
+  473   const chartKinds: ChartSpecKind[] = entry?.allowed_chart_kinds
+  474     ? (entry.allowed_chart_kinds as readonly string[]).filter(isChartSpecKind)
+  475     : [...CHART_SPEC_KINDS];
+  476   const widgetParams = extractWidgetQueryParams(widget);
+  477   const pluginMode = resolveWidgetPluginPin(widget);
+  478   const isPlugin = pluginMode?.renderMode === "plugin";
+  479   const refreshToken = workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|");
+  480   // Plugin widgets own their single resolver query inside PluginWidgetHost; the card must not issue a second one.
+  481   const resolved = useWidgetData({
+  482     widgetType: widget.widgetType,
+  483     strategyId,
+  484     cutoff: dataCutoff,
+  485     params: widgetParams,
+  486     dataSource: widget.dataSource,
+  487     registryVersion: pinnedRegistryVersion,
+  488     refreshToken,
+  489     enabled:
+  490       validation.ok &&
+  491       !revokedInstallation &&
+  492       !isPlugin &&
+  493       !isDecisionQueueWidget(widget.widgetType) &&
+  494       widget.dataAvailability !== "unavailable",
+  495   });
+
+FILE src/agora/trading-room/WorkspaceGridEditor.tsx L714-L743
+  714             ) : null}
+  715           <ChartSpecRenderer
+  716             data={resolvedAvailability === "unavailable" ? [] : resolved.rows}
+  717             externalSelection={
+  718               activeGroupSelections
+  719                 ? Object.values(activeGroupSelections).find((ev) => ev.sourceWidgetId !== widget.id) ?? null
+  720                 : null
+  721             }
+  722             height={170}
+  723             language={i18n.language}
+  724             onSelectionChange={(event) => {
+  725               onSelectionEvent?.({ ...event, sourceWidgetId: widget.id });
+  726             }}
+  727             registryVersion={pinnedRegistryVersion}
+  728             spec={widget.chartSpec}
+  729             widgetId={widget.id}
+  730             widgetType={widget.widgetType}
+  731             dataSource={widget.dataSource}
+  732             dataAvailability={resolvedAvailability}
+  733             refreshToken={refreshToken}
+  734             renderMode={pluginMode?.renderMode}
+  735             plugin={pluginMode?.plugin}
+  736             strategyId={strategyId}
+  737             cutoff={dataCutoff}
+  738             params={widgetParams}
+  739           />
+  740           </>
+  741         ) : (
+  742           <div data-testid={`workspace-widget-${widget.id}-validation`} style={{ color: COLORS.danger, fontSize: 12 }}>
+  743             {validation.messages.join(" ")}
+
+FILE src/agora/widgets/WidgetDataResolver.ts L120-L165
+  120  */
+  121 export function rowsFromWidgetData(
+  122   data: Record<string, unknown>,
+  123   widgetType?: string,
+  124 ): Record<string, unknown>[] | null {
+  125   for (const key of ROW_COLLECTIONS) {
+  126     const v = data[key];
+  127     if (Array.isArray(v)) return v.filter(isRow);
+  128   }
+  129   const funnel = data.funnel_stages;
+  130   if (isRow(funnel)) {
+  131     return Object.entries(funnel).map(([stage, count]) => ({ stage, count }));
+  132   }
+  133   if (isRow(data.risk_metrics)) {
+  134     return Object.keys(data.risk_metrics).length > 0 ? [data.risk_metrics] : [];
+  135   }
+  136   if (isRow(data.risk)) {
+  137     return Object.keys(data.risk).length > 0 ? [data.risk] : [];
+  138   }
+  139   if (widgetType && SINGLE_RECORD_RISK_WIDGET_TYPES.has(widgetType) && isRow(data)) {
+  140     return Object.keys(data).length > 0 ? [data] : [];
+  141   }
+  142   return null;
+  143 }
+  144 
+  145 export function mapWidgetResponse(response: TradingDataQueryResponse): WidgetDataResult {
+  146   const reason = response.unavailable_reason ?? undefined;
+  147   if (response.status === "unavailable") {
+  148     if (reason === "TENANT_MISMATCH" || reason === "FORBIDDEN") return { state: "denied", rows: [], reason };
+  149     if (reason === "DATA_MISSING" || reason === "FILTERED_CUTOFF") {
+  150       return { state: "empty", rows: [], asOf: response.as_of || undefined, reason };
+  151     }
+  152     return { state: "unavailable", rows: [], reason: reason ?? "SOURCE_UNAVAILABLE" };
+  153   }
+  154   const rows = rowsFromWidgetData(response.data, response.widget_type);
+  155   if (!rows) return { state: "unavailable", rows: [], reason: "INVALID_RESPONSE" };
+  156   const asOf = response.as_of || undefined;
+  157   if (response.status === "degraded") return { state: "stale", rows, asOf, reason: reason ?? "STALE_DATA" };
+  158   // ok with no rows does not prove a wired source (SD §1 gap 3): report empty.
+  159   if (rows.length === 0) return { state: "empty", rows, asOf, reason: "DATA_MISSING" };
+  160   return { state: "ok", rows, asOf };
+  161 }
+  162 
+  163 export class WidgetDataResolver {
+  164   private readonly cache = new Map<string, WidgetDataResult>();
+  165   private readonly query: WidgetDataQuery;
+
+FILE src/agora/widgets/WidgetDataResolver.ts L205-L255
+  205    */
+  206   async resolve(
+  207     scope: WidgetDataScope,
+  208     req: WidgetDataRequest,
+  209     signal?: AbortSignal,
+  210   ): Promise<WidgetDataResult> {
+  211     this.syncIdentity(scope);
+  212     const key = this.cacheKey(scope, req);
+  213     const idAtStart = this.identityKey;
+  214     if (!scope.tenantId || !scope.userId) {
+  215       this.clear();
+  216       return { state: "denied", rows: [], reason: "FORBIDDEN" };
+  217     }
+  218     // Fail closed on unsupported or non-pinned registry versions (never resolve "latest").
+  219     const loadedRegistry = loadWidgetRegistry(scope.registryVersion);
+  220     if (!loadedRegistry.ok) {
+  221       this.cache.delete(key);
+  222       return { state: "unavailable", rows: [], reason: "REGISTRY_VERSION_UNSUPPORTED" };
+  223     }
+  224     // SD_FREEZE_DATA_FACTOR D1: validate data_source_id against the pinned Registry entry before querying.
+  225     if (req.dataSource) {
+  226       const entry = loadedRegistry.entriesByType.get(req.widgetType);
+  227       if (entry) {
+  228         if (entry.status !== "active") {
+  229           this.cache.delete(key);
+  230           return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
+  231         }
+  232         if (!entry.allowed_data_sources.includes(req.dataSource)) {
+  233           this.cache.delete(key);
+  234           return { state: "unavailable", rows: [], reason: "UNAPPROVED_DATA_SOURCE" };
+  235         }
+  236       }
+  237     }
+  238     let response: TradingDataQueryResponse;
+  239     try {
+  240       response = await this.query(
+  241         {
+  242           tenant_id: scope.tenantId,
+  243           user_id: scope.userId,
+  244           widget_type: req.widgetType,
+  245           ...(req.cutoff ? { cutoff: req.cutoff } : {}),
+  246           params: buildWidgetQueryParams(req),
+  247         },
+  248         { signal },
+  249       );
+  250     } catch (err) {
+  251       if (signal?.aborted || (err as { name?: string })?.name === "AbortError") throw err;
+  252       this.cache.delete(key);
+  253       return { state: "unavailable", rows: [], reason: "TRANSPORT_ERROR" };
+  254     }
+  255     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+
+FILE src/agora/widgets/registry.ts L19-L35
+   19 export const WIDGET_REGISTRY_V1_VERSION = "widget_registry.v1" as const;
+   20 export const WIDGET_REGISTRY_V2_VERSION = "widget_registry.v2" as const;
+   21 /**
+   22  * Preserved v1 constant for existing WidgetSpec 2.0 callers.
+   23  * New WidgetSpec 2.1 records should pin DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS
+   24  * explicitly; consumers never resolve "latest".
+   25  */
+   26 export const WIDGET_REGISTRY_VERSION = WIDGET_REGISTRY_V1_VERSION;
+   27 export const DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS = WIDGET_REGISTRY_V2_VERSION;
+   28 export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
+   29   WIDGET_REGISTRY_V1_VERSION,
+   30   WIDGET_REGISTRY_V2_VERSION,
+   31 ] as const;
+   32 export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1"] as const;
+   33 export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0"] as const;
+   34 export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
+   35 export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 43 as const;
+
+FILE src/agora/widgets/registry.ts L485-L491
+  485 export function getWidgetRegistryEntry(
+  486   widgetType: string,
+  487   registryVersion: WidgetRegistryVersion = WIDGET_REGISTRY_V1_VERSION,
+  488 ): AnyWidgetRegistryEntry | undefined {
+  489   return pinnedRegistries[registryVersion].entriesByType.get(widgetType);
+  490 }
+  491 
+
+FILE src/agora/widgets/registry.ts L1720-L1745
+ 1720   if (widget.plugin !== undefined) {
+ 1721     const forbiddenPlugin = scanForbiddenContent(widget.plugin, "plugin");
+ 1722     if (forbiddenPlugin) return { ok: false, ...forbiddenPlugin };
+ 1723   }
+ 1724 
+ 1725   const entry = loaded.entriesByType.get(widget.widget_type);
+ 1726   if (!entry) {
+ 1727     return {
+ 1728       ok: false,
+ 1729       code: "UNKNOWN_WIDGET_TYPE",
+ 1730       path: "widget_type",
+ 1731       message: `Widget type is not registered in ${loaded.version}: ${widget.widget_type}`,
+ 1732     };
+ 1733   }
+ 1734   if (entry.status !== "active") {
+ 1735     return {
+ 1736       ok: false,
+ 1737       code: "INACTIVE_WIDGET_TYPE",
+ 1738       path: "widget_type",
+ 1739       message: `Widget type is not active: ${widget.widget_type}`,
+ 1740     };
+ 1741   }
+ 1742   if (widget.render_mode !== entry.renderer) {
+ 1743     return {
+ 1744       ok: false,
+ 1745       code: "RENDERER_MISMATCH",
+
+FILE src/agora/widgets/registry.ts L1765-L1783
+ 1765   }
+ 1766 
+ 1767   if (widget.renderer_adapter !== undefined) {
+ 1768     const allowedAdapters =
+ 1769       "allowed_renderer_adapters" in entry ? entry.allowed_renderer_adapters : [];
+ 1770     if (
+ 1771       !isWidgetRendererAdapter(widget.renderer_adapter) ||
+ 1772       !allowedAdapters.includes(widget.renderer_adapter)
+ 1773     ) {
+ 1774       return {
+ 1775         ok: false,
+ 1776         code: "ADAPTER_NOT_ALLOWED",
+ 1777         path: "renderer_adapter",
+ 1778         message: `Renderer adapter "${String(widget.renderer_adapter)}" is not allowed for ${widget.widget_type} under ${loaded.version}.`,
+ 1779       };
+ 1780     }
+ 1781   }
+ 1782 
+ 1783   if (widget.render_mode === "chart_spec") {
+
+FILE src/agora/widgets/registry.ts L1795-L1821
+ 1795         code: "SCHEMA_REQUIRED",
+ 1796         path: "chart_spec",
+ 1797         message: 'chart_spec is required when render_mode is "chart_spec".',
+ 1798       };
+ 1799     }
+ 1800     if ((widget.chart_spec as { spec_version?: unknown }).spec_version === "1.0") {
+ 1801       return {
+ 1802         ok: false,
+ 1803         code: "CHART_VERSION_MISMATCH",
+ 1804         path: "chart_spec.spec_version",
+ 1805         message:
+ 1806           'WidgetSpec 2.1 cannot carry ChartSpec 1.0 directly; run previewMigrateChartSpecV1ToV2 first.',
+ 1807       };
+ 1808     }
+ 1809     const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
+ 1810     if (chartFailure) return { ok: false, ...chartFailure };
+ 1811   } else if (widget.render_mode === "plugin") {
+ 1812     const descriptor = "plugin" in entry ? entry.plugin : undefined;
+ 1813     if (!descriptor) {
+ 1814       return {
+ 1815         ok: false,
+ 1816         code: "RENDERER_MISMATCH",
+ 1817         path: "plugin",
+ 1818         message: `Registry entry ${widget.widget_type} does not declare a plugin descriptor.`,
+ 1819       };
+ 1820     }
+ 1821     if (!widget.plugin) {
+
+FILE src/agora/widgets/ChartSpecRenderer.tsx L30-L60
+   30 
+   31 export type { ChartDataRow, ChartInteraction, ChartSelectionEvent, RenderableChartSpec };
+   32 
+   33 const LazyEChartsAdapter = React.lazy(() => import("./adapters/EChartsAdapter"));
+   34 const LazyPluginWidgetHost = React.lazy(() => import("@/agora/plugins/PluginWidgetHost"));
+   35 const LazyVegaLiteChartAdapter = React.lazy(() => import("./adapters/VegaLiteChartAdapter"));
+   36 
+   37 export interface ChartSpecRendererProps {
+   38   spec: RenderableChartSpec;
+   39   data?: ChartDataRow[];
+   40   height?: number;
+   41   onInteraction?: (interaction: ChartInteraction) => void;
+   42   widgetId?: string;
+   43   widgetType?: string;
+   44   dataSource?: string;
+   45   dataAvailability?: string;
+   46   rendererAdapter?: WidgetRendererAdapter;
+   47   registryVersion?: string;
+   48   language?: string;
+   49   timezone?: string;
+   50   externalSelection?: ChartSelectionEvent | null;
+   51   onSelectionChange?: (event: ChartSelectionEvent) => void;
+   52   /** WidgetSpec 2.1 render_mode; "plugin" delegates to the pinned, D1-reviewed PluginWidgetHost. */
+   53   renderMode?: "builtin" | "chart_spec" | "plugin";
+   54   plugin?: PluginPin | null;
+   55   /** Plugin data scope, forwarded verbatim to WidgetDataResolver (the host fetches; `data` is ignored). */
+   56   strategyId?: string | null;
+   57   cutoff?: string | null;
+   58   params?: Record<string, unknown>;
+   59   onPluginInteraction?: (event: PluginInteractionEvent) => void;
+   60   refreshToken?: unknown;
+
+FILE src/agora/widgets/ChartSpecRenderer.tsx L638-L668
+  638   language,
+  639   timezone = "UTC",
+  640   externalSelection,
+  641   onSelectionChange,
+  642   renderMode,
+  643   plugin,
+  644   strategyId,
+  645   cutoff,
+  646   params,
+  647   onPluginInteraction,
+  648   refreshToken,
+  649 }: ChartSpecRendererProps) {
+  650   if (renderMode === "plugin") {
+  651     // Plugin errors are isolated per widget; an unpinned/unsupported plugin fails closed inside the host.
+  652     return (
+  653       <ChartAdapterErrorBoundary language={language} resetKey={`${widgetId ?? ""}:plugin:${plugin?.plugin_id ?? ""}@${plugin?.plugin_version ?? ""}`}>
+  654         <Suspense fallback={<AdapterLoadingFallback height={height} />}>
+  655           <LazyPluginWidgetHost
+  656             cutoff={cutoff}
+  657             dataSource={dataSource}
+  658             height={height}
+  659             dataAvailability={dataAvailability}
+  660             onInteraction={onPluginInteraction}
+  661             refreshToken={refreshToken}
+  662             params={params}
+  663             pin={plugin}
+  664             registryVersion={registryVersion ?? WIDGET_REGISTRY_V2_VERSION}
+  665             strategyId={strategyId}
+  666             widgetType={widgetType ?? ""}
+  667           />
+  668         </Suspense>
+
+FILE src/agora/plugins/revocationPolling.ts L1-L55
+    1 import { PLUGIN_CATALOG, pluginKey, type PluginCatalog } from "./catalog";
+    2 
+    3 /**
+    4  * Bounded ETag revocation polling (SD_FREEZE_PLUGIN_RUNTIME).
+    5  *
+    6  * - Same-origin only; conditional GET (If-None-Match) so an unchanged feed costs a 304.
+    7  * - One request in flight, per-request timeout, exponential backoff on failure capped at MAX_BACKOFF_MS.
+    8  * - Fail-static: a failed/invalid poll never changes state (never un-revokes, never revokes).
+    9  * - Monotonic downgrade only: the feed can mark bundled entries revoked/disabled, never re-activate them
+   10  *   and never introduce code that is not already bundled and reviewed.
+   11  */
+   12 export const REVOCATION_FEED_URL = "/plugin-manifest.json";
+   13 export const DEFAULT_POLL_INTERVAL_MS = 60_000;
+   14 export const MAX_BACKOFF_MS = 600_000;
+   15 export const REQUEST_TIMEOUT_MS = 5_000;
+   16 
+   17 export interface RevocationFeedOptions {
+   18   url?: string;
+   19   intervalMs?: number;
+   20   fetchImpl?: typeof fetch;
+   21   setTimer?: (fn: () => void, ms: number) => unknown;
+   22   clearTimer?: (handle: unknown) => void;
+   23 }
+   24 
+   25 type Listener = () => void;
+   26 
+   27 export class PluginRevocationStore {
+   28   private revoked = new Set<string>();
+   29   private disabled = new Set<string>();
+   30   private etag: string | null = null;
+   31   private listeners = new Set<Listener>();
+   32   private refs = 0;
+   33   private timer: unknown = null;
+   34   private controller: AbortController | null = null;
+   35   private failures = 0;
+   36   private opts: Required<Pick<RevocationFeedOptions, "url" | "intervalMs">> & RevocationFeedOptions;
+   37 
+   38   constructor(opts: RevocationFeedOptions = {}) {
+   39     this.opts = { url: REVOCATION_FEED_URL, intervalMs: DEFAULT_POLL_INTERVAL_MS, ...opts };
+   40     if (!isSameOriginPath(this.opts.url)) throw new Error("revocation feed url must be a same-origin path");
+   41   }
+   42 
+   43   /** Effective catalog = bundled catalog with feed downgrades applied. */
+   44   getCatalog = (): PluginCatalog => {
+   45     if (!this.revoked.size && !this.disabled.size) return PLUGIN_CATALOG;
+   46     return {
+   47       ...PLUGIN_CATALOG,
+   48       plugins: PLUGIN_CATALOG.plugins.map((p) => {
+   49         const key = pluginKey(p.plugin_id, p.plugin_version);
+   50         if (p.status === "revoked" || this.revoked.has(key)) return { ...p, status: "revoked" as const };
+   51         if (p.status === "disabled" || this.disabled.has(key)) return { ...p, status: "disabled" as const };
+   52         return p;
+   53       }),
+   54     };
+   55   };
+
+FILE src/agora/plugins/revocationPolling.ts L99-L147
+   99   }
+  100 
+  101   /** One conditional poll; exposed for tests and for an explicit "check now". */
+  102   async tick(): Promise<void> {
+  103     if (this.refs === 0 || this.controller) return;
+  104     const controller = new AbortController();
+  105     this.controller = controller;
+  106     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  107     try {
+  108       const doFetch = this.opts.fetchImpl ?? globalThis.fetch;
+  109       const res = await doFetch(this.opts.url, {
+  110         method: "GET",
+  111         cache: "no-cache",
+  112         credentials: "same-origin",
+  113         headers: { Accept: "application/json", ...(this.etag ? { "If-None-Match": this.etag } : {}) },
+  114         signal: controller.signal,
+  115       });
+  116       if (this.controller !== controller) return;
+  117       if (res.status === 304) {
+  118         this.failures = 0;
+  119       } else if (res.ok) {
+  120         const body = (await res.json()) as { revoked?: unknown; disabled?: unknown };
+  121         if (this.controller !== controller) return;
+  122         const rev = toKeyList(body?.revoked);
+  123         const dis = toKeyList(body?.disabled);
+  124         if (!rev || !dis) throw new Error("invalid revocation feed");
+  125         this.etag = res.headers.get("ETag");
+  126         this.failures = 0;
+  127         // Monotonic: a feed that omits a previously revoked key does not restore it within this session.
+  128         const before = this.revoked.size + this.disabled.size;
+  129         rev.forEach((k) => this.revoked.add(k));
+  130         dis.forEach((k) => this.disabled.add(k));
+  131         if (this.revoked.size + this.disabled.size !== before) this.listeners.forEach((fn) => fn());
+  132       } else {
+  133         throw new Error(`revocation feed ${res.status}`);
+  134       }
+  135     } catch {
+  136       // A stale (aborted/superseded) request must not count as a failure of the live loop.
+  137       if (this.refs > 0 && this.controller === controller) this.failures = Math.min(this.failures + 1, 16);
+  138     } finally {
+  139       clearTimeout(timeout);
+  140       if (this.controller === controller) {
+  141         this.controller = null;
+  142         if (this.refs > 0) this.schedule();
+  143       }
+  144     }
+  145   }
+  146 }
+  147 
+
+FILE src/agora/plugins/PluginRuntime.ts L39-L54
+   39 export async function sha256Digest(source: string): Promise<string> {
+   40   const bytes = new TextEncoder().encode(source);
+   41   const hash = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+   42   return `sha256:${Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+   43 }
+   44 
+   45 /** Same major, and the plugin must not need a newer minor/patch than the host offers. */
+   46 export function isHostApiCompatible(pluginVersion: string, hostVersion = PLUGIN_HOST_API_VERSION): boolean {
+   47   if (!SEMVER.test(pluginVersion)) return false;
+   48   const [pM, pm, pp] = pluginVersion.split(".").map(Number);
+   49   const [hM, hm, hp] = hostVersion.split(".").map(Number);
+   50   return pM === hM && (pm < hm || (pm === hm && pp <= hp));
+   51 }
+   52 
+   53 export type PluginResolution =
+   54   | { ok: true; entry: PluginCatalogEntry }
+
+FILE src/agora/plugins/PluginRuntime.ts L137-L155
+  137   entry: PluginCatalogEntry;
+  138   module: WidgetPluginModule;
+  139 }
+  140 
+  141 /** Verify the bundled artifact's bytes against the pinned digest, then load it. */
+  142 export async function loadPlugin(
+  143   entry: PluginCatalogEntry,
+  144   artifacts: Record<string, PluginArtifact> = BUNDLED_PLUGIN_ARTIFACTS,
+  145 ): Promise<{ ok: true; plugin: LoadedPlugin } | { ok: false; reason: PluginBlockReason }> {
+  146   const artifact = artifacts[pluginKey(entry.plugin_id, entry.plugin_version)];
+  147   if (!artifact) return { ok: false, reason: "missing" };
+  148   try {
+  149     if ((await sha256Digest(artifact.source)) !== entry.artifact_digest) {
+  150       return { ok: false, reason: "digest_mismatch" };
+  151     }
+  152     const mod = await artifact.load();
+  153     if (!mod?.default || typeof mod.default.mount !== "function") return { ok: false, reason: "load_failed" };
+  154     return { ok: true, plugin: { entry, module: mod.default } };
+  155   } catch {
+
+FILE src/agora/plugins/PluginRuntime.ts L215-L255
+  215     if (!this.disposed) this.setState({ status: "blocked", reason });
+  216   }
+  217 
+  218   /** Re-validate against the live catalog (revocation / disable / digest change). */
+  219   private admit(): PluginCatalogEntry | null {
+  220     // Explicit registry pin must be a supported release; fail closed, never throw.
+  221     if (this.opts.registryVersion !== undefined && !isSupportedWidgetRegistryVersion(this.opts.registryVersion)) {
+  222       this.block("incompatible");
+  223       return null;
+  224     }
+  225     const res = resolvePluginPin(this.opts.pin, this.opts.widgetType, this.opts.getCatalog?.() ?? PLUGIN_CATALOG);
+  226     if (res.ok === false) {
+  227       this.block(res.reason);
+  228       return null;
+  229     }
+  230     return res.entry;
+  231   }
+  232 
+  233   private services(entry: PluginCatalogEntry, gen: number): PluginHostServices {
+  234     const allowed = new Set<string>(
+  235       getWidgetRegistryEntry(entry.widget_type, this.opts.registryVersion)?.allowed_interactions ?? [],
+  236     );
+  237     return {
+  238       addListener: (target, type, handler, options) => {
+  239         if (this.disposed || gen !== this.gen) return;
+  240         const wrapped = (event: Event) => {
+  241           if (gen !== this.gen) return;
+  242           this.guard(() => handler(event), gen);
+  243         };
+  244         target.addEventListener(type, wrapped, options);
+  245         const remove = () => target.removeEventListener(type, wrapped, options);
+  246         this.listeners.add(remove);
+  247       },
+  248       emit: (event) => {
+  249         if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has(event?.type)) return;
+  250         if (!this.admit()) return;
+  251         const payload = normalizePayload(event.payload);
+  252         if (payload === null) return;
+  253         this.opts.onInteraction?.(payload ? { type: event.type, payload } : { type: event.type });
+  254       },
+  255     };
+
+FILE src/agora/plugins/hostApi.ts L1-L40
+    1 /**
+    2  * Widget Plugin host ABI v1. Plugins are reviewed, digest-pinned in-bundle
+    3  * modules; they never fetch, never receive tenant/user identity, and reach the
+    4  * outside world only through the services on PluginMountContext. Data arrives
+    5  * exclusively via WidgetDataResolver results pushed by the host.
+    6  */
+    7 import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
+    8 
+    9 export const PLUGIN_HOST_API_VERSION = "1.0.0" as const;
+   10 
+   11 export type PluginTheme = "dark" | "light";
+   12 
+   13 export interface PluginSize {
+   14   width: number;
+   15   height: number;
+   16 }
+   17 
+   18 /** Normalized interaction event; `type` must be in the registry entry's allowed_interactions. */
+   19 export interface PluginInteractionEvent {
+   20   type: string;
+   21   /** Opaque, JSON-serializable subject (row id, stage name, ...). */
+   22   payload?: Record<string, string | number | boolean | null>;
+   23 }
+   24 
+   25 export interface PluginHostServices {
+   26   /** Tracked listener registration; the host removes everything on dispose. */
+   27   addListener(
+   28     target: EventTarget,
+   29     type: string,
+   30     handler: (event: Event) => void,
+   31     options?: AddEventListenerOptions,
+   32   ): void;
+   33   /** Normalized interaction; dropped by the host if not allowed or after dispose. */
+   34   emit(event: PluginInteractionEvent): void;
+   35 }
+   36 
+   37 export interface PluginMountContext {
+   38   container: HTMLElement;
+   39   host: PluginHostServices;
+   40   config: Readonly<Record<string, unknown>>;
+
+FILE src/agora/plugins/catalog.ts L1-L135
+    1 import catalogSource from "../../../docs/contracts/agora/widget-plugin-catalog.v1.json";
+    2 
+    3 import type { WidgetPluginModule } from "./hostApi";
+    4 import funnel100Source from "./reviewed/candidateFunnelBars.1.0.0.ts?raw";
+    5 import funnel110Source from "./reviewed/candidateFunnelBars.1.1.0.ts?raw";
+    6 
+    7 export type PluginCatalogStatus = "active" | "disabled" | "revoked";
+    8 
+    9 export interface PluginCatalogEntry {
+   10   plugin_id: string;
+   11   plugin_version: string;
+   12   artifact_digest: string;
+   13   host_api_version: string;
+   14   widget_type: string;
+   15   status: PluginCatalogStatus;
+   16   review: { gate: "D1"; reviewer: string; ref: string };
+   17 }
+   18 
+   19 export interface PluginCatalog {
+   20   catalog_version: string;
+   21   host_api_version: string;
+   22   plugins: PluginCatalogEntry[];
+   23 }
+   24 
+   25 export const PLUGIN_CATALOG = catalogSource as PluginCatalog;
+   26 
+   27 export interface PluginArtifact {
+   28   /** Source bytes the digest is computed over (the reviewed artifact). */
+   29   source: string;
+   30   /** Statically bundled module; never fetched from a remote origin. */
+   31   load: () => Promise<{ default: WidgetPluginModule }>;
+   32 }
+   33 
+   34 export function pluginKey(pluginId: string, version: string): string {
+   35   return `${pluginId}@${version}`;
+   36 }
+   37 
+   38 /** The only code a host may execute: reviewed modules compiled into the bundle. */
+   39 export const BUNDLED_PLUGIN_ARTIFACTS: Record<string, PluginArtifact> = {
+   40   [pluginKey("candidate-funnel-bars", "1.0.0")]: {
+   41     source: funnel100Source,
+   42     load: () => import("./reviewed/candidateFunnelBars.1.0.0"),
+   43   },
+   44   [pluginKey("candidate-funnel-bars", "1.1.0")]: {
+   45     source: funnel110Source,
+   46     load: () => import("./reviewed/candidateFunnelBars.1.1.0"),
+   47   },
+   48 };
+
+FILE scripts/generate-plugin-manifest.mjs L1-L20
+    1 /**
+    2  * D1 plugin build manifest generator (SD_FREEZE_PLUGIN_RUNTIME).
+    3  *
+    4  * Build time: the Vite allowlist plugin emits `plugin-manifest.json` containing, for every
+    5  * D1-reviewed catalog entry, the source sha256 pin (must equal the catalog digest) and the
+    6  * emitted chunk's SRI (sha384) + sha256. Verify time (`--check <dist>`) re-hashes the files
+    7  * on disk and fails on any parity drift. Revocation polling reads this manifest's
+    8  * `revoked` / `disabled` lists (ETag-conditional, same origin only).
+    9  *
+   10  * Usage: node scripts/generate-plugin-manifest.mjs --check [dist-dir]
+   11  */
+   12 import { createHash } from "node:crypto";
+   13 import fs from "node:fs";
+   14 import path from "node:path";
+   15 import { fileURLToPath } from "node:url";
+   16 
+   17 const __filename = fileURLToPath(import.meta.url);
+   18 const repoRoot = path.resolve(path.dirname(__filename), "..");
+   19 export const MANIFEST_FILE = "plugin-manifest.json";
+   20 export const MANIFEST_VERSION = "plugin_build_manifest.v1";
+
+FILE scripts/generate-plugin-manifest.mjs L60-L122
+   60   const catalog = loadCatalog(root);
+   61   const problems = [];
+   62   const expectedFiles = new Set();
+   63   const plugins = catalog.plugins.map((entry) => {
+   64     const rel = reviewedSourceRel(entry);
+   65     expectedFiles.add(path.basename(rel));
+   66     const abs = path.join(root, rel);
+   67     if (!fs.existsSync(abs)) {
+   68       problems.push(`${entry.plugin_id}@${entry.plugin_version}: reviewed source missing (${rel})`);
+   69       return { ...entry, source: rel, source_sha256: null };
+   70     }
+   71     const digest = `sha256:${sha256Hex(fs.readFileSync(abs))}`;
+   72     if (digest !== entry.artifact_digest) {
+   73       problems.push(`${entry.plugin_id}@${entry.plugin_version}: source digest ${digest} != catalog ${entry.artifact_digest}`);
+   74     }
+   75     return { ...entry, source: rel, source_sha256: digest };
+   76   });
+   77   const dir = path.join(root, REVIEWED_DIR_REL);
+   78   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+   79     if (!expectedFiles.has(f)) problems.push(`unlisted reviewed file ${f} (not in catalog allowlist)`);
+   80   }
+   81   if (problems.length) throw new Error(`[plugin-manifest] allowlist violation:\n - ${problems.join("\n - ")}`);
+   82   return { catalog, plugins };
+   83 }
+   84 
+   85 /** @param chunks Map<pluginKey, {fileName, code}> */
+   86 export function buildManifest(allow, chunks) {
+   87   const plugins = allow.plugins.map((p) => {
+   88     const key = `${p.plugin_id}@${p.plugin_version}`;
+   89     const chunk = chunks.get(key);
+   90     return {
+   91       plugin_id: p.plugin_id,
+   92       plugin_version: p.plugin_version,
+   93       widget_type: p.widget_type,
+   94       host_api_version: p.host_api_version,
+   95       status: p.status,
+   96       artifact_digest: p.artifact_digest,
+   97       chunk: chunk
+   98         ? { file: chunk.fileName, sha256: `sha256:${sha256Hex(chunk.code)}`, integrity: sri384(chunk.code) }
+   99         : null,
+  100     };
+  101   });
+  102   return {
+  103     manifest_version: MANIFEST_VERSION,
+  104     catalog_version: allow.catalog.catalog_version,
+  105     host_api_version: allow.catalog.host_api_version,
+  106     plugins,
+  107     revoked: plugins.filter((p) => p.status === "revoked").map((p) => `${p.plugin_id}@${p.plugin_version}`),
+  108     disabled: plugins.filter((p) => p.status === "disabled").map((p) => `${p.plugin_id}@${p.plugin_version}`),
+  109   };
+  110 }
+  111 
+  112 /** Vite plugin: fail the build on allowlist violations, emit the manifest with chunk integrity. */
+  113 export function pluginManifestVitePlugin(root = repoRoot) {
+  114   let allow;
+  115   return {
+  116     name: "agora-plugin-manifest",
+  117     apply: "build",
+  118     buildStart() {
+  119       allow = buildAllowlist(root);
+  120     },
+  121     // writeBundle (not generateBundle): hash the bytes that actually land on disk, after every other plugin ran.
+  122     writeBundle(opts, bundle) {
+
+FILE src/agora/library/fixtures/libraryContractFixtures.ts L25-L100
+   25 )!;
+   26 const PLUGIN_110 = pluginCatalogJson.plugins.find(
+   27   (p) => p.plugin_id === "candidate-funnel-bars" && p.plugin_version === "1.1.0",
+   28 )!;
+   29 
+   30 export const PINNED_REGISTRY_V2_CHECKSUM =
+   31   "sha256:add7f379f4ff1f3c0c0930a566a269897cd497fb22ef53bbdfecb2b1d85c34d4";
+   32 
+   33 export function makeVegaWidgetSpec(id = "w-vega-flow"): TradingRoomWidgetSpec {
+   34   return {
+   35     id,
+   36     widgetType: "branch_accumulation_heatmap",
+   37     title: "Branch Flow Vega Composite",
+   38     purpose: "Vega-Lite layered branch flow composition",
+   39     whyIncluded: "Tracks branch flow momentum",
+   40     dataSource: "winner_branch.branch_flow_daily",
+   41     query: { filters: { strategy_id: "strat-alpha", symbol: "2330" }, window: "20d", limit: 200 },
+   42     chartSpec: {
+   43       spec_version: "1.0",
+   44       kind: "bar",
+   45       encodings: {
+   46         x: { field: "trade_date", type: "temporal" },
+   47         y: { field: "net_value", type: "quantitative" },
+   48       },
+   49     },
+   50     interactions: [{ kind: "request_widget_revision" }],
+   51     placement: { x: 0, y: 0, width: 6, height: 4, minWidth: 2, minHeight: 2, maxWidth: 12, maxHeight: 8 },
+   52     minSize: { width: 2, height: 2 },
+   53     maxSize: { width: 12, height: 8 },
+   54     sensitivity: "public_market",
+   55     visible: true,
+   56   };
+   57 }
+   58 
+   59 export function makeReviewedPluginWidgetSpec(
+   60   version: "1.0.0" | "1.1.0" = "1.0.0",
+   61   id = "w-plugin-funnel",
+   62 ): TradingRoomWidgetSpec & {
+   63   render_mode: "plugin";
+   64   plugin: {
+   65     plugin_id: string;
+   66     plugin_version: string;
+   67     artifact_digest: string;
+   68     host_api_version: string;
+   69   };
+   70 } {
+   71   const entry = version === "1.1.0" ? PLUGIN_110 : PLUGIN_100;
+   72   return {
+   73     id,
+   74     widgetType: entry.widget_type,
+   75     title: `Candidate Funnel Plugin v${version}`,
+   76     purpose: "Reviewed D1 candidate funnel visualization",
+   77     whyIncluded: "Tracks candidate conversion stages",
+   78     dataSource: "agora.candidate_pool.stage_counts",
+   79     query: { filters: { strategy_id: "strat-alpha" }, window: "20d", limit: 100 },
+   80     chartSpec: {
+   81       spec_version: "1.0",
+   82       kind: "bar",
+   83       encodings: {
+   84         x: { field: "stage", type: "nominal" },
+   85         y: { field: "count", type: "quantitative" },
+   86       },
+   87     },
+   88     interactions: [{ kind: "request_widget_revision" }],
+   89     placement: { x: 6, y: 0, width: 6, height: 4, minWidth: 2, minHeight: 2, maxWidth: 12, maxHeight: 8 },
+   90     minSize: { width: 2, height: 2 },
+   91     maxSize: { width: 12, height: 8 },
+   92     sensitivity: "public_market",
+   93     visible: true,
+   94     render_mode: "plugin",
+   95     plugin: {
+   96       plugin_id: entry.plugin_id,
+   97       plugin_version: entry.plugin_version,
+   98       artifact_digest: entry.artifact_digest,
+   99       host_api_version: entry.host_api_version,
+  100     },
+
+FILE src/agora/library/LibraryJourneys.test.tsx L27-L64
+   27 vi.mock("react-grid-layout", async () => {
+   28   const ReactModule = await import("react");
+   29   return {
+   30     default: ({ children }: { children: React.ReactNode }) =>
+   31       ReactModule.createElement("div", { "data-testid": "mock-grid-layout" }, children),
+   32   };
+   33 });
+   34 vi.mock("react-grid-layout/css/styles.css", () => ({}));
+   35 vi.mock("react-resizable/css/styles.css", () => ({}));
+   36 vi.mock("echarts-for-react", async () => {
+   37   const ReactModule = await import("react");
+   38   return {
+   39     default: () => ReactModule.createElement("div", { "data-testid": "mock-echarts" }),
+   40   };
+   41 });
+   42 
+   43 describe("Agora Widget & Workspace Template Library End-to-End Journeys (WP-8 FE)", () => {
+   44   let harness: LibraryJourneyTestHarness;
+   45 
+   46   beforeEach(() => {
+   47     harness = new LibraryJourneyTestHarness();
+   48     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => harness.fetch(input, init)));
+   49   });
+   50 
+   51   afterEach(() => {
+   52     cleanup();
+   53     vi.unstubAllGlobals();
+   54   });
+   55 
+   56   it("Journey 1 & 2: Save private Vega Widget & Template, collect/organize/search, publish with sanitization, manage grants, and enforce cross-account 404 denial", async () => {
+   57     const workspace = makeBaseWorkspace("ws-author-a", "user-a", 1);
+   58     const vegaWidget = makeVegaWidgetSpec("w-vega-author");
+   59     const onSaved = vi.fn();
+   60 
+   61     // 1. Author A saves private Vega Widget
+   62     const { rerender } = render(
+   63       <LibrarySavePublishDialog
+   64         mode="save_widget"
+
+FILE src/agora/i18n.guard.test.ts L15-L35
+   15  * Agora trading-room and performance sources whose static `t("agora.…")`
+   16  * keys must resolve in both zh-TW and en-US. A missing key would otherwise
+   17  * render the raw key path (e.g. "agora.tradingRoom.editor.enterEditMode").
+   18  */
+   19 const tradingRoomAndPerformanceSources = {
+   20   ...(import.meta.glob(
+   21     [
+   22       "./TradingDeskLayout.tsx",
+   23       "./drawers/**/*.tsx",
+   24       "./pages/trading-room/**/*.tsx",
+   25       "./trading-room/**/*.tsx",
+   26       "./pages/strategy-performance/**/*.tsx",
+   27       "./pages/strategy-workshop/**/*.tsx",
+   28       "./widgets/**/*.tsx",
+   29       "./components/*.tsx",
+   30       "!./**/*.test.tsx",
+   31     ],
+   32     { eager: true, import: "default", query: "?raw" },
+   33   ) as Record<string, string>),
+   34 };
+   35 
+
+FILE src/agora/i18n.ts L619-L645
+  619 export function libraryErrorCopy(
+  620   language: string | undefined,
+  621   error: unknown,
+  622 ): string {
+  623   const errObj = error as { status?: number; details?: Record<string, unknown> } | null | undefined;
+  624   const detailType =
+  625     typeof errObj?.details?.detail_type === "string"
+  626       ? errObj.details.detail_type
+  627       : typeof errObj?.details?.reason === "string"
+  628         ? errObj.details.reason
+  629         : "";
+  630   switch (detailType) {
+  631     case "library_resource_not_found":
+  632       return libraryCopy(language, "errNotFound");
+  633     case "library_export_forbidden_by_sensitivity":
+  634     case "library_export_not_permitted":
+  635       return libraryCopy(language, "errForbiddenSensitivity");
+  636     case "library_export_permission_required":
+  637     case "library_install_permission_required":
+  638     case "library_admin_required":
+  639     case "library_owner_required":
+  640       return libraryCopy(language, "errForbiddenPermission");
+  641     case "library_source_entitlement_missing":
+  642       return libraryCopy(language, "errSourceEntitlement");
+  643     case "library_schema_or_registry_incompatible":
+  644       return libraryCopy(language, "errSchemaOrRegistry");
+  645     case "library_unpinned_dependency_rejected":
+
+FILE scripts/contract-drift-check.mjs L15-L31
+   15 const frontendHandoffRel = "docs/contracts/agora/frontend-generation-output.v1_13.json";
+   16 const generatedOutputPaths = [
+   17   "src/lib/bff-v1/agora/contract-snapshot.json",
+   18   "src/lib/bff-v1/agora/types.ts",
+   19 ];
+   20 
+   21 const schemaRootRel = "services/control-plane/specs/agora";
+   22 const openapiRootRel = "services/control-plane/openapi";
+   23 const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_13.json`;
+   24 const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
+   25 const tradingDataModelsSourceRel = "bff/agora/trading_data/models.py";
+   26 const requiredWidgetRegistryVersions = [
+   27   "widget_registry.v1",
+   28   "widget_registry.v2",
+   29 ];
+   30 const widgetV31SchemaRels = [
+   31   "specs/agora/v3_1/chart_spec_v2.schema.json",
+

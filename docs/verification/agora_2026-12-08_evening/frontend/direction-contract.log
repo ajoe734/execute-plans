@@ -1,0 +1,195 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit4_fe
+
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > uses the real current Registry and can fetch the admitted candidate member source 9ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > rejects an unsupported Registry version before HTTP transport 1ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > rejects a source not in the existing Registry entry 0ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: a changed limit really changes the captured HTTP body 3ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: the current six known Factor fields are retained 1ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: an ordinary query preserves its supported limit 0ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: the existing test-fixture detail_type shape selects specific copy 1ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: rows already containing the registered funnel fields retain them 0ms
+ ✓ .audit/direction-contract.test.tsx > audit positive controls through actual Registry, resolver and HTTP client modules > positive control: the existing general authorization-denial reason maps to denied 0ms
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > preserves distinct approved source identities in actual HTTP requests 10ms
+   → expected { tenant_id: 'audit-tenant', …(3) } to not deeply equal { tenant_id: 'audit-tenant', …(3) }
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > blocks a widget missing from the actual pinned Registry before HTTP transport 3ms
+   → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "http://localhost:3000/bff/agora/trading-data/query",
+      Object {
+        "body": "{"tenant_id":"audit-tenant","user_id":"audit-user","widget_type":"audit_missing_widget","params":{"rule_ref":"rule-a"}}",
+        "credentials": "include",
+        "headers": Object {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "X-Tenant-Id": "audit-tenant",
+        },
+        "method": "POST",
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > preserves the required Factor evaluator semantics pin 1ms
+   → expected { rule_ref: 'r', …(5) } to have property "evaluator_semantics_version" with value 'factor_rule_eval.v2'
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > rejects or preserves an unsupported Factor query field rather than silently changing the query 1ms
+   → expected { rule_ref: 'r' } to have property "unknown_filter" with value 'must-not-disappear'
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > maps a real BFF details.reason conflict through the real normalizer to the specific copy 2ms
+   → expected 'agora.tradingRoom.errors.proposalStale' to be '此策略已建立操盤室工作區，請重新整理以載入最新版本。' // Object.is equality
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > emits funnel rows with all required fields of its actual Registry entry 1ms
+   → expected { stage: 'shortlisted', count: 1 } to have property "status"
+ × .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > maps dataset entitlement loss to denied 2ms
+   → expected { Object (state, rows, ...) } to match object { state: 'denied', rows: [] }
+(1 matching property omitted from actual)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 7 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > preserves distinct approved source identities in actual HTTP requests
+AssertionError: expected { tenant_id: 'audit-tenant', …(3) } to not deeply equal { tenant_id: 'audit-tenant', …(3) }
+
+Compared values have no visual difference.
+
+ ❯ .audit/direction-contract.test.tsx:103:29
+    101|     expect(requests).toHaveLength(2);
+    102|     // The source operation must survive transport; cache-key differen…
+    103|     expect(requests[0]).not.toEqual(requests[1]);
+       |                             ^
+    104|   });
+    105| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > blocks a widget missing from the actual pinned Registry before HTTP transport
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "http://localhost:3000/bff/agora/trading-data/query",
+      Object {
+        "body": "{"tenant_id":"audit-tenant","user_id":"audit-user","widget_type":"audit_missing_widget","params":{"rule_ref":"rule-a"}}",
+        "credentials": "include",
+        "headers": Object {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "X-Tenant-Id": "audit-tenant",
+        },
+        "method": "POST",
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ .audit/direction-contract.test.tsx:111:27
+    109|     expect(loaded.entriesByType.has("audit_missing_widget")).toBe(fals…
+    110|     await new WidgetDataResolver().resolve(scope, { widgetType: "audit…
+    111|     expect(fetchMock).not.toHaveBeenCalled();
+       |                           ^
+    112|   });
+    113| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > preserves the required Factor evaluator semantics pin
+AssertionError: expected { rule_ref: 'r', …(5) } to have property "evaluator_semantics_version" with value 'factor_rule_eval.v2'
+
+- Expected: 
+"factor_rule_eval.v2"
+
++ Received: 
+undefined
+
+ ❯ .audit/direction-contract.test.tsx:117:20
+    115|     const params = { rule_ref: "r", rule_digest: "d", dataset_ref: "ds…
+    116|     const output = extractWidgetQueryParams({ widgetType: "factor_seri…
+    117|     expect(output).toHaveProperty("evaluator_semantics_version", "fact…
+       |                    ^
+    118|   });
+    119| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > rejects or preserves an unsupported Factor query field rather than silently changing the query
+AssertionError: expected { rule_ref: 'r' } to have property "unknown_filter" with value 'must-not-disappear'
+
+- Expected: 
+"must-not-disappear"
+
++ Received: 
+undefined
+
+ ❯ .audit/direction-contract.test.tsx:127:20
+    125|       return; // Explicit local rejection is acceptable; forwarded fie…
+    126|     }
+    127|     expect(output).toHaveProperty("unknown_filter", "must-not-disappea…
+       |                    ^
+    128|   });
+    129| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > maps a real BFF details.reason conflict through the real normalizer to the specific copy
+AssertionError: expected 'agora.tradingRoom.errors.proposalStale' to be '此策略已建立操盤室工作區，請重新整理以載入最新版本。' // Object.is equality
+
+Expected: "此策略已建立操盤室工作區，請重新整理以載入最新版本。"
+Received: "agora.tradingRoom.errors.proposalStale"
+
+ ❯ .audit/direction-contract.test.tsx:142:20
+    140|     expect(error.details?.reason).toBe("workspace_already_exists");
+    141|     const actual = tradingRoomErrorMessage(error, "fallback", ((key: s…
+    142|     expect(actual).toBe(workspaceAcceptConflictCopy("zh-TW", "workspac…
+       |                    ^
+    143|   });
+    144| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > emits funnel rows with all required fields of its actual Registry entry
+AssertionError: expected { stage: 'shortlisted', count: 1 } to have property "status"
+ ❯ .audit/direction-contract.test.tsx:151:49
+    149|     const rows = rowsFromWidgetData({ funnel_stages: { shortlisted: 1 …
+    150|     expect(rows).toHaveLength(1);
+    151|     for (const field of fields) expect(rows[0]).toHaveProperty(field);
+       |                                                 ^
+    152|   });
+    153| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/7]⎯
+
+ FAIL  .audit/direction-contract.test.tsx > audit contract requirements not covered by the passing project suite > maps dataset entitlement loss to denied
+AssertionError: expected { Object (state, rows, ...) } to match object { state: 'denied', rows: [] }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "rows": [],
+-   "state": "denied",
++   "state": "unavailable",
+  }
+
+ ❯ .audit/direction-contract.test.tsx:156:17
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/7]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  7 failed | 9 passed (16)
+   Start at  21:27:24
+   Duration  2.93s (transform 1.56s, setup 263ms, collect 2.03s, tests 36ms, environment 316ms, prepare 77ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit4_evidence/frontend/direction-contract.json
