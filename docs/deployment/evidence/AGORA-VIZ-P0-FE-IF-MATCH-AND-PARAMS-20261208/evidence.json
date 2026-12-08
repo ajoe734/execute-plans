@@ -7,6 +7,7 @@
   "base_branch": "dev",
   "contract_label": "LOCAL_VERIFIED_FE_ONLY",
   "pinned_identities": {
+    "fe_merged_dev_commit": "d1c245c498b3d08c6b4001734286f8e1633d5a8b",
     "fe_generated_output_commit": "b398f0218b676b98b50e1dce935fdb7fe3d7486c",
     "fe_generated_types_sha256": "b297ae338aecfba464d55c845eff173979cb3939a7ed9e4a38066e945fc72ce7",
     "types_ts_sha256": "b7f44162de671f98e2526d3d3c68fc117c57b11b956cc57de92b2d544b73d8f0",
@@ -68,15 +69,23 @@
     },
     {
       "command": "npx vitest run src/agora src/lib/bff-v1/agora src/lib/bff-v1/__tests__/contract-drift.test.ts src/test/contract-generation-provenance.test.ts",
-      "result": "passed (50 test files, 892 tests passed)"
+      "result": "passed (52 test files, 918 tests passed after merging origin/dev PR #1202)"
     },
     {
-      "command": "PANTHEON_CONTRACT_ROOT=/home/chloe_ong_dev_cctech_support_com/code/pantheon-worktrees/agora-viz-v23-docs-20261208 npm run test:contract",
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-worker-worktrees/pantheon/agora-viz-arch-v23-docs-r2-20261208 npm run test:contract",
       "result": "passed (52 schemas, 99 routes, 78 sha256 entries, 2 widget registry releases aligned; contract-drift.test.ts 11/11 passed)"
     },
     {
       "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && rm -rf dist",
-      "result": "passed (Vite build 37.73s, credential scan clean, dist cleaned before commit)"
+      "result": "passed (Vite build 1m 1s, credential scan clean, dist cleaned before commit)"
+    },
+    {
+      "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs && npx vitest run src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts",
+      "result": "passed (12 publish promote, 5 APT prep, 70 deploy/release safety tests passed)"
+    },
+    {
+      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
+      "result": "passed (exit 0; production +698/-74 net +624, test +607/-10 net +597)"
     },
     {
       "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD --skip-merge",
