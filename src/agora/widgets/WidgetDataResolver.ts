@@ -2,15 +2,16 @@
  * In-app WidgetDataResolver over TradingDataService.query_widget_data
  * (POST /bff/agora/trading-data/query). Replaces the legacy getWidgetData
  * switch: no client-side row synthesis, no fabricated defaults. Result states
- * follow SD_FREEZE_DATA_FACTOR §2.4 (D4): BE ok→ok, degraded→stale,
+ * follow SD_FREEZE_DATA_FACTOR §2.4 (D1/D4): BE ok→ok, degraded→stale,
  * unavailable+{DATA_MISSING,FILTERED_CUTOFF}→empty, FORBIDDEN/TENANT_MISMATCH→
  * denied, every other unavailable reason→unavailable.
  */
-import {
-  queryTradingData,
-  type TradingDataQueryRequest,
-  type TradingDataQueryResponse,
-} from "@/lib/bff-v1/agora/tradingRoom";
+import { queryTradingData } from "@/lib/bff-v1/agora/tradingRoom";
+import type {
+  TradingDataQueryRequest,
+  TradingDataQueryResponse,
+} from "@/lib/bff-v1/agora/types";
+import { loadWidgetRegistry } from "./registry";
 
 export type WidgetDataState = "ok" | "empty" | "stale" | "denied" | "unavailable" | "loading";
 
@@ -26,6 +27,7 @@ export interface WidgetDataScope {
   userId: string | null;
   /** Entitlement scope (e.g. workspace / role grant); part of the cache key. */
   entitlementKey: string;
+  /** Record-pinned widget registry version (e.g. "widget_registry.v1" | "widget_registry.v2"). Never "latest". */
   registryVersion: string;
 }
 
@@ -38,18 +40,88 @@ export interface WidgetDataRequest {
   widgetType: string;
   strategyId?: string | null;
   cutoff?: string | null;
+  /**
+   * Full widget query parameters forwarded verbatim to `POST /bff/agora/trading-data/query`
+   * `params` (including `factor_series` params such as `rule_ref`, `rule_digest`,
+   * `dataset_ref`, `instrument`, `frequency`, and `window`).
+   */
+  params?: Record<string, unknown>;
+  /**
+   * Optional widget `data_source_id` validated against the pinned Registry entry's
+   * `allowed_data_sources` before issuing a BFF query (SD_FREEZE_DATA_FACTOR D1).
+   */
+  dataSource?: string | null;
 }
 
 export const LOADING_RESULT: WidgetDataResult = { state: "loading", rows: [] };
 
-const ROW_COLLECTIONS = ["events", "candidates", "evidence_refs", "points", "records"] as const;
+const ROW_COLLECTIONS = [
+  "events",
+  "candidates",
+  "evidence_refs",
+  "points",
+  "records",
+  "positions",
+  "risk_metrics",
+  "risk",
+  "metrics",
+] as const;
+
+const SINGLE_RECORD_RISK_WIDGET_TYPES = new Set([
+  "risk_metrics",
+  "risk_invalidation_panel",
+]);
 
 function isRow(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
-/** Pull rows from BE adapter payloads verbatim; funnel_stages is {stage:count}. */
-export function rowsFromWidgetData(data: Record<string, unknown>): Record<string, unknown>[] | null {
+/** Deterministic sorted-key JSON serialization for cache keys and React dependency arrays. */
+export function serializeWidgetParams(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(serializeWidgetParams).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${serializeWidgetParams(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * Build the wire `params` payload for `POST /bff/agora/trading-data/query`.
+ * Preserves all caller-supplied widget params verbatim. For `factor_series`
+ * (whose BE schema uses `extra="forbid"`), does not inject `strategy_id`.
+ */
+export function buildWidgetQueryParams(req: WidgetDataRequest): Record<string, unknown> {
+  const params: Record<string, unknown> = {};
+  if (req.params) {
+    for (const [key, value] of Object.entries(req.params)) {
+      if (value !== undefined) params[key] = value;
+    }
+  }
+  if (
+    req.strategyId &&
+    req.widgetType !== "factor_series" &&
+    params.strategy_id === undefined
+  ) {
+    params.strategy_id = req.strategyId;
+  }
+  return params;
+}
+
+/**
+ * Pull rows from BE adapter payloads verbatim:
+ * - array collections (events, candidates, evidence_refs, points, records, positions, risk_metrics, risk, metrics)
+ * - funnel_stages ({stage: count})
+ * - single-record risk payloads ({risk_metrics: {...}}, {risk: {...}}, or flat risk_metrics adapter dict)
+ */
+export function rowsFromWidgetData(
+  data: Record<string, unknown>,
+  widgetType?: string,
+): Record<string, unknown>[] | null {
   for (const key of ROW_COLLECTIONS) {
     const v = data[key];
     if (Array.isArray(v)) return v.filter(isRow);
@@ -57,6 +129,15 @@ export function rowsFromWidgetData(data: Record<string, unknown>): Record<string
   const funnel = data.funnel_stages;
   if (isRow(funnel)) {
     return Object.entries(funnel).map(([stage, count]) => ({ stage, count }));
+  }
+  if (isRow(data.risk_metrics)) {
+    return Object.keys(data.risk_metrics).length > 0 ? [data.risk_metrics] : [];
+  }
+  if (isRow(data.risk)) {
+    return Object.keys(data.risk).length > 0 ? [data.risk] : [];
+  }
+  if (widgetType && SINGLE_RECORD_RISK_WIDGET_TYPES.has(widgetType) && isRow(data)) {
+    return Object.keys(data).length > 0 ? [data] : [];
   }
   return null;
 }
@@ -70,7 +151,7 @@ export function mapWidgetResponse(response: TradingDataQueryResponse): WidgetDat
     }
     return { state: "unavailable", rows: [], reason: reason ?? "SOURCE_UNAVAILABLE" };
   }
-  const rows = rowsFromWidgetData(response.data);
+  const rows = rowsFromWidgetData(response.data, response.widget_type);
   if (!rows) return { state: "unavailable", rows: [], reason: "INVALID_RESPONSE" };
   const asOf = response.as_of || undefined;
   if (response.status === "degraded") return { state: "stale", rows, asOf, reason: reason ?? "STALE_DATA" };
@@ -95,8 +176,9 @@ export class WidgetDataResolver {
       scope.entitlementKey,
       scope.registryVersion,
       req.widgetType,
-      req.strategyId ?? "",
+      req.dataSource ?? "",
       req.cutoff ?? "",
+      serializeWidgetParams(buildWidgetQueryParams(req)),
     ].join("\u0000");
   }
 
@@ -133,6 +215,26 @@ export class WidgetDataResolver {
       this.clear();
       return { state: "denied", rows: [], reason: "FORBIDDEN" };
     }
+    // Fail closed on unsupported or non-pinned registry versions (never resolve "latest").
+    const loadedRegistry = loadWidgetRegistry(scope.registryVersion);
+    if (!loadedRegistry.ok) {
+      this.cache.delete(key);
+      return { state: "unavailable", rows: [], reason: "REGISTRY_VERSION_UNSUPPORTED" };
+    }
+    // SD_FREEZE_DATA_FACTOR D1: validate data_source_id against the pinned Registry entry before querying.
+    if (req.dataSource) {
+      const entry = loadedRegistry.entriesByType.get(req.widgetType);
+      if (entry) {
+        if (entry.status !== "active") {
+          this.cache.delete(key);
+          return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
+        }
+        if (!entry.allowed_data_sources.includes(req.dataSource)) {
+          this.cache.delete(key);
+          return { state: "unavailable", rows: [], reason: "UNAPPROVED_DATA_SOURCE" };
+        }
+      }
+    }
     let response: TradingDataQueryResponse;
     try {
       response = await this.query(
@@ -141,7 +243,7 @@ export class WidgetDataResolver {
           user_id: scope.userId,
           widget_type: req.widgetType,
           ...(req.cutoff ? { cutoff: req.cutoff } : {}),
-          params: req.strategyId ? { strategy_id: req.strategyId } : {},
+          params: buildWidgetQueryParams(req),
         },
         { signal },
       );

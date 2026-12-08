@@ -5,6 +5,7 @@ import { getAuthProvider } from "@/lib/bff-v1/headers";
 
 import {
   LOADING_RESULT,
+  serializeWidgetParams,
   widgetDataResolver,
   type WidgetDataRequest,
   type WidgetDataResolver,
@@ -20,8 +21,18 @@ export interface UseWidgetDataOptions extends WidgetDataRequest {
 }
 
 export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
-  const { widgetType, strategyId, cutoff, registryVersion, refreshToken, enabled = true } = opts;
+  const {
+    widgetType,
+    strategyId,
+    cutoff,
+    params,
+    dataSource,
+    registryVersion,
+    refreshToken,
+    enabled = true,
+  } = opts;
   const resolver = opts.resolver ?? widgetDataResolver;
+  const paramsKey = serializeWidgetParams(params ?? null);
   const { bffSession } = useAuth();
   // Prefer the BFF session identity (works for dev cookie sessions where the
   // auth provider is cleared); fall back to the provider for bearer flows.
@@ -49,7 +60,13 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
       entitlementKey,
       registryVersion,
     };
-    const req = { widgetType, strategyId, cutoff };
+    const req: WidgetDataRequest = {
+      widgetType,
+      strategyId,
+      cutoff,
+      params,
+      dataSource,
+    };
     const cached = resolver.peek(scope, req);
     setResult(cached ?? LOADING_RESULT);
     resolver
@@ -61,8 +78,22 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
         /* aborted: discard */
       });
     return () => controller.abort();
+    // paramsKey tracks deep params changes without re-running on inline object identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolver, enabled, widgetType, strategyId, cutoff, tenantId, userId, entitlementKey, registryVersion, refreshToken]);
+  }, [
+    resolver,
+    enabled,
+    widgetType,
+    strategyId,
+    cutoff,
+    paramsKey,
+    dataSource,
+    tenantId,
+    userId,
+    entitlementKey,
+    registryVersion,
+    refreshToken,
+  ]);
 
   return result;
 }

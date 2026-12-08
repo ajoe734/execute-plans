@@ -44,9 +44,11 @@ type MockTradeDecisionCardProps = {
 };
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  WORKSPACE_NONE_ETAG: '"tr-workspace:none"',
   acceptTradingRoomWorkspaceProposalWithMeta: vi.fn(),
   createTradingRoomWorkspaceProposal: vi.fn(),
   decideOnEvent: vi.fn(),
+  getProposalBaseWorkspaceEtag: vi.fn(() => null),
   getTradingRoomPaperBook: vi.fn(),
   getTradingRoomWorkspaceByStrategyWithMeta: vi.fn(),
   listTradingRoomWorkspaceVersions: vi.fn(),
@@ -418,10 +420,120 @@ describe("TradingRoomWorkspace component suite", () => {
         "strat-001",
         "prop-ws-001",
         { expectedStatus: "preview" },
-        expect.any(Object),
+        expect.objectContaining({
+          ifMatch: '"tr-workspace:none"',
+          idempotencyKey: expect.any(String),
+        }),
       );
       expect(screen.getByTestId("mock-grid-editor")).toBeInTheDocument();
     });
+  });
+
+  it("forwards proposal baseWorkspaceEtag as If-Match when replacing an existing workspace", async () => {
+    vi.mocked(tradingRoomModule.getProposalBaseWorkspaceEtag).mockReturnValueOnce(
+      '"tr-workspace:ws-strat-001:v2:deadbeef"',
+    );
+    render(renderWs());
+
+    await waitFor(() => {
+      expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+
+    await waitFor(() => {
+      expect(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).toHaveBeenCalledWith(
+        "strat-001",
+        "prop-ws-001",
+        { expectedStatus: "preview" },
+        expect.objectContaining({
+          ifMatch: '"tr-workspace:ws-strat-001:v2:deadbeef"',
+          idempotencyKey: expect.any(String),
+        }),
+      );
+      expect(screen.getByTestId("mock-grid-editor")).toBeInTheDocument();
+    });
+  });
+
+  it("reuses the same Idempotency-Key and If-Match when retrying accept after a transient 503 failure", async () => {
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta)
+      .mockRejectedValueOnce(bffErr(503, "BACKEND_UNAVAILABLE"))
+      .mockResolvedValueOnce(SAMPLE_WORKSPACE_RESULT);
+
+    render(renderWs());
+    await waitFor(() => expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+    await waitFor(() => expect(screen.getByTestId("proposal-preview-error")).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+    await waitFor(() => expect(screen.getByTestId("mock-grid-editor")).toBeInTheDocument());
+
+    const calls = vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][3]).toEqual(calls[1][3]);
+    expect(calls[0][3]?.ifMatch).toBe('"tr-workspace:none"');
+  });
+
+  it("clears stale proposal on 412 conflict, renders zh-TW message, and restores latest workspace on retry", async () => {
+    await i18n.changeLanguage("zh-TW");
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mockRejectedValueOnce(
+      new BffError(412, {
+        error: {
+          code: "STATE_CONFLICT",
+          message: "workspace already exists",
+          details: { detail_type: "workspace_already_exists", current_etag: '"saved-etag-v2"' },
+          i18nKey: "errors.STATE_CONFLICT",
+          retryable: false,
+          userActionable: true,
+          correlationId: "corr-412",
+        },
+      }),
+    );
+
+    render(renderWs());
+    await waitFor(() => expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+
+    const errBox = await screen.findByTestId("trading-room-proposal-error");
+    expect(errBox).toHaveAttribute("data-error-status", "412");
+    expect(errBox.textContent).toContain("此策略已建立操盤室工作區");
+    expect(screen.queryByTestId("mock-proposal-preview")).not.toBeInTheDocument();
+
+    // Retry re-reads GET workspace and restores the concurrently created workspace.
+    vi.mocked(tradingRoomModule.getTradingRoomWorkspaceByStrategyWithMeta).mockResolvedValueOnce(SAVED_RESULT);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("trading-room-proposal-retry"));
+    });
+    await waitFor(() => expect(screen.getByTestId("mock-grid-editor")).toBeInTheDocument());
+  });
+
+  it("clears stale proposal and shows zh-TW precondition copy on 428", async () => {
+    await i18n.changeLanguage("zh-TW");
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mockRejectedValueOnce(
+      bffErr(428, "STATE_CONFLICT"),
+    );
+
+    render(renderWs());
+    await waitFor(() => expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument());
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+
+    const errBox = await screen.findByTestId("trading-room-proposal-error");
+    expect(errBox).toHaveAttribute("data-error-status", "428");
+    expect(errBox.textContent).toContain("版本驗證標頭");
+    expect(screen.queryByTestId("mock-proposal-preview")).not.toBeInTheDocument();
   });
 
   it("handles proposal creation failure and offers a retry button", async () => {

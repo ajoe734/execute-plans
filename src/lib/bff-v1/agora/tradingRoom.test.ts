@@ -16,7 +16,9 @@ import {
   createTradingRoomWorkspaceProposal,
   createWidgetRevisionProposal,
   decideOnEvent,
+  getProposalBaseWorkspaceEtag,
   getTradingRoomWorkspace,
+  WORKSPACE_NONE_ETAG,
   getTradingRoomWorkspaceByStrategyWithMeta,
   getTradingRoomWorkspaceWithMeta,
   getTradingRoomWorkspaceProposal,
@@ -803,6 +805,9 @@ describe("Trading Room workspace proposal routes", () => {
         "Idempotency-Key"
       ],
     ).toBe("idem-accept-1");
+    expect(
+      (fetchMock.mock.calls[0][1].headers as Record<string, string>)["If-Match"],
+    ).toBe(WORKSPACE_NONE_ETAG);
     expect(result.id).toBe("workspace-001");
     expect(result.views).toEqual([]);
   });
@@ -838,9 +843,94 @@ describe("Trading Room workspace proposal routes", () => {
       BASE,
     );
 
+    expect(
+      (fetchMock.mock.calls[0][1].headers as Record<string, string>)["If-Match"],
+    ).toBe('"tr-workspace:none"');
     expect(result.workspace.id).toBe("workspace-001");
     expect(result.etag).toBe('"workspace-etag-v1"');
     expect(result.version?.id).toBe("version-001");
+  });
+
+  it("forwards explicit workspace ETag as If-Match on replace and captures baseWorkspaceEtag from proposal meta", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok(
+          {
+            data: {
+              proposalId: "proposal-replace-1",
+              strategyId: "strat-001",
+              strategyVersion: "v2",
+              status: "preview",
+              views: [],
+              dataAvailability: { status: "complete", sources: [] },
+            },
+            meta: {
+              generator: {
+                acceptanceMode: "replace",
+                baseWorkspaceEtag: '"tr-workspace:ws-001:v2:abcdef12"',
+              },
+            },
+          },
+          201,
+        ),
+      )
+      .mockResolvedValueOnce(
+        ok(
+          {
+            data: {
+              workspaceId: "workspace-001",
+              workspace: mockWorkspace,
+            },
+          },
+          200,
+          { ETag: '"tr-workspace:ws-001:v3:99998888"', "Idempotency-Replayed": "true" },
+        ),
+      );
+    globalThis.fetch = fetchMock;
+
+    const proposal = await createTradingRoomWorkspaceProposal(
+      "strat-001",
+      { strategyVersion: "v2" },
+      { idempotencyKey: "idem-create-replace" },
+      BASE,
+    );
+    const capturedEtag = getProposalBaseWorkspaceEtag(proposal);
+    expect(capturedEtag).toBe('"tr-workspace:ws-001:v2:abcdef12"');
+
+    const accepted = await acceptTradingRoomWorkspaceProposalWithMeta(
+      "strat-001",
+      proposal.proposalId,
+      { expectedStatus: "preview" },
+      { ifMatch: capturedEtag, idempotencyKey: "idem-accept-replace" },
+      BASE,
+    );
+    expect(
+      (fetchMock.mock.calls[1][1].headers as Record<string, string>)["If-Match"],
+    ).toBe('"tr-workspace:ws-001:v2:abcdef12"');
+    expect(
+      (fetchMock.mock.calls[1][1].headers as Record<string, string>)["Idempotency-Key"],
+    ).toBe("idem-accept-replace");
+    expect(accepted.etag).toBe('"tr-workspace:ws-001:v3:99998888"');
+  });
+
+  it("propagates typed 428 precondition errors on accept", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      bffErrorResponse(428, "STATE_CONFLICT", "If-Match header is required"),
+    );
+
+    await expect(
+      acceptTradingRoomWorkspaceProposalWithMeta(
+        "strat-001",
+        "proposal-001",
+        { expectedStatus: "preview" },
+        { idempotencyKey: "idem-accept-428" },
+        BASE,
+      ),
+    ).rejects.toMatchObject({
+      status: 428,
+      code: "STATE_CONFLICT",
+    });
   });
 
   it("fetches the accepted workspace by workspaceId when accept omits embedded workspace", async () => {
@@ -2274,5 +2364,46 @@ describe("queryTradingData — POST /bff/agora/trading-data/query", () => {
     await expect(queryTradingData(req, { baseUrl: BASE, signal: new AbortController().signal })).rejects.toMatchObject({
       name: "AbortError",
     });
+  });
+
+  it("forwards full factor_series params verbatim using generated query types", async () => {
+    const factorReq = {
+      tenant_id: "t1",
+      user_id: "u1",
+      widget_type: "factor_series",
+      cutoff: "2026-12-08T00:00:00Z",
+      params: {
+        rule_ref: "rule-momentum-1",
+        rule_digest: "sha256:abc123",
+        dataset_ref: "tw_price_daily",
+        instrument: "2330.TW",
+        frequency: "1d",
+        window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      ok({
+        data: {
+          ...beData,
+          widget_type: "factor_series",
+          source: "agora.factor.series",
+          data: {
+            points: [
+              { timestamp: "2026-11-02T05:30:00Z", value: null },
+              { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
+            ],
+          },
+        },
+      }),
+    );
+    globalThis.fetch = fetchMock;
+    const res = await queryTradingData(factorReq, { baseUrl: BASE });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).params).toEqual(factorReq.params);
+    expect(res.status).toBe("ok");
+    expect(res.data.points).toEqual([
+      { timestamp: "2026-11-02T05:30:00Z", value: null },
+      { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
+    ]);
   });
 });
