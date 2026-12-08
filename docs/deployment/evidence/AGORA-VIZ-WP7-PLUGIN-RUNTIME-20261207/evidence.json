@@ -25,9 +25,18 @@
   },
   "first_plugin": {
     "plugin_id": "candidate-funnel-bars",
-    "versions": ["1.0.0", "1.1.0"],
+    "versions": [
+      "1.0.0",
+      "1.1.0"
+    ],
     "widget_type": "candidate_funnel",
-    "verified_cases": ["install", "reload", "upgrade 1.0.0->1.1.0", "rollback 1.1.0->1.0.0", "private/denied data"]
+    "verified_cases": [
+      "install",
+      "reload",
+      "upgrade 1.0.0->1.1.0",
+      "rollback 1.1.0->1.0.0",
+      "private/denied data"
+    ]
   },
   "retired": [],
   "retired_note": "No superseded plugin host glue existed in the repo (grep: no plugin runtime before this change); nothing to retire.",
@@ -40,5 +49,15 @@
     "Not wired into WorkspaceGridEditor: TradingRoomWidgetSpec (2.0) carries no plugin pin and widget_registry.v2.json declares no plugin descriptors (changing it would break pinned contract hashes). Integration point is PluginWidgetHost.",
     "Revocation is catalog-driven in-bundle; no live revocation feed was verified.",
     "No live BFF / browser verification."
-  ]
+  ],
+  "review_fixes": {
+    "round": 1,
+    "items": [
+      "fail-closed admission: status==='active' + complete D1 review record",
+      "guard() catches rejected promises; services use pinned registryVersion; emit live-admits and normalizes payload",
+      "host resize without remount; pin.config in pinKey; stale blocked state reset",
+      "denied data never mounts, ok->denied tears down DOM without leaking reason; denied->ok remounts; plugin rows are frozen clones capped at 10000"
+    ],
+    "verification": "tsc clean; vitest src/agora 37 files / 634 tests passed"
+  }
 }
