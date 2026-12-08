@@ -1,4 +1,4 @@
-import { getWidgetRegistryEntry } from "@/agora/widgets/registry";
+import { getWidgetRegistryEntry, type WidgetRegistryVersion } from "@/agora/widgets/registry";
 import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
 
 import {
@@ -69,8 +69,20 @@ export function resolvePluginPin(
     (p) => p.plugin_id === pin.plugin_id && p.plugin_version === pin.plugin_version && p.widget_type === widgetType,
   );
   if (!entry) return { ok: false, reason: "missing" };
+  // Fail closed: only an explicitly active entry with a complete D1 review record is admitted.
   if (entry.status === "revoked") return { ok: false, reason: "revoked" };
-  if (entry.status === "disabled") return { ok: false, reason: "disabled" };
+  if (entry.status !== "active") return { ok: false, reason: "disabled" };
+  const review = entry.review;
+  if (
+    !review ||
+    review.gate !== "D1" ||
+    typeof review.reviewer !== "string" ||
+    !review.reviewer.trim() ||
+    typeof review.ref !== "string" ||
+    !review.ref.trim()
+  ) {
+    return { ok: false, reason: "missing" };
+  }
   if (
     !isHostApiCompatible(entry.host_api_version) ||
     !pin.host_api_version ||
@@ -80,6 +92,41 @@ export function resolvePluginPin(
   }
   if (pin.artifact_digest !== entry.artifact_digest) return { ok: false, reason: "digest_mismatch" };
   return { ok: true, entry };
+}
+
+const MAX_PLUGIN_ROWS = 10_000;
+
+function structuredCloneSafe<T extends Record<string, unknown>>(row: T): T {
+  try {
+    return structuredClone(row);
+  } catch {
+    return { ...row };
+  }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const v of Object.values(value as Record<string, unknown>)) deepFreeze(v);
+  }
+  return value;
+}
+
+/** undefined = no payload, null = reject, otherwise a fresh primitive-only copy. */
+function normalizePayload(
+  payload: unknown,
+): Record<string, string | number | boolean | null> | undefined | null {
+  if (payload === undefined) return undefined;
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const out: Record<string, string | number | boolean | null> = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) {
+      out[k] = v;
+    } else {
+      return null;
+    }
+  }
+  return out;
 }
 
 export interface LoadedPlugin {
@@ -110,6 +157,8 @@ export interface PluginHostOptions {
   container: HTMLElement;
   pin: PluginPin;
   widgetType: string;
+  /** Registry version the widget is pinned to; defaults to the registry default. */
+  registryVersion?: WidgetRegistryVersion;
   data: WidgetDataResult;
   size: PluginSize;
   theme: PluginTheme;
@@ -170,7 +219,9 @@ export class PluginHost {
   }
 
   private services(entry: PluginCatalogEntry): PluginHostServices {
-    const allowed = new Set<string>(getWidgetRegistryEntry(entry.widget_type)?.allowed_interactions ?? []);
+    const allowed = new Set<string>(
+      getWidgetRegistryEntry(entry.widget_type, this.opts.registryVersion)?.allowed_interactions ?? [],
+    );
     return {
       addListener: (target, type, handler, options) => {
         if (this.disposed) return;
@@ -180,15 +231,23 @@ export class PluginHost {
         this.listeners.add(remove);
       },
       emit: (event) => {
-        if (this.disposed || this.state.status !== "ready" || !allowed.has(event.type)) return;
-        this.opts.onInteraction?.({ type: event.type, payload: event.payload });
+        if (this.disposed || this.state.status !== "ready" || !allowed.has(event?.type)) return;
+        if (!this.admit()) return;
+        const payload = normalizePayload(event.payload);
+        if (payload === null) return;
+        this.opts.onInteraction?.(payload ? { type: event.type, payload } : { type: event.type });
       },
     };
   }
 
   private guard<T>(fn: () => T): T | undefined {
     try {
-      return fn();
+      const out = fn();
+      if (out && typeof (out as { then?: unknown }).then === "function") {
+        // Async callbacks/methods: a rejection must hit the same boundary.
+        (out as unknown as Promise<unknown>).then(undefined, () => this.block("runtime_error"));
+      }
+      return out;
     } catch {
       this.block("runtime_error");
       return undefined;
@@ -213,15 +272,23 @@ export class PluginHost {
   async mount(): Promise<PluginHostState> {
     const entry = this.admit();
     if (!entry) return this.state;
+    // Denied/private data never reaches plugin code, not even to mount.
+    if (this.data.state === "denied") {
+      this.block("denied");
+      return this.state;
+    }
     const loaded = await loadPlugin(entry, this.opts.artifacts);
     if (this.disposed) return this.state;
     if (loaded.ok === false) {
       this.block(loaded.reason);
       return this.state;
     }
-    // Revocation may have landed while the module was loading.
+    // Revocation or denial may have landed while the module was loading.
     if (!this.admit()) return this.state;
-    // Denied/private data never reaches plugin code.
+    if ((this.data as WidgetDataResult).state === "denied") {
+      this.block("denied");
+      return this.state;
+    }
     const instance = this.guard(() =>
       loaded.plugin.module.mount({
         container: this.opts.container,
@@ -239,14 +306,29 @@ export class PluginHost {
   }
 
   private visibleData(): WidgetDataResult {
-    return this.data.state === "denied" || this.data.state === "unavailable"
-      ? { state: this.data.state, rows: [], reason: this.data.reason }
-      : this.data;
+    const d = this.data;
+    if (d.state === "denied" || d.state === "unavailable") {
+      return { state: d.state, rows: [], reason: d.state === "denied" ? undefined : d.reason };
+    }
+    // Immutable snapshot: plugins never see the resolver's cached row objects.
+    const rows = d.rows.slice(0, MAX_PLUGIN_ROWS).map((r) => deepFreeze(structuredCloneSafe(r)));
+    return { ...d, rows: Object.freeze(rows) as WidgetDataResult["rows"] };
   }
 
   update(data: WidgetDataResult): void {
     this.data = data;
-    if (this.disposed || !this.instance || !this.admit()) return;
+    if (this.disposed) return;
+    if (data.state === "denied") {
+      // ok -> denied: tear plugin DOM down immediately.
+      if (this.admit()) this.block("denied");
+      return;
+    }
+    if (!this.instance) {
+      // denied -> readable again: remount a fresh instance.
+      if (this.state.status === "blocked" && this.state.reason === "denied") void this.mount();
+      return;
+    }
+    if (!this.admit()) return;
     this.guard(() => this.instance?.update(this.visibleData()));
   }
 

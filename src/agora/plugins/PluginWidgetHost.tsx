@@ -20,6 +20,15 @@ export interface PluginWidgetHostProps extends Omit<WidgetDataRequest, "widgetTy
   artifacts?: PluginHostOptions["artifacts"];
 }
 
+function stableJson(value: unknown): string {
+  if (!value || typeof value !== "object") return JSON.stringify(value ?? null);
+  const obj = value as Record<string, unknown>;
+  return `{${Object.keys(obj)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableJson(obj[k])}`)
+    .join(",")}}`;
+}
+
 /** Hosts one reviewed plugin; data comes only from WidgetDataResolver. */
 export default function PluginWidgetHost({
   widgetType,
@@ -45,9 +54,14 @@ export default function PluginWidgetHost({
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
-  const pinKey = pin ? `${pin.plugin_id}@${pin.plugin_version}#${pin.artifact_digest}#${pin.host_api_version}` : "";
+  const heightRef = useRef(height);
+  heightRef.current = height;
+  const pinKey = pin
+    ? `${pin.plugin_id}@${pin.plugin_version}#${pin.artifact_digest}#${pin.host_api_version}#${stableJson(pin.config)}`
+    : "";
   useEffect(() => {
     const container = containerRef.current;
+    setState({ status: "idle" }); // never carry a stale blocked state into a new pin
     if (!container || !pin) {
       setState({ status: "blocked", reason: "unpinned" });
       return;
@@ -56,8 +70,9 @@ export default function PluginWidgetHost({
       container,
       pin,
       widgetType,
+      registryVersion: registryVersion as PluginHostOptions["registryVersion"],
       data: dataRef.current,
-      size: { width: container.clientWidth, height },
+      size: { width: container.clientWidth, height: heightRef.current },
       theme: themeRef.current,
       getCatalog,
       artifacts,
@@ -69,7 +84,7 @@ export default function PluginWidgetHost({
     const observer =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(() => host.resize({ width: container.clientWidth, height }));
+        : new ResizeObserver(() => host.resize({ width: container.clientWidth, height: heightRef.current }));
     observer?.observe(container);
     return () => {
       observer?.disconnect();
@@ -77,7 +92,12 @@ export default function PluginWidgetHost({
       if (hostRef.current === host) hostRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinKey, widgetType, height, getCatalog, artifacts]);
+  }, [pinKey, widgetType, registryVersion, getCatalog, artifacts]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (container) hostRef.current?.resize({ width: container.clientWidth, height });
+  }, [height]);
 
   useEffect(() => hostRef.current?.update(data), [data]);
   useEffect(() => hostRef.current?.setTheme(theme), [theme]);

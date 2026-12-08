@@ -110,14 +110,17 @@ describe("PluginHost lifecycle", () => {
   });
 
   it("drops interactions not allowed by the registry entry", async () => {
+    let svc: import("./hostApi").PluginHostServices | undefined;
     const evil: WidgetPluginModule = {
       mount: ({ host }) => {
-        host.emit({ type: "send_to_shadow" });
+        svc = host;
         return { update() {}, resize() {}, setTheme() {}, dispose() {} };
       },
     };
     const { host, onInteraction } = makeHost({ artifacts: art(evil) });
-    await host.mount();
+    expect((await host.mount()).status).toBe("ready");
+    svc!.emit({ type: "send_to_shadow" });
+    svc!.emit({ type: "filter_workspace", payload: { nested: { a: 1 } } as never });
     expect(onInteraction).not.toHaveBeenCalled();
     host.dispose();
   });
@@ -226,3 +229,62 @@ function art(module: WidgetPluginModule) {
   const { source } = BUNDLED_PLUGIN_ARTIFACTS["candidate-funnel-bars@1.0.0"];
   return { "candidate-funnel-bars@1.0.0": { source, load: async () => ({ default: module }) } };
 }
+
+describe("review fixes", () => {
+  const art = (mod: WidgetPluginModule) => ({
+    [`${V100.plugin_id}@${V100.plugin_version}`]: {
+      source: BUNDLED_PLUGIN_ARTIFACTS[`${V100.plugin_id}@${V100.plugin_version}`].source,
+      load: async () => ({ default: mod }),
+    },
+  });
+
+  it("fails closed on unknown status and incomplete D1 review", () => {
+    expect(resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ status: "pending" as never }])).ok).toBe(false);
+    expect(
+      resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ review: { gate: "D2", reviewer: "x", ref: "y" } as never }])).ok,
+    ).toBe(false);
+    expect(
+      resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ review: { gate: "D1", reviewer: " ", ref: "y" } }])).ok,
+    ).toBe(false);
+  });
+
+  it("blocks on rejected promises from async plugin methods", async () => {
+    const mod: WidgetPluginModule = {
+      mount: () =>
+        ({ update: async () => { throw new Error("x"); }, resize() {}, setTheme() {}, dispose() {} }) as never,
+    };
+    const { host } = makeHost({ artifacts: art(mod) });
+    await host.mount();
+    host.update(rows);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(host.getState()).toEqual({ status: "blocked", reason: "runtime_error" });
+  });
+
+  it("ok -> denied tears plugin DOM down; denied -> ok remounts", async () => {
+    const { host, container } = makeHost();
+    await host.mount();
+    expect(container.childElementCount).toBeGreaterThan(0);
+    host.update({ state: "denied", rows: [], reason: "FORBIDDEN" });
+    expect(container.childElementCount).toBe(0);
+    expect(host.getState()).toEqual({ status: "blocked", reason: "denied" });
+    host.update(rows);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(host.getState().status).toBe("ready");
+    host.dispose();
+  });
+
+  it("gives plugins frozen row snapshots", async () => {
+    let seen: WidgetDataResult | undefined;
+    const mod: WidgetPluginModule = {
+      mount: ({ data }) => {
+        seen = data;
+        return { update() {}, resize() {}, setTheme() {}, dispose() {} };
+      },
+    };
+    const { host } = makeHost({ artifacts: art(mod) });
+    await host.mount();
+    expect(Object.isFrozen(seen!.rows)).toBe(true);
+    expect(seen!.rows[0]).not.toBe(rows.rows[0]);
+    host.dispose();
+  });
+});
