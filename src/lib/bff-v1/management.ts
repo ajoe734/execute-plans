@@ -6996,11 +6996,21 @@ function adaptRankingExclusion(record: Record<string, unknown>): {
       required: nullableNumber(d.required ?? d.minimum ?? d.min ?? d.threshold),
     }];
   });
-  const partial = record.partial_period ?? record.partialPeriod;
+  const metrics = isObject(record.metrics) ? record.metrics : null;
+  const partial = record.partial_period ?? record.partialPeriod ?? metrics?.partial_period ?? metrics?.partialPeriod;
   const partialObj = isObject(partial) ? partial : null;
-  const start = nullableString(
-    record.partial_period_start ?? record.partialPeriodStart ?? partialObj?.start_at ?? partialObj?.start ?? partialObj?.period_start,
-  );
+  const start =
+    nullableString(record.partial_period_start_at) ??
+    nullableString(record.partialPeriodStartAt) ??
+    nullableString(record.partial_period_date) ??
+    nullableString(record.partialPeriodDate) ??
+    nullableString(record.partial_period_start) ??
+    nullableString(record.partialPeriodStart) ??
+    nullableString(partialObj?.start_at) ??
+    nullableString(partialObj?.start) ??
+    nullableString(partialObj?.period_start) ??
+    nullableString(metrics?.partial_period_start_at) ??
+    nullableString(metrics?.partial_period_date);
   return {
     exclusionCodes: codes,
     exclusionDetails: details,

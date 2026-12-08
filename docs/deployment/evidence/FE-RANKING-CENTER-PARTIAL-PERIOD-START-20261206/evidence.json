@@ -1,0 +1,107 @@
+{
+  "task_id": "FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206",
+  "title": "Ranking Center shows the quarterly partial-period start date the backend sends",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "1c86b633fcaa7458a1890c15090351b43b15321f",
+  "generated_at_utc": "2026-12-06T07:06:00Z",
+  "summary": "Extended adaptRankingExclusion in src/lib/bff-v1/management.ts to read partial_period_start_at and then partial_period_date (plus camelCase and metrics fallbacks) in addition to existing aliases so quarterly rows from the backend render the existing Taipei-date partial-period text ('部分期間（自 2026-12-03 起）') instead of falling back to the no-start copy. Added hosted-shape UI and adapter tests in RankingCenterTradingRanks.test.tsx. No wording, layout, or BFF changes. Re-submitted new head after PR #1196 pull_request CI hit an unrelated pre-existing SSE connection race in e2e/11-handoff-sla.spec.ts (recorded as a residual finding).",
+  "changed_files": [
+    "src/lib/bff-v1/management.ts",
+    "src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+    "docs/deployment/evidence/FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206/evidence.json"
+  ],
+  "unchanged_boundaries": [
+    "src/management/pages/oversight/QuarterlyRanking.tsx (no wording, layout, or reasonLines changes)",
+    "src/management/pages/oversight/PersonaLeague.tsx (unchanged)",
+    "src/i18n/locales/zh-TW.ts and src/i18n/locales/en-US.ts (no copy changes)",
+    "e2e/11-handoff-sla.spec.ts (out-of-scope pre-existing E2E harness race; recorded as residual finding instead of bundling into this task)",
+    "Backend / BFF (frontend-only fix; no BFF change)"
+  ],
+  "ci_red_diagnosis": {
+    "prior_head_sha": "df6d35d3e7065b075d6c9df847112410938bec9f",
+    "prior_push_run_id": 47619472918,
+    "prior_push_conclusion": "success",
+    "prior_pr_run_id": 47619478920,
+    "prior_pr_failed_job": "Component merge gate (job 145987157287) -> Smoke acceptance (job 145990359597)",
+    "failing_test": "e2e/11-handoff-sla.spec.ts:484:3 › F11 handoff reopen SLA › reopen defaults to preserving the original SLA deadline",
+    "root_cause": "Pre-existing standalone harness race unrelated to Ranking Center or src/lib/bff-v1/management.ts: e2e/11-handoff-sla.spec.ts imports zero src/ modules and installHandoffEventRecorder (lines 425-436) constructs EventSource without awaiting the 'open' event before postReopen runs, so publishReopenedEvent can fire while HandoffSlaHarness.openSseResponses is still empty. With FIXTURE_E2E_RETRIES=0 in scripts/run-fixture-e2e.mjs, a single race fails Component merge gate; identical head df6d35d3e passed all 53 fixture E2E tests in push run 47619472918."
+  },
+  "acceptance_mapping": {
+    "AC1": {
+      "status": "verified_locally",
+      "detail": "adaptRankingExclusion in src/lib/bff-v1/management.ts reads partial_period_start_at (then partialPeriodStartAt) and then partial_period_date (then partialPeriodDate) ahead of the existing aliases (partial_period_start, partialPeriodStart, partial_period.{start_at,start,period_start}) plus metrics.{partial_period,partial_period_start_at,partial_period_date} fallbacks. Empty or whitespace-only values fall through via per-field nullableString checks."
+    },
+    "AC2": {
+      "status": "verified_locally",
+      "detail": "With hosted-shape fields (partial_period: true, partial_period_start_at: '2026-12-03T00:00:00Z', partial_period_date: '2026-12-03'), QuarterlyRankingPage renders the existing mgmt.rankingCenter.partialPeriod text with the Asia/Taipei date ('部分期間（自 2026-12-03 起）'). When partial_period_start_at is '2026-12-02T16:00:00Z' and partial_period_date is '2026-12-02', partial_period_start_at takes precedence and formats as Asia/Taipei '2026-12-03'. The no-start text ('部分期間（起始日後端未提供）') renders only when partial_period is true and no start field is present. No wording or layout changes."
+    },
+    "AC3": {
+      "status": "verified_locally",
+      "detail": "Added UI and adapter tests in src/management/pages/oversight/RankingCenterTradingRanks.test.tsx covering: hosted-shape quarterly row (partial_period: true, partial_period_start_at, partial_period_date, no partial_period object) -> dated text; partial_period_date-only fallback -> dated text; partial_period_start_at precedence with Taipei timezone conversion -> dated text; partial_period: true with no start -> no-start text; partial_period: false -> neither text; existing object-shape case (partial_period: { start_at }) untouched and passing; adapter unit test covering precedence, empty-string fallback, metrics fallback, legacy aliases, no-start, and explicit false."
+    },
+    "AC4": {
+      "status": "pending_hosted_deploy",
+      "detail": "Read-only hosted acceptance to be run by coordinator 8ec3dea7 after the frontend containing this change is merged and served on hosted dev (confirming quarterly tab shows dated partial-period text for each trading persona and scripts/accept-ranking-center-hosted-readonly.mjs exits 0). Existing Ranking Center probe unit tests (24/24) verified locally."
+    },
+    "AC5": {
+      "status": "verified",
+      "detail": "Runtime budget: no recurring job, no emitter, and no persistent writer added or changed."
+    }
+  },
+  "verification": [
+    {
+      "command": "npx vitest run src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+      "exit_code": 0,
+      "summary": "1 test file passed, 16/16 tests passed (14 existing + 2 new covering hosted-shape rendering and adapter precedence/fallbacks)"
+    },
+    {
+      "command": "npx vitest run src/management/pages/oversight",
+      "exit_code": 0,
+      "summary": "19 test files passed, 397/397 tests passed"
+    },
+    {
+      "command": "npx vitest run src/lib/bff-v1/__tests__/management-pm12.test.ts src/lib/bff-v1/__tests__/management.test.ts",
+      "exit_code": 0,
+      "summary": "2 test files passed, 102/102 tests passed"
+    },
+    {
+      "command": "npx vitest run src/management/components/cockpit",
+      "exit_code": 0,
+      "summary": "2 test files passed, 10/10 tests passed"
+    },
+    {
+      "command": "node --test scripts/accept-ranking-center-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "summary": "24/24 tests passed (including headless Chromium probe regression cases)"
+    },
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0,
+      "summary": "tsc -p tsconfig.app.json --noEmit passed with 0 errors"
+    },
+    {
+      "command": "npx eslint src/lib/bff-v1/management.ts src/management/pages/oversight/RankingCenterTradingRanks.test.tsx",
+      "exit_code": 0,
+      "summary": "0 errors, 0 warnings"
+    },
+    {
+      "command": "GitHub Actions Branch CI Gate push run 47619472918 (identical code diff at df6d35d3e)",
+      "exit_code": 0,
+      "summary": "Commit trailers, Generated files guard, Component merge gate (lint, unit/integration, BFF contract, typecheck:app, typecheck:agora, build, bundle credential scan, 53/53 fixture E2E), and Smoke acceptance all passed; fresh PR CI gate will be verified green on the new head before handoff."
+    }
+  ],
+  "runtime_budget": "No recurring job, emitter, or persistent writer added or changed.",
+  "residual_findings": [
+    {
+      "id": "RESIDUAL-FE-HANDOFF-SLA-SSE-RACE-20261206",
+      "repo": "ajoe734/execute-plans",
+      "location": "e2e/11-handoff-sla.spec.ts:425-436",
+      "summary": "installHandoffEventRecorder creates EventSource('/bff/events/stream?channel=handoff') without awaiting the 'open' event before postReopen invokes HandoffSlaHarness.publishReopenedEvent, causing intermittent 'handoff.reopened SSE event should be published' timeouts in Branch CI Gate (FIXTURE_E2E_RETRIES=0).",
+      "observed_evidence": "PR #1196 pull_request run 47619478920 (job 145987157287) failed on e2e/11-handoff-sla.spec.ts:484 while push run 47619472918 on identical commit df6d35d3e7065b075d6c9df847112410938bec9f passed all 53 fixture E2E tests.",
+      "recommended_fix": "Await source open (with error/timeout rejection) inside installHandoffEventRecorder before returning so HandoffSlaHarness.handleSse registers the response before postReopen runs. Requires its own problem-register class/task outside FE-RANKING-CENTER-PARTIAL-PERIOD-START-20261206."
+    }
+  ]
+}
