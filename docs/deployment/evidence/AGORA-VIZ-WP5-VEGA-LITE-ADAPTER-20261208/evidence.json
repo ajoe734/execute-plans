@@ -7,25 +7,32 @@
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
   "task_branch": "task/AGORA-VIZ-WP5-VEGA-LITE-ADAPTER-20261208",
-  "recorded_at_utc": "2026-12-08T05:37:00Z",
+  "recorded_at_utc": "2026-12-08T06:06:00Z",
   "contract_label": "LOCAL_VERIFIED_FE_ONLY",
   "delivery_state": "in_review",
   "pinned_identities": {
     "execute_plans_base_sha": "3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b",
-    "pantheon_origin_dev_sha": "6ae45e5a9733b83d0e285d1cf20110a5819d1580",
+    "pantheon_origin_dev_sha": "3c7d25eb21abc4b6b3eba33449e63861eae5d0da",
+    "widget_registry_source_commit": "49fac4ae9b9c99fb906e668eeab0625cd541ba6f",
+    "contract_generation_runtime_commit": "e1349080de30521e3ba4871f75f8f115b7e32c01",
     "source_sha256": {
       "package.json": "7ceb6d8ecdf8701faa622e601f8f54e4ca1ff39e5894e76d2b3f429a595bf2a6",
       "package-lock.json": "9c854178f30c9774e5d89d3e0a5d8ed5ef635f12202b92e35f1561b2f133699c",
       "src/agora/i18n.ts": "a84f38306055f695baa37f9834e79ae6ce3f64a434839ee1f70b16be3f3f3c66",
       "src/agora/widgets/ChartSpecRenderer.tsx": "8d82144a036f138c8e19a57d3212499e2df03a7cd319014a8dab39be144d5d8a",
-      "src/agora/widgets/registry.ts": "908a8b99882fda21a231730a862e12cc55dcb26303a3aa88504dba8e24c58e20",
+      "src/agora/widgets/registry.ts": "3fc50ccc59d9cae6c9e7840e14f94d0ba603225e73547335f8ae001716e1d39e",
+      "src/agora/widgets/registry.release.json": "7cba709061e627cc0f6e1ad4b821cb0825174790c719534a19630278aa6bccbd",
+      "src/agora/widgets/widget_registry.v2.json": "a58865fa5718983e180de851840f375cb5ea91c3a9418807964157155b3ccd28",
       "src/agora/widgets/adapters/types.ts": "aa872e60ffe113b5b5f1f9850e76cbe5f7b882e9dda5add8b765a20f132b09b1",
       "src/agora/widgets/adapters/EChartsAdapter.tsx": "7a4730d42ba77984cd2f7138cfce790a3a5ff9f6e7a41e6b8432a390d623033b",
       "src/agora/widgets/adapters/vegaLiteSecurity.ts": "0ef21842720b6c5f47c48567e750393973c1105f7813db4b31f8c22b8459eb2d",
       "src/agora/widgets/adapters/selectionSync.ts": "e9a564071725329ae085609fab73426c15d937c741209dac55a784fe3909b473",
       "src/agora/widgets/adapters/vegaLiteCompiler.ts": "3f690156a172ed77f4fb0b1101e85b92f7b7cb2eb3751d2a1041ec3baa525070",
       "src/agora/widgets/adapters/VegaLiteChartAdapter.tsx": "753c2ec555bd343cfed2435d7d3e7199a92ef5cc8093c22dcd1f8134659fdbac",
-      "src/agora/trading-room/WorkspaceGridEditor.tsx": "2aaea6b71a105a6166802f8ed2252fb5c38e45f9893301938c44ebfb9ec5fa76"
+      "src/agora/trading-room/WorkspaceGridEditor.tsx": "2aaea6b71a105a6166802f8ed2252fb5c38e45f9893301938c44ebfb9ec5fa76",
+      "src/lib/bff-v1/agora/types.ts": "d4fa51e71b6cdcb7c69bd048d7c545c67f18ea15795ca6186a58797a69293138",
+      "src/lib/bff-v1/agora/contract-snapshot.json": "d305bc97a2d16a593344b12cdc247da1ea903d72d4af7d67d9f2747cac482a27",
+      "docs/contracts/agora/frontend-generation-output.v1_13.json": "de55e899f72b5606a58abc2d12554002415789380bc094c8414f6687ea7bbd8f"
     }
   },
   "oss_a_handoff": {
@@ -62,39 +69,39 @@
   "bundle_budget": {
     "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && PANTHEON_BUNDLE_SKIP_BUILD=1 node scripts/bundle-budget-check.mjs",
     "status": "PASS",
-    "build_digest_sha256": "12e12698e8d28574c03c15c188434f575035b0118d0d8942859f599c8442c67e",
+    "build_digest_sha256": "e4f53f42a560e4a53da29af1cb18cc49d87d469f768c835c47584595003ee37b",
     "initial_entry": {
-      "file": "dist/assets/index-DfVBsjMl.js",
+      "file": "dist/assets/index-B5KyKYYu.js",
       "raw_bytes": 1358640,
-      "gzip_bytes": 418750,
+      "gzip_bytes": 418740,
       "budget_gzip_bytes": 819200,
       "passed": true
     },
     "evidence_route": {
-      "file": "dist/assets/evidence-BDJBZGJH.js",
+      "file": "dist/assets/evidence-PeZCit1M.js",
       "raw_bytes": 199646,
-      "gzip_bytes": 47372,
+      "gzip_bytes": 47379,
       "budget_gzip_bytes": 153600,
       "passed": true
     },
     "agora_route": {
-      "js_file": "dist/assets/agora-BhR1ssym.js",
-      "js_raw_bytes": 840773,
-      "js_gzip_bytes": 201983,
+      "js_file": "dist/assets/agora-2ONDxFgv.js",
+      "js_raw_bytes": 841493,
+      "js_gzip_bytes": 202845,
       "css_file": "dist/assets/agora-BuMfv59T.css",
       "css_raw_bytes": 10749,
-      "css_gzip_bytes": 2355
+      "css_gzip_bytes": 2360
     },
     "lazy_chunks": {
       "echarts_adapter": {
-        "file": "dist/assets/EChartsAdapter-B414ATm1.js",
+        "file": "dist/assets/EChartsAdapter-oHFeI6Hl.js",
         "raw_bytes": 1150301,
-        "gzip_bytes": 386407
+        "gzip_bytes": 387222
       },
       "vega_lite_adapter": {
-        "file": "dist/assets/VegaLiteChartAdapter-CGpIhmKr.js",
+        "file": "dist/assets/VegaLiteChartAdapter-RNxY9oeS.js",
         "raw_bytes": 741353,
-        "gzip_bytes": 257316
+        "gzip_bytes": 257647
       }
     },
     "eager_isolation_verified": {
@@ -182,14 +189,13 @@
     "summary": "Browser-only in-memory Vega View and SelectionSyncCoordinator state disposed on unmount; zero persistent writers, queues, caches, or recurring jobs."
   },
   "verification": [
-    { "command": "npm run typecheck:agora && npm run lint && npm run typecheck:app", "exit_code": 0, "summary": "0 TS errors, 0 ESLint errors" },
-    { "command": "npx vitest run src/agora (all 38 files across widgets, trading-room, pages, plugins, components, hooks)", "exit_code": 0, "summary": "38 files, 658 tests passed" },
-    { "command": "npx vitest run src/lib/bff-v1/agora", "exit_code": 0, "summary": "13 files, 250 tests passed" },
+    { "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-contract-wp5 npm run test:contract", "exit_code": 0, "summary": "Agora bundle aligned (52 schemas, 99 routes, 78 sha256 entries, 2 widget registry releases @ 49fac4ae9b9c, runtime_commit e1349080de30521e3ba4871f75f8f115b7e32c01); 11 contract-drift tests passed" },
+    { "command": "npm run typecheck:agora && npm run typecheck:app && npm run lint", "exit_code": 0, "summary": "0 TS errors, 0 ESLint errors" },
+    { "command": "npx vitest run src/agora src/lib/bff-v1/agora src/test/contract-generation-provenance.test.ts src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts", "exit_code": 0, "summary": "55 files, 985 tests passed" },
     { "command": "npx tsx scripts/check-agora-boundary.ts", "exit_code": 0, "summary": "0 boundary violations" },
-    { "command": "npx vitest run src/lib/bff-v1/__tests__/contract-drift.test.ts src/test/contract-generation-provenance.test.ts src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts", "exit_code": 0, "summary": "5 files, 88 tests passed" },
     { "command": "npx vitest run src/management/pages/studios/FormulaStudio.test.tsx src/management/components/detail/__tests__/StrictLiveManagementSurfaces.test.tsx", "exit_code": 0, "summary": "2 files, 10 tests passed" },
     { "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs", "exit_code": 0, "summary": "12 + 5 tests passed" },
-    { "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && PANTHEON_BUNDLE_SKIP_BUILD=1 node scripts/bundle-budget-check.mjs", "exit_code": 0, "summary": "Build, credential scan, and 800 KiB / 150 KiB bundle budget passed" },
+    { "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && PANTHEON_BUNDLE_SKIP_BUILD=1 node scripts/bundle-budget-check.mjs", "exit_code": 0, "summary": "Build, credential scan, and 800 KiB / 150 KiB bundle budget passed (index 418740 B <= 819200 B, evidence 47379 B <= 153600 B)" },
     { "command": "Headless Chromium 10k-row / 4-leaf benchmark under exact Caddy CSP (script-src 'self', no unsafe-eval)", "exit_code": 0, "summary": "0 Vega CSP violations, 0 network requests, 4-leaf p95 562.2ms, selection p95 0.1ms, 10 unmount cycles 0 leaked canvases" }
   ],
   "not_claimed": [
