@@ -1,0 +1,34 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-COCKPIT-TIMEOUT-REREAD-ONCE-20261208",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "target_repo": "execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-COCKPIT-TIMEOUT-REREAD-ONCE-20261208",
+  "status": "ready-for-independent-exact-head-review",
+  "scope": {
+    "adopted": [
+      "_core.tsx OneRingCockpitPage: when an overview response (view marker 'overview') lists trading_pulse/today/attention/capital_snapshot in incompleteSections or carries capital unavailableReason read_timeout, one setTimeout of COCKPIT_TIMEOUT_REREAD_MS (8000) calls the existing useV5Live refresh of the cockpit overview. A ref marks the mount as attempted, so no second automatic re-read.",
+      "The timer is cleared on unmount and when the hook reports its own refetch (manual or v5 event refresh) before it fires; no other hook is re-issued (hook count stays five).",
+      "holdShownSections: a section that had data in the shown response is not replaced by a cut state from the next response; its previous last-good note is kept.",
+      "Four cards take optional rereadPending and show mgmt.cockpit.rereadNote beside their existing incomplete message while the re-read is pending; zh-TW and en-US keys added."
+    ],
+    "not_changed": [
+      "useV5Live defaults and signature (not edited), BFF, login, cache keys, quarterly countdown/data-sources/system state reads, docs/operations/problem-register.md."
+    ]
+  },
+  "tests": {
+    "new": "src/management/pages/oversight/CockpitTimeoutReread.test.tsx (9 tests, fake timers, hosted-shape fixture: 3 trading personas + 169 retired probes, capital no_current_session_valuation, cut = incomplete_sections + capital read_timeout, cache = meta.last_good_sections with served_from cache and last_known_at)",
+    "cases": ["cut first response -> exactly one refresh at 8000 ms (not at 7999), cards then show cached values with data time 2026-12-08 12:31", "no cut -> no re-read", "response without overview marker -> no re-read", "second cut -> no third read, no pending note", "unmount before timer -> no read, zero timers", "refreshing before timer -> cancelled", "first-response values kept when re-read cuts them", "zh-TW and en-US labels"],
+    "run": "vitest run src/management/pages/oversight src/management/components/cockpit src/lib/bff-v1/__tests__/management.test.ts: 25 files, 521 tests passed",
+    "existing_tests": "No existing test changed, weakened or deleted.",
+    "typecheck": "npm run typecheck (tsc -p tsconfig.app.json --noEmit): exit 0",
+    "lint": "eslint on touched dirs: 0 errors, 18 pre-existing warnings"
+  },
+  "runtime_budget": "At most one extra overview read per control room mount, only after a cut response (a hosted solo overview read is about 1.36 s net BFF CPU). No timer survives unmount. No writer, recurring job or storage added.",
+  "hosted_acceptance": "Not run here; measured by the chain owner (conversation 52a1dacf) with the cockpit league coordinator after the release carrying this task. Functional evidence only.",
+  "residual_findings": [
+    "A re-read issued while the first view stayed cut because the BFF computation had not finished yet is not retried (operator choice: once only)."
+  ]
+}
