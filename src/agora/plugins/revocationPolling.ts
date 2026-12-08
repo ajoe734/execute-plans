@@ -113,10 +113,12 @@ export class PluginRevocationStore {
         headers: { Accept: "application/json", ...(this.etag ? { "If-None-Match": this.etag } : {}) },
         signal: controller.signal,
       });
+      if (this.controller !== controller) return;
       if (res.status === 304) {
         this.failures = 0;
       } else if (res.ok) {
         const body = (await res.json()) as { revoked?: unknown; disabled?: unknown };
+        if (this.controller !== controller) return;
         const rev = toKeyList(body?.revoked);
         const dis = toKeyList(body?.disabled);
         if (!rev || !dis) throw new Error("invalid revocation feed");

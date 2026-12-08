@@ -45,5 +45,21 @@
       "not_run": "vite build + --check dist (build requires VITE_GCP_IDENTITY_API_KEY public config absent in worker env)"
     },
     "known_gap": "onPluginInteraction is not yet routed from WorkspaceWidgetCard (no consumer defined for plugin interaction events in the workspace)"
+  },
+  "rework_round_3": {
+    "defects_addressed": [
+      "TS2322 in WorkspaceGridEditor.test.tsx:692/:704 fixed (removed non-existent strategyId prop; strategyId derives from initialWorkspace.strategyId)",
+      "generate-plugin-manifest.mjs: chunk path resolving to dist root ('' or '.') now rejected",
+      "revocationPolling: guard this.controller !== controller after await fetch/json"
+    ],
+    "verification": {
+      "npm run typecheck (tsc -p tsconfig.app.json --noEmit)": "exit 0",
+      "tsc -p tsconfig.node.json --noEmit": "exit 0",
+      "vitest src/agora src/i18n": "42 files / 680 tests passed",
+      "eslint": "0 errors (34 warnings)",
+      "vite build": "succeeded with VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false",
+      "generate-plugin-manifest.mjs --check": "exit 0, chunk SRI/SHA-256 parity OK"
+    },
+    "note": "bare 'tsc --noEmit' checks 0 files (root tsconfig files:[]); project configs used instead. Supersedes rework_round_2.verification.not_run."
   }
 }

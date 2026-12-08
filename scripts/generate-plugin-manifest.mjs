@@ -183,7 +183,7 @@ export function checkDist(distDir, root = repoRoot) {
     }
     const distAbs = path.resolve(distDir);
     const file = path.resolve(distAbs, String(m.chunk.file));
-    if (path.isAbsolute(String(m.chunk.file)) || (file !== distAbs && !file.startsWith(distAbs + path.sep))) {
+    if (path.isAbsolute(String(m.chunk.file)) || (file === distAbs || !file.startsWith(distAbs + path.sep))) {
       problems.push(`${key}: chunk path ${m.chunk.file} escapes dist dir`);
       continue;
     }

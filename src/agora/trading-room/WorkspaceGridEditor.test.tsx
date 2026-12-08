@@ -689,7 +689,7 @@ describe("resolveWidgetPluginPin", () => {
     it("renders a plugin widget with exactly one BFF query and one data-state banner", async () => {
       const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
       vi.mocked(queryTradingData).mockClear();
-      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace()} strategyId="strat-1" />);
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace()} />);
       await screen.findByTestId("plugin-widget-host");
       await waitFor(() => expect(screen.getByTestId("plugin-widget-host").getAttribute("data-plugin-state")).toBe("ready"));
       expect(screen.getAllByTestId("plugin-widget-host")).toHaveLength(1);
@@ -701,7 +701,7 @@ describe("resolveWidgetPluginPin", () => {
     it("never queries the BFF for a plugin widget whose dataAvailability is unavailable", async () => {
       const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
       vi.mocked(queryTradingData).mockClear();
-      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace({ dataAvailability: "unavailable" })} strategyId="strat-1" />);
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace({ dataAvailability: "unavailable" })} />);
       expect((await screen.findByTestId("plugin-widget-data-unavailable")).textContent).toBeTruthy();
       expect(queryTradingData).not.toHaveBeenCalled();
     });
