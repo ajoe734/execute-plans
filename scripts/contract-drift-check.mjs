@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildAllowlist as buildPluginAllowlist } from "./generate-plugin-manifest.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -1158,6 +1159,8 @@ function main() {
   assertGeneratedFile(typesOutFile, generated.text);
   assertGeneratedFile(snapshotOutFile, `${JSON.stringify(generated.snapshot, null, 2)}\n`);
   assertWidgetRegistryProjection(repoRoot, bundle.widgetRegistry);
+  // D1 plugin allowlist: catalog digests must equal the reviewed source bytes (throws on drift).
+  buildPluginAllowlist(repoRoot);
 
   const feHandoffPath = path.join(repoRoot, frontendHandoffRel);
   if (bindHandoffMode) {

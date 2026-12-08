@@ -6,6 +6,7 @@ import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import type { WidgetDataRequest } from "@/agora/widgets/WidgetDataResolver";
 
 import type { PluginHostState, PluginInteractionEvent, PluginTheme } from "./hostApi";
+import { pluginRevocationStore } from "./revocationPolling";
 import { PluginHost, type PluginHostOptions, type PluginPin } from "./PluginRuntime";
 
 export interface PluginWidgetHostProps extends Omit<WidgetDataRequest, "widgetType"> {
@@ -36,6 +37,8 @@ export default function PluginWidgetHost({
   registryVersion,
   strategyId,
   cutoff,
+  params,
+  dataSource,
   theme = "dark",
   height = 170,
   onInteraction,
@@ -47,8 +50,10 @@ export default function PluginWidgetHost({
   const hostRef = useRef<PluginHost | null>(null);
   const onInteractionRef = useRef(onInteraction);
   onInteractionRef.current = onInteraction;
+  // Revocation overlay: default catalog source re-read on every lifecycle call.
+  const catalogSource = getCatalog ?? pluginRevocationStore.getCatalog;
   const [state, setState] = useState<PluginHostState>({ status: "idle" });
-  const data = useWidgetData({ widgetType, strategyId, cutoff, registryVersion });
+  const data = useWidgetData({ widgetType, strategyId, cutoff, params, dataSource, registryVersion });
   const dataRef = useRef(data);
   dataRef.current = data;
   const themeRef = useRef(theme);
@@ -75,7 +80,7 @@ export default function PluginWidgetHost({
       data: dataRef.current,
       size: { width: container.clientWidth, height: heightRef.current },
       theme: themeRef.current,
-      getCatalog,
+      getCatalog: catalogSource,
       artifacts,
       onInteraction: (e) => onInteractionRef.current?.(e),
       onStateChange: setState,
@@ -99,6 +104,18 @@ export default function PluginWidgetHost({
     const container = containerRef.current;
     if (container) hostRef.current?.resize({ width: container.clientWidth, height });
   }, [height]);
+
+  // Bounded ETag revocation polling: ref-counted, released on unmount; a landed revocation blocks immediately.
+  useEffect(() => {
+    // An injected catalog is an explicit test/ops seam: no network polling then.
+    if (getCatalog || import.meta.env.MODE === "test") return undefined;
+    const release = pluginRevocationStore.acquire();
+    const unsubscribe = pluginRevocationStore.subscribe(() => hostRef.current?.recheck());
+    return () => {
+      unsubscribe();
+      release();
+    };
+  }, [getCatalog]);
 
   useEffect(() => hostRef.current?.update(data), [data]);
   useEffect(() => hostRef.current?.setTheme(theme), [theme]);

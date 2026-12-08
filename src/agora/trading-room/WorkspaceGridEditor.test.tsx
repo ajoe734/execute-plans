@@ -649,3 +649,14 @@ describe("WorkspaceGridEditor component", () => {
     expect(queryTradingData).not.toHaveBeenCalled();
   });
 });
+
+describe("resolveWidgetPluginPin", () => {
+  it("returns the pin only for render_mode=plugin records", async () => {
+    const { resolveWidgetPluginPin } = await import("./WorkspaceGridEditor");
+    const pin = { plugin_id: "p", plugin_version: "1.0.0", artifact_digest: `sha256:${"a".repeat(64)}`, host_api_version: "1.0.0" };
+    expect(resolveWidgetPluginPin({ widgetType: "x" } as never)).toBeNull();
+    expect(resolveWidgetPluginPin({ render_mode: "chart_spec", plugin: pin } as never)).toBeNull();
+    expect(resolveWidgetPluginPin({ render_mode: "plugin", plugin: pin } as never)).toEqual({ renderMode: "plugin", plugin: pin });
+    expect(resolveWidgetPluginPin({ render_mode: "plugin" } as never)).toEqual({ renderMode: "plugin", plugin: null });
+  });
+});
