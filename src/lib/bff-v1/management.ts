@@ -26,7 +26,7 @@ import {
   composeCockpit, defaultCockpitSeed, type CockpitModel,
   type CockpitTradingSections, type CockpitTodayItem, type CockpitAttentionItem,
   type CockpitCycleStatus, type CompetitionRow, type TradingCapital,
-  type TradingCapitalValue, type CockpitDataSourceSummary,
+  type TradingCapitalValue, type CockpitDataSourceSummary, type CockpitLastGoodSections, type CockpitLastGoodSection,
 } from "@/lib/v5/management/cockpit";
 import {
   defaultPulseRankings,
@@ -3514,6 +3514,8 @@ export interface ManagementCockpitSnapshot {
   view?: "overview" | "full";
   /** Capital block of the overview view; absent on the full read and when an overview omitted the block. */
   capital?: TradingCapital;
+  /** Sections served from the BFF last-good cache; absent when none (or an older BFF without the markers). */
+  lastGood?: CockpitLastGoodSections;
 }
 
 const CYCLE_STATUSES = new Set(["completed", "running", "failed", "unobserved", "unavailable"]);
@@ -3644,6 +3646,36 @@ function adaptOverviewCapital(data: Record<string, unknown>, meta: Record<string
   return failed ? { ...capital, unavailableReason: reason ?? "unavailable" } : capital;
 }
 
+const LAST_GOOD_SECTIONS: Record<CockpitLastGoodSection, { dataKey: string; surfaceKeys: string[] }> = {
+  trading_pulse: { dataKey: "trading_pulse", surfaceKeys: ["management_trading_pulse", "trading_pulse"] },
+  today: { dataKey: "today", surfaceKeys: ["today"] },
+  attention: { dataKey: "attention", surfaceKeys: ["attention"] },
+  capital_snapshot: { dataKey: "portfolio_book_summary", surfaceKeys: ["capital_snapshot"] },
+};
+
+/** meta.last_good_sections plus each listed section's surface staleness (served_from cache, last_known_at). */
+function adaptCockpitLastGood(data: Record<string, unknown>, meta: Record<string, unknown>): CockpitLastGoodSections | undefined {
+  const listed = Array.isArray(meta.last_good_sections) ? meta.last_good_sections : [];
+  const out: CockpitLastGoodSections = {};
+  for (const name of Object.keys(LAST_GOOD_SECTIONS) as CockpitLastGoodSection[]) {
+    if (!listed.includes(name)) continue;
+    const { dataKey, surfaceKeys } = LAST_GOOD_SECTIONS[name];
+    const section = isObject(data[dataKey]) ? data[dataKey] : {};
+    const sectionMeta = isObject(section.meta) ? section.meta : {};
+    const candidates = [meta.surfaces, sectionMeta.surfaces].filter(isObject);
+    let lastKnownAt: string | null = null;
+    for (const surfaces of candidates) {
+      for (const key of surfaceKeys) {
+        const surface = isObject(surfaces[key]) ? surfaces[key] : {};
+        const staleness = isObject(surface.staleness) ? surface.staleness : {};
+        if (lastKnownAt === null && staleness.served_from === "cache") lastKnownAt = nullableString(staleness.last_known_at);
+      }
+    }
+    out[name] = { lastKnownAt };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
   const data = unwrap(raw);
   const marker = readViewMarker(raw, "overview");
@@ -3659,6 +3691,7 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
   const health = isObject(data.runtime_health) ? data.runtime_health : {};
   const cards = isObject(data.operator_home) && Array.isArray(data.operator_home.cards) ? data.operator_home.cards : [];
   const capital = overview ? adaptOverviewCapital(data, meta) : null;
+  const lastGood = overview ? adaptCockpitLastGood(data, meta) : undefined;
   return {
     snapshotAt: nullableString(data.snapshot_at),
     status: asString(cockpit.status, "unknown"),
@@ -3678,6 +3711,7 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
     trading: adaptCockpitTradingSections(data, meta),
     view: overview ? "overview" : "full",
     ...(capital ? { capital } : {}),
+    ...(lastGood ? { lastGood } : {}),
   };
 }
 

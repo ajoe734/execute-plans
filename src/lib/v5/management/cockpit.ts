@@ -238,6 +238,16 @@ export interface CockpitSystemHealth {
   staleAttention: number | null;
 }
 
+/** Overview sections the BFF may serve from its last complete value when the read budget ran out. */
+export type CockpitLastGoodSection = "trading_pulse" | "today" | "attention" | "capital_snapshot";
+
+/** BFF-COCKPIT-SECTION-LAST-GOOD-20261207: a section served from cache; lastKnownAt is when that value was computed. */
+export interface CockpitLastGood {
+  lastKnownAt: string | null;
+}
+
+export type CockpitLastGoodSections = Partial<Record<CockpitLastGoodSection, CockpitLastGood>>;
+
 export interface CockpitTradingSections {
   systemHealth: CockpitSystemHealth | null;
   today: { items: CockpitTodayItem[]; status: string } | null;
