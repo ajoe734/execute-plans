@@ -119,9 +119,11 @@ export interface CockpitTodayProps {
   incomplete: boolean;
   /** Section served from the BFF last-good cache. */
   lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
-export const CockpitToday = ({ items, loading, incomplete, lastGood }: CockpitTodayProps) => {
+export const CockpitToday = ({ items, loading, incomplete, lastGood, rereadPending }: CockpitTodayProps) => {
   const { t } = useTranslation();
   const location = useLocation();
   return (
@@ -130,6 +132,9 @@ export const CockpitToday = ({ items, loading, incomplete, lastGood }: CockpitTo
       {items === undefined ? (
         <p className="text-sm text-muted-foreground">
           {incomplete || !loading ? t("mgmt.cockpit.today.incomplete") : t("mgmt.cockpit.today.loading")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="today-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("mgmt.cockpit.today.empty")}</p>

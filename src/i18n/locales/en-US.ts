@@ -6562,6 +6562,7 @@ export default {
       asOf: "As of {{time}} (Taipei)",
       lastGoodNote: "Showing data from {{time}} (Asia/Taipei); the latest read timed out.",
       lastGoodNoteNoTime: "Showing data from an earlier read; the latest read timed out.",
+      rereadNote: "Reading again shortly.",
       staleNote: "The latest read failed; the values above are from an earlier successful read and may be stale.",
       quarterlyNotEligible: "Not eligible",
       quarterlyLoading: "Loading the quarterly ranking.",

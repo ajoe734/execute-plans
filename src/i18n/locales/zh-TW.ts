@@ -6539,6 +6539,7 @@ export default {
       asOf: "資料時間 {{time}}（台北）",
       lastGoodNote: "顯示 {{time}} 的資料（最新一次讀取逾時）。",
       lastGoodNoteNoTime: "顯示先前讀取的資料（最新一次讀取逾時）。",
+      rereadNote: "稍後會再讀取一次。",
       staleNote: "最新一次讀取失敗，以上為先前成功讀取的內容，可能已過時。",
       quarterlyNotEligible: "未達資格",
       quarterlyLoading: "正在讀取季度排名。",
