@@ -1,0 +1,228 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
+
+import {
+  BUNDLED_PLUGIN_ARTIFACTS,
+  PLUGIN_CATALOG,
+  type PluginCatalog,
+} from "./catalog";
+import type { WidgetPluginModule } from "./hostApi";
+import { PluginHost, isHostApiCompatible, loadPlugin, resolvePluginPin, sha256Digest, type PluginPin } from "./PluginRuntime";
+
+const V100 = PLUGIN_CATALOG.plugins[0];
+const V110 = PLUGIN_CATALOG.plugins[1];
+const pinOf = (e: typeof V100): PluginPin => ({
+  plugin_id: e.plugin_id,
+  plugin_version: e.plugin_version,
+  artifact_digest: e.artifact_digest,
+  host_api_version: e.host_api_version,
+  config: {},
+});
+const rows: WidgetDataResult = {
+  state: "ok",
+  rows: [
+    { stage: "screened", count: 10 },
+    { stage: "shortlist", count: 4 },
+  ],
+};
+const catalogWith = (patch: Partial<typeof V100>[]): PluginCatalog => ({
+  ...PLUGIN_CATALOG,
+  plugins: PLUGIN_CATALOG.plugins.map((p, i) => ({ ...p, ...(patch[i] ?? {}) })),
+});
+
+function makeHost(over: Partial<ConstructorParameters<typeof PluginHost>[0]> = {}) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const onInteraction = vi.fn();
+  const host = new PluginHost({
+    container,
+    pin: pinOf(V100),
+    widgetType: "candidate_funnel",
+    data: rows,
+    size: { width: 300, height: 170 },
+    theme: "dark",
+    onInteraction,
+    ...over,
+  });
+  return { host, container, onInteraction };
+}
+
+describe("catalog integrity", () => {
+  it("every catalog entry's digest equals sha256 of its bundled source", async () => {
+    for (const e of PLUGIN_CATALOG.plugins) {
+      const a = BUNDLED_PLUGIN_ARTIFACTS[`${e.plugin_id}@${e.plugin_version}`];
+      expect(await sha256Digest(a.source)).toBe(e.artifact_digest);
+    }
+  });
+});
+
+describe("resolvePluginPin", () => {
+  it("admits a reviewed, pinned, compatible plugin", () => {
+    expect(resolvePluginPin(pinOf(V100), "candidate_funnel").ok).toBe(true);
+  });
+  it("rejects unpinned / remote-style pins", () => {
+    expect(resolvePluginPin(null, "candidate_funnel")).toEqual({ ok: false, reason: "unpinned" });
+    expect(resolvePluginPin({ ...pinOf(V100), artifact_digest: "https://evil.example/x.js" }, "candidate_funnel")).toEqual({ ok: false, reason: "unpinned" });
+    expect(resolvePluginPin({ ...pinOf(V100), plugin_version: "latest" }, "candidate_funnel")).toEqual({ ok: false, reason: "unpinned" });
+  });
+  it("blocks missing, incompatible, digest-mismatched, disabled, revoked", () => {
+    expect(resolvePluginPin({ ...pinOf(V100), plugin_id: "nope" }, "candidate_funnel")).toEqual({ ok: false, reason: "missing" });
+    expect(resolvePluginPin(pinOf(V100), "candidate_ranking_table")).toEqual({ ok: false, reason: "missing" });
+    expect(resolvePluginPin({ ...pinOf(V100), host_api_version: "2.0.0" }, "candidate_funnel")).toEqual({ ok: false, reason: "incompatible" });
+    expect(resolvePluginPin({ ...pinOf(V100), artifact_digest: `sha256:${"0".repeat(64)}` }, "candidate_funnel")).toEqual({ ok: false, reason: "digest_mismatch" });
+    expect(resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ status: "disabled" }]))).toEqual({ ok: false, reason: "disabled" });
+    expect(resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ status: "revoked" }]))).toEqual({ ok: false, reason: "revoked" });
+  });
+  it("host API compatibility is same-major, not newer than host", () => {
+    expect(isHostApiCompatible("1.0.0")).toBe(true);
+    expect(isHostApiCompatible("1.1.0")).toBe(false);
+    expect(isHostApiCompatible("2.0.0")).toBe(false);
+  });
+});
+
+describe("loadPlugin", () => {
+  it("refuses an artifact whose bytes do not match the pinned digest", async () => {
+    const tampered = { ...BUNDLED_PLUGIN_ARTIFACTS, "candidate-funnel-bars@1.0.0": { ...BUNDLED_PLUGIN_ARTIFACTS["candidate-funnel-bars@1.0.0"], source: "// tampered" } };
+    const res = await loadPlugin(V100, tampered);
+    expect(res).toEqual({ ok: false, reason: "digest_mismatch" });
+  });
+});
+
+describe("PluginHost lifecycle", () => {
+  it("mounts, updates, themes, resizes, forwards allowed interactions, disposes with zero listeners", async () => {
+    const { host, container, onInteraction } = makeHost();
+    expect((await host.mount()).status).toBe("ready");
+    expect(container.querySelectorAll("[data-stage]").length).toBe(2);
+    expect(host.activeListenerCount).toBe(1);
+
+    host.update({ state: "ok", rows: [{ stage: "only", count: 1 }] });
+    expect(container.querySelectorAll("[data-stage]").length).toBe(1);
+    host.setTheme("light");
+    host.resize({ width: 100, height: 100 });
+
+    container.querySelector<HTMLElement>("[data-stage]")!.click();
+    expect(onInteraction).toHaveBeenCalledWith({ type: "filter_workspace", payload: { stage: "only" } });
+
+    host.dispose();
+    expect(host.activeListenerCount).toBe(0);
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it("drops interactions not allowed by the registry entry", async () => {
+    const evil: WidgetPluginModule = {
+      mount: ({ host }) => {
+        host.emit({ type: "send_to_shadow" });
+        return { update() {}, resize() {}, setTheme() {}, dispose() {} };
+      },
+    };
+    const { host, onInteraction } = makeHost({ artifacts: art(evil) });
+    await host.mount();
+    expect(onInteraction).not.toHaveBeenCalled();
+    host.dispose();
+  });
+
+  it("leaks no listeners across repeated mount/unmount", async () => {
+    const spy = vi.spyOn(EventTarget.prototype, "addEventListener");
+    const rm = vi.spyOn(EventTarget.prototype, "removeEventListener");
+    for (let i = 0; i < 5; i++) {
+      const { host } = makeHost();
+      await host.mount();
+      host.dispose();
+      expect(host.activeListenerCount).toBe(0);
+    }
+    const pluginAdds = spy.mock.calls.filter((c) => c[0] === "click").length;
+    const pluginRemoves = rm.mock.calls.filter((c) => c[0] === "click").length;
+    expect(pluginRemoves).toBe(pluginAdds);
+    spy.mockRestore();
+    rm.mockRestore();
+  });
+
+  it("error boundary: a throwing plugin is blocked locally and cleaned up", async () => {
+    const bad: WidgetPluginModule = {
+      mount: ({ container, host }) => {
+        host.addListener(container, "click", () => {});
+        return {
+          update() { throw new Error("boom"); },
+          resize() {}, setTheme() {}, dispose() { throw new Error("dispose boom"); },
+        };
+      },
+    };
+    const states: string[] = [];
+    const { host, container } = makeHost({ artifacts: art(bad), onStateChange: (s) => states.push(s.status === "blocked" ? s.reason : s.status) });
+    await host.mount();
+    host.update(rows);
+    expect(host.getState()).toEqual({ status: "blocked", reason: "runtime_error" });
+    expect(host.activeListenerCount).toBe(0);
+    expect(container.childElementCount).toBe(0);
+    expect(states).toEqual(["ready", "runtime_error"]);
+    host.dispose();
+  });
+
+  it("a mount-time throw is contained", async () => {
+    const bad: WidgetPluginModule = { mount: () => { throw new Error("mount boom"); } };
+    const { host } = makeHost({ artifacts: art(bad) });
+    expect(await host.mount()).toEqual({ status: "blocked", reason: "runtime_error" });
+  });
+
+  it("revocation after mount blocks on the next lifecycle call and tears down", async () => {
+    let catalog = PLUGIN_CATALOG;
+    const { host, container } = makeHost({ getCatalog: () => catalog });
+    await host.mount();
+    catalog = catalogWith([{ status: "revoked" }]);
+    host.recheck();
+    expect(host.getState()).toEqual({ status: "blocked", reason: "revoked" });
+    expect(host.activeListenerCount).toBe(0);
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it("revocation landing during load never mounts the plugin", async () => {
+    let catalog = PLUGIN_CATALOG;
+    const base = BUNDLED_PLUGIN_ARTIFACTS["candidate-funnel-bars@1.0.0"];
+    const artifacts = { "candidate-funnel-bars@1.0.0": { source: base.source, load: async () => { catalog = catalogWith([{ status: "revoked" }]); return base.load(); } } };
+    const { host, container } = makeHost({ getCatalog: () => catalog, artifacts });
+    expect(await host.mount()).toEqual({ status: "blocked", reason: "revoked" });
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it("private access: denied/unavailable data is never delivered to plugin code", async () => {
+    const seen: WidgetDataResult[] = [];
+    const spy: WidgetPluginModule = {
+      mount: ({ data }) => {
+        seen.push(data);
+        return { update: (d) => { seen.push(d); }, resize() {}, setTheme() {}, dispose() {} };
+      },
+    };
+    const leaked = [{ stage: "secret", count: 1 }];
+    const { host } = makeHost({ artifacts: art(spy), data: { state: "denied", rows: leaked, reason: "FORBIDDEN" } });
+    await host.mount();
+    host.update({ state: "denied", rows: leaked, reason: "TENANT_MISMATCH" });
+    expect(seen.every((d) => d.rows.length === 0)).toBe(true);
+    host.dispose();
+  });
+});
+
+describe("install / reload / upgrade / rollback", () => {
+  it("install → reload → upgrade → rollback, each pin loading its own digest", async () => {
+    const mountWith = async (e: typeof V100) => {
+      const { host, container } = makeHost({ pin: pinOf(e) });
+      const st = await host.mount();
+      const hasTitle = container.querySelector("[data-stage]")?.hasAttribute("title") ?? false;
+      host.dispose();
+      expect(host.activeListenerCount).toBe(0);
+      return { st, hasTitle };
+    };
+    expect(await mountWith(V100)).toEqual({ st: { status: "ready" }, hasTitle: false }); // install
+    expect(await mountWith(V100)).toEqual({ st: { status: "ready" }, hasTitle: false }); // reload
+    expect(await mountWith(V110)).toEqual({ st: { status: "ready" }, hasTitle: true }); // upgrade
+    expect(await mountWith(V100)).toEqual({ st: { status: "ready" }, hasTitle: false }); // rollback
+    // Old pin never silently follows the new digest.
+    expect(resolvePluginPin({ ...pinOf(V100), artifact_digest: V110.artifact_digest }, "candidate_funnel")).toEqual({ ok: false, reason: "digest_mismatch" });
+  });
+});
+
+function art(module: WidgetPluginModule) {
+  // Real reviewed bytes (digest matches); only the executed module is swapped.
+  const { source } = BUNDLED_PLUGIN_ARTIFACTS["candidate-funnel-bars@1.0.0"];
+  return { "candidate-funnel-bars@1.0.0": { source, load: async () => ({ default: module }) } };
+}

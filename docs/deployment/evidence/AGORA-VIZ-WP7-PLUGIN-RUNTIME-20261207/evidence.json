@@ -1,0 +1,44 @@
+{
+  "task_id": "AGORA-VIZ-WP7-PLUGIN-RUNTIME-20261207",
+  "owner": "Claude2",
+  "reviewer": "Antigravity",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "changed_files": [
+    "src/agora/plugins/hostApi.ts",
+    "src/agora/plugins/catalog.ts",
+    "src/agora/plugins/PluginRuntime.ts",
+    "src/agora/plugins/PluginWidgetHost.tsx",
+    "src/agora/plugins/PluginRuntime.test.ts",
+    "src/agora/plugins/PluginWidgetHost.test.tsx",
+    "src/agora/plugins/reviewed/candidateFunnelBars.1.0.0.ts",
+    "src/agora/plugins/reviewed/candidateFunnelBars.1.1.0.ts",
+    "docs/contracts/agora/widget-plugin-catalog.v1.json",
+    "src/agora/i18n.ts"
+  ],
+  "design": {
+    "admission": "pin must be semver + sha256 (no URL/latest); catalog entry must match plugin_id+version+widget_type; status active; host_api same-major and pin==catalog; digest pin equal",
+    "load": "bundled static module only; sha256 of module source bytes re-verified against pin before executing; no remote JS/iframe/eval",
+    "lifecycle": "mount/update/resize/setTheme/dispose; every plugin call in an error boundary (throw -> local blocked runtime_error + teardown)",
+    "revocation": "catalog re-read on every lifecycle call and after async load; recheck() for pushes",
+    "events": "tracked addListener removed on dispose; emit() normalized and filtered by registry allowed_interactions",
+    "data": "plugin receives only WidgetDataResolver results via host; denied/unavailable rows are stripped before reaching plugin code"
+  },
+  "first_plugin": {
+    "plugin_id": "candidate-funnel-bars",
+    "versions": ["1.0.0", "1.1.0"],
+    "widget_type": "candidate_funnel",
+    "verified_cases": ["install", "reload", "upgrade 1.0.0->1.1.0", "rollback 1.1.0->1.0.0", "private/denied data"]
+  },
+  "retired": [],
+  "retired_note": "No superseded plugin host glue existed in the repo (grep: no plugin runtime before this change); nothing to retire.",
+  "verification": {
+    "vitest": "src/agora/plugins, src/agora/widgets, i18n.guard: 7 files, 62 tests passed",
+    "tsc": "tsc --noEmit -p tsconfig.app.json clean"
+  },
+  "caveats": [
+    "02_SD §8 / 03 WP-7 / 08 §5 source docs were not found in the worker's readable context; design derived from the task brief and D1_custom_widget_plugin_pipeline.md.",
+    "Not wired into WorkspaceGridEditor: TradingRoomWidgetSpec (2.0) carries no plugin pin and widget_registry.v2.json declares no plugin descriptors (changing it would break pinned contract hashes). Integration point is PluginWidgetHost.",
+    "Revocation is catalog-driven in-bundle; no live revocation feed was verified.",
+    "No live BFF / browser verification."
+  ]
+}
