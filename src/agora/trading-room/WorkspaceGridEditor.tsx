@@ -296,7 +296,11 @@ function WorkspaceWidgetCard({
   onRequestRevision,
   widget,
   workspaceEvents = [],
+  strategyId,
+  dataCutoff,
 }: {
+  strategyId?: string | null;
+  dataCutoff?: string | null;
   editMode: boolean;
   menuOpen: boolean;
   onChangeChart: (kind: ChartSpecKind) => void;
@@ -317,9 +321,9 @@ function WorkspaceWidgetCard({
   const entry = getWidgetRegistryEntry(widget.widgetType);
   const chartKinds = entry?.allowed_chart_kinds ?? [...CHART_SPEC_KINDS];
   const resolved = useWidgetData({
-    widgetId: widget.id,
     widgetType: widget.widgetType,
-    dataSource: widget.dataSource,
+    strategyId,
+    cutoff: dataCutoff,
     entitlementKey: `widget:${widget.widgetType}`,
     registryVersion: WIDGET_REGISTRY_VERSION,
     refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
@@ -888,6 +892,8 @@ export function WorkspaceGridEditor({
           }}
           widget={widget}
           workspaceEvents={workspaceEvents}
+          strategyId={draftWorkspace.strategyId}
+          dataCutoff={dataCutoff}
         />
       </div>
     );

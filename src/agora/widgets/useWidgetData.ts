@@ -20,16 +20,25 @@ export interface UseWidgetDataOptions extends WidgetDataRequest {
 }
 
 export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
-  const { widgetId, widgetType, dataSource, entitlementKey, registryVersion, refreshToken, enabled = true } = opts;
+  const { widgetType, strategyId, cutoff, entitlementKey, registryVersion, refreshToken, enabled = true } = opts;
   const resolver = opts.resolver ?? widgetDataResolver;
-  const paramsKey = JSON.stringify(opts.params ?? null);
   const [result, setResult] = useState<WidgetDataResult>(LOADING_RESULT);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // Never leave a disabled widget in a perpetual loading state.
+      setResult({ state: "unavailable", rows: [], reason: "DISABLED" });
+      return;
+    }
     const controller = new AbortController();
-    const scope = { tenantId: getAuthProvider().getTenantId(), entitlementKey, registryVersion };
-    const req = { widgetId, widgetType, dataSource, params: opts.params };
+    const auth = getAuthProvider();
+    const scope = {
+      tenantId: auth.getTenantId(),
+      userId: auth.getUserId?.() ?? null,
+      entitlementKey,
+      registryVersion,
+    };
+    const req = { widgetType, strategyId, cutoff };
     const cached = resolver.peek(scope, req);
     setResult(cached ?? LOADING_RESULT);
     resolver
@@ -42,7 +51,7 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolver, enabled, widgetId, widgetType, dataSource, entitlementKey, registryVersion, refreshToken, paramsKey]);
+  }, [resolver, enabled, widgetType, strategyId, cutoff, entitlementKey, registryVersion, refreshToken]);
 
   return result;
 }
