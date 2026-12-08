@@ -5,6 +5,8 @@ import type {
   ChartSpecV2,
   WidgetRegistryV2_entry,
 } from "@/lib/bff-v1/agora/types";
+import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
+import type { PluginPin } from "@/agora/plugins/PluginRuntime";
 import { vegaWidgetCopy, vegaWidgetErrorToCopyKey } from "@/agora/i18n";
 
 import {
@@ -29,6 +31,7 @@ import type {
 export type { ChartDataRow, ChartInteraction, ChartSelectionEvent, RenderableChartSpec };
 
 const LazyEChartsAdapter = React.lazy(() => import("./adapters/EChartsAdapter"));
+const LazyPluginWidgetHost = React.lazy(() => import("@/agora/plugins/PluginWidgetHost"));
 const LazyVegaLiteChartAdapter = React.lazy(() => import("./adapters/VegaLiteChartAdapter"));
 
 export interface ChartSpecRendererProps {
@@ -46,6 +49,15 @@ export interface ChartSpecRendererProps {
   timezone?: string;
   externalSelection?: ChartSelectionEvent | null;
   onSelectionChange?: (event: ChartSelectionEvent) => void;
+  /** WidgetSpec 2.1 render_mode; "plugin" delegates to the pinned, D1-reviewed PluginWidgetHost. */
+  renderMode?: "builtin" | "chart_spec" | "plugin";
+  plugin?: PluginPin | null;
+  /** Plugin data scope, forwarded verbatim to WidgetDataResolver (the host fetches; `data` is ignored). */
+  strategyId?: string | null;
+  cutoff?: string | null;
+  params?: Record<string, unknown>;
+  onPluginInteraction?: (event: PluginInteractionEvent) => void;
+  refreshToken?: unknown;
 }
 
 const UNSAFE_KEY_PATTERN = /(callback|dangerouslySetInnerHTML|eval|formatter|function|html|iframe|on[A-Z]|script)/u;
@@ -627,7 +639,36 @@ export function ChartSpecRenderer({
   timezone = "UTC",
   externalSelection,
   onSelectionChange,
+  renderMode,
+  plugin,
+  strategyId,
+  cutoff,
+  params,
+  onPluginInteraction,
+  refreshToken,
 }: ChartSpecRendererProps) {
+  if (renderMode === "plugin") {
+    // Plugin errors are isolated per widget; an unpinned/unsupported plugin fails closed inside the host.
+    return (
+      <ChartAdapterErrorBoundary language={language} resetKey={`${widgetId ?? ""}:plugin:${plugin?.plugin_id ?? ""}@${plugin?.plugin_version ?? ""}`}>
+        <Suspense fallback={<AdapterLoadingFallback height={height} />}>
+          <LazyPluginWidgetHost
+            cutoff={cutoff}
+            dataSource={dataSource}
+            height={height}
+            dataAvailability={dataAvailability}
+            onInteraction={onPluginInteraction}
+            refreshToken={refreshToken}
+            params={params}
+            pin={plugin}
+            registryVersion={registryVersion ?? WIDGET_REGISTRY_V2_VERSION}
+            strategyId={strategyId}
+            widgetType={widgetType ?? ""}
+          />
+        </Suspense>
+      </ChartAdapterErrorBoundary>
+    );
+  }
   const grammarFailure = validateChartSpecGrammar(spec);
   if (grammarFailure?.state === "compatibility_unavailable") {
     return (

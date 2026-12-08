@@ -37,6 +37,7 @@ import {
 } from "@/agora/widgets/registry";
 import ChartSpecRenderer, { type ChartSelectionEvent } from "@/agora/widgets/ChartSpecRenderer";
 import { SelectionSyncCoordinator } from "@/agora/widgets/adapters/selectionSync";
+import type { PluginPin } from "@/agora/plugins/PluginRuntime";
 import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
 import {
@@ -294,6 +295,21 @@ type PinnedRegistryCarrier = {
   };
 };
 
+type PluginPinCarrier = {
+  render_mode?: string;
+  renderMode?: string;
+  plugin?: PluginPin | null;
+};
+
+/** WidgetSpec 2.1 plugin pin carried on the record; absent for every non-plugin widget. */
+export function resolveWidgetPluginPin(
+  widget: TradingRoomWidgetSpec,
+): { renderMode: "plugin"; plugin: PluginPin | null } | null {
+  const record = widget as TradingRoomWidgetSpec & PluginPinCarrier;
+  if ((record.render_mode ?? record.renderMode) !== "plugin") return null;
+  return { renderMode: "plugin", plugin: record.plugin ?? null };
+}
+
 /**
  * Resolve the record-pinned widget registry version for a widget/workspace.
  * Preserves explicit pins (`widget_registry.v2`, `widget_registry.v1`, etc.)
@@ -420,6 +436,10 @@ function WorkspaceWidgetCard({
     ? (entry.allowed_chart_kinds as readonly string[]).filter(isChartSpecKind)
     : [...CHART_SPEC_KINDS];
   const widgetParams = extractWidgetQueryParams(widget);
+  const pluginMode = resolveWidgetPluginPin(widget);
+  const isPlugin = pluginMode?.renderMode === "plugin";
+  const refreshToken = workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|");
+  // Plugin widgets own their single resolver query inside PluginWidgetHost; the card must not issue a second one.
   const resolved = useWidgetData({
     widgetType: widget.widgetType,
     strategyId,
@@ -427,14 +447,15 @@ function WorkspaceWidgetCard({
     params: widgetParams,
     dataSource: widget.dataSource,
     registryVersion: pinnedRegistryVersion,
-    refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
-    enabled: validation.ok && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
+    refreshToken,
+    enabled:
+      validation.ok && !isPlugin && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",
   });
   const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
   const resolvedAvailability =
-    widget.dataAvailability === "unavailable" || resolved.state === "denied" || resolved.state === "unavailable"
+    widget.dataAvailability === "unavailable" || (!isPlugin && (resolved.state === "denied" || resolved.state === "unavailable"))
       ? "unavailable"
-      : resolved.state === "loading"
+      : !isPlugin && resolved.state === "loading"
         ? "partial"
         : widget.dataAvailability;
 
@@ -590,7 +611,7 @@ function WorkspaceWidgetCard({
           />
         ) : validation.ok ? (
           <>
-            {resolved.state !== "ok" ? (
+            {!isPlugin && resolved.state !== "ok" ? (
               <div
                 data-testid={`workspace-widget-${widget.id}-data-state`}
                 data-state={resolved.state}
@@ -619,6 +640,12 @@ function WorkspaceWidgetCard({
             widgetType={widget.widgetType}
             dataSource={widget.dataSource}
             dataAvailability={resolvedAvailability}
+            refreshToken={refreshToken}
+            renderMode={pluginMode?.renderMode}
+            plugin={pluginMode?.plugin}
+            strategyId={strategyId}
+            cutoff={dataCutoff}
+            params={widgetParams}
           />
           </>
         ) : (
