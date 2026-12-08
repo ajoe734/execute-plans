@@ -19,17 +19,17 @@ describe("PluginWidgetHost", () => {
   });
 
   it("shows product-safe copy for an unpinned widget and a revoked artifact", async () => {
-    const { rerender } = render(<PluginWidgetHost widgetType="candidate_funnel" pin={null} registryVersion="v" />);
+    const { rerender } = render(<PluginWidgetHost widgetType="candidate_funnel" pin={null} registryVersion="widget_registry.v2" />);
     expect((await screen.findByTestId("plugin-widget-blocked")).textContent).toMatch(/not pinned|尚未綁定/);
     const revoked = { ...PLUGIN_CATALOG, plugins: PLUGIN_CATALOG.plugins.map((p, i) => (i === 0 ? { ...p, status: "revoked" as const } : p)) };
-    rerender(<PluginWidgetHost widgetType="candidate_funnel" pin={pin} registryVersion="v" getCatalog={() => revoked} />);
+    rerender(<PluginWidgetHost widgetType="candidate_funnel" pin={pin} registryVersion="widget_registry.v2" getCatalog={() => revoked} />);
     await waitFor(() => expect(screen.getByTestId("plugin-widget-blocked").getAttribute("data-reason")).toBe("revoked"));
     expect(screen.getByTestId("plugin-widget-blocked").textContent).not.toMatch(/revoked|runtime_error/);
   });
 
   it("denied data shows denied copy", async () => {
     hookResult.value = { state: "denied", rows: [], reason: "FORBIDDEN" };
-    render(<PluginWidgetHost widgetType="candidate_funnel" pin={pin} registryVersion="v" />);
+    render(<PluginWidgetHost widgetType="candidate_funnel" pin={pin} registryVersion="widget_registry.v2" />);
     expect((await screen.findByTestId("plugin-widget-blocked")).getAttribute("data-reason")).toBe("denied");
   });
 });

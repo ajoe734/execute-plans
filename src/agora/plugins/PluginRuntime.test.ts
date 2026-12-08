@@ -287,4 +287,65 @@ describe("review fixes", () => {
     expect(seen!.rows[0]).not.toBe(rows.rows[0]);
     host.dispose();
   });
+
+  it("denied -> ok with overlapping update() calls mounts once and leaks nothing", async () => {
+    let mounts = 0;
+    let disposes = 0;
+    const mod: WidgetPluginModule = {
+      mount: ({ container, host }) => {
+        mounts++;
+        container.append(document.createElement("i"));
+        host.addListener(container, "click", () => {});
+        return { update() {}, resize() {}, setTheme() {}, dispose() { disposes++; } };
+      },
+    };
+    const { host, container } = makeHost({ artifacts: art(mod), data: { state: "denied", rows: [], reason: "FORBIDDEN" } });
+    await host.mount();
+    expect(mounts).toBe(0);
+    host.update(rows);
+    host.update(rows);
+    host.update(rows);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mounts).toBe(1);
+    expect(container.querySelectorAll("i").length).toBe(1);
+    expect(host.activeListenerCount).toBe(1);
+    host.dispose();
+    expect(disposes).toBe(1);
+    expect(host.activeListenerCount).toBe(0);
+  });
+
+  it("a stale mount aborted by denial does not strand a later readable update", async () => {
+    const { host } = makeHost();
+    const p = host.mount();
+    host.update({ state: "denied", rows: [], reason: "FORBIDDEN" });
+    host.update(rows);
+    await p;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(host.getState().status).toBe("ready");
+    host.dispose();
+  });
+
+  it("post-teardown callbacks from an old generation are inert", async () => {
+    let captured: Parameters<WidgetPluginModule["mount"]>[0]["host"] | undefined;
+    const mod: WidgetPluginModule = {
+      mount: ({ host }) => {
+        captured = host;
+        return { update() {}, resize() {}, setTheme() {}, dispose() {} };
+      },
+    };
+    const { host } = makeHost({ artifacts: art(mod) });
+    await host.mount();
+    host.update({ state: "denied", rows: [], reason: "FORBIDDEN" });
+    captured!.addListener(document.body, "click", () => {});
+    expect(host.activeListenerCount).toBe(0);
+    host.dispose();
+  });
+
+  it("validates registryVersion: supported works, unsupported fails closed as incompatible", async () => {
+    const ok = makeHost({ registryVersion: "widget_registry.v2" });
+    expect((await ok.host.mount()).status).toBe("ready");
+    ok.host.dispose();
+    const bad = makeHost({ registryVersion: "nope" as never });
+    expect(await bad.host.mount()).toEqual({ status: "blocked", reason: "incompatible" });
+  });
 });

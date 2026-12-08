@@ -1,4 +1,8 @@
-import { getWidgetRegistryEntry, type WidgetRegistryVersion } from "@/agora/widgets/registry";
+import {
+  getWidgetRegistryEntry,
+  isSupportedWidgetRegistryVersion,
+  type WidgetRegistryVersion,
+} from "@/agora/widgets/registry";
 import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
 
 import {
@@ -178,6 +182,9 @@ export class PluginHost {
   private state: PluginHostState = { status: "idle" };
   private instance: PluginInstance | null = null;
   private disposed = false;
+  /** Bumped on every teardown; callbacks from an older generation are inert. */
+  private gen = 0;
+  private mounting = false;
   private data: WidgetDataResult;
   private size: PluginSize;
   private theme: PluginTheme;
@@ -210,6 +217,11 @@ export class PluginHost {
 
   /** Re-validate against the live catalog (revocation / disable / digest change). */
   private admit(): PluginCatalogEntry | null {
+    // Explicit registry pin must be a supported release; fail closed, never throw.
+    if (this.opts.registryVersion !== undefined && !isSupportedWidgetRegistryVersion(this.opts.registryVersion)) {
+      this.block("incompatible");
+      return null;
+    }
     const res = resolvePluginPin(this.opts.pin, this.opts.widgetType, this.opts.getCatalog?.() ?? PLUGIN_CATALOG);
     if (res.ok === false) {
       this.block(res.reason);
@@ -218,20 +230,23 @@ export class PluginHost {
     return res.entry;
   }
 
-  private services(entry: PluginCatalogEntry): PluginHostServices {
+  private services(entry: PluginCatalogEntry, gen: number): PluginHostServices {
     const allowed = new Set<string>(
       getWidgetRegistryEntry(entry.widget_type, this.opts.registryVersion)?.allowed_interactions ?? [],
     );
     return {
       addListener: (target, type, handler, options) => {
-        if (this.disposed) return;
-        const wrapped = (event: Event) => this.guard(() => handler(event));
+        if (this.disposed || gen !== this.gen) return;
+        const wrapped = (event: Event) => {
+          if (gen !== this.gen) return;
+          this.guard(() => handler(event), gen);
+        };
         target.addEventListener(type, wrapped, options);
         const remove = () => target.removeEventListener(type, wrapped, options);
         this.listeners.add(remove);
       },
       emit: (event) => {
-        if (this.disposed || this.state.status !== "ready" || !allowed.has(event?.type)) return;
+        if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has(event?.type)) return;
         if (!this.admit()) return;
         const payload = normalizePayload(event.payload);
         if (payload === null) return;
@@ -240,21 +255,24 @@ export class PluginHost {
     };
   }
 
-  private guard<T>(fn: () => T): T | undefined {
+  private guard<T>(fn: () => T, gen: number = this.gen): T | undefined {
     try {
       const out = fn();
       if (out && typeof (out as { then?: unknown }).then === "function") {
         // Async callbacks/methods: a rejection must hit the same boundary.
-        (out as unknown as Promise<unknown>).then(undefined, () => this.block("runtime_error"));
+        (out as unknown as Promise<unknown>).then(undefined, () => {
+          if (gen === this.gen) this.block("runtime_error");
+        });
       }
       return out;
     } catch {
-      this.block("runtime_error");
+      if (gen === this.gen) this.block("runtime_error");
       return undefined;
     }
   }
 
   private teardown(): void {
+    this.gen++;
     const instance = this.instance;
     this.instance = null;
     if (instance) {
@@ -270,6 +288,26 @@ export class PluginHost {
   }
 
   async mount(): Promise<PluginHostState> {
+    if (this.disposed || this.instance || this.mounting) return this.state;
+    this.mounting = true;
+    try {
+      return await this.doMount();
+    } finally {
+      this.mounting = false;
+      // A denied->readable transition may have been skipped while a stale mount was in flight.
+      if (
+        !this.disposed &&
+        !this.instance &&
+        this.state.status === "blocked" &&
+        this.state.reason === "denied" &&
+        (this.data as WidgetDataResult).state !== "denied"
+      ) {
+        void this.mount();
+      }
+    }
+  }
+
+  private async doMount(): Promise<PluginHostState> {
     const entry = this.admit();
     if (!entry) return this.state;
     // Denied/private data never reaches plugin code, not even to mount.
@@ -277,8 +315,9 @@ export class PluginHost {
       this.block("denied");
       return this.state;
     }
+    const myGen = this.gen;
     const loaded = await loadPlugin(entry, this.opts.artifacts);
-    if (this.disposed) return this.state;
+    if (this.disposed || myGen !== this.gen) return this.state;
     if (loaded.ok === false) {
       this.block(loaded.reason);
       return this.state;
@@ -289,17 +328,27 @@ export class PluginHost {
       this.block("denied");
       return this.state;
     }
-    const instance = this.guard(() =>
-      loaded.plugin.module.mount({
-        container: this.opts.container,
-        host: this.services(entry),
-        config: Object.freeze({ ...(this.opts.pin.config ?? {}) }),
-        data: this.visibleData(),
-        size: this.size,
-        theme: this.theme,
-      }),
+    const instance = this.guard(
+      () =>
+        loaded.plugin.module.mount({
+          container: this.opts.container,
+          host: this.services(entry, myGen),
+          config: Object.freeze({ ...(this.opts.pin.config ?? {}) }),
+          data: this.visibleData(),
+          size: this.size,
+          theme: this.theme,
+        }),
+      myGen,
     );
     if (!instance) return this.state;
+    if (myGen !== this.gen || this.disposed) {
+      try {
+        instance.dispose();
+      } catch {
+        /* ignore */
+      }
+      return this.state;
+    }
     this.instance = instance;
     this.setState({ status: "ready" });
     return this.state;

@@ -70,6 +70,7 @@ export default function PluginWidgetHost({
       container,
       pin,
       widgetType,
+      // Validated by PluginHost.admit(); unsupported versions fail closed as "incompatible".
       registryVersion: registryVersion as PluginHostOptions["registryVersion"],
       data: dataRef.current,
       size: { width: container.clientWidth, height: heightRef.current },
