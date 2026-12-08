@@ -16,11 +16,13 @@ const operationalReadinessMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  WORKSPACE_NONE_ETAG: '"tr-workspace:none"',
   queryTradingData: vi.fn().mockResolvedValue({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "DATA_MISSING" }),
   acceptTradingRoomWorkspaceProposalWithMeta: vi.fn(),
   acceptWidgetRevisionProposal: vi.fn(),
   createTradingRoomWorkspaceProposal: vi.fn(),
   createWidgetRevisionProposal: vi.fn(),
+  getProposalBaseWorkspaceEtag: vi.fn(() => null),
   getTradingRoom: vi.fn(),
   getTradingRoomPaperBook: vi.fn(),
   getTradingRoomWorkspaceByStrategyWithMeta: vi.fn(),
@@ -1229,7 +1231,10 @@ describe("TradingRoomPage", () => {
       "strat-001",
       "proposal-001",
       { expectedStatus: "preview" },
-      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+      expect.objectContaining({
+        ifMatch: '"tr-workspace:none"',
+        idempotencyKey: expect.any(String),
+      }),
     );
     expect(screen.getByTestId("workspace-view-tabs")).toBeDefined();
     expect(screen.getByTestId("workspace-widget-w-status")).toBeDefined();
@@ -1246,7 +1251,10 @@ describe("TradingRoomPage", () => {
       "strat-001",
       "proposal-001",
       { expectedStatus: "preview" },
-      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+      expect.objectContaining({
+        ifMatch: '"tr-workspace:none"',
+        idempotencyKey: expect.any(String),
+      }),
     );
     expect(screen.getByTestId("workspace-edit-toolbar")).toBeDefined();
     expect(screen.getByTestId("workspace-edit-mode-toggle").textContent).toBe("完成調整");
@@ -1674,6 +1682,21 @@ describe("TradingRoomPage", () => {
     expect(error.getAttribute("data-error-code")).toBe("TENANT_SCOPE_MISMATCH");
     expect(screen.queryByTestId("workspace-proposal-preview")).toBeNull();
     expect(screen.queryByTestId("strategy-recipe-workspace")).toBeNull();
+  });
+
+  it("clears stale proposal state on typed 412 If-Match conflict", async () => {
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta)
+      .mockRejectedValueOnce(makeBffError(412, "STATE_CONFLICT", "workspace etag mismatch"));
+
+    render(<TradingRoomPage strategyId="strat-001" strategyVersion="winner-branch-v4" />);
+    await screen.findByTestId("workspace-proposal-preview");
+    fireEvent.click(screen.getByTestId("workspace-proposal-accept"));
+
+    const error = await screen.findByTestId("trading-room-proposal-error");
+    expect(error.getAttribute("data-error-status")).toBe("412");
+    expect(error.textContent).toContain("過期");
+    expect(screen.queryByTestId("workspace-proposal-preview")).toBeNull();
+    expect(screen.queryByTestId("trading-room-workspace-shell")).toBeNull();
   });
 
   it("clears stale proposal state on typed 409 accept conflict", async () => {
