@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useAuth } from "@/lib/auth/AuthProvider";
 import { getAuthProvider } from "@/lib/bff-v1/headers";
 
 import {
@@ -11,7 +12,6 @@ import {
 } from "./WidgetDataResolver";
 
 export interface UseWidgetDataOptions extends WidgetDataRequest {
-  entitlementKey: string;
   registryVersion: string;
   /** Bumped by callers when upstream data changes (e.g. new decision events). */
   refreshToken?: unknown;
@@ -20,8 +20,20 @@ export interface UseWidgetDataOptions extends WidgetDataRequest {
 }
 
 export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
-  const { widgetType, strategyId, cutoff, entitlementKey, registryVersion, refreshToken, enabled = true } = opts;
+  const { widgetType, strategyId, cutoff, registryVersion, refreshToken, enabled = true } = opts;
   const resolver = opts.resolver ?? widgetDataResolver;
+  const { bffSession } = useAuth();
+  // Prefer the BFF session identity (works for dev cookie sessions where the
+  // auth provider is cleared); fall back to the provider for bearer flows.
+  const identity = bffSession?.identity;
+  const provider = identity ? null : getAuthProvider();
+  const tenantId = identity?.tenantId ?? provider?.getTenantId() ?? null;
+  const userId = identity?.userId ?? provider?.getUserId?.() ?? null;
+  // Session-level entitlement key: identical for every widget in a session so
+  // the shared resolver cache is not cleared between widget types.
+  const entitlementKey = identity
+    ? `roles:${[...identity.roles].sort().join(",")}|caps:${[...identity.capabilities].sort().join(",")}`
+    : "session:unknown";
   const [result, setResult] = useState<WidgetDataResult>(LOADING_RESULT);
 
   useEffect(() => {
@@ -31,10 +43,9 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
       return;
     }
     const controller = new AbortController();
-    const auth = getAuthProvider();
     const scope = {
-      tenantId: auth.getTenantId(),
-      userId: auth.getUserId?.() ?? null,
+      tenantId,
+      userId,
       entitlementKey,
       registryVersion,
     };
@@ -51,7 +62,7 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolver, enabled, widgetType, strategyId, cutoff, entitlementKey, registryVersion, refreshToken]);
+  }, [resolver, enabled, widgetType, strategyId, cutoff, tenantId, userId, entitlementKey, registryVersion, refreshToken]);
 
   return result;
 }

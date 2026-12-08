@@ -32,12 +32,12 @@
     "loading"
   ],
   "verification": {
-    "vitest": "src/agora/widgets, src/agora/trading-room, src/agora/pages/trading-room, tradingRoom.test.ts: 11 files, 267 tests passed",
+    "vitest": "src/agora/widgets, src/agora/trading-room, src/agora/pages/trading-room, tradingRoom.test.ts: 12 files, 270 tests passed",
     "tsc": "tsc --noEmit clean"
   },
   "caveats": [
     "No live BFF verification.",
-    "entitlementKey is derived from widget type; no FE entitlement provider exists.",
+    "entitlementKey is session-level (sorted roles+capabilities from useAuth().bffSession.identity); tenant/user come from bffSession with getAuthProvider() fallback so dev cookie sessions resolve. No live BFF verification of either path.",
     "BE gaps (not FE scope): 38 registry widgets unwired -> unavailable; signal_decision_queue adapter lacks tenant scope on store fallback; position_action_queue has no adapter (D2)."
   ],
   "wire_contract": {

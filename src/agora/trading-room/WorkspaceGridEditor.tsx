@@ -324,7 +324,6 @@ function WorkspaceWidgetCard({
     widgetType: widget.widgetType,
     strategyId,
     cutoff: dataCutoff,
-    entitlementKey: `widget:${widget.widgetType}`,
     registryVersion: WIDGET_REGISTRY_VERSION,
     refreshToken: workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|"),
     enabled: validation.ok && !isDecisionQueueWidget(widget.widgetType) && widget.dataAvailability !== "unavailable",

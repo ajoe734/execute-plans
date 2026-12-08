@@ -128,6 +128,7 @@ export class WidgetDataResolver {
   ): Promise<WidgetDataResult> {
     this.syncIdentity(scope);
     const key = this.cacheKey(scope, req);
+    const idAtStart = this.identityKey;
     if (!scope.tenantId || !scope.userId) {
       this.clear();
       return { state: "denied", rows: [], reason: "FORBIDDEN" };
@@ -151,6 +152,8 @@ export class WidgetDataResolver {
     }
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const result = mapWidgetResponse(response);
+    // Identity changed while in flight: never let a stale response touch the cache.
+    if (this.identityKey !== idAtStart) return result;
     if (result.state === "denied") {
       // Access loss: purge every cached row, never serve prior data.
       this.clear();

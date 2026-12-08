@@ -74,6 +74,30 @@ describe("WidgetDataResolver", () => {
     }
   });
 
+  it("keeps cache across >=2 widget types under one session-level scope", async () => {
+    const q = ok();
+    const r = new WidgetDataResolver(q);
+    await r.resolve(scope, req);
+    await r.resolve(scope, { ...req, widgetType: "evidence_trace" });
+    expect(r.peek(scope, req)).toBeDefined();
+    expect(r.peek(scope, { ...req, widgetType: "evidence_trace" })).toBeDefined();
+    expect(q).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a late response from a prior identity repopulate the cache", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((res) => (release = res));
+    const r = new WidgetDataResolver(async () => {
+      await gate;
+      return resp();
+    });
+    const inflight = r.resolve(scope, req);
+    r.peek({ ...scope, tenantId: "t2" }, req); // identity switch clears cache
+    release();
+    await inflight;
+    expect(r.peek(scope, req)).toBeUndefined();
+  });
+
   it("clears the whole cache on TENANT_MISMATCH / FORBIDDEN", async () => {
     let reason: string | null = null;
     const r = new WidgetDataResolver(async () =>
