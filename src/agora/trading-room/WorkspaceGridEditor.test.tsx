@@ -706,4 +706,19 @@ describe("resolveWidgetPluginPin", () => {
       expect(queryTradingData).not.toHaveBeenCalled();
     });
   });
+
+  describe("Library toolbar and save/browse integration (WP-8 FE)", () => {
+    it("opens the Library modal from the workspace header and opens Save Workspace Template dialog", async () => {
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={dummyWorkspace} />);
+      fireEvent.click(screen.getByTestId("workspace-open-library"));
+      expect(await screen.findByTestId("workspace-library-modal")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("library-browser-close-btn"));
+      expect(screen.queryByTestId("workspace-library-modal")).toBeNull();
+
+      fireEvent.click(screen.getByTestId("workspace-save-template"));
+      expect(await screen.findByTestId("library-save-publish-dialog")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("library-save-publish-close"));
+      expect(screen.queryByTestId("library-save-publish-dialog")).toBeNull();
+    });
+  });
 });
