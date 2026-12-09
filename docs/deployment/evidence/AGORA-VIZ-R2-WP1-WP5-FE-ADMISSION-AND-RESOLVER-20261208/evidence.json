@@ -21,6 +21,9 @@
     }
   ],
   "changed_files": [
+    "src/lib/bff-v1/agora/types.ts",
+    "docs/contracts/agora/frontend-generation-output.v1_16.json",
+    "docs/contracts/agora/frontend-generation-output.v1_13.json",
     "src/lib/bff-v1/agora/tradingRoomTypes.ts",
     "src/lib/bff-v1/agora/tradingRoom.ts",
     "src/lib/bff-v1/agora/tradingRoom.test.ts",
@@ -41,6 +44,18 @@
     "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
     "docs/deployment/evidence/AGORA-VIZ-R2-WP1-WP5-FE-ADMISSION-AND-RESOLVER-20261208/evidence.json"
   ],
+  "contract_sync": {
+    "reason": "PR #1212 Component merge gate (run 48211583348) failed on BFF contract drift because prerequisite AGORA-VIZ-R2-P0-DATA-V2-AND-CUTOFF-BE-20261208 (PR #8661, 7497b7c02) updated services/control-plane/bff/agora/trading_data/models.py on ajoe734/pantheon@dev after WP-2 FE merged.",
+    "pantheon_dev_commit": "200e5f47207546156b3cdcea6f7850f846b29107",
+    "fe_generated_output_commit": "7f72958786a9042a99e12eca2a95d007801344e7",
+    "fe_generated_types_sha256": "532ea3836c10b1bdc768f8ac5be324f3381ccf68dca66d3d9b7ee94b862b3eb0",
+    "synced_declarations": [
+      "WidgetDataStatus (+ denied)",
+      "WidgetUnavailableReason (+ SOURCE_NOT_SUPPORTED, REGISTRY_PIN_INVALID, HISTORICAL_CUTOFF_UNSUPPORTED)",
+      "WidgetDataQueryRequest (+ optional data_source_id)",
+      "WidgetDataQueryResponse.status (+ denied)"
+    ]
+  },
   "retirement_ledger": [
     {
       "id": "R-FE-VAL-V1",
@@ -162,28 +177,28 @@
   "runtime_budget": "No recurring job, emitter, or persistent writer added (in-memory frontend validation, cache, and BFF query client only).",
   "verification": [
     {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-contract-ref npm run test:contract",
+      "result": "passed (Agora bundle aligned: 60 schemas, 99 routes, 92 sha256 entries, 3 widget registry releases; contract-drift.test.ts 12/12 passed)"
+    },
+    {
       "command": "npm run typecheck:app && npm run typecheck:agora",
       "result": "passed (0 errors)"
     },
     {
-      "command": "npx vitest run src/agora/widgets/WidgetDataResolver.test.ts src/agora/widgets/useWidgetData.test.tsx src/agora/trading-room/WorkspaceGridEditor.test.tsx src/agora/trading-room/WorkspaceProposalPreview.test.tsx src/agora/widgets/ChartSpecRenderer.test.tsx src/agora/widgets/ChartSpecRenderer.plugin.test.tsx src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx src/lib/bff-v1/agora/tradingRoom.test.ts src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx src/agora/pages/trading-room/TradingRoomPage.test.tsx src/agora/plugins/PluginWidgetHost.test.tsx src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx src/agora/widgets/registry.test.ts",
-      "result": "passed (13 test files, 290/290 tests passed)"
+      "command": "npx vitest run --maxWorkers=2 src/agora src/lib/bff-v1/agora src/test/contract-generation-provenance.test.ts src/lib/bff-v1/__tests__/agora-dtos-binding.test.ts",
+      "result": "passed (59 test files, 962/962 tests passed)"
     },
     {
-      "command": "npx vitest run src/agora src/lib/bff-v1/agora",
-      "result": "passed (57 test files, 952/952 tests passed)"
-    },
-    {
-      "command": "npx vitest run src/lib/bff-v1/__tests__/contract-drift.test.ts",
-      "result": "passed (1 test file, 12/12 tests passed)"
-    },
-    {
-      "command": "npx eslint <18 modified ts/tsx files>",
-      "result": "passed (0 errors, 12 pre-existing warnings in untouched hooks/exports)"
+      "command": "npm run lint",
+      "result": "passed (0 errors, 178 pre-existing repo-wide warnings)"
     },
     {
       "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false VITE_GCP_IDENTITY_API_KEY=<placeholder> VITE_GCP_IDENTITY_PROJECT_ID=pantheon-dev-20260902 VITE_GCP_IDENTITY_AUTH_DOMAIN=pantheon-dev-20260902.firebaseapp.com npm run build && npm run scan:bundle-credentials && rm -rf dist",
-      "result": "passed (built in 40.61s; bundle digest 65bd27a6eee71a0dfaa2c4564a59b189917e8b5b51b127ac40c41682c37aa7b8; dist cleaned)"
+      "result": "passed (built in 39.61s; bundle digest e77a40b525a456d9126e49736fe8701444f1e7da9e4234aadd2dadfa9c9842c1; dist cleaned)"
+    },
+    {
+      "command": "npx vitest run src/test/contract-generation-provenance.test.ts",
+      "result": "passed (1 test file, 7/7 tests passed after --bind-handoff)"
     }
   ],
   "residual_findings": [
