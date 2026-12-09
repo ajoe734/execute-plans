@@ -5,7 +5,8 @@
   "reviewer": "Claude",
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
-  "base_commit": "2f004ecb41c9e0ee854def1c7468b245e7aa5901",
+  "base_commit": "2562797b535e04fe10154b6310b9fbbef4dc4fe3",
+  "merge_note": "Merged origin/dev (2562797b535e04fe10154b6310b9fbbef4dc4fe3, PR #1215 FE-CI-APT-MIRROR-FALLBACK-20261209) cleanly into PR #1214 branch to pull in the Ubuntu APT mirror fallback CI fix; no product code changes relative to Claude-approved 5f3a4adec.",
   "contract_label": "LOCAL_VERIFIED_FE_AND_CHROMIUM_E2E",
   "depends_on": [
     "AGORA-VIZ-R2-WP7-PLUGIN-D1-HOST-BUILD-FE-20261208",
@@ -28,16 +29,17 @@
     "3_real_bff_and_chromium_journeys_build_budgets": "Updated src/lib/bff-v1/agora/library.ts (optional workspaceId/strategyId installation filters, entitlement missing-source fields, preview proposal metadata, unavailable_reason error extraction), expanded LibraryJourneys.test.tsx (non-default strategy lenses, ECharts/Vega/Factor/Plugin save/publish/install/upgrade/rollback/revoke, Data V2 null preservation & DATASET_NOT_ENTITLED denial, 120s PluginRuntimeStatusStore freshness lease expiry at 119_999ms/120_000ms, 503 retry + Idempotency-Replayed + 409 payload mismatch, 412 CAS recovery, and old widget_registry.v2 pin compatibility), and added both hosted live-BFF (IS_HOSTED_FE, zero interception) and local loopback Chromium E2E suites in e2e/agora-shell-hosted.spec.ts. Passed typecheck:app, typecheck:agora, production vite build, bundle-budget-check.mjs, generate-plugin-manifest.mjs --check dist, and local Chromium E2E."
   },
   "verification": {
+    "apt_mirror_fallback_test": "node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs -> pass (9/9 tests after merging origin/dev 2562797b53)",
     "typecheck_app": "npm run typecheck:app -> pass (0 errors)",
     "typecheck_agora": "npm run typecheck:agora -> pass (0 errors)",
-    "production_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -> pass (built in 41.69s)",
-    "bundle_budget_check": "node scripts/bundle-budget-check.mjs -> pass (initial entry index-CDg25bGL.js 418,857 B gzip <= 819,200 B; evidence chunk evidence-DOlHBkvJ.js 48,104 B gzip <= 153,600 B; overall pass: true)",
+    "production_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -> pass (built in 42.09s)",
+    "bundle_budget_check": "node scripts/bundle-budget-check.mjs -> pass (initial entry index-CRY3Vbts.js 418,773 B gzip <= 819,200 B; evidence chunk evidence-CdU63Mg1.js 48,100 B gzip <= 153,600 B; overall pass: true)",
     "plugin_manifest_check": "node scripts/generate-plugin-manifest.mjs --check dist -> pass (emitted artifact graph parity OK)",
-    "bundle_credentials_scan": "npm run scan:bundle-credentials -> pass (sha256 digest 28345279a192dc1a9a4259732a358ce74b6a1c6edd7634a4872f78bfde2383e3)",
+    "bundle_credentials_scan": "npm run scan:bundle-credentials -> pass (sha256 digest cc7b97d53217445ed6d9df0bd4370e64f1695f72e29e41fbfcaa680b0a8c99b5)",
     "eslint_touched_files": "npx eslint <all 6 touched code/test files> -> pass (0 errors, 0 warnings)",
     "vitest_library_i18n_plugins_widgets": "npx vitest run src/agora/library/ src/lib/bff-v1/agora/library.test.ts src/agora/i18n.guard.test.ts src/agora/plugins/ src/agora/widgets/ -> pass (14 files, 133/133 tests)",
-    "vitest_agora_regression": "npx vitest run src/agora/trading-room/ src/agora/pages/trading-room/ src/agora/TradingDeskLayout.test.tsx src/agora/agoraWorkspaceCleanup.test.ts src/agora/pages/learning/ src/agora/pages/strategy-performance/ src/agora/pages/strategy-workshop/ src/agora/components/ src/lib/bff-v1/__tests__/contract-drift.test.ts -> pass (29 files, 580/580 tests)",
-    "playwright_chromium_e2e": "npx playwright test e2e/agora-shell-hosted.spec.ts --project=chromium --grep AGORA-VIZ-R2-WP8 -> 1 passed (local Chromium production-bundle Library journey in 3.6s), 1 skipped (hosted live-BFF suite requires PANTHEON_FE_BASE_URL + short-lived BFF_AUTH_TOKEN, not present in isolated worker env)"
+    "vitest_agora_regression": "npx vitest run src/agora/trading-room/ src/agora/pages/trading-room/ src/agora/TradingDeskLayout.test.tsx src/agora/agoraWorkspaceCleanup.test.ts src/agora/pages/learning/ src/agora/pages/strategy-performance/ src/agora/pages/strategy-workshop/ src/agora/components/ src/lib/bff-v1/__tests__/contract-drift.test.ts -> pass (29 files, 580/580 tests; verified on 5f3a4adec, zero src/ changes in dev merge)",
+    "playwright_chromium_e2e": "npx playwright test e2e/agora-shell-hosted.spec.ts --project=chromium --grep AGORA-VIZ-R2-WP8 -> 1 passed (local Chromium production-bundle Library journey in 3.5s), 1 skipped (hosted live-BFF suite requires PANTHEON_FE_BASE_URL + short-lived BFF_AUTH_TOKEN, not present in isolated worker env)"
   },
   "residual_findings_outside_scope": [
     {
