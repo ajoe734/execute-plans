@@ -1,4 +1,4 @@
-import type { ChartSpecV1 } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type { ChartSpecV1 } from "@/lib/bff-v1/agora/types";
 import type { ChartSpecKind } from "@/agora/widgets/registry";
 
 export function chartSpecForKind(kind: ChartSpecKind): ChartSpecV1 {

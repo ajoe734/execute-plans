@@ -1,0 +1,25 @@
+{
+  "catalog_version": "widget_plugin_catalog.v1",
+  "host_api_version": "1.0.0",
+  "policy": "D1-reviewed, version+sha256-pinned, in-bundle modules only; no remote JS, no iframe; digest is sha256 of the module source bytes",
+  "plugins": [
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.0.0",
+      "artifact_digest": "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+      "host_api_version": "1.0.0",
+      "widget_type": "candidate_funnel",
+      "status": "active",
+      "review": { "gate": "D1", "reviewer": "Antigravity", "ref": "AGORA-VIZ-WP7-PLUGIN-RUNTIME-20261207" }
+    },
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.1.0",
+      "artifact_digest": "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+      "host_api_version": "1.0.0",
+      "widget_type": "candidate_funnel",
+      "status": "active",
+      "review": { "gate": "D1", "reviewer": "Antigravity", "ref": "AGORA-VIZ-WP7-PLUGIN-RUNTIME-20261207" }
+    }
+  ]
+}

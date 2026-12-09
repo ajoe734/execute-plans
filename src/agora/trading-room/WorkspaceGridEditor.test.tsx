@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } from "@/lib/bff-v1/agora/tradingRoom";
+import { setAuthProvider } from "@/lib/bff-v1/headers";
 import { WorkspaceGridEditor } from "./WorkspaceGridEditor";
 
+setAuthProvider({ getToken: () => null, getTenantId: () => "t1", getUserId: () => "u1" });
+
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  queryTradingData: vi.fn().mockResolvedValue({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "DATA_MISSING" }),
   listTradingRoomWorkspaceVersions: vi.fn().mockResolvedValue([
     {
       id: "ver-1",
@@ -295,6 +299,17 @@ describe("WorkspaceGridEditor component", () => {
 
     expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
     expect(screen.getByTestId("chart-render-notice").textContent).toContain("AWAITING TELEMETRY");
+  });
+
+  it("shows an explicit denied state and never fabricates rows when the data query is denied", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockResolvedValueOnce({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "FORBIDDEN" });
+    const widget = dummyWorkspace.views[0].widgets[0];
+    render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={dummyWorkspace} />);
+    await waitFor(() =>
+      expect(screen.getByTestId(`workspace-widget-${widget.id}-data-state`).getAttribute("data-state")).toBe("denied"),
+    );
+    expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
   });
 
   it("wires events data to widgets correctly", () => {

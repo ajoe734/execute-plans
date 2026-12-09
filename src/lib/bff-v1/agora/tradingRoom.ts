@@ -2874,3 +2874,102 @@ export function subscribeTradingRoomStream(options: TradingRoomStreamOptions): (
     setMode("closed");
   };
 }
+
+// ── Trading data query (WidgetDataResolver transport) ──────────────────────────
+
+/** Mirrors BE `WidgetDataQueryRequest` (extra=forbid). */
+export interface TradingDataQueryRequest {
+  tenant_id: string;
+  user_id: string;
+  widget_type: string;
+  cutoff?: string;
+  params: Record<string, unknown>;
+}
+
+export type TradingDataQueryStatus = "ok" | "degraded" | "unavailable";
+
+export interface TradingDataLineageRef {
+  source_name: string;
+  record_count: number;
+  point_in_time: string;
+  query_hash: string;
+  pipeline_version: string;
+}
+
+/** Mirrors BE `WidgetDataQueryResponse` (inside AgoraEnvelope.data). */
+export interface TradingDataQueryResponse {
+  widget_type: string;
+  status: TradingDataQueryStatus;
+  source: string;
+  as_of: string;
+  cutoff: string;
+  lineage: TradingDataLineageRef[];
+  data: Record<string, unknown>;
+  unavailable_reason: string | null;
+}
+
+function transportFailure(
+  request: TradingDataQueryRequest,
+  reason: "FORBIDDEN" | "TRANSPORT_ERROR" | "INVALID_RESPONSE",
+): TradingDataQueryResponse {
+  return {
+    widget_type: request.widget_type,
+    status: "unavailable",
+    source: "transport",
+    as_of: "",
+    cutoff: request.cutoff ?? "",
+    lineage: [],
+    data: {},
+    unavailable_reason: reason,
+  };
+}
+
+/**
+ * POST /bff/agora/trading-data/query (TradingDataService.query_widget_data).
+ * Single BFF hop; no OpenClaw/MCP involvement. 401/403 map to
+ * `unavailable/FORBIDDEN`; other failures to `unavailable/TRANSPORT_ERROR` —
+ * never to fabricated rows. Aborts propagate as the native AbortError.
+ */
+export async function queryTradingData(
+  request: TradingDataQueryRequest,
+  options: { signal?: AbortSignal; baseUrl?: string } = {},
+): Promise<TradingDataQueryResponse> {
+  const url = `${resolvedBase(options.baseUrl)}/bff/agora/trading-data/query`;
+  const res = await bffSessionFetch(url, {
+    method: "POST",
+    credentials: "include",
+    signal: options.signal,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...authHeaders(),
+    },
+    body: JSON.stringify(request),
+  });
+  if (res.status === 401 || res.status === 403) return transportFailure(request, "FORBIDDEN");
+  if (!res.ok) return transportFailure(request, "TRANSPORT_ERROR");
+  const body = recordFrom(await parseJson(res));
+  const data = recordFrom(body.data);
+  const status = (["ok", "degraded", "unavailable"] as const).find((s) => s === data.status);
+  if (!status || typeof data.widget_type !== "string") return transportFailure(request, "INVALID_RESPONSE");
+  const lineage = arrayFrom(data.lineage)
+    .map((l) => recordFrom(l))
+    .filter((l) => typeof l.source_name === "string")
+    .map((l) => ({
+      source_name: String(l.source_name),
+      record_count: typeof l.record_count === "number" ? l.record_count : 0,
+      point_in_time: typeof l.point_in_time === "string" ? l.point_in_time : "",
+      query_hash: typeof l.query_hash === "string" ? l.query_hash : "",
+      pipeline_version: typeof l.pipeline_version === "string" ? l.pipeline_version : "v1",
+    }));
+  return {
+    widget_type: data.widget_type,
+    status,
+    source: typeof data.source === "string" ? data.source : "",
+    as_of: typeof data.as_of === "string" ? data.as_of : "",
+    cutoff: typeof data.cutoff === "string" ? data.cutoff : "",
+    lineage,
+    data: recordFrom(data.data),
+    unavailable_reason: typeof data.unavailable_reason === "string" ? data.unavailable_reason : null,
+  };
+}

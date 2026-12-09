@@ -15,24 +15,28 @@ import {
   YAxis,
 } from "recharts";
 
-import type { ChartSpecV1 } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type { ChartSpecV1, ChartSpecV2 } from "@/lib/bff-v1/agora/types";
 
 import {
   chartRendererForKind,
+  isChartSpecV2Leaf,
   isWidgetInteractionKind,
   type ChartSpecKind,
-  type WidgetInteractionKind,
   validateChartSpecGrammar,
 } from "./registry";
 
 export type ChartDataRow = Record<string, unknown>;
 export type ChartInteraction = NonNullable<ChartSpecV1["click_action"]>;
+export type RenderableChartSpec = ChartSpecV1 | ChartSpecV2;
 
 export interface ChartSpecRendererProps {
-  spec: ChartSpecV1;
+  spec: RenderableChartSpec;
   data?: ChartDataRow[];
   height?: number;
   onInteraction?: (interaction: ChartInteraction) => void;
+  widgetType?: string;
+  dataSource?: string;
+  dataAvailability?: string;
 }
 
 const UNSAFE_KEY_PATTERN = /(callback|dangerouslySetInnerHTML|eval|formatter|function|html|iframe|on[A-Z]|script)/u;
@@ -55,10 +59,20 @@ function hasUnsafeRenderableValue(value: unknown): boolean {
   return false;
 }
 
-export function validateChartSpecForRendering(spec: ChartSpecV1): string | null {
+export function validateChartSpecForRendering(spec: RenderableChartSpec): string | null {
   const grammarFailure = validateChartSpecGrammar(spec);
   if (grammarFailure) {
     return grammarFailure.message;
+  }
+  if (spec.spec_version === "2.0") {
+    if (
+      hasUnsafeRenderableValue(spec.chart) ||
+      hasUnsafeRenderableValue(spec.interactions) ||
+      hasUnsafeRenderableValue(spec.selections)
+    ) {
+      return "ChartSpec contains renderer-unsafe callback, HTML, script, or executable code markers.";
+    }
+    return null;
   }
   if (hasUnsafeRenderableValue(spec.options) || hasUnsafeRenderableValue(spec.transforms) || hasUnsafeRenderableValue(spec.click_action)) {
     return "ChartSpec contains renderer-unsafe callback, HTML, script, or executable code markers.";
@@ -501,14 +515,79 @@ function BuiltinChartRenderer({ rows, spec }: { rows: ChartDataRow[]; spec: Char
   return <TableRenderer rows={rows} spec={spec} />;
 }
 
-export interface ChartSpecRendererProps {
-  spec: ChartSpecV1;
-  data?: ChartDataRow[];
-  height?: number;
-  onInteraction?: (interaction: ChartInteraction) => void;
-  widgetType?: string;
+function CompatibilityUnavailableNotice({
+  code,
+  message,
+  dataSource,
+}: {
+  code: string;
+  message: string;
   dataSource?: string;
-  dataAvailability?: string;
+}) {
+  return (
+    <div
+      data-compatibility-code={code}
+      data-compatibility-state="compatibility_unavailable"
+      data-testid="chart-compatibility-unavailable"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        height: "100%",
+        minHeight: 120,
+        background: "#121620",
+        border: "1px solid #3a2e22",
+        borderRadius: 6,
+        padding: 12,
+        textAlign: "center",
+        color: "#f0ece4",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 10,
+          fontWeight: 800,
+          color: "#e8b750",
+          letterSpacing: "0.08em",
+          marginBottom: 4,
+        }}
+      >
+        COMPATIBILITY UNAVAILABLE
+      </div>
+      <div style={{ fontSize: 11, color: "#c4ccda", maxWidth: 280, lineHeight: 1.4 }}>
+        {message}
+      </div>
+      {dataSource && (
+        <div style={{ fontSize: 9, color: "#8c96a6", marginTop: 6 }}>
+          Source: {dataSource}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function projectSingleLeafV2ToRenderSpec(spec: ChartSpecV2): ChartSpecV1 | null {
+  if (!isChartSpecV2Leaf(spec.chart)) {
+    return null;
+  }
+  const primaryInteraction = spec.interactions?.[0];
+  const clickAction: ChartInteraction | undefined = primaryInteraction
+    ? {
+        kind: primaryInteraction.kind,
+        ...(primaryInteraction.args ? { params: { ...primaryInteraction.args } } : {}),
+      }
+    : undefined;
+  return {
+    spec_version: "1.0",
+    kind: spec.chart.kind,
+    encodings: spec.chart.encodings,
+    ...(spec.chart.transforms ? { transforms: spec.chart.transforms } : {}),
+    ...(spec.chart.tooltip_fields ? { tooltip_fields: spec.chart.tooltip_fields } : {}),
+    ...(spec.chart.thresholds ? { thresholds: spec.chart.thresholds } : {}),
+    ...(clickAction ? { click_action: clickAction } : {}),
+    ...(spec.chart.options ? { options: { ...spec.chart.options } } : {}),
+  };
 }
 
 export function ChartSpecRenderer({
@@ -520,17 +599,45 @@ export function ChartSpecRenderer({
   dataSource,
   dataAvailability,
 }: ChartSpecRendererProps) {
+  const grammarFailure = validateChartSpecGrammar(spec);
+  if (grammarFailure?.state === "compatibility_unavailable") {
+    return (
+      <CompatibilityUnavailableNotice
+        code={grammarFailure.code}
+        dataSource={dataSource}
+        message={grammarFailure.message}
+      />
+    );
+  }
+
   const validationMessage = validateChartSpecForRendering(spec);
   if (validationMessage) {
-    return <ChartNotice message={validationMessage} widgetType={widgetType} dataSource={dataSource} />;
+    return <ChartNotice message={validationMessage} dataSource={dataSource} />;
+  }
+
+  let renderSpec: ChartSpecV1;
+  if (spec.spec_version === "2.0") {
+    const projected = projectSingleLeafV2ToRenderSpec(spec);
+    if (!projected) {
+      return (
+        <CompatibilityUnavailableNotice
+          code="RENDERER_ADAPTER_UNAVAILABLE"
+          dataSource={dataSource}
+          message={`ChartSpec 2.0 "${spec.chart.node_type}" composition requires a pinned Vega-Lite renderer adapter and cannot be silently downgraded.`}
+        />
+      );
+    }
+    renderSpec = projected;
+  } else {
+    renderSpec = spec;
   }
 
   const isUnavailable = dataAvailability === "unavailable" || (dataAvailability === "partial" && data && data.length === 0);
   const rows = asRows(data);
-  const renderer = chartRendererForKind(spec.kind);
+  const renderer = chartRendererForKind(renderSpec.kind);
 
   return (
-    <ChartFrame interaction={spec.click_action} onInteraction={onInteraction}>
+    <ChartFrame interaction={renderSpec.click_action} onInteraction={onInteraction}>
       {isUnavailable || rows.length === 0 ? (
         <ChartNotice
           message="No chart data is available for this WidgetSpec."
@@ -538,11 +645,11 @@ export function ChartSpecRenderer({
           dataSource={dataSource}
         />
       ) : renderer === "recharts" ? (
-        <RechartsRenderer height={height} rows={rows} spec={spec} />
+        <RechartsRenderer height={height} rows={rows} spec={renderSpec} />
       ) : renderer === "echarts" ? (
-        <EChartsRenderer height={height} rows={rows} spec={spec} />
+        <EChartsRenderer height={height} rows={rows} spec={renderSpec} />
       ) : (
-        <BuiltinChartRenderer rows={rows} spec={spec} />
+        <BuiltinChartRenderer rows={rows} spec={renderSpec} />
       )}
     </ChartFrame>
   );
