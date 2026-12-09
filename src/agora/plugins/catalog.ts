@@ -24,7 +24,7 @@ export interface PluginCatalog {
 export const PLUGIN_CATALOG = catalogSource as PluginCatalog;
 
 export interface PluginArtifact {
-  /** sha256 of the reviewed module source, frozen into the generated loader map (not a handwritten ?raw hash). */
+  /** sha256 of the reviewed module source, frozen into the generated loader map. */
   source_digest: string;
   /** Statically bundled module; never fetched from a remote origin. */
   load: () => Promise<{ default: WidgetPluginModule }>;

@@ -10,7 +10,7 @@ import type {
  * Plugin runtime status authority (SD_FREEZE_PLUGIN_RUNTIME, WP-7 D1).
  *
  * The ONLY revocation/availability source is the authorized BE `GET /bff/agora/widget-runtime/status`, queried with
- * the Workspace context. There is no static `/plugin-manifest.json` fallback and no cached "last known good" beyond the lease.
+ * the Workspace context. There is no static manifest fallback and no cached "last known good" beyond the lease.
  *
  * Freshness lease (strict, monotonic):
  *  - A plugin may only be mounted from a verified status response (`lookup().ok`).
