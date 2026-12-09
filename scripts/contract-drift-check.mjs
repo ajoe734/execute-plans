@@ -12,7 +12,7 @@ const typesOutFile = path.join(repoRoot, "src/lib/bff-v1/agora/types.ts");
 const snapshotOutFile = path.join(repoRoot, "src/lib/bff-v1/agora/contract-snapshot.json");
 const widgetRegistryDirRel = "src/agora/widgets";
 const widgetRegistryReleaseFeRel = `${widgetRegistryDirRel}/registry.release.json`;
-const frontendHandoffRel = "docs/contracts/agora/frontend-generation-output.v1_13.json";
+const legacyFrontendHandoffRel = "docs/contracts/agora/frontend-generation-output.v1_13.json";
 const generatedOutputPaths = [
   "src/lib/bff-v1/agora/contract-snapshot.json",
   "src/lib/bff-v1/agora/types.ts",
@@ -20,17 +20,13 @@ const generatedOutputPaths = [
 
 const schemaRootRel = "services/control-plane/specs/agora";
 const openapiRootRel = "services/control-plane/openapi";
-const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_13.json`;
+const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_16.json`;
 const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
 const tradingDataModelsSourceRel = "bff/agora/trading_data/models.py";
 const requiredWidgetRegistryVersions = [
   "widget_registry.v1",
   "widget_registry.v2",
-];
-const widgetV31SchemaRels = [
-  "specs/agora/v3_1/chart_spec_v2.schema.json",
-  "specs/agora/v3_1/widget_registry_v2.schema.json",
-  "specs/agora/v3_1/widget_spec_v2_1.schema.json",
+  "widget_registry.v3",
 ];
 
 const args = new Set(process.argv.slice(2));
@@ -108,10 +104,18 @@ function generatedDigest(hashes) {
   ));
 }
 
-export function validateFrontendHandoff(root, handoff, contract) {
-  if (handoff.contract_family !== "agora.v1.13" || handoff.generated !== true
+export function frontendHandoffRelForVersion(bundleVersion) {
+  const slug = String(bundleVersion || "").replace(/\./g, "_");
+  if (!/^[0-9]+_[0-9]+$/.test(slug)) {
+    throw new Error(`Invalid Agora bundle version for handoff filename: ${String(bundleVersion)}`);
+  }
+  return `docs/contracts/agora/frontend-generation-output.v${slug}.json`;
+}
+
+export function validateFrontendHandoff(root, handoff, contract, expectedContractFamily = "agora.v1.16") {
+  if (handoff.contract_family !== expectedContractFamily || handoff.generated !== true
     || handoff.frontend?.repo !== "ajoe734/execute-plans") {
-    throw new Error("Frontend generation handoff identity is invalid");
+    throw new Error(`Frontend generation handoff identity is invalid (expected ${expectedContractFamily})`);
   }
   for (const key of ["generated_from_contract_commit", "bundle_index_sha256", "openapi_sha256"]) {
     if (handoff.frontend?.[key] !== contract[key]) {
@@ -131,7 +135,7 @@ export function validateFrontendHandoff(root, handoff, contract) {
   assertGitBoundFiles(root, handoff.frontend.runtime_commit, hashes);
 }
 
-export function buildFrontendHandoff(root, contract) {
+export function buildFrontendHandoff(root, contract, contractFamily = "agora.v1.16") {
   const runtimeCommit = gitText(root, ["rev-parse", "HEAD"]);
   const hashes = generatedFileHashes(root);
   // Binding happens after committing the generated output. This avoids both a
@@ -139,7 +143,7 @@ export function buildFrontendHandoff(root, contract) {
   assertGitBoundFiles(root, runtimeCommit, hashes);
   return {
     handoff_version: "1.0",
-    contract_family: "agora.v1.13",
+    contract_family: contractFamily,
     generated: true,
     frontend: {
       repo: "ajoe734/execute-plans",
@@ -215,7 +219,8 @@ function controlPlanePath(pantheonRoot, rel) {
   return path.join(pantheonRoot, "services/control-plane", rel);
 }
 
-function resolveWidgetRegistrySourceCommit(pantheonRoot, repoRelPaths) {
+function resolveGitSourceCommit(pantheonRoot, sourceHashes, label) {
+  const repoRelPaths = Object.keys(sourceHashes).sort();
   const commit = gitText(pantheonRoot, [
     "log",
     "-n",
@@ -227,10 +232,29 @@ function resolveWidgetRegistrySourceCommit(pantheonRoot, repoRelPaths) {
   ]);
   if (!/^[0-9a-f]{40}$/.test(commit)) {
     throw new Error(
-      `Unable to resolve canonical Pantheon source commit for widget registry files: ${repoRelPaths.join(", ")}`,
+      `Unable to resolve canonical Pantheon source commit for ${label}: ${repoRelPaths.join(", ")}`,
     );
   }
-  return commit;
+  try {
+    assertGitBoundFiles(pantheonRoot, commit, sourceHashes);
+    return commit;
+  } catch (directError) {
+    const firstParentCommit = gitText(pantheonRoot, [
+      "log",
+      "--first-parent",
+      "-n",
+      "1",
+      "--format=%H",
+      "HEAD",
+      "--",
+      ...repoRelPaths,
+    ]);
+    if (/^[0-9a-f]{40}$/.test(firstParentCommit) && firstParentCommit !== commit) {
+      assertGitBoundFiles(pantheonRoot, firstParentCommit, sourceHashes);
+      return firstParentCommit;
+    }
+    throw directError;
+  }
 }
 
 export function parseTradingDataModels(sourceText) {
@@ -440,26 +464,7 @@ export function loadWidgetRegistryContracts(pantheonRoot) {
     }
   }
 
-  const v31Schemas = [];
-  const schemaHashes = {};
-  for (const rel of widgetV31SchemaRels) {
-    const fullPath = controlPlanePath(pantheonRoot, rel);
-    if (!fs.existsSync(fullPath)) {
-      throw new Error(`Canonical Agora v3_1 schema missing: ${fullPath}`);
-    }
-    const hex = sha256File(fullPath);
-    schemaHashes[rel] = hex;
-    sourceHashes[`services/control-plane/${rel}`] = hex;
-    v31Schemas.push({
-      rel,
-      fileName: path.basename(rel),
-      schema: readJson(fullPath),
-      scopedDefinitions: true,
-    });
-  }
-
-  const sourceCommit = resolveWidgetRegistrySourceCommit(pantheonRoot, Object.keys(sourceHashes).sort());
-  assertGitBoundFiles(pantheonRoot, sourceCommit, sourceHashes);
+  const sourceCommit = resolveGitSourceCommit(pantheonRoot, sourceHashes, "widget registry files");
 
   return {
     sourceCommit,
@@ -472,8 +477,6 @@ export function loadWidgetRegistryContracts(pantheonRoot) {
     },
     releases,
     releaseFiles,
-    schemas: v31Schemas,
-    schemaHashes,
   };
 }
 
@@ -564,8 +567,20 @@ function loadBundle(pantheonRoot) {
   const mismatches = [];
   const files = {};
   const openapiFiles = {};
+  let requiredDefinitionChecksums = {};
+  let latestOpenApiRel = null;
 
-  for (const item of chain) {
+  for (let i = 0; i < chain.length; i += 1) {
+    const item = chain[i];
+    if (i > 0 && item.bundle.extends?.bundle_index_sha256) {
+      const parentItem = chain[i - 1];
+      const actualParentSha = sha256File(path.join(pantheonRoot, parentItem.rel));
+      if (actualParentSha !== item.bundle.extends.bundle_index_sha256) {
+        mismatches.push(
+          `${parentItem.rel}: expected ${item.bundle.extends.bundle_index_sha256}, actual ${actualParentSha}`,
+        );
+      }
+    }
     for (const [rel, expected] of Object.entries(item.bundle.files || {})) {
       verifyFileHash(pantheonRoot, rel, expected, mismatches);
       files[rel] = expected;
@@ -575,6 +590,13 @@ function loadBundle(pantheonRoot) {
       verifyFileHash(pantheonRoot, rel, item.bundle.openapi.sha256, mismatches);
       files[rel] = item.bundle.openapi.sha256;
       openapiFiles[rel] = item.bundle.openapi.sha256;
+      latestOpenApiRel = rel;
+    }
+    if (
+      item.bundle.required_definition_checksums &&
+      Object.keys(item.bundle.required_definition_checksums).length > 0
+    ) {
+      requiredDefinitionChecksums = { ...item.bundle.required_definition_checksums };
     }
   }
 
@@ -582,80 +604,152 @@ function loadBundle(pantheonRoot) {
     fail(`Pantheon Agora bundle is not reproducible:\n${mismatches.join("\n")}`);
   }
 
-  const handoffPath = path.join(pantheonRoot, "docs/contracts/agora/backend-generation-input.v1_13.json");
-  if (!fs.existsSync(handoffPath)) {
-    fail(`Backend generation handoff file missing at ${handoffPath}`);
+  // Validate inherited v1.13 backend generation handoff when v1.13 is part of the
+  // extension chain so Pantheon's cross-repo compatibility manifest gate remains bound.
+  let legacyGenerationContract = null;
+  const v113Index = chain.findIndex((item) => item.bundle.bundle_version === "1.13");
+  const legacyHandoffPath = path.join(pantheonRoot, "docs/contracts/agora/backend-generation-input.v1_13.json");
+  if (v113Index >= 0) {
+    if (!fs.existsSync(legacyHandoffPath)) {
+      fail(`Backend generation handoff file missing at ${legacyHandoffPath}`);
+    }
+    const legacyHandoff = readJson(legacyHandoffPath);
+    const v113Chain = chain.slice(0, v113Index + 1);
+    const v113Item = v113Chain[v113Chain.length - 1];
+    const v113Files = {};
+    for (const item of v113Chain) {
+      Object.assign(v113Files, item.bundle.files || {});
+      if (item.bundle.openapi?.path && item.bundle.openapi?.sha256) {
+        v113Files[openapiRelFromBundlePath(item.bundle.openapi.path)] = item.bundle.openapi.sha256;
+      }
+    }
+    const v113ContractCommit = legacyHandoff.backend?.contract_commit;
+    const v113SourceHashes = Object.fromEntries([
+      ...v113Chain.map(({ rel }) => [rel, sha256File(path.join(pantheonRoot, rel))]),
+      ...Object.entries(v113Files).map(([rel, hash]) => [`services/control-plane/${rel}`, hash]),
+    ]);
+    assertGitBoundFiles(pantheonRoot, v113ContractCommit, v113SourceHashes);
+
+    const handoffBundleSha = legacyHandoff.contract?.bundle_index?.sha256;
+    const actualV113BundleSha = sha256File(path.join(pantheonRoot, v113Item.rel));
+    if (handoffBundleSha && actualV113BundleSha !== handoffBundleSha) {
+      fail(`Handoff v1.13 bundle_index sha256 mismatch: expected ${handoffBundleSha}, actual ${actualV113BundleSha}`);
+    }
+    const handoffOpenApiSha = legacyHandoff.contract?.openapi?.sha256;
+    const v113OpenApiRel = openapiRelFromBundlePath(v113Item.bundle.openapi?.path);
+    const actualV113OpenApiSha = v113Files[v113OpenApiRel];
+    if (handoffOpenApiSha && actualV113OpenApiSha !== handoffOpenApiSha) {
+      fail(`Handoff v1.13 openapi sha256 mismatch: expected ${handoffOpenApiSha}, actual ${actualV113OpenApiSha}`);
+    }
+    for (const reqPath of legacyHandoff.frontend_generation?.required_files || []) {
+      const fullReqPath = path.join(pantheonRoot, reqPath);
+      if (!fs.existsSync(fullReqPath)) {
+        fail(`Handoff required file missing: ${reqPath}`);
+      }
+    }
+    if (legacyHandoff.frontend_generation?.file_hash_algorithm !== "sha256-exact-git-bytes-v1") {
+      fail(`Unsupported handoff file_hash_algorithm: ${legacyHandoff.frontend_generation?.file_hash_algorithm}`);
+    }
+    if (legacyHandoff.frontend_generation?.generated_types_hash_algorithm !== "sha256-path-tab-filehash-lf-v1") {
+      fail(`Unsupported handoff generated_types_hash_algorithm: ${legacyHandoff.frontend_generation?.generated_types_hash_algorithm}`);
+    }
+    const expectedOutputPaths = legacyHandoff.frontend_generation?.expected_output_paths || [];
+    const actualOutputRelPaths = [
+      path.relative(repoRoot, snapshotOutFile),
+      path.relative(repoRoot, typesOutFile),
+    ].sort();
+    if (JSON.stringify(expectedOutputPaths.slice().sort()) !== JSON.stringify(actualOutputRelPaths)) {
+      fail(`Handoff expected_output_paths mismatch: expected ${JSON.stringify(expectedOutputPaths)}, actual ${JSON.stringify(actualOutputRelPaths)}`);
+    }
+    legacyGenerationContract = {
+      generated_from_contract_commit: v113ContractCommit,
+      bundle_index_sha256: actualV113BundleSha,
+      openapi_sha256: actualV113OpenApiSha,
+    };
   }
-  const handoff = readJson(handoffPath);
-  const expectedContractCommit = handoff.backend?.contract_commit;
-  // Include inherited schemas and bundle indices: the top-level bundle hash
-  // alone does not identify a changed schema in an older bundle generation.
-  const sourceHashes = Object.fromEntries([
+
+  // Bind the full requested bundle chain (including inherited schemas and bundle
+  // indices) to a single real Pantheon Git commit whose exact bytes match.
+  const fullSourceHashes = Object.fromEntries([
     ...chain.map(({ rel }) => [rel, sha256File(path.join(pantheonRoot, rel))]),
     ...Object.entries(files).map(([rel, hash]) => [`services/control-plane/${rel}`, hash]),
   ]);
-  assertGitBoundFiles(pantheonRoot, expectedContractCommit, sourceHashes);
-
-  // Validate bundle_index sha256 against handoff
-  const handoffBundleSha = handoff.contract?.bundle_index?.sha256;
-  const actualBundleSha = latest.bundle.bundle_index_sha256 || files[requestedBundleRel] || sha256File(path.join(pantheonRoot, requestedBundleRel));
-  if (handoffBundleSha && actualBundleSha !== handoffBundleSha) {
-    fail(`Handoff bundle_index sha256 mismatch: expected ${handoffBundleSha}, actual ${actualBundleSha}`);
+  const latestVersionSlug = String(latest.bundle.bundle_version || "").replace(/\./g, "_");
+  const versionHandoffPath = path.join(
+    pantheonRoot,
+    `docs/contracts/agora/backend-generation-input.v${latestVersionSlug}.json`,
+  );
+  const actualBundleSha = sha256File(path.join(pantheonRoot, requestedBundleRel));
+  const actualOpenApiSha = latestOpenApiRel
+    ? (files[latestOpenApiRel] || sha256File(controlPlanePath(pantheonRoot, latestOpenApiRel)))
+    : null;
+  if (!actualOpenApiSha) {
+    fail(`Unable to resolve OpenAPI sha256 for bundle ${requestedBundleRel}`);
   }
-
-  // Validate openapi sha256 against handoff
-  const handoffOpenApiSha = handoff.contract?.openapi?.sha256;
-  const openapiRel = openapiRelFromBundlePath(latest.bundle.openapi?.path);
-  const actualOpenApiSha = files[openapiRel] || (fs.existsSync(controlPlanePath(pantheonRoot, openapiRel)) ? sha256File(controlPlanePath(pantheonRoot, openapiRel)) : null);
-  if (handoffOpenApiSha && actualOpenApiSha !== handoffOpenApiSha) {
-    fail(`Handoff openapi sha256 mismatch: expected ${handoffOpenApiSha}, actual ${actualOpenApiSha}`);
-  }
-
-  // Validate required files from handoff
-  for (const reqPath of handoff.frontend_generation?.required_files || []) {
-    const fullReqPath = path.join(pantheonRoot, reqPath);
-    if (!fs.existsSync(fullReqPath)) {
-      fail(`Handoff required file missing: ${reqPath}`);
+  let expectedContractCommit;
+  if (fs.existsSync(versionHandoffPath)) {
+    const versionHandoff = readJson(versionHandoffPath);
+    expectedContractCommit = versionHandoff.backend?.contract_commit;
+    assertGitBoundFiles(pantheonRoot, expectedContractCommit, fullSourceHashes);
+    const handoffBundleSha = versionHandoff.contract?.bundle_index?.sha256;
+    if (handoffBundleSha && actualBundleSha !== handoffBundleSha) {
+      fail(`Handoff bundle_index sha256 mismatch: expected ${handoffBundleSha}, actual ${actualBundleSha}`);
     }
-  }
-
-  // Validate hash algorithms from handoff
-  if (handoff.frontend_generation?.file_hash_algorithm !== "sha256-exact-git-bytes-v1") {
-    fail(`Unsupported handoff file_hash_algorithm: ${handoff.frontend_generation?.file_hash_algorithm}`);
-  }
-  if (handoff.frontend_generation?.generated_types_hash_algorithm !== "sha256-path-tab-filehash-lf-v1") {
-    fail(`Unsupported handoff generated_types_hash_algorithm: ${handoff.frontend_generation?.generated_types_hash_algorithm}`);
-  }
-
-  // Validate expected output paths from handoff
-  const expectedOutputPaths = handoff.frontend_generation?.expected_output_paths || [];
-  const actualOutputRelPaths = [
-    path.relative(repoRoot, snapshotOutFile),
-    path.relative(repoRoot, typesOutFile),
-  ].sort();
-  if (JSON.stringify(expectedOutputPaths.slice().sort()) !== JSON.stringify(actualOutputRelPaths)) {
-    fail(`Handoff expected_output_paths mismatch: expected ${JSON.stringify(expectedOutputPaths)}, actual ${JSON.stringify(actualOutputRelPaths)}`);
+    const handoffOpenApiSha = versionHandoff.contract?.openapi?.sha256;
+    if (handoffOpenApiSha && actualOpenApiSha !== handoffOpenApiSha) {
+      fail(`Handoff openapi sha256 mismatch: expected ${handoffOpenApiSha}, actual ${actualOpenApiSha}`);
+    }
+  } else {
+    expectedContractCommit = resolveGitSourceCommit(pantheonRoot, fullSourceHashes, requestedBundleRel);
   }
 
   const widgetRegistry = loadWidgetRegistryContracts(pantheonRoot);
+  if (latest.bundle.registry_releases && typeof latest.bundle.registry_releases === "object") {
+    const bundleReleases = latest.bundle.registry_releases;
+    const bundleVersions = Object.keys(bundleReleases).sort();
+    const manifestVersions = Object.keys(widgetRegistry.releases).sort();
+    if (JSON.stringify(bundleVersions) !== JSON.stringify(manifestVersions)) {
+      fail(
+        `Bundle registry_releases versions (${bundleVersions.join(", ")}) do not match widget_registry.release.json (${manifestVersions.join(", ")})`,
+      );
+    }
+    for (const [ver, expectedSha] of Object.entries(bundleReleases)) {
+      const actualSha = widgetRegistry.releases[ver]?.sha256;
+      if (actualSha !== expectedSha) {
+        fail(`Bundle registry_releases checksum mismatch for ${ver}: expected ${expectedSha}, actual ${actualSha}`);
+      }
+    }
+  }
+  if (files[widgetRegistryReleaseSourceRel]) {
+    const expectedManifestHex = files[widgetRegistryReleaseSourceRel];
+    const actualManifestHex = widgetRegistry.releaseManifest.sha256.replace(/^sha256:/, "");
+    if (actualManifestHex !== expectedManifestHex) {
+      fail(`Bundle ${widgetRegistryReleaseSourceRel} hash mismatch: expected ${expectedManifestHex}, actual ${actualManifestHex}`);
+    }
+  }
+  for (const item of widgetRegistry.releaseFiles) {
+    const bundleRel = `specs/agora/${item.fileName}`;
+    if (files[bundleRel]) {
+      const actualHex = item.sha256.replace(/^sha256:/, "");
+      if (files[bundleRel] !== actualHex) {
+        fail(`Bundle ${bundleRel} hash mismatch: expected ${files[bundleRel]}, actual ${actualHex}`);
+      }
+    }
+  }
+
   const tradingDataDeclarations = loadTradingDataModelDeclarations(pantheonRoot);
 
+  // Single-bundle schema inventory: all schemas (including v3_1) are enumerated
+  // directly from the canonical bundle traversal with no hardcoded supplemental list.
   const schemaEntries = Object.keys(files)
     .filter((rel) => rel.startsWith("specs/agora/") && rel.endsWith(".schema.json"))
     .sort();
-  const schemas = [
-    ...schemaEntries.map((rel) => ({
-      rel,
-      fileName: path.basename(rel),
-      schema: readJson(controlPlanePath(pantheonRoot, rel)),
-      scopedDefinitions: false,
-    })),
-    ...widgetRegistry.schemas,
-  ];
-  const mergedFiles = {
-    ...files,
-    ...widgetRegistry.schemaHashes,
-  };
+  const schemas = schemaEntries.map((rel) => ({
+    rel,
+    fileName: path.basename(rel),
+    schema: readJson(controlPlanePath(pantheonRoot, rel)),
+    scopedDefinitions: rel.startsWith("specs/agora/v3_1/"),
+  }));
 
   const schemaNameByRel = new Map();
   const schemaNameByBasename = new Map();
@@ -688,7 +782,6 @@ function loadBundle(pantheonRoot) {
     }
   }
 
-  const requiredDefinitionChecksums = latest.bundle.required_definition_checksums || {};
   const computedRequiredDefinitionChecksums = computeDefinitionChecksums(schemas, requiredDefinitionChecksums);
   for (const [name, expected] of Object.entries(requiredDefinitionChecksums)) {
     const actual = computedRequiredDefinitionChecksums[name];
@@ -698,14 +791,16 @@ function loadBundle(pantheonRoot) {
   }
 
   return {
+    contractFamily: `agora.v${latest.bundle.bundle_version}`,
     generationContract: {
       generated_from_contract_commit: expectedContractCommit,
       bundle_index_sha256: actualBundleSha,
       openapi_sha256: actualOpenApiSha,
     },
+    legacyGenerationContract,
     requestedBundleRel,
     latestBundle: latest.bundle,
-    files: mergedFiles,
+    files,
     openapiFiles,
     schemas,
     schemaNameByRel,
@@ -1036,7 +1131,6 @@ function buildSnapshot(bundle, capabilities, declarations) {
         sha256: bundle.widgetRegistry.releaseManifest.sha256,
       },
       releases: bundle.widgetRegistry.releases,
-      schemas: bundle.widgetRegistry.schemaHashes,
     },
     schema_count: bundle.schemas.length,
     capability_count: capabilities.length,
@@ -1162,14 +1256,27 @@ function main() {
   // D1 plugin allowlist: catalog digests must equal the reviewed source bytes (throws on drift).
   buildPluginAllowlist(repoRoot);
 
-  const feHandoffPath = path.join(repoRoot, frontendHandoffRel);
+  const feHandoffRel = frontendHandoffRelForVersion(bundle.latestBundle.bundle_version);
+  const feHandoffPath = path.join(repoRoot, feHandoffRel);
+  const legacyFeHandoffPath = path.join(repoRoot, legacyFrontendHandoffRel);
+  const shouldSyncLegacyHandoff = Boolean(
+    bundle.legacyGenerationContract && feHandoffRel !== legacyFrontendHandoffRel,
+  );
   if (bindHandoffMode) {
-    const handoff = buildFrontendHandoff(repoRoot, bundle.generationContract);
+    const handoff = buildFrontendHandoff(repoRoot, bundle.generationContract, bundle.contractFamily);
     fs.writeFileSync(feHandoffPath, `${JSON.stringify(handoff, null, 2)}\n`, "utf8");
-    console.log(`[contract-drift] Bound generated output to ${handoff.frontend.runtime_commit}`);
+    console.log(`[contract-drift] Bound ${feHandoffRel} to ${handoff.frontend.runtime_commit}`);
+    if (shouldSyncLegacyHandoff) {
+      const legacyHandoff = buildFrontendHandoff(repoRoot, bundle.legacyGenerationContract, "agora.v1.13");
+      fs.writeFileSync(legacyFeHandoffPath, `${JSON.stringify(legacyHandoff, null, 2)}\n`, "utf8");
+      console.log(`[contract-drift] Bound ${legacyFrontendHandoffRel} to ${legacyHandoff.frontend.runtime_commit}`);
+    }
     return;
   }
-  validateFrontendHandoff(repoRoot, readJson(feHandoffPath), bundle.generationContract);
+  validateFrontendHandoff(repoRoot, readJson(feHandoffPath), bundle.generationContract, bundle.contractFamily);
+  if (shouldSyncLegacyHandoff) {
+    validateFrontendHandoff(repoRoot, readJson(legacyFeHandoffPath), bundle.legacyGenerationContract, "agora.v1.13");
+  }
 
   console.log(
     `[contract-drift] Agora bundle aligned: ${bundle.schemas.length} schemas, ` +

@@ -6,6 +6,8 @@ import type {
   ChartSpecV2_leaf,
   WidgetRegistryV2,
   WidgetRegistryV2_entry,
+  WidgetRegistryV3,
+  WidgetRegistryV3_entry,
   WidgetSpecV2,
   WidgetSpecV2_1,
   interaction as ChartSpecV1Interaction,
@@ -15,9 +17,11 @@ import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 import registryReleaseManifestSource from "./registry.release.json";
 import widgetRegistryV1Source from "./widget_registry.v1.json";
 import widgetRegistryV2Source from "./widget_registry.v2.json";
+import widgetRegistryV3Source from "./widget_registry.v3.json";
 
 export const WIDGET_REGISTRY_V1_VERSION = "widget_registry.v1" as const;
 export const WIDGET_REGISTRY_V2_VERSION = "widget_registry.v2" as const;
+export const WIDGET_REGISTRY_V3_VERSION = "widget_registry.v3" as const;
 /**
  * Preserved v1 constant for existing WidgetSpec 2.0 callers.
  * New WidgetSpec 2.1 records should pin DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS
@@ -28,11 +32,13 @@ export const DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS = WIDGET_REGISTRY_V
 export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
   WIDGET_REGISTRY_V1_VERSION,
   WIDGET_REGISTRY_V2_VERSION,
+  WIDGET_REGISTRY_V3_VERSION,
 ] as const;
 export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1"] as const;
 export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0"] as const;
 export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
-export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 43 as const;
+export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 42 as const;
+export const WIDGET_REGISTRY_V3_ENTRY_COUNT = 43 as const;
 
 export const MAX_CHART_DEPTH = 4 as const;
 export const MAX_CHART_LEAVES = 8 as const;
@@ -64,15 +70,26 @@ export const AGORA_WIDGET_CONTRACT_HASHES = {
   widgetRegistryV2: stripSha256Prefix(
     contractSnapshot.widget_registry.releases["widget_registry.v2"].sha256,
   ),
+  widgetRegistryV3: stripSha256Prefix(
+    contractSnapshot.widget_registry.releases["widget_registry.v3"].sha256,
+  ),
   registryReleaseManifest: stripSha256Prefix(
     contractSnapshot.widget_registry.release_manifest.sha256,
   ),
   widgetSpecV2: contractSnapshot.files["specs/agora/v2/widget_spec_v2.schema.json"],
   widgetSpecV2_1: contractSnapshot.files["specs/agora/v3_1/widget_spec_v2_1.schema.json"],
+  widgetSpecV2_2: contractSnapshot.files["specs/agora/v3_1/widget_spec_v2_2.schema.json"],
   chartSpecV1: contractSnapshot.files["specs/agora/v2/chart_spec_v1.schema.json"],
   chartSpecV2: contractSnapshot.files["specs/agora/v3_1/chart_spec_v2.schema.json"],
+  chartSpecV2_1: contractSnapshot.files["specs/agora/v3_1/chart_spec_v2_1.schema.json"],
   widgetRegistryV2Schema:
     contractSnapshot.files["specs/agora/v3_1/widget_registry_v2.schema.json"],
+  widgetRegistryV3Schema:
+    contractSnapshot.files["specs/agora/v3_1/widget_registry_v3.schema.json"],
+  dataV2Schema: contractSnapshot.files["specs/agora/v3_1/data_v2.schema.json"],
+  pluginV1Schema: contractSnapshot.files["specs/agora/v3_1/plugin_v1.schema.json"],
+  agoraLibraryV1_1Schema:
+    contractSnapshot.files["specs/agora/v3_1/agora_library_v1_1.schema.json"],
   dashboardRecipeV2: contractSnapshot.files["specs/agora/v2/dashboard_recipe_v2.schema.json"],
 } as const;
 
@@ -209,14 +226,18 @@ export interface WidgetRegistry {
   entries: WidgetRegistryEntry[];
 }
 
-export type AnyWidgetRegistry = WidgetRegistry | WidgetRegistryV2;
-export type AnyWidgetRegistryEntry = WidgetRegistryEntry | WidgetRegistryV2_entry;
+export type AnyWidgetRegistry = WidgetRegistry | WidgetRegistryV2 | WidgetRegistryV3;
+export type AnyWidgetRegistryEntry =
+  | WidgetRegistryEntry
+  | WidgetRegistryV2_entry
+  | WidgetRegistryV3_entry;
 
 export type WidgetValidationErrorCode =
   | "INVALID_SPEC_VERSION"
   | "INVALID_REGISTRY_VERSION"
   | "SPEC_VERSION_UNSUPPORTED"
   | "REGISTRY_VERSION_UNSUPPORTED"
+  | "REGISTRY_CHECKSUM_MALFORMED"
   | "REGISTRY_CHECKSUM_MISMATCH"
   | "PIN_MISMATCH"
   | "WIDGET_SIZE_EXCEEDED"
@@ -285,11 +306,17 @@ export const WIDGET_REGISTRY_ENTRIES = WIDGET_REGISTRY.entries;
 export const WIDGET_REGISTRY_V2 = widgetRegistryV2Source as WidgetRegistryV2;
 export const WIDGET_REGISTRY_V2_ENTRIES = WIDGET_REGISTRY_V2.entries;
 
+export const WIDGET_REGISTRY_V3 = widgetRegistryV3Source as WidgetRegistryV3;
+export const WIDGET_REGISTRY_V3_ENTRIES = WIDGET_REGISTRY_V3.entries;
+
 const entryByWidgetTypeV1 = new Map<string, WidgetRegistryEntry>(
   WIDGET_REGISTRY_ENTRIES.map((entry) => [entry.widget_type, entry]),
 );
 const entryByWidgetTypeV2 = new Map<string, WidgetRegistryV2_entry>(
   WIDGET_REGISTRY_V2_ENTRIES.map((entry) => [entry.widget_type, entry]),
+);
+const entryByWidgetTypeV3 = new Map<string, WidgetRegistryV3_entry>(
+  WIDGET_REGISTRY_V3_ENTRIES.map((entry) => [entry.widget_type, entry]),
 );
 
 const releaseChecksumByVersion = new Map<string, `sha256:${string}`>(
@@ -318,6 +345,12 @@ const pinnedRegistries: Record<
     entriesByType: entryByWidgetTypeV2,
     checksum: (releaseChecksumByVersion.get(WIDGET_REGISTRY_V2_VERSION) ??
       contractSnapshot.widget_registry.releases["widget_registry.v2"].sha256) as `sha256:${string}`,
+  },
+  "widget_registry.v3": {
+    registry: WIDGET_REGISTRY_V3,
+    entriesByType: entryByWidgetTypeV3,
+    checksum: (releaseChecksumByVersion.get(WIDGET_REGISTRY_V3_VERSION) ??
+      contractSnapshot.widget_registry.releases["widget_registry.v3"].sha256) as `sha256:${string}`,
   },
 };
 
@@ -422,7 +455,8 @@ export function isSupportedWidgetRegistryVersion(
 ): version is WidgetRegistryVersion {
   return (
     version === WIDGET_REGISTRY_V1_VERSION ||
-    version === WIDGET_REGISTRY_V2_VERSION
+    version === WIDGET_REGISTRY_V2_VERSION ||
+    version === WIDGET_REGISTRY_V3_VERSION
   );
 }
 
@@ -451,6 +485,74 @@ export function loadWidgetRegistry(version: string): WidgetRegistryLoadResult {
   };
 }
 
+export interface WidgetRegistryPinFailure {
+  ok: false;
+  state?: "compatibility_unavailable";
+  code:
+    | "REGISTRY_VERSION_UNSUPPORTED"
+    | "REGISTRY_CHECKSUM_MALFORMED"
+    | "REGISTRY_CHECKSUM_MISMATCH";
+  requested_version: string;
+  requested_checksum: string;
+  expected_checksum?: `sha256:${string}`;
+  supported_versions?: readonly WidgetRegistryVersion[];
+  message: string;
+}
+
+export type WidgetRegistryPinResult = WidgetRegistryLoadSuccess | WidgetRegistryPinFailure;
+
+/**
+ * Resolve a `(registry_version, registry_checksum)` pin against the retained
+ * immutable release manifest (v1/v2/v3). Requires a canonical `sha256:<64-hex>`
+ * digest matching the exact released bytes; never resolves "latest" or accepts
+ * unprefixed raw hex digests.
+ */
+export function resolveWidgetRegistryPin(
+  version: unknown,
+  checksum: unknown,
+): WidgetRegistryPinResult {
+  const versionStr = typeof version === "string" ? version : String(version ?? "");
+  const checksumStr = typeof checksum === "string" ? checksum : String(checksum ?? "");
+  if (typeof version !== "string" || !isSupportedWidgetRegistryVersion(version)) {
+    return {
+      ok: false,
+      state: "compatibility_unavailable",
+      code: "REGISTRY_VERSION_UNSUPPORTED",
+      requested_version: versionStr,
+      requested_checksum: checksumStr,
+      supported_versions: SUPPORTED_WIDGET_REGISTRY_VERSIONS,
+      message: `Unsupported widget registry version "${versionStr}". Supported pinned releases: ${SUPPORTED_WIDGET_REGISTRY_VERSIONS.join(", ")}.`,
+    };
+  }
+  if (typeof checksum !== "string" || !SHA256_PIN_PATTERN.test(checksum)) {
+    return {
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MALFORMED",
+      requested_version: version,
+      requested_checksum: checksumStr,
+      message: `registry_checksum "${checksumStr}" must match ^sha256:[a-f0-9]{64}$.`,
+    };
+  }
+  const release = pinnedRegistries[version];
+  if (checksum !== release.checksum) {
+    return {
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MISMATCH",
+      requested_version: version,
+      requested_checksum: checksum,
+      expected_checksum: release.checksum,
+      message: `registry_checksum "${checksum}" does not match pinned ${version} (${release.checksum}).`,
+    };
+  }
+  return {
+    ok: true,
+    version,
+    checksum: release.checksum,
+    registry: release.registry,
+    entriesByType: release.entriesByType,
+  };
+}
+
 export function getWidgetRegistryEntryForVersion(
   widgetType: string,
   registryVersion: string,
@@ -469,6 +571,31 @@ export function getWidgetRegistryEntryForVersion(
   };
 }
 
+export function getWidgetRegistryEntryForPin(
+  widgetType: string,
+  registryVersion: unknown,
+  registryChecksum: unknown,
+):
+  | {
+      ok: true;
+      version: WidgetRegistryVersion;
+      checksum: `sha256:${string}`;
+      entry: AnyWidgetRegistryEntry | undefined;
+    }
+  | WidgetRegistryPinFailure {
+  const resolved = resolveWidgetRegistryPin(registryVersion, registryChecksum);
+  if (!resolved.ok) {
+    return resolved as WidgetRegistryPinFailure;
+  }
+  const okResolved = resolved as WidgetRegistryLoadSuccess;
+  return {
+    ok: true,
+    version: okResolved.version,
+    checksum: okResolved.checksum,
+    entry: okResolved.entriesByType.get(widgetType),
+  };
+}
+
 export function getWidgetRegistryEntry(widgetType: string): WidgetRegistryEntry | undefined;
 export function getWidgetRegistryEntry(
   widgetType: string,
@@ -478,6 +605,10 @@ export function getWidgetRegistryEntry(
   widgetType: string,
   registryVersion: typeof WIDGET_REGISTRY_V2_VERSION,
 ): WidgetRegistryV2_entry | undefined;
+export function getWidgetRegistryEntry(
+  widgetType: string,
+  registryVersion: typeof WIDGET_REGISTRY_V3_VERSION,
+): WidgetRegistryV3_entry | undefined;
 export function getWidgetRegistryEntry(
   widgetType: string,
   registryVersion?: WidgetRegistryVersion,
@@ -1118,7 +1249,7 @@ export function validateChartSpecV2Grammar(
 
   const isV2Entry = (
     candidate: AnyWidgetRegistryEntry | undefined,
-  ): candidate is WidgetRegistryV2_entry =>
+  ): candidate is WidgetRegistryV2_entry | WidgetRegistryV3_entry =>
     Boolean(candidate && "allowed_composition" in candidate);
 
   const allowedFields = entry

@@ -27,13 +27,19 @@ import {
   WIDGET_REGISTRY_V2,
   WIDGET_REGISTRY_V2_ENTRY_COUNT,
   WIDGET_REGISTRY_V2_VERSION,
+  WIDGET_REGISTRY_V3,
+  WIDGET_REGISTRY_V3_ENTRY_COUNT,
+  WIDGET_REGISTRY_V3_VERSION,
   chartRendererForKind,
   decodeLegacyChartSpecV1,
   getActiveWidgetTypes,
+  getWidgetRegistryEntry,
+  getWidgetRegistryEntryForPin,
   getWidgetRegistryEntryForVersion,
   legacyClickActionToParams,
   loadWidgetRegistry,
   previewMigrateChartSpecV1ToV2,
+  resolveWidgetRegistryPin,
   validateChartSpecGrammar,
   validateChartSpecV2Grammar,
   validateWidgetSpecAgainstRegistry,
@@ -41,6 +47,7 @@ import {
 
 const registryV1Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v1.json");
 const registryV2Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v2.json");
+const registryV3Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v3.json");
 const releaseManifestPath = path.resolve(process.cwd(), "src/agora/widgets/registry.release.json");
 
 function sha256(filePath: string): string {
@@ -115,32 +122,62 @@ function baseWidgetV21(overrides: Partial<WidgetSpecV2_1> = {}): WidgetSpecV2_1 
 }
 
 describe("Agora widget registry", () => {
-  it("matches the frozen v1 and canonical v2 registries verbatim", () => {
+  it("matches the frozen v1, restored 42-entry v2, and immutable 43-entry v3 registries verbatim", () => {
     const sourceV1 = JSON.parse(fs.readFileSync(registryV1Path, "utf8")) as typeof WIDGET_REGISTRY;
     const sourceV2 = JSON.parse(
       fs.readFileSync(registryV2Path, "utf8"),
     ) as typeof WIDGET_REGISTRY_V2;
+    const sourceV3 = JSON.parse(
+      fs.readFileSync(registryV3Path, "utf8"),
+    ) as typeof WIDGET_REGISTRY_V3;
     const sourceV1Types = sourceV1.entries.map((entry) => entry.widget_type).sort();
     const sourceV2Types = sourceV2.entries.map((entry) => entry.widget_type).sort();
+    const sourceV3Types = sourceV3.entries.map((entry) => entry.widget_type).sort();
     const frontendV1Types = WIDGET_REGISTRY.entries.map((entry) => entry.widget_type).sort();
     const frontendV2Types = WIDGET_REGISTRY_V2.entries.map((entry) => entry.widget_type).sort();
+    const frontendV3Types = WIDGET_REGISTRY_V3.entries.map((entry) => entry.widget_type).sort();
 
     expect(WIDGET_REGISTRY.entries).toHaveLength(WIDGET_REGISTRY_ENTRY_COUNT);
     expect(WIDGET_REGISTRY_V2.entries).toHaveLength(WIDGET_REGISTRY_V2_ENTRY_COUNT);
+    expect(WIDGET_REGISTRY_V3.entries).toHaveLength(WIDGET_REGISTRY_V3_ENTRY_COUNT);
     expect(WIDGET_REGISTRY_V2.registry_version).toBe("widget_registry.v2");
     expect(WIDGET_REGISTRY_V2.supersedes).toBe("widget_registry.v1");
+    expect(WIDGET_REGISTRY_V3.registry_version).toBe("widget_registry.v3");
+    expect(WIDGET_REGISTRY_V3.supersedes).toBe("widget_registry.v2");
     expect(frontendV1Types).toEqual(sourceV1Types);
     expect(frontendV2Types).toEqual(sourceV2Types);
-    expect(sourceV2Types).toEqual([...sourceV1Types, "factor_series"].sort());
+    expect(frontendV3Types).toEqual(sourceV3Types);
+    // Restored v2 has exact 42 released entries (no factor_series); v3 adds factor_series.
+    expect(sourceV2Types).toEqual(sourceV1Types);
+    expect(sourceV2Types).not.toContain("factor_series");
+    expect(sourceV3Types).toEqual([...sourceV2Types, "factor_series"].sort());
+    expect(getWidgetRegistryEntry("factor_series", WIDGET_REGISTRY_V2_VERSION)).toBeUndefined();
+    const factorV3 = getWidgetRegistryEntry("factor_series", WIDGET_REGISTRY_V3_VERSION);
+    expect(factorV3).toBeDefined();
+    expect(factorV3?.allowed_renderer_adapters).toEqual(expect.arrayContaining(["echarts", "vega_lite"]));
+    expect(factorV3?.vega).toEqual({
+      subset: "vega_lite_subset.v1",
+      explicit_adapter_required: true,
+      fallback: "none",
+    });
     expect(getActiveWidgetTypes(WIDGET_REGISTRY_V1_VERSION).sort()).toEqual(sourceV1Types);
     expect(getActiveWidgetTypes(WIDGET_REGISTRY_V2_VERSION).sort()).toEqual(sourceV2Types);
+    expect(getActiveWidgetTypes(WIDGET_REGISTRY_V3_VERSION).sort()).toEqual(sourceV3Types);
     expect(new Set(frontendV1Types).size).toBe(WIDGET_REGISTRY_ENTRY_COUNT);
     expect(new Set(frontendV2Types).size).toBe(WIDGET_REGISTRY_V2_ENTRY_COUNT);
+    expect(new Set(frontendV3Types).size).toBe(WIDGET_REGISTRY_V3_ENTRY_COUNT);
   });
 
-  it("records exact canonical hashes for v1, v2, release manifest, and v3_1 schemas", () => {
+  it("records exact canonical hashes for v1, restored v2, v3, release manifest, and v2.3 schemas", () => {
     expect(sha256(registryV1Path)).toBe(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV1);
+    expect(sha256(registryV2Path)).toBe(
+      "b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+    );
     expect(sha256(registryV2Path)).toBe(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV2);
+    expect(sha256(registryV3Path)).toBe(
+      "54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    );
+    expect(sha256(registryV3Path)).toBe(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3);
     expect(sha256(releaseManifestPath)).toBe(AGORA_WIDGET_CONTRACT_HASHES.registryReleaseManifest);
     expect(WIDGET_REGISTRY_RELEASE_MANIFEST.releases).toEqual(
       expect.arrayContaining([
@@ -150,7 +187,11 @@ describe("Agora widget registry", () => {
         }),
         expect.objectContaining({
           registry_version: "widget_registry.v2",
-          sha256: `sha256:${sha256(registryV2Path)}`,
+          sha256: "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+        }),
+        expect.objectContaining({
+          registry_version: "widget_registry.v3",
+          sha256: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
         }),
       ]),
     );
@@ -163,11 +204,29 @@ describe("Agora widget registry", () => {
     expect(AGORA_WIDGET_CONTRACT_HASHES.chartSpecV2).toBe(
       "5ac6f713c2bb23b44d6adb0f0c468d6ee47af2bce49165a1ca7bc3ed60f41816",
     );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.chartSpecV2_1).toBe(
+      "0d663e6159f85698b091aec0d0fda29fe954b3c4d05eba39d736e04a7d2ad393",
+    );
     expect(AGORA_WIDGET_CONTRACT_HASHES.widgetSpecV2_1).toBe(
       "75d2b042041f39ab2a17ec80d78318d02c0cdeef13ee796fbed497c1973fb559",
     );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.widgetSpecV2_2).toBe(
+      "76b878a03ef11108753ee2836f8bfb8e0c6d7da82d27b6684bb6ec02b7045536",
+    );
     expect(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV2Schema).toBe(
       "659ffc92d5ac789c7ad18be9939bef2c917af7bb16dd689a081c3825a3727031",
+    );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3Schema).toBe(
+      "af9d8881df1aba84149f1287d847db9801acd164c788d1c86cda168087d320cc",
+    );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.dataV2Schema).toBe(
+      "f2bce20836fa247968003582058dc84edecb15601c87c28bc1ff056b3fdb6459",
+    );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.pluginV1Schema).toBe(
+      "8a8d6bdab7a798fd47105e15ea81b7b189adfa35ec4265a457129fc0cece087d",
+    );
+    expect(AGORA_WIDGET_CONTRACT_HASHES.agoraLibraryV1_1Schema).toBe(
+      "6cb0c0b22432b1699e2ba21b8eccec0a761c605f864cd44eaf9958dec1909355",
     );
   });
 
@@ -197,13 +256,93 @@ describe("Agora widget registry", () => {
       expect(v2.checksum).toBe(`sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV2}`);
     }
 
-    for (const invalid of ["latest", "widget_registry.v3", ""]) {
+    const v3 = loadWidgetRegistry("widget_registry.v3");
+    expect(v3.ok).toBe(true);
+    if (v3.ok) {
+      expect(v3.checksum).toBe(`sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}`);
+    }
+
+    for (const invalid of ["latest", "widget_registry.v4", ""]) {
       expect(loadWidgetRegistry(invalid)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
         code: "REGISTRY_VERSION_UNSUPPORTED",
       });
       expect(getWidgetRegistryEntryForVersion("strategy_status_summary", invalid)).toMatchObject({
+        ok: false,
+        state: "compatibility_unavailable",
+        code: "REGISTRY_VERSION_UNSUPPORTED",
+      });
+    }
+  });
+
+  it("supports pin-aware v1/v2/v3 lookup with prefixed sha256 exact-byte verification", () => {
+    const v1Pin = `sha256:${sha256(registryV1Path)}`;
+    const v2Pin = "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225";
+    const v3Pin = "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f";
+    const staleMutatedV2Pin =
+      "sha256:a58865fa5718983e180de851840f375cb5ea91c3a9418807964157155b3ccd28";
+
+    // v1 pin validation
+    const r1 = resolveWidgetRegistryPin("widget_registry.v1", v1Pin);
+    expect(r1.ok).toBe(true);
+    if (r1.ok) {
+      expect(r1.entriesByType.size).toBe(42);
+    }
+
+    // v2 pin re-validation against restored exact 42-entry bytes
+    const r2 = resolveWidgetRegistryPin("widget_registry.v2", v2Pin);
+    expect(r2.ok).toBe(true);
+    if (r2.ok) {
+      expect(r2.entriesByType.size).toBe(42);
+      expect(r2.entriesByType.has("factor_series")).toBe(false);
+    }
+    expect(resolveWidgetRegistryPin("widget_registry.v2", staleMutatedV2Pin)).toMatchObject({
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MISMATCH",
+    });
+    expect(
+      getWidgetRegistryEntryForPin("factor_series", "widget_registry.v2", v2Pin),
+    ).toMatchObject({ ok: true, version: "widget_registry.v2", entry: undefined });
+
+    // v3 pin validation against immutable 43-entry bytes
+    const r3 = resolveWidgetRegistryPin("widget_registry.v3", v3Pin);
+    expect(r3.ok).toBe(true);
+    if (r3.ok) {
+      expect(r3.entriesByType.size).toBe(43);
+      expect(r3.entriesByType.has("factor_series")).toBe(true);
+    }
+    const factorEntry = getWidgetRegistryEntryForPin("factor_series", "widget_registry.v3", v3Pin);
+    expect(factorEntry.ok).toBe(true);
+    if (factorEntry.ok) {
+      expect(factorEntry.entry?.widget_type).toBe("factor_series");
+      expect(factorEntry.checksum).toBe(v3Pin);
+    }
+
+    // Cross-version checksum mismatch fails closed
+    expect(resolveWidgetRegistryPin("widget_registry.v3", v2Pin)).toMatchObject({
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MISMATCH",
+    });
+    expect(resolveWidgetRegistryPin("widget_registry.v2", v3Pin)).toMatchObject({
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MISMATCH",
+    });
+
+    // Unprefixed raw hex fails closed (prefixed sha256: required)
+    expect(
+      resolveWidgetRegistryPin(
+        "widget_registry.v2",
+        "b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "REGISTRY_CHECKSUM_MALFORMED",
+    });
+
+    // latest / unsupported versions fail closed
+    for (const badVersion of ["latest", "widget_registry.v4", ""]) {
+      expect(resolveWidgetRegistryPin(badVersion, v3Pin)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
         code: "REGISTRY_VERSION_UNSUPPORTED",
@@ -611,9 +750,11 @@ describe("Agora widget registry", () => {
       fs.mkdirSync(widgetsDir, { recursive: true });
       const v1Bytes = fs.readFileSync(registryV1Path);
       const v2Bytes = fs.readFileSync(registryV2Path);
+      const v3Bytes = fs.readFileSync(registryV3Path);
       const manifestBytes = fs.readFileSync(releaseManifestPath);
       fs.writeFileSync(path.join(widgetsDir, "widget_registry.v1.json"), v1Bytes);
       fs.writeFileSync(path.join(widgetsDir, "widget_registry.v2.json"), v2Bytes);
+      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v3.json"), v3Bytes);
       fs.writeFileSync(path.join(widgetsDir, "registry.release.json"), manifestBytes);
 
       const expected = {
@@ -637,6 +778,13 @@ describe("Agora widget registry", () => {
             sha256: `sha256:${sha256(registryV2Path)}`,
             bytes: v2Bytes,
           },
+          {
+            version: "widget_registry.v3",
+            sourceRel: "services/control-plane/specs/agora/widget_registry.v3.json",
+            feRel: "src/agora/widgets/widget_registry.v3.json",
+            sha256: `sha256:${sha256(registryV3Path)}`,
+            bytes: v3Bytes,
+          },
         ],
       };
 
@@ -646,6 +794,14 @@ describe("Agora widget registry", () => {
       fs.writeFileSync(
         path.join(widgetsDir, "widget_registry.v2.json"),
         Buffer.concat([v2Bytes, Buffer.from(" ")]),
+      );
+      expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow(/drifted/i);
+
+      // Restore v2, tamper 1 byte in widget_registry.v3.json -> must fail closed
+      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v2.json"), v2Bytes);
+      fs.writeFileSync(
+        path.join(widgetsDir, "widget_registry.v3.json"),
+        Buffer.concat([v3Bytes, Buffer.from(" ")]),
       );
       expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow(/drifted/i);
     } finally {
