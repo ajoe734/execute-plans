@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BffError } from "../errors";
 import {
+  loadWidgetRegistry,
+  WIDGET_REGISTRY_V2_VERSION,
+  WIDGET_REGISTRY_V3_VERSION,
+  type WidgetRegistryLoadSuccess,
+} from "@/agora/widgets/registry";
+import {
   addLibraryCollectionEntry,
   applyLibraryInstallation,
   applyLibraryRollback,
@@ -12,6 +18,7 @@ import {
   deprecateLibraryRelease,
   exportLibraryAsset,
   exportLibraryRelease,
+  extractLibraryErrorDetailType,
   getLibraryAsset,
   getLibraryInstallation,
   getLibraryRelease,
@@ -38,6 +45,12 @@ import {
 } from "./library";
 
 const BASE = "https://bff.test";
+const LIVE_REGISTRY_V2_CHECKSUM = (
+  loadWidgetRegistry(WIDGET_REGISTRY_V2_VERSION) as WidgetRegistryLoadSuccess
+).checksum;
+const LIVE_REGISTRY_V3_CHECKSUM = (
+  loadWidgetRegistry(WIDGET_REGISTRY_V3_VERSION) as WidgetRegistryLoadSuccess
+).checksum;
 
 function jsonResponse(
   body: unknown,
@@ -262,8 +275,14 @@ describe("Agora Library BFF client (agora.library.v1)", () => {
       description: "Desc",
       payload: {},
       content_sha256: "b".repeat(64),
-      dependency_lock: { registry: { registry_version: "widget_registry.v2", registry_checksum: `sha256:${"a".repeat(64)}` }, content: { canonical_schema_id: "s" } },
-      sensitivity: "public_market" as const,
+      dependency_lock: {
+        registry: {
+          registry_version: WIDGET_REGISTRY_V3_VERSION,
+          registry_checksum: LIVE_REGISTRY_V3_CHECKSUM,
+        },
+        content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2" },
+      },
+      sensitivity: "user_private" as const,
       package_sha256: "c".repeat(64),
     };
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: { package: pkg, redactedFields: [], assetId: "liba_000000000001" } }));
@@ -382,5 +401,125 @@ describe("Agora Library BFF client (agora.library.v1)", () => {
     await expect(getLibraryAsset("liba_private_other", BASE)).rejects.toSatisfy(
       (err: unknown) => err instanceof BffError && err.status === 404 && err.details?.detail_type === "library_resource_not_found",
     );
+  });
+
+  it("supports non-default strategy lens installation filters, entitlement denial, CAS conflict, idempotency replay/mismatch, and old v2 pin readback", async () => {
+    // Strategy lens / workspace scoped installations query
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        data: {
+          installations: [
+            {
+              installationId: "libins_v2_pin",
+              assetId: "liba_v2_pin",
+              releaseId: "librel_v2_pin",
+              workspaceId: "ws-momentum-tw",
+              status: "active",
+              dependencyLock: {
+                registry: {
+                  registry_version: WIDGET_REGISTRY_V2_VERSION,
+                  registry_checksum: LIVE_REGISTRY_V2_CHECKSUM,
+                },
+                content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_1" },
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const scopedInstallations = await listLibraryInstallations({
+      workspaceId: "ws-momentum-tw",
+      strategyId: "strat-momentum-tw",
+      baseUrl: BASE,
+    });
+    expect(scopedInstallations).toHaveLength(1);
+    expect(scopedInstallations[0].dependencyLock?.registry.registry_version).toBe(WIDGET_REGISTRY_V2_VERSION);
+    expect(scopedInstallations[0].dependencyLock?.registry.registry_checksum).toBe(LIVE_REGISTRY_V2_CHECKSUM);
+    const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(listUrl).toContain("workspace_id=ws-momentum-tw");
+    expect(listUrl).toContain("strategy_id=strat-momentum-tw");
+
+    // Entitlement denial surfaced in install preview (canActivate=false + missing data source)
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          data: {
+            previewId: "libprev_denied",
+            releaseId: "librel_factor",
+            canActivate: false,
+            missingDependencies: [
+              {
+                widgetId: "w-factor-mom",
+                reason: "library_source_entitlement_missing",
+                dataSource: "agora.factor.series",
+              },
+            ],
+            baseWorkspaceEtag: '"tr-workspace:ws-momentum-tw:v2"',
+            acceptanceMode: "replace",
+            recipientBindings: { slots: {}, resolvedSources: ["agora.factor.series"] },
+            sourceKind: "library_install",
+          },
+        },
+        201,
+      ),
+    );
+    const deniedPreview = await previewLibraryInstallation(
+      { releaseId: "librel_factor", workspaceId: "ws-momentum-tw" },
+      undefined,
+      BASE,
+    );
+    expect(deniedPreview.canActivate).toBe(false);
+    expect(deniedPreview.missingDependencies[0]).toMatchObject({
+      reason: "library_source_entitlement_missing",
+      dataSource: "agora.factor.series",
+    });
+
+    // Idempotency replay returns replayed=true without duplicate apply
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          data: {
+            installation: { installationId: "libins_01", assetId: "liba_01", releaseId: "librel_01", status: "active" },
+            installationId: "libins_01",
+            workspace: makeWorkspace("ws-momentum-tw", 3),
+          },
+        },
+        200,
+        { ETag: '"tr-workspace:ws-momentum-tw:v3"', "Idempotency-Replayed": "true" },
+      ),
+    );
+    const replayed = await applyLibraryInstallation(
+      { previewId: "libprev_ok" },
+      { ifMatch: '"tr-workspace:ws-momentum-tw:v2"', idempotencyKey: "idk-replay-1" },
+      BASE,
+    );
+    expect(replayed.replayed).toBe(true);
+
+    // Idempotency payload mismatch (409) & concurrent CAS conflict (412) & entitlement denial error extraction
+    for (const [status, code, detailType] of [
+      [409, "STATE_CONFLICT", "idempotency_payload_mismatch"],
+      [412, "STATE_CONFLICT", "workspace_etag_mismatch"],
+      [403, "PERMISSION_DENIED", "DATASET_NOT_ENTITLED"],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(
+          { error: { code, message: detailType, details: { detail_type: detailType } } },
+          status,
+        ),
+      );
+      let caught: unknown;
+      try {
+        await applyLibraryInstallation(
+          { previewId: "libprev_conflict" },
+          { ifMatch: '"tr-workspace:ws-momentum-tw:v2"', idempotencyKey: "idk-conflict" },
+          BASE,
+        );
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(BffError);
+      expect((caught as BffError).status).toBe(status);
+      expect(extractLibraryErrorDetailType(caught)).toBe(detailType);
+    }
   });
 });

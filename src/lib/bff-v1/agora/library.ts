@@ -352,10 +352,13 @@ export interface LibraryExportResult {
 export interface LibraryMissingDependency {
   widgetId: string;
   reason: string;
+  dataSource?: string;
+  detail?: string;
 }
 
 export interface LibraryInstallPreview {
   previewId: string;
+  proposalId?: string;
   releaseId: string;
   canActivate: boolean;
   missingDependencies: LibraryMissingDependency[];
@@ -366,6 +369,7 @@ export interface LibraryInstallPreview {
     resolvedSources: string[];
   };
   sourceKind: "library_install";
+  expiresAt?: string | null;
   savedDraftAssetId?: string | null;
   replayed?: boolean;
 }
@@ -700,6 +704,10 @@ export function extractLibraryErrorDetailType(err: unknown): string | null {
   if (typeof dt === "string" && dt.trim()) return dt.trim();
   const reason = err.details?.reason;
   if (typeof reason === "string" && reason.trim()) return reason.trim();
+  const unavailableReason = err.details?.unavailable_reason;
+  if (typeof unavailableReason === "string" && unavailableReason.trim()) {
+    return unavailableReason.trim();
+  }
   return null;
 }
 
@@ -1050,13 +1058,28 @@ export async function applyLibraryInstallation(
   return parseWorkspaceApplyResult(data, etag, replayed);
 }
 
+export interface ListLibraryInstallationsOptions {
+  workspaceId?: string;
+  strategyId?: string;
+  baseUrl?: string;
+}
+
 export async function listLibraryInstallations(
-  baseUrl?: string,
+  baseUrlOrOptions?: string | ListLibraryInstallationsOptions,
 ): Promise<LibraryInstallation[]> {
+  const opts: ListLibraryInstallationsOptions =
+    typeof baseUrlOrOptions === "string"
+      ? { baseUrl: baseUrlOrOptions }
+      : baseUrlOrOptions ?? {};
+  const qs = new URLSearchParams();
+  if (opts.workspaceId?.trim()) qs.set("workspace_id", opts.workspaceId.trim());
+  if (opts.strategyId?.trim()) qs.set("strategy_id", opts.strategyId.trim());
+  const query = qs.toString();
+  const path = `/bff/agora/library/installations${query ? `?${query}` : ""}`;
   const { data } = await sendLibraryRequest<{ installations: LibraryInstallation[] }>(
     "GET",
-    "/bff/agora/library/installations",
-    { baseUrl },
+    path,
+    { baseUrl: opts.baseUrl },
   );
   return Array.isArray(data?.installations) ? data.installations : [];
 }
