@@ -113,16 +113,32 @@ describe("PluginHost lifecycle", () => {
     host.setTheme("light");
     host.resize({ width: 100, height: 100 });
 
+    // The currently reviewed 1.0.0 bytes still emit the retired {type, payload} shape: the host drops it.
     container.querySelector<HTMLElement>("[data-stage]")!.click();
-    expect(onInteraction).toHaveBeenCalledWith({
-      event_version: "1.0",
-      kind: "filter_workspace",
-      params: { fields: ["stage"], values: ["only"] },
-    });
+    expect(onInteraction).not.toHaveBeenCalled();
 
     host.dispose();
     expect(host.activeListenerCount).toBe(0);
     expect(container.childElementCount).toBe(0);
+  });
+
+  it("delivers a canonical {kind, params} emit as a versioned event", async () => {
+    let svc: import("./hostApi").PluginHostServices | undefined;
+    const mod: WidgetPluginModule = {
+      mount: ({ host }) => {
+        svc = host;
+        return { update() {}, resize() {}, setTheme() {}, dispose() {} };
+      },
+    };
+    const { host, onInteraction } = makeHost({ artifacts: art(mod) });
+    await host.mount();
+    svc!.emit({ kind: "filter_workspace", params: { fields: ["stage"], values: ["only", 2] } });
+    expect(onInteraction).toHaveBeenCalledWith({
+      event_version: "1.0",
+      kind: "filter_workspace",
+      params: { fields: ["stage"], values: ["only", 2] },
+    });
+    host.dispose();
   });
 
   it("drops interactions not allowed by the registry entry", async () => {

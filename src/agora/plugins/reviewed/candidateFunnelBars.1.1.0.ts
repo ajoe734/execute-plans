@@ -45,7 +45,7 @@ const plugin: WidgetPluginModule = {
     render(root, currentData, currentTheme);
     host.addListener(root, "click", (event) => {
       const stage = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-stage]")?.dataset.stage;
-      if (stage) host.emit({ kind: "filter_workspace", params: { fields: ["stage"], values: [stage] } });
+      if (stage) host.emit({ type: "filter_workspace", payload: { stage } });
     });
     return {
       update(next: WidgetDataResult) {

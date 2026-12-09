@@ -10,6 +10,7 @@ import {
   isSupportedPluginHostApi,
   type PluginBlockReason,
   type PluginEmitEvent,
+  type RetiredPluginEmitEvent,
   type PluginInteractionParams,
   type PluginHostServices,
   type PluginHostState,
@@ -269,15 +270,16 @@ export class PluginHost {
         const remove = () => target.removeEventListener(type, wrapped, options);
         this.listeners.add(remove);
       },
-      emit: (event: PluginEmitEvent) => {
+      emit: (event: PluginEmitEvent | RetiredPluginEmitEvent) => {
         // Canonical {kind, params} only; the retired {type, payload} shape has no `kind` and is dropped.
-        if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has(event?.kind)) return;
+        if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has((event as PluginEmitEvent)?.kind)) return;
         if (!this.admit()) return;
-        const params = normalizeParams(event.params);
+        const canonical = event as PluginEmitEvent;
+        const params = normalizeParams(canonical.params);
         if (params === null) return;
         this.opts.onInteraction?.({
           event_version: PLUGIN_INTERACTION_EVENT_VERSION,
-          kind: event.kind,
+          kind: canonical.kind,
           params: params ?? {},
         });
       },

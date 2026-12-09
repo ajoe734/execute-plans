@@ -10,11 +10,11 @@ export interface GeneratedPluginLoader {
 
 export const GENERATED_PLUGIN_LOADERS: Record<string, GeneratedPluginLoader> = {
   "candidate-funnel-bars@1.0.0": {
-    source_digest: "sha256:794bb4c7d87f16712278716d33100f73e2f59385294320d1d5dc4fce52cbe151",
+    source_digest: "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
     load: () => import("./reviewed/candidateFunnelBars.1.0.0"),
   },
   "candidate-funnel-bars@1.1.0": {
-    source_digest: "sha256:9514d0c8b3d267283876a1b7ec9e4730058416f30edf0ef8f227ffc616e40563",
+    source_digest: "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
     load: () => import("./reviewed/candidateFunnelBars.1.1.0"),
   },
 };

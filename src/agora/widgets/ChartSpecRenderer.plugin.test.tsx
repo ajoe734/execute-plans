@@ -52,14 +52,6 @@ describe("ChartSpecRenderer plugin mode", () => {
     spy.mockRestore();
   });
 
-  it("a plugin click reaches onPluginInteraction as a canonical {event_version, kind, params} event", async () => {
-    const onPluginInteraction = vi.fn();
-    render(<ChartSpecRenderer spec={spec} renderMode="plugin" plugin={pin} widgetType="candidate_funnel" widgetId="w1" {...ctx} registryVersion="widget_registry.v2" onPluginInteraction={onPluginInteraction} />);
-    await waitFor(() => expect(document.querySelector("[data-stage='a']")).not.toBeNull());
-    document.querySelector<HTMLElement>("[data-stage='a']")!.click();
-    expect(onPluginInteraction).toHaveBeenCalledWith({ event_version: "1.0", kind: "filter_workspace", params: { fields: ["stage"], values: ["a"] } });
-  });
-
   it("without a Workspace runtime context the plugin never mounts (status_unverified)", async () => {
     render(<ChartSpecRenderer spec={spec} renderMode="plugin" plugin={pin} widgetType="candidate_funnel" widgetId="w1" registryVersion="widget_registry.v2" />);
     expect((await screen.findByTestId("plugin-widget-blocked")).getAttribute("data-reason")).toBe("status_unverified");

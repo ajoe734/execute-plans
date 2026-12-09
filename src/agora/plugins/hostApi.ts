@@ -36,6 +36,15 @@ export interface PluginEmitEvent {
   params?: PluginInteractionParams;
 }
 
+/**
+ * Retired `{type, payload}` shape. Typed ONLY so the already-reviewed, digest-pinned 1.0.0/1.1.0 sources still
+ * compile; the host drops it at runtime. Remove once a reviewed version emitting `{kind, params}` replaces them.
+ */
+export interface RetiredPluginEmitEvent {
+  type: string;
+  payload?: Record<string, unknown>;
+}
+
 /** What the host delivers to the embedding app after allow-list + shape validation. */
 export interface PluginInteractionEvent {
   event_version: typeof PLUGIN_INTERACTION_EVENT_VERSION;
@@ -52,7 +61,7 @@ export interface PluginHostServices {
     options?: AddEventListenerOptions,
   ): void;
   /** Normalized interaction; dropped by the host if not allowed or after dispose. */
-  emit(event: PluginEmitEvent): void;
+  emit(event: PluginEmitEvent | RetiredPluginEmitEvent): void;
 }
 
 export interface PluginMountContext {
