@@ -494,6 +494,7 @@ function WorkspaceWidgetCard({
   onManageRevoked,
   widget,
   workspace,
+  workspaceEtag = null,
   workspaceEvents = [],
   strategyId,
   dataCutoff,
@@ -514,6 +515,8 @@ function WorkspaceWidgetCard({
   onManageRevoked?: (installation: LibraryInstallation) => void;
   widget: TradingRoomWidgetSpec;
   workspace?: TradingRoomWorkspace;
+  /** Workspace ETag: the BE status context revision. Absent => plugins fail closed. */
+  workspaceEtag?: string | null;
   workspaceEvents?: TradingDecisionEvent[];
   selected?: boolean;
   onSelect?: () => void;
@@ -800,7 +803,7 @@ function WorkspaceWidgetCard({
             renderMode={pluginMode?.renderMode}
             plugin={pluginMode?.plugin}
             pluginRuntimeContext={
-              workspace ? { kind: "workspace", id: workspace.id, revision: String(workspace.dashboardVersion) } : null
+              workspace && workspaceEtag ? { kind: "workspace", id: workspace.id, revision: workspaceEtag } : null
             }
             onPluginInteraction={(event) => {
               const selection = pluginInteractionToSelection(widget, event);
@@ -1341,6 +1344,7 @@ export function WorkspaceGridEditor({
           }}
           widget={widget}
           workspace={draftWorkspace}
+          workspaceEtag={currentEtag}
           workspaceEvents={workspaceEvents}
           strategyId={draftWorkspace.strategyId}
           dataCutoff={dataCutoff}

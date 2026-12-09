@@ -41,6 +41,18 @@ describe("PluginRuntimeStatusStore (BE status + 120s monotonic lease)", () => {
     release();
   });
 
+  it("rejects a bare (un-enveloped) body and accepts a quoted ETag revision", async () => {
+    const bare = harness(vi.fn().mockResolvedValue(jsonResponse(statusBody([statusItem(pin, "w1")], ctx).data)));
+    const r1 = bare.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(bare.timers.length).toBeGreaterThan(0));
+    expect(bare.store.lookup(ctx, "w1").ok).toBe(false);
+    r1();
+    const quoted = harness(vi.fn().mockResolvedValue(jsonResponse(statusBody([statusItem(pin, "w1")], { ...ctx, revision: '"3"' }))));
+    const r2 = quoted.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(quoted.store.lookup(ctx, "w1").ok).toBe(true));
+    r2();
+  });
+
   it("initial failure (network, non-2xx, invalid body, wrong revision) never verifies", async () => {
     const bad = [
       () => Promise.reject(new Error("offline")),

@@ -57,7 +57,7 @@ export function statusBody(
 ) {
   const checked = Date.parse("2026-12-09T00:00:00Z");
   const mode = opts.mode ?? "full";
-  return {
+  const data = {
     status_version: "1.0",
     mode,
     context_revision: ctx.revision,
@@ -67,6 +67,7 @@ export function statusBody(
     valid_until: new Date(checked + (opts.windowMs ?? 120_000)).toISOString(),
     ...(mode === "full" ? { items } : {}),
   };
+  return { data, meta: { request_id: "req-test" } };
 }
 
 export const jsonResponse = (body: unknown, status = 200) =>

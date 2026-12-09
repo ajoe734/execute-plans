@@ -27,7 +27,7 @@ export const REFRESH_INTERVAL_MS = 30_000;
 export const RETRY_INTERVAL_MS = 10_000;
 export const REQUEST_TIMEOUT_MS = 5_000;
 
-export type RuntimeStatusContextKind = "workspace" | "workspace_proposal" | "widget_revision_proposal";
+export type RuntimeStatusContextKind = "workspace" | "workspace_proposal" | "widget_revision_proposal" | "library_release";
 
 export interface RuntimeStatusContext {
   kind: RuntimeStatusContextKind;
@@ -80,9 +80,13 @@ function defaultFetch(url: string, init: RequestInit): Promise<Response> {
 
 function parseResponse(body: unknown, ctx: RuntimeStatusContext): PluginRuntimeStatusResponse | null {
   if (!body || typeof body !== "object") return null;
-  const b = body as Partial<PluginRuntimeStatusResponse>;
+  // BFF envelope: {data, meta}. A bare payload is not accepted from the live endpoint.
+  const inner = (body as { data?: unknown }).data;
+  if (!inner || typeof inner !== "object") return null;
+  const b = inner as Partial<PluginRuntimeStatusResponse>;
   if (b.status_version !== "1.0" || (b.mode !== "full" && b.mode !== "unchanged")) return null;
-  if (b.context_revision !== ctx.revision) return null; // a status for another revision proves nothing
+  const unquote = (v: string) => v.trim().replace(/^W\//, "").replace(/^"(.*)"$/, "$1");
+  if (typeof b.context_revision !== "string" || unquote(b.context_revision) !== unquote(ctx.revision)) return null; // a status for another revision proves nothing
   if (typeof b.request_hash !== "string" || !b.request_hash) return null;
   if (typeof b.status_revision !== "string" || !b.status_revision) return null;
   if (typeof b.checked_at !== "string" || typeof b.valid_until !== "string") return null;
@@ -209,6 +213,10 @@ export class PluginRuntimeStatusStore implements PluginStatusSource {
     const remaining = Math.max(0, s.leaseMs - (this.now() - s.leaseStart));
     s.expiryTimer = (this.opts.setTimer ?? setTimeout)(() => {
       s.expiryTimer = null;
+      if (s.leaseStart !== null && this.now() - s.leaseStart < s.leaseMs) {
+        this.armExpiry(s); // fired early: re-arm for the remaining lease
+        return;
+      }
       this.notify(); // lookup() now reports status_stale: hosts stop immediately
     }, remaining);
   }
