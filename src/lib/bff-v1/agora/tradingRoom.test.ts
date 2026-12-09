@@ -2350,9 +2350,30 @@ describe("queryTradingData — POST /bff/agora/trading-data/query", () => {
     });
   });
 
-  it("maps 401/403 to FORBIDDEN, other HTTP errors to TRANSPORT_ERROR, bad bodies to INVALID_RESPONSE", async () => {
+  it("maps 401/403 to denied/FORBIDDEN, 422 to canonical details.reason, other HTTP errors to TRANSPORT_ERROR, bad bodies to INVALID_RESPONSE", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 403));
-    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("FORBIDDEN");
+    expect(await queryTradingData(req, { baseUrl: BASE })).toMatchObject({
+      status: "denied",
+      unavailable_reason: "FORBIDDEN",
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      ok(
+        {
+          detail: {
+            error: {
+              code: "VALIDATION_FAILED",
+              message: "source not allowed",
+              details: { reason: "DATA_SOURCE_NOT_ALLOWED" },
+            },
+          },
+        },
+        422,
+      ),
+    );
+    expect(await queryTradingData(req, { baseUrl: BASE })).toMatchObject({
+      status: "unavailable",
+      unavailable_reason: "DATA_SOURCE_NOT_ALLOWED",
+    });
     globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 500));
     expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("TRANSPORT_ERROR");
     globalThis.fetch = vi.fn().mockResolvedValue(ok({ data: { status: "weird" } }));
@@ -2366,44 +2387,106 @@ describe("queryTradingData — POST /bff/agora/trading-data/query", () => {
     });
   });
 
-  it("forwards full factor_series params verbatim using generated query types", async () => {
-    const factorReq = {
-      tenant_id: "t1",
-      user_id: "u1",
+  it("sends canonical Data V2 factor_series command and parses BE denied status (DATASET_NOT_ENTITLED)", async () => {
+    const v2FactorReq = {
+      request_version: "2.0" as const,
       widget_type: "factor_series",
+      data_source_id: "agora.factor.series",
+      registry_version: "widget_registry.v3",
+      registry_checksum: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
       cutoff: "2026-12-08T00:00:00Z",
-      params: {
+      query: {
         rule_ref: "rule-momentum-1",
         rule_digest: "sha256:abc123",
+        evaluator_semantics_version: "factor_rule_eval.v2" as const,
         dataset_ref: "tw_price_daily",
         instrument: "2330.TW",
-        frequency: "1d",
+        frequency: "1d" as const,
         window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
       },
     };
-    const fetchMock = vi.fn().mockResolvedValue(
-      ok({
-        data: {
-          ...beData,
-          widget_type: "factor_series",
-          source: "agora.factor.series",
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
           data: {
-            points: [
-              { timestamp: "2026-11-02T05:30:00Z", value: null },
-              { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
-            ],
+            ...beData,
+            widget_type: "factor_series",
+            source: "agora.factor.series",
+            data: {
+              points: [
+                { timestamp: "2026-11-02T05:30:00Z", value: null, validity_reason: "insufficient_history" },
+                { timestamp: "2026-11-03T05:30:00Z", value: 1.25, validity_reason: null },
+              ],
+            },
           },
-        },
-      }),
-    );
+        }),
+      )
+      .mockResolvedValueOnce(
+        ok({
+          data: {
+            ...beData,
+            widget_type: "factor_series",
+            status: "denied",
+            source: "agora.factor.series",
+            data: {},
+            lineage: [],
+            unavailable_reason: "DATASET_NOT_ENTITLED",
+          },
+        }),
+      );
     globalThis.fetch = fetchMock;
-    const res = await queryTradingData(factorReq, { baseUrl: BASE });
+
+    const res = await queryTradingData(v2FactorReq, { baseUrl: BASE });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(init.body as string).params).toEqual(factorReq.params);
+    expect(JSON.parse(init.body as string)).toEqual(v2FactorReq);
     expect(res.status).toBe("ok");
     expect(res.data.points).toEqual([
-      { timestamp: "2026-11-02T05:30:00Z", value: null },
-      { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
+      { timestamp: "2026-11-02T05:30:00Z", value: null, validity_reason: "insufficient_history" },
+      { timestamp: "2026-11-03T05:30:00Z", value: 1.25, validity_reason: null },
     ]);
+
+    const deniedRes = await queryTradingData(v2FactorReq, { baseUrl: BASE });
+    expect(deniedRes).toMatchObject({
+      widget_type: "factor_series",
+      status: "denied",
+      unavailable_reason: "DATASET_NOT_ENTITLED",
+    });
+  });
+
+  it("preserves canonical details.reason from BE 412 workspace conflict envelopes", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      ok(
+        {
+          detail: {
+            error: {
+              code: "STATE_CONFLICT",
+              i18nKey: "errors.STATE_CONFLICT",
+              message: "workspace already exists",
+              retryable: false,
+              userActionable: true,
+              correlationId: "corr-412-reason",
+              details: {
+                reason: "workspace_already_exists",
+                current_etag: '"ws-v2"',
+              },
+            },
+          },
+        },
+        412,
+      ),
+    );
+    await expect(
+      acceptTradingRoomWorkspaceProposalWithMeta(
+        "strat-1",
+        "prop-1",
+        { expectedStatus: "preview" },
+        { ifMatch: '"tr-workspace:none"', idempotencyKey: "idem-412-reason" },
+        BASE,
+      ),
+    ).rejects.toMatchObject({
+      status: 412,
+      details: { reason: "workspace_already_exists", current_etag: '"ws-v2"' },
+    });
   });
 });

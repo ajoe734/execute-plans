@@ -67,7 +67,13 @@ function StatusPill({ status }: { status: DataAvailabilityStatus }) {
   );
 }
 
-function ProposalThumbnail({ view }: { view: TradingRoomViewSpec }) {
+function ProposalThumbnail({
+  proposal,
+  view,
+}: {
+  proposal: TradingRoomWorkspaceProposal;
+  view: TradingRoomViewSpec;
+}) {
   const { t } = useTranslation();
   const widgets = view.widgets.slice(0, 12);
   return (
@@ -92,7 +98,7 @@ function ProposalThumbnail({ view }: { view: TradingRoomViewSpec }) {
         const height = Math.max(1, Math.min(4, placement.height || 2));
         const column = Math.max(1, Math.min(12, (placement.x ?? 0) + 1));
         const row = Math.max(1, (placement.y ?? index) + 1);
-        const valid = validateTradingRoomWidgetSpec(widget).ok;
+        const valid = validateTradingRoomWidgetSpec(widget, proposal).ok;
         return (
           <span
             key={widget.id}
@@ -118,11 +124,13 @@ function ProposalThumbnail({ view }: { view: TradingRoomViewSpec }) {
 }
 
 function ViewProposalCard({
+  proposal,
   selected,
   sourceStatuses,
   view,
   onPreview,
 }: {
+  proposal: TradingRoomWorkspaceProposal;
   selected: boolean;
   sourceStatuses: ReadonlyMap<string, DataAvailabilityStatus>;
   view: TradingRoomViewSpec;
@@ -130,7 +138,7 @@ function ViewProposalCard({
 }) {
   const { t } = useTranslation();
   const invalidWidgets = view.widgets
-    .map((widget) => ({ widget, validation: validateTradingRoomWidgetSpec(widget) }))
+    .map((widget) => ({ widget, validation: validateTradingRoomWidgetSpec(widget, proposal) }))
     .filter((entry) => !entry.validation.ok);
   const widgetAvailability = view.widgets.map((widget) => ({
     status: safeAvailabilityStatus(
@@ -163,7 +171,7 @@ function ViewProposalCard({
         padding: 12,
       }}
     >
-      <ProposalThumbnail view={view} />
+      <ProposalThumbnail proposal={proposal} view={view} />
       <div style={{ alignItems: "flex-start", display: "flex", gap: 10, justifyContent: "space-between", minWidth: 0 }}>
         <div style={{ flex: "1 1 auto", minWidth: 0 }}>
           <h3 style={{ color: COLORS.text, fontSize: 14, fontWeight: 700, lineHeight: 1.25, margin: 0, overflowWrap: "anywhere" }}>{view.title}</h3>
@@ -364,6 +372,7 @@ export function WorkspaceProposalPreview({
           <ViewProposalCard
             key={view.id}
             onPreview={onPreviewView}
+            proposal={proposal}
             selected={selected === view.id}
             sourceStatuses={sourceStatuses}
             view={view}

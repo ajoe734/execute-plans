@@ -35,7 +35,6 @@ import {
   CHART_SPEC_KINDS,
   getActiveWidgetTypes,
   getWidgetRegistryEntry,
-  getWidgetRegistryEntryForVersion,
   isChartSpecKind,
   WIDGET_REGISTRY_VERSION,
   type ChartSpecKind,
@@ -45,13 +44,15 @@ import ChartSpecRenderer, { type ChartSelectionEvent } from "@/agora/widgets/Cha
 import { SelectionSyncCoordinator } from "@/agora/widgets/adapters/selectionSync";
 import type { PluginPin } from "@/agora/plugins/PluginRuntime";
 import { useWidgetData } from "@/agora/widgets/useWidgetData";
+import { FACTOR_EVALUATOR_SEMANTICS_VERSION } from "@/agora/widgets/WidgetDataResolver";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
 import {
   formatSensitivityLabel,
+  resolveRecordRegistryPin,
   safeWarningText,
   validateTradingRoomWidgetSpec,
 } from "./workspaceValidation";
-import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
+import { chartSpecForKind, chartSpecPrimaryKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
 import {
   LibraryBrowserPanel,
@@ -369,6 +370,7 @@ export function resolveRecordPinnedRegistryVersion(
 const FACTOR_SERIES_PARAM_KEYS = [
   "rule_ref",
   "rule_digest",
+  "evaluator_semantics_version",
   "dataset_ref",
   "instrument",
   "frequency",
@@ -376,15 +378,15 @@ const FACTOR_SERIES_PARAM_KEYS = [
 ] as const;
 
 /**
- * Extract full query params from a widget spec for `POST /bff/agora/trading-data/query`.
- * Preserves `filters`, optional `params`, `window`, `limit`, and non-empty `sort`.
- * For `factor_series` (BE `FactorSeriesParams` uses `extra="forbid"`), keeps only
- * the six allowlisted factor-series fields so extraneous query metadata never causes 422/INVALID_REQUEST.
+ * Extract canonical Data V2 query params from a widget spec for
+ * `POST /bff/agora/trading-data/query`.
+ * - For `factor_series` (`agora.factor.series`): keeps only the closed
+ *   `FactorSeriesQueryV2` fields and sets `evaluator_semantics_version` to
+ *   `"factor_rule_eval.v2"` when omitted.
+ * - For ordinary sources: emits closed `TradingSourceQueryV2` (`strategy_id`, `limit`).
  */
 export function extractWidgetQueryParams(widget: TradingRoomWidgetSpec): Record<string, unknown> {
-  const rawQuery = widget.query as TradingRoomWidgetSpec["query"] & {
-    params?: Record<string, unknown>;
-  };
+  const rawQuery = widget.query as TradingRoomWidgetSpec["query"] & Record<string, unknown>;
   const merged: Record<string, unknown> = {};
   if (rawQuery?.filters && typeof rawQuery.filters === "object" && !Array.isArray(rawQuery.filters)) {
     for (const [key, value] of Object.entries(rawQuery.filters)) {
@@ -396,26 +398,41 @@ export function extractWidgetQueryParams(widget: TradingRoomWidgetSpec): Record<
       if (value !== undefined) merged[key] = value;
     }
   }
-  if (widget.widgetType === "factor_series") {
+  if (widget.widgetType === "factor_series" || widget.dataSource === "agora.factor.series") {
     const factorParams: Record<string, unknown> = {};
     for (const key of FACTOR_SERIES_PARAM_KEYS) {
-      if (merged[key] !== undefined) factorParams[key] = merged[key];
+      const candidate = rawQuery?.[key] !== undefined ? rawQuery[key] : merged[key];
+      if (candidate !== undefined) factorParams[key] = candidate;
     }
-    if (factorParams.window === undefined && rawQuery?.window !== undefined) {
-      factorParams.window = rawQuery.window;
+    if (
+      typeof factorParams.evaluator_semantics_version !== "string" ||
+      factorParams.evaluator_semantics_version.trim().length === 0
+    ) {
+      factorParams.evaluator_semantics_version = FACTOR_EVALUATOR_SEMANTICS_VERSION;
     }
     return factorParams;
   }
-  if (rawQuery?.window !== undefined && merged.window === undefined) {
-    merged.window = rawQuery.window;
+
+  const ordinaryParams: Record<string, unknown> = {};
+  const strategyIdCandidate =
+    typeof rawQuery?.strategy_id === "string" && rawQuery.strategy_id.trim().length > 0
+      ? rawQuery.strategy_id.trim()
+      : typeof merged.strategy_id === "string" && merged.strategy_id.trim().length > 0
+        ? merged.strategy_id.trim()
+        : undefined;
+  if (strategyIdCandidate !== undefined) {
+    ordinaryParams.strategy_id = strategyIdCandidate;
   }
-  if (rawQuery?.limit !== undefined && merged.limit === undefined) {
-    merged.limit = rawQuery.limit;
+  const limitCandidate = rawQuery?.limit !== undefined ? rawQuery.limit : merged.limit;
+  if (
+    typeof limitCandidate === "number" &&
+    Number.isInteger(limitCandidate) &&
+    limitCandidate >= 1 &&
+    limitCandidate <= 10_000
+  ) {
+    ordinaryParams.limit = limitCandidate;
   }
-  if (rawQuery?.sort && Object.keys(rawQuery.sort).length > 0 && merged.sort === undefined) {
-    merged.sort = rawQuery.sort;
-  }
-  return merged;
+  return ordinaryParams;
 }
 
 function WorkspaceWidgetCard({
@@ -466,16 +483,21 @@ function WorkspaceWidgetCard({
   activeGroupSelections?: Readonly<Record<string, ChartSelectionEvent>>;
 }) {
   const { t, i18n } = useTranslation();
-  const validation = validateTradingRoomWidgetSpec(widget);
-  const pinnedRegistryVersion = resolveRecordPinnedRegistryVersion(widget, workspace);
-  const pinnedEntryResult = getWidgetRegistryEntryForVersion(widget.widgetType, pinnedRegistryVersion);
-  const entry = pinnedEntryResult.ok ? pinnedEntryResult.entry : undefined;
+  // Resolve the record's pinned (registryVersion, registryChecksum) BEFORE validation
+  // via the single canonical WidgetSpec + Registry validator.
+  const pinnedResolution = resolveRecordRegistryPin(widget, workspace);
+  const validation = validateTradingRoomWidgetSpec(widget, workspace);
+  const pinnedRegistryVersion = pinnedResolution.version;
+  const pinnedRegistryChecksum = pinnedResolution.ok ? pinnedResolution.checksum : null;
+  const entry = validation.entry;
   const chartKinds: ChartSpecKind[] = entry?.allowed_chart_kinds
     ? (entry.allowed_chart_kinds as readonly string[]).filter(isChartSpecKind)
     : [...CHART_SPEC_KINDS];
   const widgetParams = extractWidgetQueryParams(widget);
   const pluginMode = resolveWidgetPluginPin(widget);
   const isPlugin = pluginMode?.renderMode === "plugin";
+  const resolvedRendererAdapter = widget.renderer_adapter ?? widget.rendererAdapter;
+  const currentChartKind = chartSpecPrimaryKind(widget.chartSpec);
   const refreshToken = workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|");
   // Plugin widgets own their single resolver query inside PluginWidgetHost; the card must not issue a second one.
   const resolved = useWidgetData({
@@ -485,6 +507,7 @@ function WorkspaceWidgetCard({
     params: widgetParams,
     dataSource: widget.dataSource,
     registryVersion: pinnedRegistryVersion,
+    registryChecksum: pinnedRegistryChecksum,
     refreshToken,
     enabled:
       validation.ok &&
@@ -632,8 +655,8 @@ function WorkspaceWidgetCard({
                       onClick={() => onChangeChart(kind)}
                       style={{
                         ...chipButtonStyle,
-                        background: widget.chartSpec.kind === kind ? "rgba(232, 183, 80, 0.14)" : COLORS.panel,
-                        color: widget.chartSpec.kind === kind ? COLORS.accent : COLORS.textSoft,
+                        background: currentChartKind === kind ? "rgba(232, 183, 80, 0.14)" : COLORS.panel,
+                        color: currentChartKind === kind ? COLORS.accent : COLORS.textSoft,
                       }}
                       type="button"
                     >
@@ -724,7 +747,9 @@ function WorkspaceWidgetCard({
             onSelectionChange={(event) => {
               onSelectionEvent?.({ ...event, sourceWidgetId: widget.id });
             }}
+            registryChecksum={pinnedRegistryChecksum}
             registryVersion={pinnedRegistryVersion}
+            rendererAdapter={resolvedRendererAdapter}
             spec={widget.chartSpec}
             widgetId={widget.id}
             widgetType={widget.widgetType}
@@ -739,8 +764,13 @@ function WorkspaceWidgetCard({
           />
           </>
         ) : (
-          <div data-testid={`workspace-widget-${widget.id}-validation`} style={{ color: COLORS.danger, fontSize: 12 }}>
-            {validation.messages.join(" ")}
+          <div
+            data-testid={`workspace-widget-${widget.id}-validation`}
+            data-validation-code={validation.code ?? ""}
+            data-validation-state={validation.state ?? "invalid"}
+            style={{ color: COLORS.danger, fontSize: 12 }}
+          >
+            {widgetDataReasonCopy(i18n.language, validation.code) ?? validation.messages.join(" ")}
           </div>
         )}
       </div>
@@ -1012,7 +1042,7 @@ export function WorkspaceGridEditor({
       { kind: "replace_chart_spec", widgetId: widget.id, payload: { chartSpec: chartSpecForKind(kind) } },
       makePersonalizationEvent({
         after_state: { chart_kind: kind, view_id: activeView?.id },
-        before_state: { chart_kind: widget.chartSpec.kind, view_id: activeView?.id },
+        before_state: { chart_kind: chartSpecPrimaryKind(widget.chartSpec), view_id: activeView?.id },
         event_type: "dashboard_recipe_changed",
         memory_writeback_eligible: true,
         metadata: { action: "replace_chart_spec" },

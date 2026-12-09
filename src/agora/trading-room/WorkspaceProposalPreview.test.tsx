@@ -210,4 +210,120 @@ describe("WorkspaceProposalPreview", () => {
     expect(screen.getByTestId("workspace-proposal-error").textContent).toContain("Failed to accept workspace proposal");
     expect((screen.getByTestId("workspace-proposal-accept") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("uses pin-aware canonical validation to admit v3 factor_series & Vega layer compositions while rejecting unapproved candidate_funnel plugins", () => {
+    const validComposedProposal = sampleProposal({
+      views: [
+        {
+          id: "view-v3-vega",
+          title: "Pinned v3 & Vega View",
+          purpose: "Admits pinned factor_series and layer composition",
+          order: 1,
+          layoutTemplate: "grid",
+          widgetCount: 2,
+          dataAvailability: "complete",
+          widgets: [
+            {
+              ...sampleProposal().views[0].widgets[0],
+              id: "widget-factor",
+              widgetType: "factor_series",
+              dataSource: "agora.factor.series",
+              registry_version: "widget_registry.v3",
+              chartSpec: {
+                spec_version: "2.0",
+                chart: {
+                  node_type: "leaf",
+                  node_id: "root",
+                  kind: "line",
+                  encodings: {
+                    x: { field: "timestamp", type: "temporal" },
+                    y: { field: "value", type: "quantitative" },
+                  },
+                },
+              },
+              interactions: [],
+            },
+            {
+              ...sampleProposal().views[0].widgets[0],
+              id: "widget-vega-layer",
+              widgetType: "branch_flow_price_overlay",
+              dataSource: "winner_branch.branch_flow_daily",
+              registry_version: "widget_registry.v2",
+              renderer_adapter: "vega_lite",
+              chartSpec: {
+                spec_version: "2.0",
+                chart: {
+                  node_type: "layer",
+                  node_id: "root",
+                  children: [
+                    {
+                      node_type: "leaf",
+                      node_id: "p",
+                      kind: "line",
+                      encodings: {
+                        x: { field: "trade_date", type: "temporal" },
+                        y: { field: "close", type: "quantitative" },
+                      },
+                    },
+                    {
+                      node_type: "leaf",
+                      node_id: "f",
+                      kind: "area",
+                      encodings: {
+                        x: { field: "trade_date", type: "temporal" },
+                        y: { field: "cumulative_net_value", type: "quantitative" },
+                      },
+                    },
+                  ],
+                },
+              },
+              interactions: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const { rerender } = render(
+      <WorkspaceProposalPreview proposal={validComposedProposal} onAccept={vi.fn()} />,
+    );
+    expect(screen.getByTestId("workspace-proposal-view-view-v3-vega-validation").textContent).toBe(
+      "agora.tradingRoom.proposal.registryValidated",
+    );
+
+    const rejectedPluginProposal = sampleProposal({
+      views: [
+        {
+          id: "view-bad-plugin",
+          title: "Unapproved Plugin View",
+          purpose: "Rejects unapproved candidate_funnel plugin",
+          order: 1,
+          layoutTemplate: "grid",
+          widgetCount: 1,
+          dataAvailability: "complete",
+          widgets: [
+            {
+              ...sampleProposal().views[0].widgets[0],
+              id: "widget-bad-plugin",
+              widgetType: "candidate_funnel",
+              dataSource: "agora.candidate.members",
+              registry_version: "widget_registry.v2",
+              render_mode: "plugin",
+              plugin: {
+                plugin_id: "candidate-funnel-bars",
+                plugin_version: "1.1.0",
+                artifact_digest: `sha256:${"a".repeat(64)}`,
+                host_api_version: "1.0.0",
+              },
+              interactions: [],
+            },
+          ],
+        },
+      ],
+    });
+    rerender(<WorkspaceProposalPreview proposal={rejectedPluginProposal} onAccept={vi.fn()} />);
+    expect(screen.getByTestId("workspace-proposal-view-view-bad-plugin-validation").textContent).toBe(
+      "agora.tradingRoom.proposal.validationIssues:1",
+    );
+  });
 });

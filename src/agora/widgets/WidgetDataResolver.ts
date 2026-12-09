@@ -1,17 +1,28 @@
 /**
- * In-app WidgetDataResolver over TradingDataService.query_widget_data
- * (POST /bff/agora/trading-data/query). Replaces the legacy getWidgetData
- * switch: no client-side row synthesis, no fabricated defaults. Result states
- * follow SD_FREEZE_DATA_FACTOR §2.4 (D1/D4): BE ok→ok, degraded→stale,
- * unavailable+{DATA_MISSING,FILTERED_CUTOFF}→empty, FORBIDDEN/TENANT_MISMATCH→
- * denied, every other unavailable reason→unavailable.
+ * In-app WidgetDataResolver over TradingDataService.query_widget_data_v2
+ * (POST /bff/agora/trading-data/query). Sends canonical Data V2 commands
+ * (`request_version: "2.0"`, `data_source_id`, closed `query`, pinned
+ * `registry_version` + `registry_checksum`, and Factor `evaluator_semantics_version`).
+ * Fails closed on missing Registry entry, unsupported/mismatched Registry pins,
+ * and unapproved data sources. Result states follow SD_FREEZE_DATA_FACTOR §2.4:
+ * BE ok→ok, degraded→stale, denied or {FORBIDDEN,TENANT_MISMATCH,DATASET_NOT_ENTITLED}→denied,
+ * unavailable+{DATA_MISSING,FILTERED_CUTOFF}→empty, every other unavailable reason→unavailable.
  */
 import { queryTradingData } from "@/lib/bff-v1/agora/tradingRoom";
 import type {
-  TradingDataQueryRequest,
-  TradingDataQueryResponse,
-} from "@/lib/bff-v1/agora/types";
-import { loadWidgetRegistry } from "./registry";
+  TradingDataQueryRequestV2,
+  TradingDataQueryResponseV2,
+} from "@/lib/bff-v1/agora/tradingRoomTypes";
+import {
+  loadWidgetRegistry,
+  resolveWidgetRegistryPin,
+  type WidgetRegistryLoadFailure,
+  type WidgetRegistryLoadSuccess,
+  type WidgetRegistryPinFailure,
+} from "./registry";
+
+export const DATA_V2_REQUEST_VERSION = "2.0" as const;
+export const FACTOR_EVALUATOR_SEMANTICS_VERSION = "factor_rule_eval.v2" as const;
 
 export type WidgetDataState = "ok" | "empty" | "stale" | "denied" | "unavailable" | "loading";
 
@@ -27,28 +38,29 @@ export interface WidgetDataScope {
   userId: string | null;
   /** Entitlement scope (e.g. workspace / role grant); part of the cache key. */
   entitlementKey: string;
-  /** Record-pinned widget registry version (e.g. "widget_registry.v1" | "widget_registry.v2"). Never "latest". */
+  /** Record-pinned widget registry version (e.g. "widget_registry.v1" | "widget_registry.v2" | "widget_registry.v3"). Never "latest". */
   registryVersion: string;
+  /** Optional record-pinned registry checksum (`sha256:<64-hex>`). Verified when provided; resolved from pinned manifest otherwise. */
+  registryChecksum?: string | null;
 }
 
 export type WidgetDataQuery = (
-  request: TradingDataQueryRequest,
+  request: TradingDataQueryRequestV2,
   options: { signal?: AbortSignal },
-) => Promise<TradingDataQueryResponse>;
+) => Promise<TradingDataQueryResponseV2>;
 
 export interface WidgetDataRequest {
   widgetType: string;
   strategyId?: string | null;
   cutoff?: string | null;
   /**
-   * Full widget query parameters forwarded verbatim to `POST /bff/agora/trading-data/query`
-   * `params` (including `factor_series` params such as `rule_ref`, `rule_digest`,
-   * `dataset_ref`, `instrument`, `frequency`, and `window`).
+   * Widget query parameters shaped into canonical Data V2 `query`
+   * (`TradingSourceQueryV2` or `FactorSeriesQueryV2`).
    */
   params?: Record<string, unknown>;
   /**
-   * Optional widget `data_source_id` validated against the pinned Registry entry's
-   * `allowed_data_sources` before issuing a BFF query (SD_FREEZE_DATA_FACTOR D1).
+   * Widget `data_source_id` validated against the pinned Registry entry's
+   * `allowed_data_sources` and sent verbatim on the Data V2 wire request.
    */
   dataSource?: string | null;
 }
@@ -56,6 +68,7 @@ export interface WidgetDataRequest {
 export const LOADING_RESULT: WidgetDataResult = { state: "loading", rows: [] };
 
 const ROW_COLLECTIONS = [
+  "funnel",
   "events",
   "candidates",
   "evidence_refs",
@@ -67,6 +80,16 @@ const ROW_COLLECTIONS = [
   "metrics",
 ] as const;
 
+const FACTOR_QUERY_KEYS = [
+  "rule_ref",
+  "rule_digest",
+  "evaluator_semantics_version",
+  "dataset_ref",
+  "instrument",
+  "frequency",
+  "window",
+] as const;
+
 const SINGLE_RECORD_RISK_WIDGET_TYPES = new Set([
   "risk_metrics",
   "risk_invalidation_panel",
@@ -74,6 +97,28 @@ const SINGLE_RECORD_RISK_WIDGET_TYPES = new Set([
 
 function isRow(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+function resolveScopeRegistry(
+  scope: WidgetDataScope,
+): WidgetRegistryLoadSuccess | WidgetRegistryPinFailure {
+  if (typeof scope.registryChecksum === "string" && scope.registryChecksum.trim().length > 0) {
+    return resolveWidgetRegistryPin(scope.registryVersion, scope.registryChecksum.trim());
+  }
+  const loaded = loadWidgetRegistry(scope.registryVersion);
+  if (!loaded.ok) {
+    const failure = loaded as WidgetRegistryLoadFailure;
+    return {
+      ok: false,
+      state: failure.state,
+      code: failure.code,
+      requested_version: failure.requested_version,
+      requested_checksum: "",
+      supported_versions: failure.supported_versions,
+      message: failure.message,
+    };
+  }
+  return loaded as WidgetRegistryLoadSuccess;
 }
 
 /** Deterministic sorted-key JSON serialization for cache keys and React dependency arrays. */
@@ -91,32 +136,59 @@ export function serializeWidgetParams(value: unknown): string {
 }
 
 /**
- * Build the wire `params` payload for `POST /bff/agora/trading-data/query`.
- * Preserves all caller-supplied widget params verbatim. For `factor_series`
- * (whose BE schema uses `extra="forbid"`), does not inject `strategy_id`.
+ * Build the closed canonical Data V2 `query` payload for `POST /bff/agora/trading-data/query`.
+ * - For `agora.factor.series` / `factor_series`: emits `FactorSeriesQueryV2` with
+ *   `evaluator_semantics_version` defaulting to `"factor_rule_eval.v2"`, never injecting `strategy_id`.
+ * - For ordinary sources: emits closed `TradingSourceQueryV2` (`strategy_id`, `limit`).
  */
-export function buildWidgetQueryParams(req: WidgetDataRequest): Record<string, unknown> {
-  const params: Record<string, unknown> = {};
-  if (req.params) {
-    for (const [key, value] of Object.entries(req.params)) {
-      if (value !== undefined) params[key] = value;
+export function buildWidgetQueryParams(
+  req: WidgetDataRequest,
+  dataSourceId?: string,
+): Record<string, unknown> {
+  const isFactor =
+    dataSourceId === "agora.factor.series" || req.widgetType === "factor_series";
+  const raw = req.params ?? {};
+
+  if (isFactor) {
+    const query: Record<string, unknown> = {};
+    for (const key of FACTOR_QUERY_KEYS) {
+      if (raw[key] !== undefined) query[key] = raw[key];
     }
+    if (
+      typeof query.evaluator_semantics_version !== "string" ||
+      query.evaluator_semantics_version.trim().length === 0
+    ) {
+      query.evaluator_semantics_version = FACTOR_EVALUATOR_SEMANTICS_VERSION;
+    }
+    return query;
+  }
+
+  const query: Record<string, unknown> = {};
+  const strategyIdCandidate =
+    typeof raw.strategy_id === "string" && raw.strategy_id.trim().length > 0
+      ? raw.strategy_id.trim()
+      : typeof req.strategyId === "string" && req.strategyId.trim().length > 0
+        ? req.strategyId.trim()
+        : undefined;
+  if (strategyIdCandidate !== undefined) {
+    query.strategy_id = strategyIdCandidate;
   }
   if (
-    req.strategyId &&
-    req.widgetType !== "factor_series" &&
-    params.strategy_id === undefined
+    typeof raw.limit === "number" &&
+    Number.isInteger(raw.limit) &&
+    raw.limit >= 1 &&
+    raw.limit <= 10_000
   ) {
-    params.strategy_id = req.strategyId;
+    query.limit = raw.limit;
   }
-  return params;
+  return query;
 }
 
 /**
  * Pull rows from BE adapter payloads verbatim:
- * - array collections (events, candidates, evidence_refs, points, records, positions, risk_metrics, risk, metrics)
- * - funnel_stages ({stage: count})
- * - single-record risk payloads ({risk_metrics: {...}}, {risk: {...}}, or flat risk_metrics adapter dict)
+ * - canonical array collections (`funnel`, `events`, `candidates`, `evidence_refs`, `points`, `records`, `positions`, `risk_metrics`, `risk`, `metrics`)
+ * - fallback `funnel_stages` map -> `{ status, count }` aligned to Registry `candidate_funnel` `required_fields`
+ * - single-record risk payloads (`{ risk_metrics: {...} }`, `{ risk: {...} }`, or flat `risk_metrics` dict)
  */
 export function rowsFromWidgetData(
   data: Record<string, unknown>,
@@ -128,7 +200,7 @@ export function rowsFromWidgetData(
   }
   const funnel = data.funnel_stages;
   if (isRow(funnel)) {
-    return Object.entries(funnel).map(([stage, count]) => ({ stage, count }));
+    return Object.entries(funnel).map(([status, count]) => ({ status, count }));
   }
   if (isRow(data.risk_metrics)) {
     return Object.keys(data.risk_metrics).length > 0 ? [data.risk_metrics] : [];
@@ -142,10 +214,19 @@ export function rowsFromWidgetData(
   return null;
 }
 
-export function mapWidgetResponse(response: TradingDataQueryResponse): WidgetDataResult {
+export function mapWidgetResponse(response: TradingDataQueryResponseV2): WidgetDataResult {
   const reason = response.unavailable_reason ?? undefined;
+  if (response.status === "denied") {
+    return { state: "denied", rows: [], reason: reason ?? "FORBIDDEN" };
+  }
   if (response.status === "unavailable") {
-    if (reason === "TENANT_MISMATCH" || reason === "FORBIDDEN") return { state: "denied", rows: [], reason };
+    if (
+      reason === "TENANT_MISMATCH" ||
+      reason === "FORBIDDEN" ||
+      reason === "DATASET_NOT_ENTITLED"
+    ) {
+      return { state: "denied", rows: [], reason };
+    }
     if (reason === "DATA_MISSING" || reason === "FILTERED_CUTOFF") {
       return { state: "empty", rows: [], asOf: response.as_of || undefined, reason };
     }
@@ -169,16 +250,33 @@ export class WidgetDataResolver {
     this.query = query;
   }
 
+  private resolveEffectiveDataSource(scope: WidgetDataScope, req: WidgetDataRequest): string {
+    if (typeof req.dataSource === "string" && req.dataSource.trim().length > 0) {
+      return req.dataSource.trim();
+    }
+    const loaded = resolveScopeRegistry(scope);
+    if (!loaded.ok) return "";
+    const okLoaded = loaded as WidgetRegistryLoadSuccess;
+    const entry = okLoaded.entriesByType.get(req.widgetType);
+    return entry?.allowed_data_sources[0] ?? "";
+  }
+
   cacheKey(scope: WidgetDataScope, req: WidgetDataRequest): string {
+    const loaded = resolveScopeRegistry(scope);
+    const effectiveChecksum = loaded.ok
+      ? (loaded as WidgetRegistryLoadSuccess).checksum
+      : (scope.registryChecksum ?? "");
+    const effectiveDataSource = this.resolveEffectiveDataSource(scope, req);
     return [
       scope.tenantId ?? "",
       scope.userId ?? "",
       scope.entitlementKey,
       scope.registryVersion,
+      effectiveChecksum,
       req.widgetType,
-      req.dataSource ?? "",
+      effectiveDataSource,
       req.cutoff ?? "",
-      serializeWidgetParams(buildWidgetQueryParams(req)),
+      serializeWidgetParams(buildWidgetQueryParams(req, effectiveDataSource)),
     ].join("\u0000");
   }
 
@@ -200,8 +298,8 @@ export class WidgetDataResolver {
   }
 
   /**
-   * Resolve widget data. Rejects with AbortError when `signal` aborts so the
-   * caller discards the result; aborted calls never populate the cache.
+   * Resolve widget data via canonical Data V2. Rejects with AbortError when `signal`
+   * aborts so the caller discards the result; aborted calls never populate the cache.
    */
   async resolve(
     scope: WidgetDataScope,
@@ -215,38 +313,49 @@ export class WidgetDataResolver {
       this.clear();
       return { state: "denied", rows: [], reason: "FORBIDDEN" };
     }
-    // Fail closed on unsupported or non-pinned registry versions (never resolve "latest").
-    const loadedRegistry = loadWidgetRegistry(scope.registryVersion);
-    if (!loadedRegistry.ok) {
+    // Fail closed on unsupported/non-pinned registry version or checksum mismatch.
+    const loadedRegistryResult = resolveScopeRegistry(scope);
+    if (!loadedRegistryResult.ok) {
+      const failure = loadedRegistryResult as WidgetRegistryPinFailure;
       this.cache.delete(key);
-      return { state: "unavailable", rows: [], reason: "REGISTRY_VERSION_UNSUPPORTED" };
+      return { state: "unavailable", rows: [], reason: failure.code };
     }
-    // SD_FREEZE_DATA_FACTOR D1: validate data_source_id against the pinned Registry entry before querying.
-    if (req.dataSource) {
-      const entry = loadedRegistry.entriesByType.get(req.widgetType);
-      if (entry) {
-        if (entry.status !== "active") {
-          this.cache.delete(key);
-          return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
-        }
-        if (!entry.allowed_data_sources.includes(req.dataSource)) {
-          this.cache.delete(key);
-          return { state: "unavailable", rows: [], reason: "UNAPPROVED_DATA_SOURCE" };
-        }
-      }
+    const loadedRegistry = loadedRegistryResult as WidgetRegistryLoadSuccess;
+    // Fail closed on missing or inactive Registry entry (never issue unverified queries).
+    const entry = loadedRegistry.entriesByType.get(req.widgetType);
+    if (!entry) {
+      this.cache.delete(key);
+      return { state: "unavailable", rows: [], reason: "UNKNOWN_WIDGET_TYPE" };
     }
-    let response: TradingDataQueryResponse;
+    if (entry.status !== "active") {
+      this.cache.delete(key);
+      return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
+    }
+    // Preserve explicit data_source_id verbatim (e.g. agora.candidate.members vs agora.candidate.score_components).
+    const explicitDataSource =
+      typeof req.dataSource === "string" && req.dataSource.trim().length > 0
+        ? req.dataSource.trim()
+        : null;
+    const dataSourceId = explicitDataSource ?? entry.allowed_data_sources[0] ?? "";
+    if (!dataSourceId || !entry.allowed_data_sources.includes(dataSourceId)) {
+      this.cache.delete(key);
+      return { state: "unavailable", rows: [], reason: "UNAPPROVED_DATA_SOURCE" };
+    }
+
+    const queryPayload = buildWidgetQueryParams(req, dataSourceId);
+    const wireRequest: TradingDataQueryRequestV2 = {
+      request_version: DATA_V2_REQUEST_VERSION,
+      widget_type: req.widgetType,
+      data_source_id: dataSourceId,
+      query: queryPayload as TradingDataQueryRequestV2["query"],
+      registry_version: loadedRegistry.version,
+      registry_checksum: loadedRegistry.checksum,
+      ...(req.cutoff ? { cutoff: req.cutoff } : {}),
+    };
+
+    let response: TradingDataQueryResponseV2;
     try {
-      response = await this.query(
-        {
-          tenant_id: scope.tenantId,
-          user_id: scope.userId,
-          widget_type: req.widgetType,
-          ...(req.cutoff ? { cutoff: req.cutoff } : {}),
-          params: buildWidgetQueryParams(req),
-        },
-        { signal },
-      );
+      response = await this.query(wireRequest, { signal });
     } catch (err) {
       if (signal?.aborted || (err as { name?: string })?.name === "AbortError") throw err;
       this.cache.delete(key);
