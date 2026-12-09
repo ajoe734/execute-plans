@@ -18,10 +18,17 @@
   "reviewed_source_change": "NONE. Reviewed plugin sources and docs/contracts/agora/widget-plugin-catalog.v1.json are byte-identical to dev because they are outside this task's artifact contract. FOLLOW-UP REQUIRED: candidateFunnelBars 1.0.0/1.1.0 still emit the retired {type, payload} shape, which the host now drops, so the reviewed funnel's click cannot reach Workspace actions until a D1-reviewed version emitting {kind, params} is added to the catalog (docs/contracts + library fixtures). Canonical emit/delivery and the filter_workspace Workspace mapping are proven with synthetic plugin modules and unit tests.",
   "verification": {
     "vitest src/agora/plugins + ChartSpecRenderer.plugin.test.tsx": "pass (plugins 51/51 incl. 3 freshness probes: initial-failure never mounts, 119_999ms fresh/120_000ms stale, failure never extends lease)",
-    "vitest src/agora": "697 passed, 3 failed — all 3 are Vega adapter tests that cannot resolve 'vega' (the worker's shared node_modules lacks vega/vega-lite; not touched by this task)",
+    "vitest src/agora": "697 passed, 3 failed \u2014 all 3 are Vega adapter tests that cannot resolve 'vega' (the worker's shared node_modules lacks vega/vega-lite; not touched by this task)",
     "typecheck app/agora (excluding missing vega modules)": "0 errors",
     "eslint (touched files)": "0 errors",
     "emitted graph check": "real vite/rollup build of the generated loader map with pluginManifestVitePlugin, then node scripts/generate-plugin-manifest.mjs --check <dist>: parity OK",
     "not run": "full `vite build` and contract:drift (worker node_modules lacks @tailwindcss/vite and the Pantheon contract checkout); BE endpoint exercised only against test doubles, not a live BFF"
+  },
+  "reopen_fixes_20261209": {
+    "be_envelope_unwrapped": "revocationPolling.parseResponse reads body.data",
+    "context_revision": "workspace ETag (currentEtag) threaded into WorkspaceWidgetCard; fail closed when absent; quoted/weak ETag normalized",
+    "context_kinds": "library_release added",
+    "expiry_timer": "re-armed when fired early",
+    "tests": "vitest src/agora/plugins + ChartSpecRenderer.plugin: 57 passed; tsc clean; WorkspaceGridEditor.test Vega FE-1.2 timeout is pre-existing (fails identically on prior head)"
   }
 }
