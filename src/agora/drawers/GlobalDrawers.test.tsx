@@ -209,7 +209,9 @@ const REAL_WORKSPACE: TradingRoomWorkspace = {
   strategyId: "strat-winner-v4",
   strategyVersion: "reg-winner-v4",
   dashboardVersion: 2,
+  activeViewId: "view-overview",
   status: "active",
+  generatedBy: "trading_servant",
   createdAt: "2026-12-09T10:00:00Z",
   updatedAt: "2026-12-09T12:00:00Z",
   views: [

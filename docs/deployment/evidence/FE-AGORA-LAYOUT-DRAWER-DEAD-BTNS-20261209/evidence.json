@@ -11,8 +11,8 @@
   "branch": "task/FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209",
   "base_commit": "c1151fd2aee5265eab7034f3acdb3ba181dd26b9",
   "status": "ready_for_review",
-  "timestamp": "2026-12-09T15:04:30Z",
-  "summary": "Gated all three Trading Room layout-drawer action buttons in GlobalDrawers.tsx so each is enabled only when its real target action exists and otherwise renders disabled with a visible zh-TW reason next to it; added click-time missing-target alerts so no code path in GlobalDrawers.tsx can fail silently.",
+  "timestamp": "2026-12-09T15:38:00Z",
+  "summary": "Gated all three Trading Room layout-drawer action buttons in GlobalDrawers.tsx so each is enabled only when its real target action exists and otherwise renders disabled with a visible zh-TW reason next to it; added click-time missing-target alerts so no code path in GlobalDrawers.tsx can fail silently. Repaired CI typecheck:app failure (TS2739) by adding required activeViewId and generatedBy fields to REAL_WORKSPACE in GlobalDrawers.test.tsx.",
   "modified_surfaces": [
     "src/agora/drawers/GlobalDrawers.tsx",
     "src/agora/drawers/GlobalDrawers.test.tsx",
@@ -64,15 +64,41 @@
     }
   },
   "validation": {
-    "typecheck": {
-      "command": "npx tsc --noEmit",
+    "ci_red_repair": {
+      "pr_number": 1218,
+      "prior_head": "a7ad0eb629654e312f3620208b57323e609602a1",
+      "root_cause": "npm run typecheck:app failed with TS2739 on src/agora/drawers/GlobalDrawers.test.tsx:206 because REAL_WORKSPACE omitted required TradingRoomWorkspace fields activeViewId and generatedBy",
+      "fix": "Added activeViewId: 'view-overview' and generatedBy: 'trading_servant' to REAL_WORKSPACE in src/agora/drawers/GlobalDrawers.test.tsx"
+    },
+    "typecheck_app": {
+      "command": "npm run typecheck:app",
       "exit_code": 0,
       "result": "passed (0 errors)"
+    },
+    "typecheck_agora": {
+      "command": "npm run typecheck:agora",
+      "exit_code": 0,
+      "result": "passed (0 errors)"
+    },
+    "lint": {
+      "command": "npm run lint",
+      "exit_code": 0,
+      "result": "passed (0 errors; 0 warnings in modified files)"
     },
     "focused_vitest": {
       "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/agora/drawers/GlobalDrawers.test.tsx src/agora/TradingDeskLayout.test.tsx src/agora/i18n.guard.test.ts src/agora/library/LibraryJourneys.test.tsx src/agora/pages/trading-room/TradingRoomPage.test.tsx",
       "exit_code": 0,
       "result": "passed: 5 test files, 139 tests (GlobalDrawers 7, TradingDeskLayout 44, i18n.guard 9, LibraryJourneys 8, TradingRoomPage 71)"
+    },
+    "deploy_safety_and_ci_helpers": {
+      "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs && npx vitest run src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts",
+      "exit_code": 0,
+      "result": "passed (12 python tests, 9 node tests, 3 vitest files / 70 tests)"
+    },
+    "build_and_credential_scan": {
+      "command": "npm run build && npm run scan:bundle-credentials (with dummy local public GCP identity config; dist removed after check)",
+      "exit_code": 0,
+      "result": "passed (vite build succeeded; bundle credential scan digest ffa57b6a73cdc9ceabb1bfbffb328af70474678bbac834642e2fcfb4748563df)"
     }
   },
   "review_request": {
