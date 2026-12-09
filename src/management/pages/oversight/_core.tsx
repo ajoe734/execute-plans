@@ -36,6 +36,7 @@ import {
   formatLocalizedIncidentSummary,
   isRawEvidenceSummaryText,
   reasonCodeDisplay,
+  reasonCodeLabel,
   resolveBffSubjectDisplay,
   resolveEnumLabel,
   statusLabel,
@@ -211,42 +212,8 @@ function quarterlySnapshotFromCountdown(read: Extract<QuarterlyCountdownRead, { 
   };
 }
 
-/** FE-COCKPIT-TIMEOUT-REREAD-ONCE-20261208: delay before the single automatic re-read of a cut overview. */
-export const COCKPIT_TIMEOUT_REREAD_MS = 8_000;
-
-/** Overview sections the BFF cut (incompleteSections) or whose capital surface is unavailable with read_timeout. */
-function cutCockpitSections(model: ManagementCockpitSnapshot | undefined): Set<"trading_pulse" | "today" | "attention" | "capital_snapshot"> {
-  const cut = new Set<"trading_pulse" | "today" | "attention" | "capital_snapshot">();
-  if (!model || model.view !== "overview") return cut;
-  for (const name of model.trading?.incompleteSections ?? []) {
-    if (name === "trading_pulse" || name === "today" || name === "attention" || name === "capital_snapshot") cut.add(name);
-  }
-  if (model.capital?.unavailableReason === "read_timeout") cut.add("capital_snapshot");
-  return cut;
-}
-
-/** A section that had data in the previous response is never replaced by a cut state from the next one. */
-function holdShownSections(prev: ManagementCockpitSnapshot | undefined, next: ManagementCockpitSnapshot | undefined): ManagementCockpitSnapshot | undefined {
-  if (!prev || !next || prev.view !== "overview" || next.view !== "overview" || !prev.trading || !next.trading) return next;
-  const cut = cutCockpitSections(next);
-  const trading = { ...next.trading };
-  const lastGood = { ...(next.lastGood ?? {}) };
-  let capital = next.capital;
-  let changed = false;
-  const hold = (name: "trading_pulse" | "today" | "attention" | "capital_snapshot") => {
-    changed = true;
-    trading.incompleteSections = trading.incompleteSections.filter((n) => n !== name);
-    if (prev.lastGood?.[name]) lastGood[name] = prev.lastGood[name]; else delete lastGood[name];
-  };
-  // Hold when the re-read marks the section cut or leaves it missing/failed (a null section, or capital absent/unavailable);
-  // a valid empty section (empty list) is a real answer and stays replaceable.
-  if (prev.trading.competition && (cut.has("trading_pulse") || !next.trading.competition)) { trading.competition = prev.trading.competition; hold("trading_pulse"); }
-  if (prev.trading.today && (cut.has("today") || !next.trading.today)) { trading.today = prev.trading.today; hold("today"); }
-  if (prev.trading.attention && (cut.has("attention") || !next.trading.attention)) { trading.attention = prev.trading.attention; hold("attention"); }
-  if (prev.capital && prev.capital.unavailableReason == null && (cut.has("capital_snapshot") || !next.capital || next.capital.unavailableReason != null)) { capital = prev.capital; hold("capital_snapshot"); }
-  if (!changed) return next;
-  return { ...next, trading, capital, lastGood: Object.keys(lastGood).length > 0 ? lastGood : undefined };
-}
+/** FE-COCKPIT-TENANT-READ-MODEL-20261209: the overview is re-read this often while the document is visible. */
+export const COCKPIT_REFETCH_MS = 30_000;
 
 export const OneRingCockpitPage = () => {
   const { t } = useTranslation();
@@ -255,41 +222,12 @@ export const OneRingCockpitPage = () => {
   // (carries the capital block), quarterly countdown, and the data-source registry summary. A BFF that answers
   // without the view markers is an older release: the same page then falls back to the reads it issued before
   // (portfolio-book for capital; the default ranking rows it already received plus the formula read).
-  const { data: model, loading, refreshing, error: modelError = null, refresh: refreshOverview } = useV5Live((signal) => mgmt.cockpit.overviewLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit" });
-  // One automatic re-read of the overview COCKPIT_TIMEOUT_REREAD_MS after a response with a cut section; never a second one.
-  const [rereadPending, setRereadPending] = useState(false);
-  const rereadAttempted = useRef(false);
-  const rereadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refreshOverviewRef = useRef(refreshOverview);
-  refreshOverviewRef.current = refreshOverview;
-  useEffect(() => {
-    if (rereadAttempted.current || cutCockpitSections(model).size === 0) return;
-    rereadAttempted.current = true;
-    setRereadPending(true);
-    rereadTimer.current = setTimeout(() => {
-      rereadTimer.current = null;
-      Promise.resolve()
-        .then(() => refreshOverviewRef.current())
-        .catch(() => undefined)
-        .finally(() => setRereadPending(false));
-    }, COCKPIT_TIMEOUT_REREAD_MS);
-  }, [model]);
-  // Another refresh (manual or v5 event) before the timer fires replaces the scheduled re-read.
-  useEffect(() => {
-    if (refreshing && rereadTimer.current !== null) {
-      clearTimeout(rereadTimer.current);
-      rereadTimer.current = null;
-      setRereadPending(false);
-    }
-  }, [refreshing]);
-  useEffect(() => () => {
-    if (rereadTimer.current !== null) clearTimeout(rereadTimer.current);
-    rereadTimer.current = null;
-    rereadAttempted.current = false; // dev StrictMode remount re-arms; a real unmount drops the refs anyway
-  }, []);
-  const heldModel = useRef<ManagementCockpitSnapshot | undefined>(undefined);
-  const shown = useMemo(() => holdShownSections(heldModel.current, model), [model]);
-  useEffect(() => { heldModel.current = shown; }, [shown]);
+  // The BFF serves a stored read model; the page re-reads it every COCKPIT_REFETCH_MS while visible. A failed
+  // re-read keeps the previous data on screen (the query keeps it) and shows the stale note.
+  const { data: model, loading, error: modelError = null } = useV5Live((signal) => mgmt.cockpit.overviewLiveOnly({ signal }), [], { cacheKey: "oversight.cockpit", refetchIntervalMs: COCKPIT_REFETCH_MS });
+  const shown = model;
+  // meta.read_model.status building: nothing has been built yet; every section is unavailable until the next re-read.
+  const building = shown?.view === "overview" && shown.readModel?.status === "building";
   const capitalFallback = !!model && model.view !== "overview";
   const { data: fallbackCapital, loading: fallbackCapitalLoading, error: fallbackCapitalError = null } = useV5Live(
     (signal) => (capitalFallback ? mgmt.portfolioBook.tradingCapitalLiveOnly({ signal }) : Promise.resolve(null)),
@@ -311,11 +249,17 @@ export const OneRingCockpitPage = () => {
     [countdown, quarterlyFormula],
   );
   const overviewServed = shown?.view === "overview";
-  const capital = overviewServed ? shown?.capital : (fallbackCapital ?? undefined);
+  const capital = overviewServed ? (building ? undefined : shown?.capital) : (fallbackCapital ?? undefined);
   // Overview that omitted its capital block, or a fallback read that failed, is a named unavailable state.
-  const capitalLoading = overviewServed ? false : loading || (capitalFallback && fallbackCapitalLoading);
+  const capitalLoading = overviewServed ? building : loading || (capitalFallback && fallbackCapitalLoading);
   const capitalError = overviewServed ? (shown && !shown.capital ? true : null) : fallbackCapitalError;
   const errorReason = (e: unknown): string | undefined => (e ? (e instanceof Error ? e.message : String(e)) : undefined);
+  // An overview without a capital block says why in plain words (the section's recorded reason, else a generic label);
+  // never the boolean placeholder above.
+  const capitalRefreshReason = shown?.sections?.capital_snapshot?.refreshError?.reason;
+  const overviewCapitalReason = capitalRefreshReason && reasonCodeDisplay(capitalRefreshReason, t).isKnown
+    ? reasonCodeLabel(capitalRefreshReason, t)
+    : t("mgmt.cockpit.capital.reason.other");
   const quarterlyRowsLoading = quarterlyLoading;
   const quarterlyRowsError = quarterlyError;
   const sourceSummary = sourcesRes && !sourcesRes.unavailableReason ? sourcesRes : undefined;
@@ -328,8 +272,7 @@ export const OneRingCockpitPage = () => {
     defaultValue: "This page does not render seed, demo, or non-production fallback data.",
   });
 
-  const cutNow = cutCockpitSections(shown);
-  const rereadNote = (name: "trading_pulse" | "today" | "attention" | "capital_snapshot") => rereadPending && cutNow.has(name);
+  const builtFallback = shown?.readModel?.builtAt ?? null;
   return (
     <section className="p-6 space-y-4" aria-label={t("mgmt.cockpit.title")}>
       <header className="flex items-start justify-between gap-4">
@@ -354,6 +297,9 @@ export const OneRingCockpitPage = () => {
           body={loading ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." }) : [unavailableBody, errorReason(modelError)].filter(Boolean).join(" — ")}
         />
       )}
+      {building && (
+        <LiveOnlyNotice title={t("mgmt.cockpit.title")} body={t("mgmt.cockpit.building")} />
+      )}
       {model && (
         <div data-testid="cockpit-live-aggregate">
           <SystemStateStrip health={trading?.systemHealth} />
@@ -365,35 +311,35 @@ export const OneRingCockpitPage = () => {
       <div className="grid gap-4 xl:grid-cols-2">
         <TradingCompetition
           rows={trading?.competition ?? undefined}
-          loading={loading}
-          failed={!trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
+          loading={loading || building}
+          failed={!building && !trading?.competition && (!loading || incomplete.includes("trading_pulse"))}
           stale={!!trading?.competition && !!modelError}
-          lastGood={trading?.competition ? shown?.lastGood?.trading_pulse : undefined}
-          rereadPending={rereadNote("trading_pulse")}
+          sectionMeta={shown?.sections?.trading_pulse}
+          fallbackBuiltAt={builtFallback}
         />
         <TotalCapitalSnapshot
           capital={capital}
           loading={capitalLoading}
-          failed={!capital && !!capitalError}
-          reason={!capital ? errorReason(capitalError) ?? errorReason(modelError) : undefined}
+          failed={!building && !capital && !!capitalError}
+          reason={!capital ? (overviewServed ? (building ? undefined : overviewCapitalReason) : errorReason(capitalError) ?? errorReason(modelError)) : undefined}
           stale={!!capital && !!capitalError}
-          lastGood={capital && overviewServed ? shown?.lastGood?.capital_snapshot : undefined}
-          rereadPending={rereadNote("capital_snapshot")}
+          sectionMeta={capital && overviewServed ? shown?.sections?.capital_snapshot : undefined}
+          fallbackBuiltAt={capital && overviewServed ? builtFallback : null}
         />
         <CockpitToday
           items={trading?.today?.items}
-          loading={loading}
-          incomplete={incomplete.includes("today") || (!!shown && !trading?.today)}
-          lastGood={trading?.today ? shown?.lastGood?.today : undefined}
-          rereadPending={rereadNote("today")}
+          loading={loading || building}
+          incomplete={!building && (incomplete.includes("today") || (!!shown && !trading?.today))}
+          sectionMeta={shown?.sections?.today}
+          fallbackBuiltAt={builtFallback}
         />
         <CockpitAttention
           active={trading?.attention?.active}
           stale={trading?.attention?.stale ?? []}
-          loading={loading}
-          incomplete={incomplete.includes("attention") || (!!shown && !trading?.attention)}
-          lastGood={trading?.attention ? shown?.lastGood?.attention : undefined}
-          rereadPending={rereadNote("attention")}
+          loading={loading || building}
+          incomplete={!building && (incomplete.includes("attention") || (!!shown && !trading?.attention))}
+          sectionMeta={shown?.sections?.attention}
+          fallbackBuiltAt={builtFallback}
         />
       </div>
       <div className="grid gap-4 md:grid-cols-2">

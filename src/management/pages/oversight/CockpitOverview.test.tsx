@@ -41,7 +41,7 @@ const portfolioRaw = {
   data: {
     totalNav: 301403.22, totalCash: 256910.5, grossExposure: 44492.72, leverage: 0.147619,
     unrealizedPnl: 1403.22, pnlToday: null, total_pnl: 1403.22, currency: "TWD",
-    as_of: "2026-11-30T05:30:00Z", unavailable_reasons: { pnlToday: "no_current_session_valuation" },
+    as_of: "2026-11-30T05:30:00Z", last_fill_at: "2026-11-30T05:30:00Z", unavailable_reasons: { pnlToday: "no_current_session_valuation" },
     persona_breakdown: TRADERS.map((t) => ({ persona_id: t.id, persona_name: t.name, nav: 100000 + t.pnl, pnl: t.pnl })),
   },
 };
@@ -168,7 +168,9 @@ describe("cockpit from hosted-shape payloads", () => {
     expect(card).toHaveTextContent("TWD 44,492.72");
     expect(card).toHaveTextContent("+TWD 1,403.22");
     expect(card).toHaveTextContent("無法計算（今日尚無估值）");
-    expect(card).toHaveTextContent("2026-11-30 13:30");
+    // as_of is the valuation time and is no longer labelled as the data time; the last fill is its own line
+    expect(screen.getByTestId("capital-last-fill")).toHaveTextContent("最後成交 2026-11-30 13:30（台北）");
+    expect(card).not.toHaveTextContent("資料時間");
     expect(within(screen.getByTestId("cockpit-capital-personas")).getAllByRole("listitem")).toHaveLength(3);
   });
 

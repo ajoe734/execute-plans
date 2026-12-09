@@ -26,7 +26,7 @@ import {
   composeCockpit, defaultCockpitSeed, type CockpitModel,
   type CockpitTradingSections, type CockpitTodayItem, type CockpitAttentionItem,
   type CockpitCycleStatus, type CompetitionRow, type TradingCapital,
-  type TradingCapitalValue, type CockpitDataSourceSummary, type CockpitLastGoodSections, type CockpitLastGoodSection,
+  type TradingCapitalValue, type CockpitDataSourceSummary, type CockpitSectionMetas, type CockpitSectionName, type CockpitReadModel,
 } from "@/lib/v5/management/cockpit";
 import {
   defaultPulseRankings,
@@ -3514,8 +3514,10 @@ export interface ManagementCockpitSnapshot {
   view?: "overview" | "full";
   /** Capital block of the overview view; absent on the full read and when an overview omitted the block. */
   capital?: TradingCapital;
-  /** Sections served from the BFF last-good cache; absent when none (or an older BFF without the markers). */
-  lastGood?: CockpitLastGoodSections;
+  /** Per-section built_at and latest refresh error of the overview read model. */
+  sections?: CockpitSectionMetas;
+  /** meta.read_model of the overview; absent on the full read and on an older BFF. */
+  readModel?: CockpitReadModel;
 }
 
 const CYCLE_STATUSES = new Set(["completed", "running", "failed", "unobserved", "unavailable"]);
@@ -3596,6 +3598,7 @@ function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: un
           fillCount: asNullableNumber(r.fill_count),
           currency: nullableString(r.currency),
           asOf: nullableString(r.as_of),
+          lastFillAt: nullableString(r.last_fill_at),
           href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
         }];
       })
@@ -3646,34 +3649,42 @@ function adaptOverviewCapital(data: Record<string, unknown>, meta: Record<string
   return failed ? { ...capital, unavailableReason: reason ?? "unavailable" } : capital;
 }
 
-const LAST_GOOD_SECTIONS: Record<CockpitLastGoodSection, { dataKey: string; surfaceKeys: string[] }> = {
+const SECTION_SURFACES: Record<CockpitSectionName, { dataKey: string; surfaceKeys: string[] }> = {
   trading_pulse: { dataKey: "trading_pulse", surfaceKeys: ["management_trading_pulse", "trading_pulse"] },
   today: { dataKey: "today", surfaceKeys: ["today"] },
   attention: { dataKey: "attention", surfaceKeys: ["attention"] },
   capital_snapshot: { dataKey: "portfolio_book_summary", surfaceKeys: ["capital_snapshot"] },
 };
 
-/** meta.last_good_sections plus each listed section's surface staleness (served_from cache, last_known_at). */
-function adaptCockpitLastGood(data: Record<string, unknown>, meta: Record<string, unknown>): CockpitLastGoodSections | undefined {
-  const listed = Array.isArray(meta.last_good_sections) ? meta.last_good_sections : [];
-  const out: CockpitLastGoodSections = {};
-  for (const name of Object.keys(LAST_GOOD_SECTIONS) as CockpitLastGoodSection[]) {
-    if (!listed.includes(name)) continue;
-    const { dataKey, surfaceKeys } = LAST_GOOD_SECTIONS[name];
+/** Each overview section's surface built_at and last_refresh_error (meta.surfaces, then the section's own meta). */
+function adaptCockpitSectionMetas(data: Record<string, unknown>, meta: Record<string, unknown>): CockpitSectionMetas | undefined {
+  const out: CockpitSectionMetas = {};
+  for (const name of Object.keys(SECTION_SURFACES) as CockpitSectionName[]) {
+    const { dataKey, surfaceKeys } = SECTION_SURFACES[name];
     const section = isObject(data[dataKey]) ? data[dataKey] : {};
     const sectionMeta = isObject(section.meta) ? section.meta : {};
-    const candidates = [meta.surfaces, sectionMeta.surfaces].filter(isObject);
-    let lastKnownAt: string | null = null;
-    for (const surfaces of candidates) {
+    let builtAt: string | null = null;
+    let refreshError: { at: string | null; reason: string } | null = null;
+    for (const surfaces of [meta.surfaces, sectionMeta.surfaces].filter(isObject)) {
       for (const key of surfaceKeys) {
         const surface = isObject(surfaces[key]) ? surfaces[key] : {};
-        const staleness = isObject(surface.staleness) ? surface.staleness : {};
-        if (lastKnownAt === null && staleness.served_from === "cache") lastKnownAt = nullableString(staleness.last_known_at);
+        if (builtAt === null) builtAt = nullableString(surface.built_at);
+        if (refreshError === null && isObject(surface.last_refresh_error)) {
+          refreshError = {
+            at: nullableString(surface.last_refresh_error.at),
+            reason: asString(surface.last_refresh_error.reason, "section_error"),
+          };
+        }
       }
     }
-    out[name] = { lastKnownAt };
+    if (builtAt !== null || refreshError !== null) out[name] = { builtAt, refreshError };
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function adaptCockpitReadModel(meta: Record<string, unknown>): CockpitReadModel | undefined {
+  if (!isObject(meta.read_model)) return undefined;
+  return { builtAt: nullableString(meta.read_model.built_at), status: asString(meta.read_model.status, "current") };
 }
 
 export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
@@ -3691,7 +3702,8 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
   const health = isObject(data.runtime_health) ? data.runtime_health : {};
   const cards = isObject(data.operator_home) && Array.isArray(data.operator_home.cards) ? data.operator_home.cards : [];
   const capital = overview ? adaptOverviewCapital(data, meta) : null;
-  const lastGood = overview ? adaptCockpitLastGood(data, meta) : undefined;
+  const sections = overview ? adaptCockpitSectionMetas(data, meta) : undefined;
+  const readModel = overview ? adaptCockpitReadModel(meta) : undefined;
   return {
     snapshotAt: nullableString(data.snapshot_at),
     status: asString(cockpit.status, "unknown"),
@@ -3711,7 +3723,8 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
     trading: adaptCockpitTradingSections(data, meta),
     view: overview ? "overview" : "full",
     ...(capital ? { capital } : {}),
-    ...(lastGood ? { lastGood } : {}),
+    ...(sections ? { sections } : {}),
+    ...(readModel ? { readModel } : {}),
   };
 }
 
@@ -3730,6 +3743,7 @@ export function adaptTradingCompetitionRows(raw: unknown): CompetitionRow[] | nu
       fillCount: asNullableNumber(r.fill_count),
       currency: nullableString(r.currency),
       asOf: nullableString(r.as_of),
+      lastFillAt: nullableString(r.last_fill_at),
       href: row.links.manageHref,
     };
   });
@@ -3755,6 +3769,7 @@ export function adaptTradingCapital(raw: unknown): TradingCapital | null {
     totalPnl: val(data.total_pnl ?? data.totalPnl, "total_pnl"),
     currency: nullableString(data.currency),
     asOf: nullableString(data.as_of),
+    lastFillAt: nullableString(data.last_fill_at),
     personas: lines.map((l) => ({
       personaId: asString(l.persona_id),
       personaName: nullableString(l.persona_name),

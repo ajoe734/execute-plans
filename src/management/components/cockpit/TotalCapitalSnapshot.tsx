@@ -2,29 +2,36 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import type { CockpitLastGood, TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
+import type { CockpitSectionMeta, TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { fmtMoney, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
+import { reasonCodeDisplay } from "@/lib/enumLabels";
+import { SectionFreshness } from "./TradingCompetition";
+import { fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TotalCapitalSnapshotProps {
   capital: TradingCapital | undefined;
   loading: boolean;
   failed: boolean;
   stale?: boolean;
-  /** Section served from the BFF last-good cache. */
-  lastGood?: CockpitLastGood;
-  /** The overview will be read once more shortly (this section was cut). */
-  rereadPending?: boolean;
+  /** Section surface built_at and latest refresh failure. */
+  sectionMeta?: CockpitSectionMeta;
+  /** meta.read_model.built_at, used when the section has no built_at of its own. */
+  fallbackBuiltAt?: string | null;
   /** Why the read failed (error message), shown with the unavailable state. */
   reason?: string;
 }
 
 const KNOWN_REASONS = new Set(["no_current_session_valuation", "no_valued_ledger_sample", "currency_mismatch", "unavailable"]);
 
-export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, lastGood, rereadPending }: TotalCapitalSnapshotProps) => {
+export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, sectionMeta, fallbackBuiltAt }: TotalCapitalSnapshotProps) => {
   const { t } = useTranslation();
-  const reasonText = (reason: string | null) =>
-    reason && KNOWN_REASONS.has(reason) ? t(`mgmt.cockpit.capital.reason.${reason}`) : t("mgmt.cockpit.capital.reason.other");
+  // Capital-specific codes keep their wording; any other code the shared reason labels know (for example
+  // read_model_building) uses them; anything else is the generic unavailable label. Never the raw code.
+  const reasonText = (reason: string | null) => {
+    if (reason && KNOWN_REASONS.has(reason)) return t(`mgmt.cockpit.capital.reason.${reason}`);
+    const shared = reason ? reasonCodeDisplay(reason, t) : null;
+    return shared?.isKnown ? shared.text : t("mgmt.cockpit.capital.reason.other");
+  };
   const cell = (label: string, v: TradingCapitalValue, signed = false) => {
     const text = signed ? fmtSignedMoney(v.value, capital?.currency ?? null) : fmtMoney(v.value, capital?.currency ?? null);
     return (
@@ -49,16 +56,12 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, 
       {!capital ? (
         <p className="text-sm text-muted-foreground">
           {loading && !failed ? t("mgmt.cockpit.capital.loading") : [t("mgmt.cockpit.capital.failed"), reason].filter(Boolean).join(" — ")}
-          {rereadPending && (
-            <span className="mt-1 block text-xs text-muted-foreground" data-testid="capital-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
-          )}
         </p>
       ) : (
         <div className="space-y-1">
           {capital.unavailableReason != null && (
             <p className="text-xs text-status-warning" data-testid="cockpit-capital-unavailable">
               {t("mgmt.cockpit.capital.snapshotUnavailable", { reason: reasonText(capital.unavailableReason) })}
-              {rereadPending && <span className="ml-1" data-testid="capital-reread-note">{t("mgmt.cockpit.rereadNote")}</span>}
             </p>
           )}
           {cell(t("mgmt.cockpit.capital.nav"), capital.nav)}
@@ -78,16 +81,9 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, 
               ))}
             </ul>
           )}
-          {capital.asOf && (
-            <p className="pt-1 text-xs text-muted-foreground">{t("mgmt.cockpit.asOf", { time: fmtTaipei(capital.asOf) })}</p>
-          )}
         </div>
       )}
-      {lastGood && (
-        <p className="mt-1 text-xs text-status-warning" data-testid="capital-last-good">
-          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
-        </p>
-      )}
+      <SectionFreshness testId="capital" meta={sectionMeta} fallbackBuiltAt={fallbackBuiltAt} lastFillAt={capital?.lastFillAt} />
       {stale && <p className="mt-1 text-xs text-status-warning" data-testid="capital-stale">{t("mgmt.cockpit.staleNote")}</p>}
     </Card>
   );
