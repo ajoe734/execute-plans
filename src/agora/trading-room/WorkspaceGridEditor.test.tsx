@@ -1006,3 +1006,39 @@ describe("resolveWidgetPluginPin", () => {
     });
   });
 });
+
+describe("pluginInteractionToSelection (plugin interaction -> Workspace action)", () => {
+  const declared = { id: "w-plug", interactions: [{ kind: "filter_workspace", args: { group_id: "grp1", fields: ["stage"] } }] } as never;
+  const ev = (over: Record<string, unknown> = {}) =>
+    ({ event_version: "1.0", kind: "filter_workspace", params: { fields: ["stage"], values: ["screened"] }, ...over }) as never;
+
+  it("maps a canonical filter_workspace event to a selection in the widget's declared group", async () => {
+    const { pluginInteractionToSelection } = await import("./WorkspaceGridEditor");
+    expect(pluginInteractionToSelection(declared, ev())).toEqual({
+      type: "selection.changed",
+      sourceWidgetId: "w-plug",
+      groupId: "grp1",
+      selectionId: "plugin:w-plug",
+      selectionType: "point",
+      revision: 0,
+      fields: ["stage"],
+      value: { stage: ["screened"] },
+    });
+    expect(pluginInteractionToSelection(declared, ev({ params: { fields: ["stage"], values: [] } }))).toMatchObject({
+      type: "selection.cleared",
+      value: null,
+    });
+  });
+
+  it("ignores retired {type,payload}, wrong versions, undeclared interactions, plugin-chosen groups and bad params", async () => {
+    const { pluginInteractionToSelection } = await import("./WorkspaceGridEditor");
+    expect(pluginInteractionToSelection(declared, { type: "filter_workspace", payload: { stage: "x" } } as never)).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ event_version: "0.9" }))).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ kind: "send_to_shadow" }))).toBeNull();
+    expect(pluginInteractionToSelection({ id: "w", interactions: [] } as never, ev())).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ params: { group_id: "evil", fields: [], values: ["a"] } }))).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ params: { fields: ["a", "b", "c", "d", "e"], values: ["a"] } }))).toBeNull();
+    const out = pluginInteractionToSelection(declared, ev({ params: { group_id: "evil", fields: ["stage"], values: ["a"] } }));
+    expect(out?.groupId).toBe("grp1");
+  });
+});

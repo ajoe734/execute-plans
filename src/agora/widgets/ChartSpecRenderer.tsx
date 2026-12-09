@@ -8,6 +8,7 @@ import type {
 } from "@/lib/bff-v1/agora/types";
 import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
 import type { PluginPin } from "@/agora/plugins/PluginRuntime";
+import type { RuntimeStatusContext } from "@/agora/plugins/revocationPolling";
 import { vegaWidgetCopy, vegaWidgetErrorToCopyKey } from "@/agora/i18n";
 
 import {
@@ -59,6 +60,8 @@ export interface ChartSpecRendererProps {
   strategyId?: string | null;
   cutoff?: string | null;
   params?: Record<string, unknown>;
+  /** Workspace (or proposal) context the authorized BE plugin runtime status is queried with. */
+  pluginRuntimeContext?: RuntimeStatusContext | null;
   onPluginInteraction?: (event: PluginInteractionEvent) => void;
   refreshToken?: unknown;
 }
@@ -676,6 +679,7 @@ export function ChartSpecRenderer({
   cutoff,
   params,
   onPluginInteraction,
+  pluginRuntimeContext,
   refreshToken,
 }: ChartSpecRendererProps) {
   if (renderMode === "plugin") {
@@ -695,6 +699,8 @@ export function ChartSpecRenderer({
             registryVersion={registryVersion ?? WIDGET_REGISTRY_V2_VERSION}
             strategyId={strategyId}
             widgetType={widgetType ?? ""}
+            widgetId={widgetId ?? ""}
+            runtimeContext={pluginRuntimeContext ?? null}
           />
         </Suspense>
       </ChartAdapterErrorBoundary>

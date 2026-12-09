@@ -1,8 +1,7 @@
 import catalogSource from "../../../docs/contracts/agora/widget-plugin-catalog.v1.json";
 
 import type { WidgetPluginModule } from "./hostApi";
-import funnel100Source from "./reviewed/candidateFunnelBars.1.0.0.ts?raw";
-import funnel110Source from "./reviewed/candidateFunnelBars.1.1.0.ts?raw";
+import { GENERATED_PLUGIN_LOADERS } from "./loaderMap.generated";
 
 export type PluginCatalogStatus = "active" | "disabled" | "revoked";
 
@@ -25,8 +24,8 @@ export interface PluginCatalog {
 export const PLUGIN_CATALOG = catalogSource as PluginCatalog;
 
 export interface PluginArtifact {
-  /** Source bytes the digest is computed over (the reviewed artifact). */
-  source: string;
+  /** sha256 of the reviewed module source, frozen into the generated loader map. */
+  source_digest: string;
   /** Statically bundled module; never fetched from a remote origin. */
   load: () => Promise<{ default: WidgetPluginModule }>;
 }
@@ -35,14 +34,8 @@ export function pluginKey(pluginId: string, version: string): string {
   return `${pluginId}@${version}`;
 }
 
-/** The only code a host may execute: reviewed modules compiled into the bundle. */
-export const BUNDLED_PLUGIN_ARTIFACTS: Record<string, PluginArtifact> = {
-  [pluginKey("candidate-funnel-bars", "1.0.0")]: {
-    source: funnel100Source,
-    load: () => import("./reviewed/candidateFunnelBars.1.0.0"),
-  },
-  [pluginKey("candidate-funnel-bars", "1.1.0")]: {
-    source: funnel110Source,
-    load: () => import("./reviewed/candidateFunnelBars.1.1.0"),
-  },
-};
+/**
+ * The only code a host may execute: reviewed modules compiled into the bundle. Generated (Registry-owned) by
+ * scripts/generate-plugin-manifest.mjs; there is no handwritten artifact authority in this file.
+ */
+export const BUNDLED_PLUGIN_ARTIFACTS: Record<string, PluginArtifact> = GENERATED_PLUGIN_LOADERS;

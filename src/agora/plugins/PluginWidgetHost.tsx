@@ -6,7 +6,12 @@ import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import type { WidgetDataRequest } from "@/agora/widgets/WidgetDataResolver";
 
 import type { PluginHostState, PluginInteractionEvent, PluginTheme } from "./hostApi";
-import { pluginRevocationStore, type PluginRevocationStore } from "./revocationPolling";
+import {
+  pluginRuntimeStatusStore,
+  type PluginStatusLookup,
+  type PluginStatusSource,
+  type RuntimeStatusContext,
+} from "./revocationPolling";
 import { PluginHost, type PluginHostOptions, type PluginPin } from "./PluginRuntime";
 
 export interface PluginWidgetHostProps extends Omit<WidgetDataRequest, "widgetType"> {
@@ -23,8 +28,12 @@ export interface PluginWidgetHostProps extends Omit<WidgetDataRequest, "widgetTy
   refreshToken?: unknown;
   /** Spec-level availability; "unavailable" never queries the BFF. */
   dataAvailability?: string;
-  /** Test/ops seam: inject a revocation store (default: app-wide store, polled). */
-  revocationStore?: Pick<PluginRevocationStore, "getCatalog" | "subscribe" | "acquire">;
+  /** Widget id the BE runtime status is keyed by. */
+  widgetId: string;
+  /** Workspace/Library context the authorized BE status is queried with; absent => never mounts (status_unverified). */
+  runtimeContext?: RuntimeStatusContext | null;
+  /** Test/ops seam: inject the status source (default: app-wide store, polled against the BE). */
+  statusSource?: PluginStatusSource;
 }
 
 function stableJson(value: unknown): string {
@@ -52,15 +61,21 @@ export default function PluginWidgetHost({
   artifacts,
   refreshToken,
   dataAvailability,
-  revocationStore = pluginRevocationStore,
+  widgetId,
+  runtimeContext = null,
+  statusSource = pluginRuntimeStatusStore,
 }: PluginWidgetHostProps) {
   const { i18n } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<PluginHost | null>(null);
   const onInteractionRef = useRef(onInteraction);
   onInteractionRef.current = onInteraction;
-  // Revocation overlay: default catalog source re-read on every lifecycle call.
-  const catalogSource = getCatalog ?? revocationStore.getCatalog;
+  const catalogSource = getCatalog;
+  const ctxRef = useRef(runtimeContext);
+  ctxRef.current = runtimeContext;
+  const ctxKey = runtimeContext ? `${runtimeContext.kind}:${runtimeContext.id}:${runtimeContext.revision}` : "";
+  const getStatus = (): PluginStatusLookup =>
+    ctxRef.current ? statusSource.lookup(ctxRef.current, widgetId) : { ok: false, reason: "status_unverified" };
   const [state, setState] = useState<PluginHostState>({ status: "idle" });
   const data = useWidgetData({
     widgetType,
@@ -99,6 +114,7 @@ export default function PluginWidgetHost({
       size: { width: container.clientWidth, height: heightRef.current },
       theme: themeRef.current,
       getCatalog: catalogSource,
+      getStatus,
       artifacts,
       onInteraction: (e) => onInteractionRef.current?.(e),
       onStateChange: setState,
@@ -116,24 +132,24 @@ export default function PluginWidgetHost({
       if (hostRef.current === host) hostRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinKey, widgetType, registryVersion, catalogSource, artifacts]);
+  }, [pinKey, widgetType, registryVersion, catalogSource, artifacts, ctxKey, widgetId, statusSource]);
 
   useEffect(() => {
     const container = containerRef.current;
     if (container) hostRef.current?.resize({ width: container.clientWidth, height });
   }, [height]);
 
-  // Bounded ETag revocation polling: ref-counted, released on unmount; a landed revocation blocks immediately.
+  // BE runtime status lease: ref-counted polling, released on unmount. Every verified response and the exact lease
+  // expiry instant re-check the host, so a revocation or a >120s-stale status stops the plugin immediately.
   useEffect(() => {
-    // An injected catalog is an explicit test/ops seam: no network polling then.
-    if (getCatalog) return undefined;
-    const release = revocationStore.acquire();
-    const unsubscribe = revocationStore.subscribe(() => hostRef.current?.recheck());
+    const ctx = ctxRef.current;
+    const unsubscribe = statusSource.subscribe(() => hostRef.current?.recheck());
+    const release = ctx ? statusSource.acquire(ctx, widgetId) : () => {};
     return () => {
       unsubscribe();
       release();
     };
-  }, [getCatalog, revocationStore]);
+  }, [statusSource, ctxKey, widgetId]);
 
   useEffect(() => hostRef.current?.update(data), [data]);
   useEffect(() => hostRef.current?.setTheme(theme), [theme]);

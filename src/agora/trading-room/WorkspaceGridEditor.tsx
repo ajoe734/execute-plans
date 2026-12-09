@@ -42,6 +42,7 @@ import {
 } from "@/agora/widgets/registry";
 import ChartSpecRenderer, { type ChartSelectionEvent } from "@/agora/widgets/ChartSpecRenderer";
 import { SelectionSyncCoordinator } from "@/agora/widgets/adapters/selectionSync";
+import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
 import type { PluginPin } from "@/agora/plugins/PluginRuntime";
 import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { FACTOR_EVALUATOR_SEMANTICS_VERSION } from "@/agora/widgets/WidgetDataResolver";
@@ -334,6 +335,46 @@ type PluginPinCarrier = {
   plugin?: PluginPin | null;
 };
 
+/**
+ * Maps a canonical plugin interaction (`{event_version, kind, params}`) to a real Workspace action.
+ * Only `filter_workspace` is wired, and only against a `filter_workspace` interaction the widget itself declares
+ * (its group_id is taken from that declaration, never from the plugin). Returns the selection to publish, or null
+ * when the event is not an actionable, declared interaction.
+ */
+export function pluginInteractionToSelection(
+  widget: Pick<TradingRoomWidgetSpec, "id" | "interactions">,
+  event: PluginInteractionEvent,
+): ChartSelectionEvent | null {
+  if (event?.event_version !== "1.0" || event.kind !== "filter_workspace") return null;
+  const declared = (widget.interactions ?? []).find((it) => (it as { kind?: string }).kind === "filter_workspace") as
+    | { args?: { group_id?: unknown } }
+    | undefined;
+  const groupId = declared?.args?.group_id;
+  if (typeof groupId !== "string" || !groupId) return null;
+  const { fields, values } = event.params ?? {};
+  if (
+    !Array.isArray(fields) ||
+    fields.length < 1 ||
+    fields.length > 4 ||
+    !fields.every((f): f is string => typeof f === "string" && f.length > 0)
+  ) {
+    return null;
+  }
+  const vals = Array.isArray(values) ? values : [];
+  if (vals.length > 200) return null;
+  const cleared = vals.length === 0;
+  return {
+    type: cleared ? "selection.cleared" : "selection.changed",
+    sourceWidgetId: widget.id,
+    groupId,
+    selectionId: `plugin:${widget.id}`,
+    selectionType: "point",
+    revision: 0,
+    fields: fields as string[],
+    value: cleared ? null : Object.fromEntries((fields as string[]).map((f) => [f, vals])),
+  };
+}
+
 /** WidgetSpec 2.1 plugin pin carried on the record; absent for every non-plugin widget. */
 export function resolveWidgetPluginPin(
   widget: TradingRoomWidgetSpec,
@@ -453,6 +494,7 @@ function WorkspaceWidgetCard({
   onManageRevoked,
   widget,
   workspace,
+  workspaceEtag = null,
   workspaceEvents = [],
   strategyId,
   dataCutoff,
@@ -473,6 +515,8 @@ function WorkspaceWidgetCard({
   onManageRevoked?: (installation: LibraryInstallation) => void;
   widget: TradingRoomWidgetSpec;
   workspace?: TradingRoomWorkspace;
+  /** Workspace ETag: the BE status context revision. Absent => plugins fail closed. */
+  workspaceEtag?: string | null;
   workspaceEvents?: TradingDecisionEvent[];
   selected?: boolean;
   onSelect?: () => void;
@@ -758,6 +802,13 @@ function WorkspaceWidgetCard({
             refreshToken={refreshToken}
             renderMode={pluginMode?.renderMode}
             plugin={pluginMode?.plugin}
+            pluginRuntimeContext={
+              workspace && workspaceEtag ? { kind: "workspace", id: workspace.id, revision: workspaceEtag } : null
+            }
+            onPluginInteraction={(event) => {
+              const selection = pluginInteractionToSelection(widget, event);
+              if (selection) onSelectionEvent?.(selection);
+            }}
             strategyId={strategyId}
             cutoff={dataCutoff}
             params={widgetParams}
@@ -1293,6 +1344,7 @@ export function WorkspaceGridEditor({
           }}
           widget={widget}
           workspace={draftWorkspace}
+          workspaceEtag={currentEtag}
           workspaceEvents={workspaceEvents}
           strategyId={draftWorkspace.strategyId}
           dataCutoff={dataCutoff}

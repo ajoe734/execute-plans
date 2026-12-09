@@ -41,7 +41,9 @@ export type PluginBlockCopyKey =
   | "revoked"
   | "denied"
   | "load_failed"
-  | "runtime_error";
+  | "runtime_error"
+  | "status_unverified"
+  | "status_stale";
 
 const PLUGIN_BLOCK_COPY: Record<"en" | "zh", Record<PluginBlockCopyKey, string>> = {
   en: {
@@ -54,6 +56,8 @@ const PLUGIN_BLOCK_COPY: Record<"en" | "zh", Record<PluginBlockCopyKey, string>>
     denied: "Access to this widget's data was denied.",
     load_failed: "This widget extension could not be loaded.",
     runtime_error: "This widget extension stopped because of an error.",
+    status_unverified: "This widget extension has not been verified yet, so it is not shown.",
+    status_stale: "This widget extension stopped because its status could not be re-verified in time.",
   },
   zh: {
     unpinned: "此元件尚未綁定已審核版本。",
@@ -65,6 +69,8 @@ const PLUGIN_BLOCK_COPY: Record<"en" | "zh", Record<PluginBlockCopyKey, string>>
     denied: "無權存取此元件的資料。",
     load_failed: "無法載入此元件擴充。",
     runtime_error: "此元件擴充因錯誤而停止。",
+    status_unverified: "此元件擴充尚未通過驗證，暫不顯示。",
+    status_stale: "此元件擴充的狀態未能及時重新驗證，已停止。",
   },
 };
 

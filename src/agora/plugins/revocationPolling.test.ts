@@ -1,130 +1,180 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { PLUGIN_CATALOG } from "./catalog";
-import { MAX_BACKOFF_MS, PluginRevocationStore } from "./revocationPolling";
+import { jsonResponse, statusBody, statusItem, TEST_CONTEXT } from "./pluginStatusTestkit";
+import {
+  FRESHNESS_LEASE_MS,
+  PluginRuntimeStatusStore,
+  RETRY_INTERVAL_MS,
+  REFRESH_INTERVAL_MS,
+  RUNTIME_STATUS_URL,
+} from "./revocationPolling";
 
-const key = `${PLUGIN_CATALOG.plugins[0].plugin_id}@${PLUGIN_CATALOG.plugins[0].plugin_version}`;
-
-function feed(body: unknown, etag = '"v1"', status = 200) {
-  return new Response(status === 304 ? null : JSON.stringify(body), { status, headers: { ETag: etag } });
-}
+const e = PLUGIN_CATALOG.plugins[0];
+const pin = { plugin_id: e.plugin_id, plugin_version: e.plugin_version, artifact_digest: e.artifact_digest, host_api_version: e.host_api_version };
+const ctx = TEST_CONTEXT;
 
 function harness(fetchImpl: ReturnType<typeof vi.fn>) {
+  const clock = { now: 5_000 };
   const timers: Array<{ fn: () => void; ms: number }> = [];
-  const store = new PluginRevocationStore({
-    fetchImpl: fetchImpl as unknown as typeof fetch,
-    intervalMs: 1000,
+  const store = new PluginRuntimeStatusStore({
+    fetchImpl: fetchImpl as unknown as (u: string, i: RequestInit) => Promise<Response>,
+    now: () => clock.now,
     setTimer: (fn, ms) => (timers.push({ fn, ms }), timers.length),
     clearTimer: () => {},
   });
-  return { store, timers };
+  return { store, clock, timers };
 }
+const ok = (items = [statusItem(pin, "w1")], opts = {}) => jsonResponse(statusBody(items, ctx, opts));
 
-describe("PluginRevocationStore", () => {
-  it("sends If-None-Match after the first 200 and treats 304 as no change", async () => {
-    const f = vi.fn().mockResolvedValueOnce(feed({ revoked: [] })).mockResolvedValueOnce(feed(null, '"v1"', 304));
-    const { store, timers } = harness(f);
-    const release = store.acquire();
-    await vi.waitFor(() => expect(timers.length).toBe(1));
-    await store.tick();
-    expect(f).toHaveBeenCalledTimes(2);
-    expect(f.mock.calls[1][1].headers["If-None-Match"]).toBe('"v1"');
-    expect(store.getCatalog()).toBe(PLUGIN_CATALOG);
-    release();
-  });
-
-  it("a landed revocation downgrades the catalog, notifies, and is never undone by a later feed", async () => {
-    const f = vi.fn().mockResolvedValueOnce(feed({ revoked: [key] }, '"v2"')).mockResolvedValue(feed({ revoked: [] }, '"v3"'));
+describe("PluginRuntimeStatusStore (BE status + 120s monotonic lease)", () => {
+  it("is unverified until the first authorized BE response; sends Workspace context", async () => {
+    const f = vi.fn().mockResolvedValue(ok());
     const { store } = harness(f);
-    const seen = vi.fn();
-    store.subscribe(seen);
-    const release = store.acquire();
-    await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
-    expect(store.getCatalog().plugins[0].status).toBe("revoked");
-    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 0));
-    await store.tick();
-    expect(store.getCatalog().plugins[0].status).toBe("revoked");
-    // never re-activates, never touches other entries
-    expect(store.getCatalog().plugins[1].status).toBe("active");
+    expect(store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_unverified" });
+    const release = store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(store.lookup(ctx, "w1").ok).toBe(true));
+    const url = new URL(String(f.mock.calls[0][0]), "http://x");
+    expect(url.pathname).toBe(RUNTIME_STATUS_URL);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ context_kind: "workspace", context_id: "ws-1", context_revision: "3", widget_ids: "w1" });
+    expect(f.mock.calls[0][1]).toMatchObject({ method: "GET" });
     release();
   });
 
-  it("is fail-static and backs off (capped) on errors / invalid feeds", async () => {
-    const f = vi.fn().mockRejectedValue(new Error("net"));
-    const { store, timers } = harness(f);
-    const release = store.acquire();
-    await vi.waitFor(() => expect(timers.length).toBe(1));
-    expect(timers[0].ms).toBe(2000);
-    for (let i = 0; i < 20; i++) {
-      const t = timers.at(-1)!;
-      t.fn();
-      await vi.waitFor(() => expect(timers.length).toBeGreaterThan(i + 1));
-    }
-    expect(Math.max(...timers.map((t) => t.ms))).toBe(MAX_BACKOFF_MS);
-    expect(store.getCatalog()).toBe(PLUGIN_CATALOG);
-    release();
-
-    const bad = vi.fn().mockResolvedValue(feed({ revoked: [1, { x: 1 }] }));
-    const h2 = harness(bad);
-    const r2 = h2.store.acquire();
-    await vi.waitFor(() => expect(h2.timers.length).toBe(1));
-    expect(h2.store.getCatalog()).toBe(PLUGIN_CATALOG);
+  it("rejects a bare (un-enveloped) body and accepts a quoted ETag revision", async () => {
+    const bare = harness(vi.fn().mockResolvedValue(jsonResponse(statusBody([statusItem(pin, "w1")], ctx).data)));
+    const r1 = bare.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(bare.timers.length).toBeGreaterThan(0));
+    expect(bare.store.lookup(ctx, "w1").ok).toBe(false);
+    r1();
+    const quoted = harness(vi.fn().mockResolvedValue(jsonResponse(statusBody([statusItem(pin, "w1")], { ...ctx, revision: '"3"' }))));
+    const r2 = quoted.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(quoted.store.lookup(ctx, "w1").ok).toBe(true));
     r2();
   });
 
-  it("keeps one request in flight, and stops/aborts when the last holder releases", async () => {
-    let signal: AbortSignal | undefined;
-    const f = vi.fn().mockImplementation((_u: string, init: RequestInit) => {
-      signal = init.signal as AbortSignal;
-      return new Promise(() => {});
+  it("initial failure (network, non-2xx, invalid body, wrong revision) never verifies", async () => {
+    const bad = [
+      () => Promise.reject(new Error("offline")),
+      () => Promise.resolve(jsonResponse({}, 503)),
+      () => Promise.resolve(jsonResponse({ status_version: "1.0" })),
+      () => Promise.resolve(jsonResponse(statusBody([statusItem(pin, "w1")], { ...ctx, revision: "999" }))),
+      () => Promise.resolve(ok([statusItem(pin, "w1")], { windowMs: 0 })),
+    ];
+    for (const impl of bad) {
+      const { store, timers } = harness(vi.fn().mockImplementation(impl));
+      const release = store.acquire(ctx, "w1");
+      await vi.waitFor(() => expect(timers.length).toBeGreaterThan(0));
+      expect(store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_unverified" });
+      expect(timers.at(-1)!.ms).toBe(RETRY_INTERVAL_MS);
+      release();
+    }
+  });
+
+  it("lease is strictly monotonic: fresh at 119_999ms, stale at 120_000ms, failures never extend it", async () => {
+    const f = vi.fn().mockResolvedValueOnce(ok()).mockRejectedValue(new Error("offline"));
+    const { store, clock, timers } = harness(f);
+    const seen = vi.fn();
+    store.subscribe(seen);
+    const release = store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(store.lookup(ctx, "w1").ok).toBe(true));
+    const verifiedAt = clock.now;
+    expect(timers.map((t) => t.ms)).toContain(FRESHNESS_LEASE_MS);
+    expect(timers.map((t) => t.ms)).toContain(REFRESH_INTERVAL_MS);
+    clock.now = verifiedAt + 60_000;
+    await store.tick(ctx); // fails
+    clock.now = verifiedAt + FRESHNESS_LEASE_MS - 1;
+    expect(store.lookup(ctx, "w1").ok).toBe(true);
+    clock.now = verifiedAt + FRESHNESS_LEASE_MS;
+    expect(store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_stale" });
+    clock.now = verifiedAt + 10 * FRESHNESS_LEASE_MS;
+    expect(store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_stale" });
+    // expiry timer notifies subscribers so mounted hosts stop at once
+    const before = seen.mock.calls.length;
+    timers.find((t) => t.ms === FRESHNESS_LEASE_MS)!.fn();
+    expect(seen.mock.calls.length).toBe(before + 1);
+    release();
+  });
+
+  it("a server window shorter than 120s shortens the lease; longer is clamped to 120s", async () => {
+    const short = harness(vi.fn().mockResolvedValue(ok([statusItem(pin, "w1")], { windowMs: 30_000 })));
+    const r1 = short.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(short.store.lookup(ctx, "w1").ok).toBe(true));
+    const t0 = short.clock.now;
+    short.clock.now = t0 + 30_000;
+    expect(short.store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_stale" });
+    r1();
+    const long = harness(vi.fn().mockResolvedValue(ok([statusItem(pin, "w1")], { windowMs: 3_600_000 })));
+    const r2 = long.store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(long.store.lookup(ctx, "w1").ok).toBe(true));
+    long.clock.now += FRESHNESS_LEASE_MS;
+    expect(long.store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_stale" });
+    r2();
+  });
+
+  it("revalidation renews the lease; `unchanged` needs a matching known revision and sends it", async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(jsonResponse(statusBody([], ctx, { mode: "unchanged" })))
+      .mockResolvedValueOnce(jsonResponse(statusBody([], ctx, { mode: "unchanged", statusRevision: `sha256:${"2".repeat(64)}` })));
+    const { store, clock } = harness(f);
+    const release = store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(store.lookup(ctx, "w1").ok).toBe(true));
+    clock.now += 100_000;
+    await store.tick(ctx);
+    expect(new URL(String(f.mock.calls[1][0]), "http://x").searchParams.get("known_status_revision")).toBe(`sha256:${"1".repeat(64)}`);
+    clock.now += 100_000; // 200s after first, 100s after renewal
+    expect(store.lookup(ctx, "w1").ok).toBe(true);
+    // unchanged with a revision we never held is rejected: lease not renewed
+    await store.tick(ctx);
+    clock.now += 21_000;
+    expect(store.lookup(ctx, "w1")).toEqual({ ok: false, reason: "status_stale" });
+    release();
+  });
+
+  it("a landed revocation is surfaced and a later feed cannot silently re-allow within the lease semantic (BE is authority)", async () => {
+    const f = vi.fn().mockResolvedValueOnce(ok()).mockResolvedValue(ok([statusItem(pin, "w1", "blocked_revoked")]));
+    const { store } = harness(f);
+    const seen = vi.fn();
+    store.subscribe(seen);
+    const release = store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
+    await store.tick(ctx);
+    const l = store.lookup(ctx, "w1");
+    expect(l.ok && l.item.decision).toBe("blocked_revoked");
+    release();
+  });
+
+  it("a widget missing from the response stays unverified; new widget ids trigger an immediate re-query", async () => {
+    const f = vi.fn().mockImplementation(async (u: string) => {
+      const ids = new URL(u, "http://x").searchParams.getAll("widget_ids");
+      return ok(ids.filter((i) => i === "w1").map((i) => statusItem(pin, i)));
     });
-    const { store, timers } = harness(f);
-    const a = store.acquire();
-    const b = store.acquire();
-    await store.tick();
-    expect(f).toHaveBeenCalledTimes(1);
+    const { store } = harness(f);
+    const r1 = store.acquire(ctx, "w1");
+    await vi.waitFor(() => expect(store.lookup(ctx, "w1").ok).toBe(true));
+    const r2 = store.acquire(ctx, "w2");
+    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    expect(new URL(String(f.mock.calls[1][0]), "http://x").searchParams.getAll("widget_ids")).toEqual(["w1", "w2"]);
+    expect(store.lookup(ctx, "w2")).toEqual({ ok: false, reason: "status_unverified" });
+    r1();
+    r2();
+  });
+
+  it("is ref-counted: polling stops and in-flight work aborts when the last widget releases; no static feed url", () => {
+    const { store } = harness(vi.fn().mockReturnValue(new Promise(() => {})));
+    const a = store.acquire(ctx, "w1");
+    const b = store.acquire(ctx, "w1");
+    expect(store.isPolling).toBe(true);
+    a();
     a();
     expect(store.isPolling).toBe(true);
     b();
     expect(store.isPolling).toBe(false);
-    expect(signal?.aborted).toBe(true);
-    await store.tick();
-    expect(f).toHaveBeenCalledTimes(1);
-    expect(timers.length).toBe(0);
-  });
-
-  it("rejects non same-origin feed urls", () => {
-    for (const url of ["https://evil.example/m.json", "//evil.example/m.json", "plugin-manifest.json", "/a\\b"]) {
-      expect(() => new PluginRevocationStore({ url })).toThrow(/same-origin/);
+    for (const url of ["https://evil.example/s", "//evil.example/s", "bff/status", "/a\\b"]) {
+      expect(() => new PluginRuntimeStatusStore({ url })).toThrow(/same-origin/);
     }
-    expect(() => new PluginRevocationStore({ url: "/plugin-manifest.json?x=1" })).not.toThrow();
-  });
-
-  it("abort + re-acquire leaves exactly one live timer and no phantom failure backoff", async () => {
-    let rejectFirst: (e: unknown) => void = () => {};
-    const f = vi
-      .fn()
-      .mockImplementationOnce((_u, init: RequestInit) => new Promise((_res, rej) => { rejectFirst = rej; init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError"))); }))
-      .mockResolvedValue(feed({ revoked: [] }));
-    const live = new Set<number>();
-    let n = 0;
-    const store = new PluginRevocationStore({
-      fetchImpl: f as unknown as typeof fetch,
-      intervalMs: 1000,
-      setTimer: () => (live.add(++n), n),
-      clearTimer: (h) => void live.delete(h as number),
-    });
-    const r1 = store.acquire(); // first request hangs
-    r1(); // abort
-    const r2 = store.acquire(); // re-acquire while stale request settles
-    await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(2));
-    rejectFirst(new Error("late"));
-    await vi.waitFor(() => expect(live.size).toBe(1));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(live.size).toBe(1);
-    expect(f).toHaveBeenCalledTimes(2);
-    r2();
-    expect(live.size).toBe(0);
+    expect(RUNTIME_STATUS_URL).not.toMatch(/plugin-manifest/);
   });
 });
