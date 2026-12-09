@@ -238,15 +238,23 @@ export interface CockpitSystemHealth {
   staleAttention: number | null;
 }
 
-/** Overview sections the BFF may serve from its last complete value when the read budget ran out. */
-export type CockpitLastGoodSection = "trading_pulse" | "today" | "attention" | "capital_snapshot";
+/** Overview sections that each carry their own built_at on meta.surfaces. */
+export type CockpitSectionName = "trading_pulse" | "today" | "attention" | "capital_snapshot";
 
-/** BFF-COCKPIT-SECTION-LAST-GOOD-20261207: a section served from cache; lastKnownAt is when that value was computed. */
-export interface CockpitLastGood {
-  lastKnownAt: string | null;
+/** BFF-COCKPIT-TENANT-READ-MODEL-20261209: when a section's value was computed and why its latest refresh failed, if it did. */
+export interface CockpitSectionMeta {
+  builtAt: string | null;
+  refreshError: { at: string | null; reason: string } | null;
 }
 
-export type CockpitLastGoodSections = Partial<Record<CockpitLastGoodSection, CockpitLastGood>>;
+export type CockpitSectionMetas = Partial<Record<CockpitSectionName, CockpitSectionMeta>>;
+
+/** meta.read_model of the overview: the stored copy served to this tenant and role set. */
+export interface CockpitReadModel {
+  builtAt: string | null;
+  /** current, refreshing or building; other values are kept as sent. */
+  status: string;
+}
 
 export interface CockpitTradingSections {
   systemHealth: CockpitSystemHealth | null;
@@ -266,6 +274,8 @@ export interface CompetitionRow {
   fillCount: number | null;
   currency: string | null;
   asOf: string | null;
+  /** Latest fill of this trader; apart from asOf (the valuation time). */
+  lastFillAt?: string | null;
   href: string;
 }
 
@@ -293,6 +303,8 @@ export interface TradingCapital {
   totalPnl: TradingCapitalValue;
   currency: string | null;
   asOf: string | null;
+  /** Latest fill over the valued rows; apart from asOf (the valuation time). */
+  lastFillAt?: string | null;
   personas: TradingCapitalPersonaLine[];
   /** Overview view only: reason the whole capital block is unavailable (never rendered raw). */
   unavailableReason?: string | null;

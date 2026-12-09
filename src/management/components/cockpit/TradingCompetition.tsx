@@ -3,24 +3,25 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import type { CockpitLastGood, CompetitionRow } from "@/lib/v5/management/cockpit";
+import type { CockpitSectionMeta, CompetitionRow } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
+import { SectionFreshness } from "./SectionFreshness";
+import { fmtPercent, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TradingCompetitionProps {
   rows: CompetitionRow[] | undefined;
   loading: boolean;
   failed: boolean;
   stale?: boolean;
-  /** Section served from the BFF last-good cache. */
-  lastGood?: CockpitLastGood;
-  /** The overview will be read once more shortly (this section was cut). */
-  rereadPending?: boolean;
+  /** Section surface built_at and latest refresh failure. */
+  sectionMeta?: CockpitSectionMeta;
+  /** meta.read_model.built_at, used when the section has no built_at of its own. */
+  fallbackBuiltAt?: string | null;
 }
 
-export const TradingCompetition = ({ rows, loading, failed, stale, lastGood, rereadPending }: TradingCompetitionProps) => {
+export const TradingCompetition = ({ rows, loading, failed, stale, sectionMeta, fallbackBuiltAt }: TradingCompetitionProps) => {
   const { t } = useTranslation();
-  const asOf = rows?.map((r) => r.asOf).filter((v): v is string => !!v).sort().pop() ?? null;
+  const lastFillAt = rows?.map((r) => r.lastFillAt).filter((v): v is string => !!v).sort().pop() ?? null;
   return (
     <Card className="p-4" data-testid="cockpit-competition">
       <header className="mb-3 flex items-center justify-between">
@@ -32,9 +33,6 @@ export const TradingCompetition = ({ rows, loading, failed, stale, lastGood, rer
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">
           {loading && !failed ? t("mgmt.cockpit.competition.loading") : t("mgmt.cockpit.competition.unavailable")}
-          {rereadPending && (
-            <span className="mt-1 block text-xs text-muted-foreground" data-testid="competition-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
-          )}
         </p>
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="cockpit-competition-empty">
@@ -72,16 +70,7 @@ export const TradingCompetition = ({ rows, loading, failed, stale, lastGood, rer
           </tbody>
         </table>
       )}
-      {asOf && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {t("mgmt.cockpit.asOf", { time: fmtTaipei(asOf) })}
-        </p>
-      )}
-      {lastGood && (
-        <p className="mt-1 text-xs text-status-warning" data-testid="competition-last-good">
-          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
-        </p>
-      )}
+      <SectionFreshness testId="competition" meta={sectionMeta} fallbackBuiltAt={fallbackBuiltAt} lastFillAt={lastFillAt} />
       {stale && <p className="mt-1 text-xs text-status-warning" data-testid="competition-stale">{t("mgmt.cockpit.staleNote")}</p>}
     </Card>
   );

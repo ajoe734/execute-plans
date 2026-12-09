@@ -1,0 +1,29 @@
+{
+  "task_id": "FE-COCKPIT-TENANT-READ-MODEL-20261209",
+  "kind": "functional",
+  "backend_contract": "BFF_API_CONTRACT.md 'Tenant read model for the overview' (pantheon merge 107abd4ae9, BFF-COCKPIT-TENANT-READ-MODEL-20261209)",
+  "acceptance": {
+    "1": "useV5Live gains optional refetchIntervalMs (refetchIntervalInBackground=false); only oversight.cockpit passes COCKPIT_REFETCH_MS=30000. COCKPIT_TIMEOUT_REREAD_MS, holdShownSections, cutCockpitSections, adaptCockpitLastGood and the last-good/re-read locale notes are removed. Tests: useV5LiveInterval.test.tsx (30 s tick, paused when hidden, default none), CockpitReadModel.test.tsx 'cockpit polling'.",
+    "2": "SectionFreshness renders 更新於 (Taipei) from meta.surfaces.<section>.built_at, else meta.read_model.built_at; last_refresh_error shows a plain reason via enumLabels reasonCodeLabel and the age of the shown value. New reason codes build_deadline_exceeded, dependency_unavailable, section_error, capital_read_error, read_model_building added to enumLabels.ts and both locales.",
+    "3": "CompetitionRow.lastFillAt and TradingCapital.lastFillAt come from last_fill_at; ranking card shows the latest last_fill_at as 最後成交, capital card shows portfolio_book_summary.last_fill_at; line omitted when absent. as_of is no longer labelled 資料時間.",
+    "4": "meta.read_model.status=building shows one page notice (mgmt.cockpit.building); cards wait quietly (no failed, no timeout, no re-read text); the next 30 s read replaces it.",
+    "5": "Reproduced on unmodified dev (zh-TW, overview without portfolio_book_summary): capital card text was '資金總覽開啟詳情 →資金總覽暫時無法讀取，請稍後重試。 — true' (cause: capitalError=true passed through errorReason). Now: failed label plus the section's recorded reason label or the generic 資料不可用; tests assert no word true.",
+    "6": "Strings in existing locale files; reason codes via enumLabels.ts; no new label module. Tests cover current, refreshing, building, failed refresh per section, missing last_fill_at, missing built_at/read_model.",
+    "7": "Coordinator hosted browser check after release; not claimed here."
+  },
+  "test_changes_justified": [
+    "CockpitTimeoutReread.test.tsx deleted: it asserted only the 8 s re-read and re-read notes, which AC1 removes.",
+    "CockpitSectionLastGood.test.tsx renamed to CockpitReadModel.test.tsx and rewritten: it asserted meta.last_good_sections / served_from cache notes, which the backend removed and AC1 removes.",
+    "management.test.ts: the 'last-good markers' describe replaced by read-model marker tests for the same adapter.",
+    "CockpitOverview.test.tsx and LiveOnlyFallbacks.test.tsx: capital card assertion of 'As of 2026-11-30 13:30' changed to the 最後成交 / Last fill line, because AC3 stops labelling as_of as the data time; fixtures gained last_fill_at / lastFillAt."
+  ],
+  "verification": {
+    "vitest": "src/management src/i18n src/lib/v5 src/lib/bff-v1: 191 files, 2525 tests passed",
+    "tsc": "tsc -p tsconfig.app.json: only pre-existing missing vega modules",
+    "eslint": "0 errors on touched files"
+  },
+  "residual_findings": [
+    "Hosted 5-of-5 fresh-login check (AC7) is the coordinator's.",
+    "useV5Live default staleTime (60 s) is unchanged; the 30 s interval refetches regardless of staleness."
+  ]
+}

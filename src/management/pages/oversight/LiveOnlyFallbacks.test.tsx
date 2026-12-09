@@ -232,13 +232,14 @@ describe("live-only management page fallbacks", () => {
     renderPage(<TotalCapitalSnapshot loading={false} failed={false} capital={{
       nav: v(301403.22), cash: v(256910.5), holdings: v(44492.72),
       pnlToday: v(null, "no_current_session_valuation"), totalPnl: v(1403.22),
-      currency: "TWD", asOf: "2026-11-30T05:30:00Z", personas: [],
+      currency: "TWD", asOf: "2026-11-30T05:30:00Z", lastFillAt: "2026-11-30T05:30:00Z", personas: [],
     }} />);
     expect(screen.getByText("TWD 301,403.22")).toBeInTheDocument();
     expect(screen.getByText("+TWD 1,403.22")).toBeInTheDocument();
     expect(screen.getByText("Cannot be computed (no valuation yet today)")).toBeInTheDocument();
     expect(screen.queryByText(/TWD 0\b/)).not.toBeInTheDocument();
-    expect(screen.getByText("As of 2026-11-30 13:30 (Taipei)")).toBeInTheDocument();
+    expect(screen.getByText("Last fill 2026-11-30 13:30 (Taipei)")).toBeInTheDocument();
+    expect(screen.queryByText(/As of/)).not.toBeInTheDocument();
   });
 
   it("shows inventory personas as unranked with working links and no synthetic rank", () => {

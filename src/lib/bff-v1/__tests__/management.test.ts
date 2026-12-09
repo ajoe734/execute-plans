@@ -4367,30 +4367,40 @@ describe("cited evidence client (FE-EVIDENCE-CITED-20261125)", () => {
   });
 });
 
-describe("cockpit overview last-good markers (FE-COCKPIT-SECTION-LAST-GOOD-20261207)", () => {
-  const body = (lastGood?: string[]) => ({
+describe("cockpit overview read model markers (FE-COCKPIT-TENANT-READ-MODEL-20261209)", () => {
+  const body = (surface: Record<string, unknown>) => ({
     data: {
-      id: "management-cockpit", view: "overview", snapshot_at: "2026-12-07T19:45:00Z", runtime_health: { overall_status: "ok" },
+      id: "management-cockpit", view: "overview", snapshot_at: "2026-12-09T02:30:05Z", runtime_health: { overall_status: "ok" },
       incomplete_sections: [],
-      today: { items: [], meta: { surfaces: { today: { status: "degraded", staleness: { served_from: "cache", last_known_at: "2026-12-07T19:41:07Z" } } } } },
-      portfolio_book_summary: { totalNav: 301403.22, currency: "TWD", unavailable_reasons: {}, persona_breakdown: [] },
+      today: { items: [] },
+      portfolio_book_summary: { totalNav: 301403.22, currency: "TWD", as_of: "2026-12-07T23:35:59Z", last_fill_at: "2026-12-07T23:35:59Z", unavailable_reasons: {}, persona_breakdown: [] },
     },
     meta: {
-      view: "overview", ...(lastGood ? { last_good_sections: lastGood } : {}),
-      surfaces: { capital_snapshot: { status: "degraded", staleness: { served_from: "cache", last_known_at: "2026-12-07T19:40:00Z" } } },
+      view: "overview", read_model: { built_at: "2026-12-09T02:30:05Z", status: "refreshing" },
+      surfaces: { today: surface, capital_snapshot: { status: "ok", built_at: "2026-12-09T02:29:40Z" } },
     },
   });
 
-  it("maps last_good_sections with the per-section last_known_at", async () => {
+  it("maps read_model, section built_at and last_refresh_error", async () => {
     const { adaptCockpitSnapshot } = await import("../management");
-    expect(adaptCockpitSnapshot(body(["today", "capital_snapshot"]))?.lastGood).toEqual({
-      today: { lastKnownAt: "2026-12-07T19:41:07Z" }, capital_snapshot: { lastKnownAt: "2026-12-07T19:40:00Z" },
+    const snap = adaptCockpitSnapshot(body({ status: "degraded", built_at: "2026-12-09T02:25:00Z", last_refresh_error: { at: "2026-12-09T02:30:00Z", reason: "build_deadline_exceeded" } }));
+    expect(snap?.readModel).toEqual({ builtAt: "2026-12-09T02:30:05Z", status: "refreshing" });
+    expect(snap?.sections).toEqual({
+      today: { builtAt: "2026-12-09T02:25:00Z", refreshError: { at: "2026-12-09T02:30:00Z", reason: "build_deadline_exceeded" } },
+      capital_snapshot: { builtAt: "2026-12-09T02:29:40Z", refreshError: null },
     });
+    expect(snap?.capital?.lastFillAt).toBe("2026-12-07T23:35:59Z");
+    expect(snap?.capital?.asOf).toBe("2026-12-07T23:35:59Z");
   });
 
-  it("omits lastGood when the markers are absent or the list is empty", async () => {
+  it("omits the markers when the BFF sends none", async () => {
     const { adaptCockpitSnapshot } = await import("../management");
-    expect(adaptCockpitSnapshot(body())).not.toHaveProperty("lastGood");
-    expect(adaptCockpitSnapshot(body([]))).not.toHaveProperty("lastGood");
+    const raw = body({ status: "ok" });
+    delete (raw.meta as Record<string, unknown>).read_model;
+    (raw.meta as Record<string, unknown>).surfaces = { today: { status: "ok" } };
+    const snap = adaptCockpitSnapshot(raw);
+    expect(snap).not.toHaveProperty("readModel");
+    expect(snap).not.toHaveProperty("sections");
+    expect(snap).not.toHaveProperty("lastGood");
   });
 });
