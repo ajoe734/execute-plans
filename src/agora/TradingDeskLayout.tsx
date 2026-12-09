@@ -335,7 +335,7 @@ function CommandBar({
       data-testid="trading-desk-command-bar"
     >
       {/* Top row: Brand · Trader Name & Style · Market State · 6 Global Drawers · Servant State · zh-TW Sign Out */}
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="agora-command-row flex min-w-0 flex-wrap items-center gap-2">
         <div className="flex shrink-0 items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#e8b750] text-xs font-black text-[#1a1410]">
             A
@@ -373,7 +373,7 @@ function CommandBar({
 
         <div
           aria-label={t("agora.drawers.toolbar.ariaLabel")}
-          className="flex shrink-0 flex-wrap items-center gap-1.5"
+          className="agora-command-drawers flex shrink-0 flex-wrap items-center gap-1.5"
           data-testid="trading-desk-global-drawers"
           role="toolbar"
         >
@@ -1662,7 +1662,7 @@ export function TradingDeskLayout({
 
   return (
     <div
-      className={cn("dark flex flex-1 flex-col overflow-hidden min-h-0 bg-[#111417] text-[#f0ece4]", className)}
+      className={cn("agora-desk-shell dark flex flex-1 flex-col overflow-hidden min-h-0 bg-[#111417] text-[#f0ece4]", className)}
       data-testid="trading-desk-shell"
       data-viewport={isNarrow ? "mobile" : "desktop"}
     >
@@ -1696,7 +1696,7 @@ export function TradingDeskLayout({
         ref={mainRegionRef}
       >
         <main
-          className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+          className="agora-desk-main relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
           data-testid="trading-desk-main"
           id="trading-desk-content"
         >
