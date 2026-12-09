@@ -1,0 +1,12 @@
+{
+  "task": "FE-CI-APT-MIRROR-FALLBACK-20261209",
+  "changed": ["scripts/prepare-ubuntu-ci-apt.sh", "scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs"],
+  "mirrors": ["https://mirrors.ocf.berkeley.edu/ubuntu/", "https://mirrors.mit.edu/ubuntu/", "https://mirror.math.princeton.edu/pub/ubuntu/", "http://azure.archive.ubuntu.com/ubuntu/", "http://archive.ubuntu.com/ubuntu/"],
+  "probe": "curl -fsSLI --max-time 5 <mirror>dists/noble/InRelease (CI_APT_PROBE_CMD overrides for offline tests)",
+  "verification": {
+    "bash -n scripts/prepare-ubuntu-ci-apt.sh": "pass",
+    "node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs": "9 pass, 0 fail"
+  },
+  "workflows_modified": false,
+  "branch_ci_gate": "pending PR run"
+}
