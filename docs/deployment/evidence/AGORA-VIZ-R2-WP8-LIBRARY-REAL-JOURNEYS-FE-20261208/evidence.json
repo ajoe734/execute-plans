@@ -1,0 +1,52 @@
+{
+  "task_id": "AGORA-VIZ-R2-WP8-LIBRARY-REAL-JOURNEYS-FE-20261208",
+  "title": "WP-8 FE: Canonical Vega/Plugin/Factor fixtures, library i18n guard & real BFF Library journeys",
+  "owner": "Antigravity2",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_commit": "2f004ecb41c9e0ee854def1c7468b245e7aa5901",
+  "contract_label": "LOCAL_VERIFIED_FE_AND_CHROMIUM_E2E",
+  "depends_on": [
+    "AGORA-VIZ-R2-WP7-PLUGIN-D1-HOST-BUILD-FE-20261208",
+    "AGORA-VIZ-R2-P0-LIB-ENTITLEMENT-AND-LOCKS-BE-20261208",
+    "AGORA-VIZ-R2-P0-LIB-CODEC-RETIRE-AND-PG16-AUDIT-BE-20261208",
+    "AGORA-VIZ-R2-P0-FACTOR-PROVIDER-WIRE-BE-20261208"
+  ],
+  "scoped_files": [
+    "src/agora/library/fixtures/libraryContractFixtures.ts",
+    "src/agora/library/LibraryJourneys.test.tsx",
+    "src/agora/i18n.guard.test.ts",
+    "src/lib/bff-v1/agora/library.ts",
+    "src/lib/bff-v1/agora/library.test.ts",
+    "e2e/agora-shell-hosted.spec.ts",
+    "docs/deployment/evidence/AGORA-VIZ-R2-WP8-LIBRARY-REAL-JOURNEYS-FE-20261208/evidence.json"
+  ],
+  "acceptance": {
+    "1_canonical_fixtures_and_live_registry_pins": "Replaced invalid ChartSpec-1.0 Vega fixture, invalid plugin source (agora.candidate_pool.stage_counts), and stale hard-coded Registry v1 checksum in src/agora/library/fixtures/libraryContractFixtures.ts with live Registry pins derived from loadWidgetRegistry(widget_registry.v2 / widget_registry.v3) (v2=sha256:b0fc1962..., v3=sha256:54c230d0...), canonical ChartSpec 2.1 / WidgetSpec 2.2 layered Vega composition (branch_flow_price_overlay with renderer_adapter='vega_lite' and VEGA_DEPENDENCY_PINS), Registry-approved plugin source (agora.candidate.members, required_fields=['status','count']), canonical Factor series specs (factor_series / agora.factor.series / factor_rule_eval.v2), and canonical ECharts specs (branch_accumulation_heatmap).",
+    "2_library_i18n_guard_and_unit_suites": "Added ./library/**/*.tsx to src/agora/i18n.guard.test.ts static key scan plus static libraryCopy() resolution, LIBRARY_COPY zh-TW/en-US key and interpolation placeholder parity, and i18next agora.library.* resource bundle checks. All 9 i18n guard tests, 8 LibraryJourneys tests, and 7 library BFF client tests pass.",
+    "3_real_bff_and_chromium_journeys_build_budgets": "Updated src/lib/bff-v1/agora/library.ts (optional workspaceId/strategyId installation filters, entitlement missing-source fields, preview proposal metadata, unavailable_reason error extraction), expanded LibraryJourneys.test.tsx (non-default strategy lenses, ECharts/Vega/Factor/Plugin save/publish/install/upgrade/rollback/revoke, Data V2 null preservation & DATASET_NOT_ENTITLED denial, 120s PluginRuntimeStatusStore freshness lease expiry at 119_999ms/120_000ms, 503 retry + Idempotency-Replayed + 409 payload mismatch, 412 CAS recovery, and old widget_registry.v2 pin compatibility), and added both hosted live-BFF (IS_HOSTED_FE, zero interception) and local loopback Chromium E2E suites in e2e/agora-shell-hosted.spec.ts. Passed typecheck:app, typecheck:agora, production vite build, bundle-budget-check.mjs, generate-plugin-manifest.mjs --check dist, and local Chromium E2E."
+  },
+  "verification": {
+    "typecheck_app": "npm run typecheck:app -> pass (0 errors)",
+    "typecheck_agora": "npm run typecheck:agora -> pass (0 errors)",
+    "production_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -> pass (built in 41.69s)",
+    "bundle_budget_check": "node scripts/bundle-budget-check.mjs -> pass (initial entry index-CDg25bGL.js 418,857 B gzip <= 819,200 B; evidence chunk evidence-DOlHBkvJ.js 48,104 B gzip <= 153,600 B; overall pass: true)",
+    "plugin_manifest_check": "node scripts/generate-plugin-manifest.mjs --check dist -> pass (emitted artifact graph parity OK)",
+    "bundle_credentials_scan": "npm run scan:bundle-credentials -> pass (sha256 digest 28345279a192dc1a9a4259732a358ce74b6a1c6edd7634a4872f78bfde2383e3)",
+    "eslint_touched_files": "npx eslint <all 6 touched code/test files> -> pass (0 errors, 0 warnings)",
+    "vitest_library_i18n_plugins_widgets": "npx vitest run src/agora/library/ src/lib/bff-v1/agora/library.test.ts src/agora/i18n.guard.test.ts src/agora/plugins/ src/agora/widgets/ -> pass (14 files, 133/133 tests)",
+    "vitest_agora_regression": "npx vitest run src/agora/trading-room/ src/agora/pages/trading-room/ src/agora/TradingDeskLayout.test.tsx src/agora/agoraWorkspaceCleanup.test.ts src/agora/pages/learning/ src/agora/pages/strategy-performance/ src/agora/pages/strategy-workshop/ src/agora/components/ src/lib/bff-v1/__tests__/contract-drift.test.ts -> pass (29 files, 580/580 tests)",
+    "playwright_chromium_e2e": "npx playwright test e2e/agora-shell-hosted.spec.ts --project=chromium --grep AGORA-VIZ-R2-WP8 -> 1 passed (local Chromium production-bundle Library journey in 3.6s), 1 skipped (hosted live-BFF suite requires PANTHEON_FE_BASE_URL + short-lived BFF_AUTH_TOKEN, not present in isolated worker env)"
+  },
+  "residual_findings_outside_scope": [
+    {
+      "area": "src/agora/widgets/registry.ts & src/lib/bff-v1/agora/tradingRoomTypes.ts",
+      "detail": "validateChartSpecV2Grammar and TradingRoomChartSpec currently validate/type ChartSpec spec_version '2.0' only (rejecting '2.1' with SPEC_VERSION_UNSUPPORTED), while generated schema types define ChartSpecV2_1 ('2.1') and WidgetSpecV2_2 ('2.2'). Out of WP-8 artifact scope; libraryContractFixtures.ts provides both strict WidgetSpecV2_2/ChartSpecV2_1 factories and runtime-validated TradingRoomWidgetSpec ChartSpec 2.0 factories until Registry/ChartSpecRenderer accepts '2.1' natively."
+    },
+    {
+      "area": "hosted_dev_e2e_execution",
+      "detail": "The real BFF-backed hosted E2E test ('AGORA-VIZ-R2-WP8 real BFF-backed Library journeys' in e2e/agora-shell-hosted.spec.ts) was not executed against https://app.dev.mvl-cap.tw / https://api.dev.mvl-cap.tw because this isolated worker environment does not carry hosted operator bearer tokens; it must be executed during post-deploy hosted acceptance with PANTHEON_FE_BASE_URL + BFF_AUTH_TOKEN (+ optional PANTHEON_BFF_OPERATOR_B_TOKEN)."
+    }
+  ]
+}
