@@ -1,11 +1,36 @@
 import type {
+  AgoraDataV2_FactorSeriesQueryV2,
+  AgoraDataV2_TradingSourceQueryV2,
+  AgoraDataV2_WidgetDataQueryRequestV2,
+  ChartSpecV1,
+  ChartSpecV2,
+  ChartSpecV2_interaction,
+  WidgetDataQueryRequest,
+  WidgetDataQueryResponse,
+  WidgetSpecV2,
+  WidgetSpecV2_1,
+  WidgetSpecV2_2,
+} from "./types";
+
+export type {
+  AgoraDataV2_FactorSeriesQueryV2,
+  AgoraDataV2_TradingSourceQueryV2,
+  AgoraDataV2_WidgetDataQueryRequestV2,
   ChartSpecV1,
   ChartSpecV2,
   WidgetSpecV2,
   WidgetSpecV2_1,
-} from "./types";
+  WidgetSpecV2_2,
+};
 
-export type { ChartSpecV1, ChartSpecV2, WidgetSpecV2, WidgetSpecV2_1 };
+export type TradingDataQueryStatusV2 = "ok" | "degraded" | "unavailable" | "denied";
+
+export interface TradingDataQueryResponseV2 extends Omit<WidgetDataQueryResponse, "status"> {
+  status: TradingDataQueryStatusV2;
+}
+
+export type TradingDataQueryRequestV2 = AgoraDataV2_WidgetDataQueryRequestV2;
+export type TradingDataQueryInput = TradingDataQueryRequestV2 | WidgetDataQueryRequest;
 
 export type DataAvailabilityStatus = "complete" | "partial" | "unavailable";
 
@@ -15,6 +40,25 @@ export type ChartEncodingType = ChartEncoding["type"];
 export type ChartTransformType = NonNullable<ChartSpecV1["transforms"]>[number]["type"];
 export type WidgetInteraction = NonNullable<ChartSpecV1["click_action"]>;
 export type WidgetInteractionKind = WidgetInteraction["kind"];
+export type TradingRoomChartSpec =
+  | ChartSpecV1
+  | (ChartSpecV2 & { encodings?: Record<string, ChartEncoding> });
+export type TradingRoomWidgetInteraction =
+  | WidgetInteraction
+  | (ChartSpecV2_interaction & { params?: Record<string, unknown> });
+
+export interface TradingRoomRegistryPin {
+  version?: string;
+  checksum?: string;
+}
+
+export interface TradingRoomWidgetPluginPin {
+  plugin_id: string;
+  plugin_version: string;
+  artifact_digest: string;
+  host_api_version: string;
+  config?: Record<string, unknown>;
+}
 
 export interface WidgetPlacement {
   x: number;
@@ -40,14 +84,41 @@ export interface TradingRoomWidgetSpec {
   whyIncluded: string;
   dataSource: string;
   dataAvailability?: DataAvailabilityStatus;
+  specVersion?: "2.0" | "2.1" | "2.2";
+  spec_version?: "2.0" | "2.1" | "2.2";
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
+  dependencyPins?: {
+    registry?: TradingRoomRegistryPin;
+    plugin?: TradingRoomWidgetPluginPin;
+  };
+  dependency_pins?: {
+    registry?: TradingRoomRegistryPin;
+    plugin?: TradingRoomWidgetPluginPin;
+  };
+  renderMode?: "builtin" | "chart_spec" | "plugin";
+  render_mode?: "builtin" | "chart_spec" | "plugin";
+  rendererAdapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
+  renderer_adapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
+  plugin?: TradingRoomWidgetPluginPin | null;
   query: {
     filters: Record<string, unknown>;
+    params?: Record<string, unknown>;
     sort?: Record<string, "asc" | "desc">;
     limit?: number;
     window?: string;
+    strategy_id?: string;
+    rule_ref?: string;
+    rule_digest?: string;
+    evaluator_semantics_version?: string;
+    dataset_ref?: string;
+    instrument?: string;
+    frequency?: string;
   };
-  chartSpec: ChartSpecV1;
-  interactions: WidgetInteraction[];
+  chartSpec: TradingRoomChartSpec;
+  interactions: TradingRoomWidgetInteraction[];
   placement: WidgetPlacement;
   minSize: WidgetSize;
   maxSize: WidgetSize;
@@ -92,6 +163,10 @@ export interface TradingRoomWorkspaceProposal {
   proposalId: string;
   generatedAt: string;
   status: "generating" | "preview" | "accepted" | "cancelled" | "superseded";
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
   views: TradingRoomViewSpec[];
   rationale: string;
   dataAvailability: DataAvailabilitySummary;
@@ -106,6 +181,10 @@ export interface TradingRoomWorkspace {
   strategyVersion: string;
   dashboardVersion: number;
   activeViewId: string;
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
   views: TradingRoomViewSpec[];
   status: "generating" | "preview" | "editing" | "active" | "stale" | "archived";
   generatedBy: "trading_servant" | "user_modified" | "learned_personalization";

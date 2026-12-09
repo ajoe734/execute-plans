@@ -481,14 +481,14 @@ describe("TradingRoomWorkspace component suite", () => {
     expect(calls[0][3]?.ifMatch).toBe('"tr-workspace:none"');
   });
 
-  it("clears stale proposal on 412 conflict, renders zh-TW message, and restores latest workspace on retry", async () => {
+  it("clears stale proposal on 412 conflict via canonical details.reason, renders zh-TW message, and restores latest workspace on retry (FE-1.4)", async () => {
     await i18n.changeLanguage("zh-TW");
     vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mockRejectedValueOnce(
       new BffError(412, {
         error: {
           code: "STATE_CONFLICT",
           message: "workspace already exists",
-          details: { detail_type: "workspace_already_exists", current_etag: '"saved-etag-v2"' },
+          details: { reason: "workspace_already_exists", current_etag: '"saved-etag-v2"' },
           i18nKey: "errors.STATE_CONFLICT",
           retryable: false,
           userActionable: true,
@@ -515,6 +515,54 @@ describe("TradingRoomWorkspace component suite", () => {
       fireEvent.click(screen.getByTestId("trading-room-proposal-retry"));
     });
     await waitFor(() => expect(screen.getByTestId("mock-grid-editor")).toBeInTheDocument());
+  });
+
+  it("maps 412 details.reason=workspace_etag_mismatch and retires legacy detail_type-only branch (FE-1.4)", async () => {
+    await i18n.changeLanguage("zh-TW");
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mockRejectedValueOnce(
+      new BffError(412, {
+        error: {
+          code: "STATE_CONFLICT",
+          message: "etag mismatch",
+          details: { reason: "workspace_etag_mismatch", current_etag: '"saved-etag-v3"' },
+          i18nKey: "errors.STATE_CONFLICT",
+          retryable: false,
+          userActionable: true,
+          correlationId: "corr-412-etag",
+        },
+      }),
+    );
+
+    const { unmount } = render(renderWs());
+    await waitFor(() => expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+    const etagErr = await screen.findByTestId("trading-room-proposal-error");
+    expect(etagErr.textContent).toContain("操盤室工作區已於其他位置更新");
+    unmount();
+
+    // Retired detail_type-only payload without canonical details.reason falls back to generic stale copy.
+    vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta).mockRejectedValueOnce(
+      new BffError(412, {
+        error: {
+          code: "STATE_CONFLICT",
+          message: "legacy detail_type only",
+          details: { detail_type: "workspace_already_exists" },
+          i18nKey: "errors.STATE_CONFLICT",
+          retryable: false,
+          userActionable: true,
+          correlationId: "corr-412-legacy",
+        },
+      }),
+    );
+    render(renderWs());
+    await waitFor(() => expect(screen.getByTestId("preview-accept-button")).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("preview-accept-button"));
+    });
+    const legacyErr = await screen.findByTestId("trading-room-proposal-error");
+    expect(legacyErr.textContent).not.toContain("此策略已建立操盤室工作區");
   });
 
   it("clears stale proposal and shows zh-TW precondition copy on 428", async () => {

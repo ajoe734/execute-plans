@@ -14,6 +14,8 @@ import {
 
 export interface UseWidgetDataOptions extends WidgetDataRequest {
   registryVersion: string;
+  /** Optional record-pinned registry checksum (`sha256:<64-hex>`). */
+  registryChecksum?: string | null;
   /** Bumped by callers when upstream data changes (e.g. new decision events). */
   refreshToken?: unknown;
   enabled?: boolean;
@@ -28,6 +30,7 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
     params,
     dataSource,
     registryVersion,
+    registryChecksum,
     refreshToken,
     enabled = true,
   } = opts;
@@ -59,6 +62,7 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
       userId,
       entitlementKey,
       registryVersion,
+      registryChecksum,
     };
     const req: WidgetDataRequest = {
       widgetType,
@@ -92,6 +96,7 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
     userId,
     entitlementKey,
     registryVersion,
+    registryChecksum,
     refreshToken,
   ]);
 

@@ -1684,9 +1684,21 @@ describe("TradingRoomPage", () => {
     expect(screen.queryByTestId("strategy-recipe-workspace")).toBeNull();
   });
 
-  it("clears stale proposal state on typed 412 If-Match conflict", async () => {
+  it("clears stale proposal state on typed 412 If-Match conflict using canonical details.reason", async () => {
     vi.mocked(tradingRoomModule.acceptTradingRoomWorkspaceProposalWithMeta)
-      .mockRejectedValueOnce(makeBffError(412, "STATE_CONFLICT", "workspace etag mismatch"));
+      .mockRejectedValueOnce(
+        new BffError(412, {
+          error: {
+            code: "STATE_CONFLICT",
+            i18nKey: "errors.STATE_CONFLICT",
+            message: "workspace etag mismatch",
+            retryable: false,
+            userActionable: true,
+            correlationId: "corr-page-412",
+            details: { reason: "workspace_etag_mismatch", current_etag: '"ws-v2"' },
+          },
+        }),
+      );
 
     render(<TradingRoomPage strategyId="strat-001" strategyVersion="winner-branch-v4" />);
     await screen.findByTestId("workspace-proposal-preview");
@@ -1694,7 +1706,7 @@ describe("TradingRoomPage", () => {
 
     const error = await screen.findByTestId("trading-room-proposal-error");
     expect(error.getAttribute("data-error-status")).toBe("412");
-    expect(error.textContent).toContain("過期");
+    expect(error.textContent).toContain("操盤室工作區已於其他位置更新");
     expect(screen.queryByTestId("workspace-proposal-preview")).toBeNull();
     expect(screen.queryByTestId("trading-room-workspace-shell")).toBeNull();
   });

@@ -4,6 +4,7 @@ import type {
   ChartSpecV1,
   ChartSpecV2,
   WidgetRegistryV2_entry,
+  WidgetRegistryV3_entry,
 } from "@/lib/bff-v1/agora/types";
 import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
 import type { PluginPin } from "@/agora/plugins/PluginRuntime";
@@ -12,6 +13,7 @@ import { vegaWidgetCopy, vegaWidgetErrorToCopyKey } from "@/agora/i18n";
 import {
   chartRendererForKind,
   getWidgetRegistryEntry,
+  getWidgetRegistryEntryForPin,
   getWidgetRegistryEntryForVersion,
   isChartSpecV2Leaf,
   isWidgetInteractionKind,
@@ -45,6 +47,7 @@ export interface ChartSpecRendererProps {
   dataAvailability?: string;
   rendererAdapter?: WidgetRendererAdapter;
   registryVersion?: string;
+  registryChecksum?: string | null;
   language?: string;
   timezone?: string;
   externalSelection?: ChartSelectionEvent | null;
@@ -103,7 +106,7 @@ export function validateChartSpecForRendering(spec: RenderableChartSpec): string
 
 function isV2RegistryEntry(
   entry: AnyWidgetRegistryEntry | undefined,
-): entry is WidgetRegistryV2_entry {
+): entry is WidgetRegistryV2_entry | WidgetRegistryV3_entry {
   return Boolean(entry && "allowed_renderer_adapters" in entry);
 }
 
@@ -116,9 +119,10 @@ export function resolveChartRendererAdapter(params: {
   spec: RenderableChartSpec;
   widgetType?: string;
   registryVersion?: string;
+  registryChecksum?: string | null;
   rendererAdapter?: WidgetRendererAdapter;
 }): ChartAdapterResolution {
-  const { spec, widgetType, registryVersion, rendererAdapter } = params;
+  const { spec, widgetType, registryVersion, registryChecksum, rendererAdapter } = params;
 
   if (rendererAdapter === "recharts") {
     return {
@@ -131,17 +135,43 @@ export function resolveChartRendererAdapter(params: {
 
   let registryEntry: AnyWidgetRegistryEntry | undefined;
   if (registryVersion) {
-    const loaded = getWidgetRegistryEntryForVersion(widgetType ?? "", registryVersion);
-    if (!loaded.ok) {
-      const loadFailure = loaded as { ok: false; message: string };
+    if (typeof registryChecksum === "string" && registryChecksum.trim().length > 0) {
+      const pinned = getWidgetRegistryEntryForPin(
+        widgetType ?? "",
+        registryVersion,
+        registryChecksum.trim(),
+      );
+      if (!pinned.ok) {
+        const pinFailure = pinned as { ok: false; code: string; message: string };
+        return {
+          ok: false,
+          state: "compatibility_unavailable",
+          code: pinFailure.code,
+          message: pinFailure.message,
+        };
+      }
+      registryEntry = pinned.entry;
+    } else {
+      const loaded = getWidgetRegistryEntryForVersion(widgetType ?? "", registryVersion);
+      if (!loaded.ok) {
+        const loadFailure = loaded as { ok: false; message: string };
+        return {
+          ok: false,
+          state: "compatibility_unavailable",
+          code: "REGISTRY_VERSION_UNSUPPORTED",
+          message: loadFailure.message,
+        };
+      }
+      registryEntry = (loaded as { ok: true; entry: AnyWidgetRegistryEntry | undefined }).entry;
+    }
+    if (widgetType && !registryEntry) {
       return {
         ok: false,
         state: "compatibility_unavailable",
-        code: "REGISTRY_VERSION_UNSUPPORTED",
-        message: loadFailure.message,
+        code: "UNKNOWN_WIDGET_TYPE",
+        message: `Widget type "${widgetType}" is not registered in pinned registry "${registryVersion}".`,
       };
     }
-    registryEntry = (loaded as { ok: true; entry: AnyWidgetRegistryEntry | undefined }).entry;
   } else if (widgetType && (spec.spec_version === "2.0" || rendererAdapter === "vega_lite")) {
     registryEntry = getWidgetRegistryEntry(widgetType, WIDGET_REGISTRY_V2_VERSION);
   }
@@ -635,6 +665,7 @@ export function ChartSpecRenderer({
   dataAvailability,
   rendererAdapter,
   registryVersion,
+  registryChecksum,
   language,
   timezone = "UTC",
   externalSelection,
@@ -690,6 +721,7 @@ export function ChartSpecRenderer({
     spec,
     widgetType,
     registryVersion,
+    registryChecksum,
     rendererAdapter,
   });
   if (!resolution.ok) {

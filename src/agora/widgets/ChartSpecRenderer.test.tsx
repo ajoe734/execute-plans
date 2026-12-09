@@ -9,7 +9,7 @@ import {
   resolveChartRendererAdapter,
   validateChartSpecForRendering,
 } from "./ChartSpecRenderer";
-import { decodeLegacyChartSpecV1 } from "./registry";
+import { AGORA_WIDGET_CONTRACT_HASHES, decodeLegacyChartSpecV1 } from "./registry";
 
 vi.mock("echarts-for-react", async () => {
   const ReactModule = await import("react");
@@ -416,5 +416,65 @@ describe("ChartSpecRenderer", () => {
       />,
     );
     expect(screen.getByText("AWAITING DISCLOSURES")).toBeTruthy();
+  });
+
+  it("admits factor_series pinned to widget_registry.v3 with exact checksum and fails closed on v2 pin or checksum mismatch", async () => {
+    const v3Checksum = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}`;
+    const factorV2Spec: ChartSpecV2 = {
+      spec_version: "2.0",
+      chart: {
+        node_type: "leaf",
+        node_id: "root",
+        kind: "line",
+        encodings: {
+          x: { field: "timestamp", type: "temporal" },
+          y: { field: "value", type: "quantitative" },
+        },
+      },
+    };
+
+    expect(
+      resolveChartRendererAdapter({
+        spec: factorV2Spec,
+        widgetType: "factor_series",
+        registryVersion: "widget_registry.v3",
+        registryChecksum: v3Checksum,
+        rendererAdapter: "vega_lite",
+      }),
+    ).toMatchObject({ ok: true, adapter: "vega_lite" });
+
+    expect(
+      resolveChartRendererAdapter({
+        spec: factorV2Spec,
+        widgetType: "factor_series",
+        registryVersion: "widget_registry.v2",
+      }),
+    ).toMatchObject({ ok: false, code: "UNKNOWN_WIDGET_TYPE" });
+
+    expect(
+      resolveChartRendererAdapter({
+        spec: factorV2Spec,
+        widgetType: "factor_series",
+        registryVersion: "widget_registry.v3",
+        registryChecksum: `sha256:${"0".repeat(64)}`,
+      }),
+    ).toMatchObject({ ok: false, code: "REGISTRY_CHECKSUM_MISMATCH" });
+
+    render(
+      <ChartSpecRenderer
+        data={[{ timestamp: "2026-12-07T00:00:00Z", value: 1.5 }]}
+        registryChecksum={v3Checksum}
+        registryVersion="widget_registry.v3"
+        rendererAdapter="vega_lite"
+        spec={factorV2Spec}
+        widgetType="factor_series"
+      />,
+    );
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("chart-renderer-vega-lite")).toBeTruthy();
+      },
+      { timeout: 10000 },
+    );
   });
 });

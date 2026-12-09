@@ -12,6 +12,10 @@
 
 import type {
   DataAvailabilityStatus,
+  TradingDataQueryInput,
+  TradingDataQueryRequestV2,
+  TradingDataQueryResponseV2,
+  TradingDataQueryStatusV2,
   TradingRoomDashboardVersion,
   TradingRoomViewSpec,
   TradingRoomWidgetSpec,
@@ -929,6 +933,12 @@ function errorMessageFrom(value: unknown, fallback: string): string {
   const error = recordFrom(root.error);
   if (typeof error.message === "string" && error.message.trim())
     return error.message;
+  const detail = recordFrom(root.detail);
+  const detailError = recordFrom(detail.error);
+  if (typeof detailError.message === "string" && detailError.message.trim())
+    return detailError.message;
+  if (typeof detail.message === "string" && detail.message.trim())
+    return detail.message;
   if (typeof root.message === "string" && root.message.trim())
     return root.message;
   return fallback;
@@ -937,10 +947,26 @@ function errorMessageFrom(value: unknown, fallback: string): string {
 function errorDetailsFrom(value: unknown): Record<string, unknown> | undefined {
   const root = recordFrom(value);
   const error = recordFrom(root.error);
-  const details = error.details;
-  return details && typeof details === "object" && !Array.isArray(details)
-    ? (details as Record<string, unknown>)
-    : undefined;
+  if (
+    error.details &&
+    typeof error.details === "object" &&
+    !Array.isArray(error.details)
+  ) {
+    return error.details as Record<string, unknown>;
+  }
+  const detail = recordFrom(root.detail);
+  const detailError = recordFrom(detail.error);
+  if (
+    detailError.details &&
+    typeof detailError.details === "object" &&
+    !Array.isArray(detailError.details)
+  ) {
+    return detailError.details as Record<string, unknown>;
+  }
+  if (Object.keys(detail).length > 0) {
+    return detail;
+  }
+  return undefined;
 }
 
 function makeTypedBffError(
@@ -2937,9 +2963,13 @@ export function subscribeTradingRoomStream(options: TradingRoomStreamOptions): (
 
 export type {
   TradingDataLineageRef,
+  TradingDataQueryInput,
   TradingDataQueryRequest,
+  TradingDataQueryRequestV2,
   TradingDataQueryResponse,
+  TradingDataQueryResponseV2,
   TradingDataQueryStatus,
+  TradingDataQueryStatusV2,
   WidgetDataQueryRequest,
   WidgetDataQueryResponse,
   WidgetDataStatus,
@@ -2948,12 +2978,13 @@ export type {
 };
 
 function transportFailure(
-  request: TradingDataQueryRequest,
-  reason: "FORBIDDEN" | "TRANSPORT_ERROR" | "INVALID_RESPONSE",
-): TradingDataQueryResponse {
+  request: TradingDataQueryInput,
+  reason: string,
+  status: "unavailable" | "denied" = "unavailable",
+): TradingDataQueryResponseV2 {
   return {
     widget_type: request.widget_type,
-    status: "unavailable",
+    status,
     source: "transport",
     as_of: "",
     cutoff: request.cutoff ?? "",
@@ -2964,15 +2995,18 @@ function transportFailure(
 }
 
 /**
- * POST /bff/agora/trading-data/query (TradingDataService.query_widget_data).
- * Single BFF hop; no OpenClaw/MCP involvement. 401/403 map to
- * `unavailable/FORBIDDEN`; other failures to `unavailable/TRANSPORT_ERROR` —
- * never to fabricated rows. Aborts propagate as the native AbortError.
+ * POST /bff/agora/trading-data/query (TradingDataService.query_widget_data_v2 / query_widget_data).
+ * Single BFF hop; no OpenClaw/MCP involvement. Accepts canonical Data V2 commands
+ * (`request_version: "2.0"`, `data_source_id`, `query`, `registry_version`, `registry_checksum`)
+ * and parses all four canonical statuses (`ok`, `degraded`, `unavailable`, `denied`).
+ * 401/403 map to `denied/FORBIDDEN`; 422 preserves canonical `details.reason`;
+ * other failures map to `unavailable/TRANSPORT_ERROR` — never to fabricated rows.
+ * Aborts propagate as the native AbortError.
  */
 export async function queryTradingData(
-  request: TradingDataQueryRequest,
+  request: TradingDataQueryInput,
   options: { signal?: AbortSignal; baseUrl?: string } = {},
-): Promise<TradingDataQueryResponse> {
+): Promise<TradingDataQueryResponseV2> {
   const url = `${resolvedBase(options.baseUrl)}/bff/agora/trading-data/query`;
   const res = await bffSessionFetch(url, {
     method: "POST",
@@ -2985,12 +3019,27 @@ export async function queryTradingData(
     },
     body: JSON.stringify(request),
   });
-  if (res.status === 401 || res.status === 403) return transportFailure(request, "FORBIDDEN");
+  if (res.status === 401 || res.status === 403) {
+    return transportFailure(request, "FORBIDDEN", "denied");
+  }
+  if (res.status === 422) {
+    const errBody = await parseJson(res);
+    const details = errorDetailsFrom(errBody);
+    const reason =
+      typeof details?.reason === "string" && details.reason.trim().length > 0
+        ? details.reason.trim()
+        : "INVALID_REQUEST";
+    return transportFailure(request, reason, "unavailable");
+  }
   if (!res.ok) return transportFailure(request, "TRANSPORT_ERROR");
   const body = recordFrom(await parseJson(res));
   const data = recordFrom(body.data);
-  const status = (["ok", "degraded", "unavailable"] as const).find((s) => s === data.status);
-  if (!status || typeof data.widget_type !== "string") return transportFailure(request, "INVALID_RESPONSE");
+  const status = (["ok", "degraded", "unavailable", "denied"] as const).find(
+    (s) => s === data.status,
+  );
+  if (!status || typeof data.widget_type !== "string") {
+    return transportFailure(request, "INVALID_RESPONSE");
+  }
   const lineage = arrayFrom(data.lineage)
     .map((l) => recordFrom(l))
     .filter((l) => typeof l.source_name === "string")

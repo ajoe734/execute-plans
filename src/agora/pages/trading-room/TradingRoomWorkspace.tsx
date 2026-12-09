@@ -60,11 +60,11 @@ export function tradingRoomErrorMessage(
     case 409:
       return t("agora.tradingRoom.errors.proposalConflict");
     case 412: {
-      const detailType = typeof err.details?.detail_type === "string" ? err.details.detail_type : "";
-      if (detailType === "workspace_already_exists") {
+      const reason = typeof err.details?.reason === "string" ? err.details.reason : "";
+      if (reason === "workspace_already_exists") {
         return workspaceAcceptConflictCopy(language, "workspace_already_exists");
       }
-      if (detailType === "workspace_etag_mismatch") {
+      if (reason === "workspace_etag_mismatch") {
         return workspaceAcceptConflictCopy(language, "workspace_etag_mismatch");
       }
       return t("agora.tradingRoom.errors.proposalStale");

@@ -4573,9 +4573,9 @@ export interface WidgetSpec {
   "metadata"?: Record<string, unknown>;
 }
 
-export type WidgetDataStatus = "ok" | "degraded" | "unavailable";
+export type WidgetDataStatus = "ok" | "degraded" | "unavailable" | "denied";
 
-export type WidgetUnavailableReason = "UNWIRED_WIDGET_TYPE" | "STALE_DATA" | "SOURCE_UNAVAILABLE" | "TENANT_MISMATCH" | "FILTERED_CUTOFF" | "DATA_MISSING" | "LIVE_PROFILE_NO_FIXTURES" | "RULE_NOT_FOUND" | "RULE_DIGEST_MISMATCH" | "DATASET_NOT_ENTITLED" | "DATASET_UNAVAILABLE" | "WINDOW_TOO_LARGE" | "INVALID_RULE" | "INVALID_REQUEST" | "INSUFFICIENT_HISTORY" | "PIT_VIOLATION" | "RATE_LIMITED" | "COST_CAP_EXCEEDED";
+export type WidgetUnavailableReason = "UNWIRED_WIDGET_TYPE" | "STALE_DATA" | "SOURCE_UNAVAILABLE" | "TENANT_MISMATCH" | "FILTERED_CUTOFF" | "DATA_MISSING" | "LIVE_PROFILE_NO_FIXTURES" | "RULE_NOT_FOUND" | "RULE_DIGEST_MISMATCH" | "DATASET_NOT_ENTITLED" | "DATASET_UNAVAILABLE" | "WINDOW_TOO_LARGE" | "INVALID_RULE" | "INVALID_REQUEST" | "INSUFFICIENT_HISTORY" | "PIT_VIOLATION" | "RATE_LIMITED" | "COST_CAP_EXCEEDED" | "SOURCE_NOT_SUPPORTED" | "REGISTRY_PIN_INVALID" | "HISTORICAL_CUTOFF_UNSUPPORTED";
 
 export interface WidgetLineageRef {
   "source_name": string;
@@ -4591,11 +4591,12 @@ export interface WidgetDataQueryRequest {
   "widget_type": string;
   "cutoff"?: string | null;
   "params": Record<string, unknown>;
+  "data_source_id"?: string | null;
 }
 
 export interface WidgetDataQueryResponse {
   "widget_type": string;
-  "status": "ok" | "degraded" | "unavailable";
+  "status": "ok" | "degraded" | "unavailable" | "denied";
   "source": string;
   "as_of": string;
   "cutoff": string;
