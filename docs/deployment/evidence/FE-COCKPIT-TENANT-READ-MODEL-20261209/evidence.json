@@ -3,8 +3,8 @@
   "kind": "functional",
   "backend_contract": "BFF_API_CONTRACT.md 'Tenant read model for the overview' (pantheon merge 107abd4ae9, BFF-COCKPIT-TENANT-READ-MODEL-20261209)",
   "acceptance": {
-    "1": "useV5Live gains optional refetchIntervalMs (refetchIntervalInBackground=false); only oversight.cockpit passes COCKPIT_REFETCH_MS=30000. COCKPIT_TIMEOUT_REREAD_MS, holdShownSections, cutCockpitSections, adaptCockpitLastGood and the last-good/re-read locale notes are removed. Tests: useV5LiveInterval.test.tsx (30 s tick, paused when hidden, default none), CockpitReadModel.test.tsx 'cockpit polling'.",
-    "2": "SectionFreshness renders 更新於 (Taipei) from meta.surfaces.<section>.built_at, else meta.read_model.built_at; last_refresh_error shows a plain reason via enumLabels reasonCodeLabel and the age of the shown value. New reason codes build_deadline_exceeded, dependency_unavailable, section_error, capital_read_error, read_model_building added to enumLabels.ts and both locales.",
+    "1": "useV5Live gains optional refetchIntervalMs (refetchIntervalInBackground=false); only oversight.cockpit passes COCKPIT_REFETCH_MS=30000. COCKPIT_TIMEOUT_REREAD_MS, holdShownSections, cutCockpitSections, adaptCockpitLastGood and the last-good/re-read locale notes are removed. Tests in CockpitReadModel.test.tsx: useV5Live refetchIntervalMs (30 s tick, paused when hidden, default none) and 'cockpit polling'.",
+    "2": "SectionFreshness (exported from TradingCompetition.tsx) renders 更新於 (Taipei) from meta.surfaces.<section>.built_at, else meta.read_model.built_at; last_refresh_error shows a plain reason via enumLabels reasonCodeLabel and the age of the shown value. New reason codes build_deadline_exceeded, dependency_unavailable, section_error, capital_read_error, read_model_building added to enumLabels.ts and both locales.",
     "3": "CompetitionRow.lastFillAt and TradingCapital.lastFillAt come from last_fill_at; ranking card shows the latest last_fill_at as 最後成交, capital card shows portfolio_book_summary.last_fill_at; line omitted when absent. as_of is no longer labelled 資料時間.",
     "4": "meta.read_model.status=building shows one page notice (mgmt.cockpit.building); cards wait quietly (no failed, no timeout, no re-read text); the next 30 s read replaces it.",
     "5": "Reproduced on unmodified dev (zh-TW, overview without portfolio_book_summary): capital card text was '資金總覽開啟詳情 →資金總覽暫時無法讀取，請稍後重試。 — true' (cause: capitalError=true passed through errorReason). Now: failed label plus the section's recorded reason label or the generic 資料不可用; tests assert no word true.",
@@ -25,5 +25,6 @@
   "residual_findings": [
     "Hosted 5-of-5 fresh-login check (AC7) is the coordinator's.",
     "useV5Live default staleTime (60 s) is unchanged; the 30 s interval refetches regardless of staleness."
-  ]
+  ],
+  "artifact_contract_gap": "Three existing tests outside the artifact list must change: src/management/pages/oversight/CockpitTimeoutReread.test.tsx (delete, tests the removed 8 s re-read), CockpitOverview.test.tsx and LiveOnlyFallbacks.test.tsx (capital card 'As of' assertion replaced by the 最後成交 line per AC3)."
 }

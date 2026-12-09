@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { CockpitAttentionItem, CockpitSectionMeta } from "@/lib/v5/management/cockpit";
-import { SectionFreshness } from "./SectionFreshness";
+import { SectionFreshness } from "./TradingCompetition";
 import { ageText } from "@/lib/v5/management/cockpit";
 
 const SEVERITIES = new Set(["critical", "high", "medium", "low"]);

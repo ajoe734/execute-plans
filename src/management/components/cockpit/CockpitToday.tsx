@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { SectionFreshness } from "./SectionFreshness";
+import { SectionFreshness } from "./TradingCompetition";
 import type { CockpitSectionMeta, CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";

@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import type { CockpitSectionMeta, TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { reasonCodeDisplay } from "@/lib/enumLabels";
-import { SectionFreshness } from "./SectionFreshness";
+import { SectionFreshness } from "./TradingCompetition";
 import { fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TotalCapitalSnapshotProps {

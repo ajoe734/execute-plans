@@ -1,11 +1,13 @@
 // FE-COCKPIT-TENANT-READ-MODEL-20261209 — control room cards on the tenant read model overview: per-section built_at
 // (更新於), last fill time (最後成交), failed section refresh with its reason, and the building state.
 // Rows use the hosted shapes: 3 trading personas, 169 retired probes, capital with no_current_session_valuation.
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import { within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
 import { adaptCockpitSnapshot, adaptTradingCapital } from "@/lib/bff-v1/management";
@@ -255,6 +257,51 @@ describe("cockpit polling", () => {
     const options = mocks.useV5Live.mock.calls.map((c) => c[2] as { cacheKey?: string; refetchIntervalMs?: number });
     expect(options.filter((o) => o.refetchIntervalMs !== undefined)).toEqual([{ cacheKey: "oversight.cockpit", refetchIntervalMs: 30_000 }]);
     expect((i18n.getResourceBundle("zh-TW", "translation") as { mgmt: { cockpit: Record<string, unknown> } }).mgmt.cockpit).not.toHaveProperty("rereadNote");
+  });
+});
+
+describe("useV5Live refetchIntervalMs", () => {
+  type Hook = typeof import("@/management/pages/v5/useV5Live");
+  const real = async () => await vi.importActual<Hook>("@/management/pages/v5/useV5Live");
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const mount = async (loader: () => Promise<{ n: number }>, cacheKey: string, interval?: number) => {
+    const { useV5Live } = await real();
+    const Probe = () => { const { data } = useV5Live(loader, [], { cacheKey, refetchIntervalMs: interval }); return <div data-testid="n">{data?.n ?? "none"}</div>; };
+    return render(<Probe />);
+  };
+  beforeEach(async () => { vi.useFakeTimers(); (await real()).__resetV5LiveCacheForTests(); });
+  afterEach(async () => { cleanup(); focusManager.setFocused(undefined); vi.useRealTimers(); (await real()).__resetV5LiveCacheForTests(); });
+
+  it("reads again every interval while the document is visible", async () => {
+    let n = 0;
+    const loader = vi.fn(async () => ({ n: ++n }));
+    await mount(loader, "interval.on", 30_000);
+    await tick(0);
+    expect(loader).toHaveBeenCalledTimes(1);
+    await tick(29_999);
+    expect(loader).toHaveBeenCalledTimes(1);
+    await tick(1);
+    expect(loader).toHaveBeenCalledTimes(2);
+    await tick(30_000);
+    expect(loader).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("n")).toHaveTextContent("3");
+  });
+
+  it("does not read while the document is hidden", async () => {
+    const loader = vi.fn(async () => ({ n: 1 }));
+    await mount(loader, "interval.hidden", 30_000);
+    await tick(0);
+    focusManager.setFocused(false);
+    await tick(90_000);
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the default of no polling", async () => {
+    const loader = vi.fn(async () => ({ n: 1 }));
+    await mount(loader, "interval.off");
+    await tick(0);
+    await tick(300_000);
+    expect(loader).toHaveBeenCalledTimes(1);
   });
 });
 
