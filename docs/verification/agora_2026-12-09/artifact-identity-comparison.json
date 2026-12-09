@@ -1,0 +1,40 @@
+{
+  "frontend_pin": "38ec85d27e26dd28e8787d244fbac8c04ff3374d",
+  "method": "SHA256 UTF-8 sorted object keys compact separators no final newline, per SD_FREEZE_PLUGIN_RUNTIME section 2",
+  "results": [
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.0.0",
+      "canonical_artifact_manifest_digest": "sha256:3efb99b59720493c6574a6f5b73700695126c66d44b80046985b7b8c972c11bc",
+      "catalog_artifact_digest": "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+      "loader_source_digest": "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+      "catalog_equals_manifest_digest": false,
+      "catalog_equals_source_digest": true,
+      "files": [
+        {
+          "path": "assets/candidateFunnelBars.1.0.0-BZws_NvZ.js",
+          "kind": "js",
+          "bytes": 1365,
+          "sha256": "5421e4504dc61a78b2667d50289f5e6e89d5e55e7e006f6a7fce237136c88324"
+        }
+      ]
+    },
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.1.0",
+      "canonical_artifact_manifest_digest": "sha256:b8436de4aa70abe5103b3d5f0268390f1637f3b199b845ec9d07f05440bdf7b1",
+      "catalog_artifact_digest": "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+      "loader_source_digest": "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+      "catalog_equals_manifest_digest": false,
+      "catalog_equals_source_digest": true,
+      "files": [
+        {
+          "path": "assets/candidateFunnelBars.1.1.0-Bxuy7q-4.js",
+          "kind": "js",
+          "bytes": 1414,
+          "sha256": "fb3e18b7c88a7c336de31ef31968f3d276c503598993b46518281b9d4ed33db8"
+        }
+      ]
+    }
+  ]
+}

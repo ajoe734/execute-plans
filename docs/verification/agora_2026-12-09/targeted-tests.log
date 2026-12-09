@@ -1,0 +1,401 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit5_fe
+
+ ✓ src/lib/bff-v1/agora/tradingRoom.test.ts (76 tests) 143ms
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders views and control strip with correct reactive states
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > renders honest empty state notice when there is no chart data
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > wires events data to widgets correctly
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > re-renders the in-view decision queue when the live event feed changes
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > projects widgets as ordered stacked cards below 900px without changing desktop coordinates
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > keeps the draggable grid at and above the 900px breakpoint
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > asks the trader to pick a widget when the header ask-servant button has no selection
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens directly in edit mode with zh-TW edit, version and rollback labels
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceGridEditor inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > WorkspaceGridEditor component > opens the widget library dialog in edit mode and adds a registered widget
+Warning: An update to WorkspaceWidgetCard inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at WorkspaceWidgetCard (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:463:32)
+    at div
+    at div
+    at default (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.test.tsx:170:21)
+    at div
+    at div
+    at section
+    at WorkspaceGridEditor (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/trading-room/WorkspaceGridEditor.tsx:974:32)
+
+stderr | src/agora/trading-room/WorkspaceGridEditor.test.tsx > resolveWidgetPluginPin > FE-1 & FE-2 direction-contract and plugin-authority probes > admits Registry-approved Vega layer composition without top-level .kind and reaches VegaLiteChartAdapter (FE-1.2)
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+    at module.exports (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at HTMLCanvasElementImpl.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+    at HTMLCanvasElement.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+    at file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vega-scenegraph/src/util/canvas/context.js:4:13
+    at processTicksAndRejections (node:internal/process/task_queues:104:5) undefined
+
+ ✓ src/agora/library/LibraryJourneys.test.tsx (8 tests) 659ms
+ ✓ src/agora/trading-room/WorkspaceGridEditor.test.tsx (24 tests) 1155ms
+   ✓ resolveWidgetPluginPin > FE-1 & FE-2 direction-contract and plugin-authority probes > admits Registry-approved Vega layer composition without top-level .kind and reaches VegaLiteChartAdapter (FE-1.2)  380ms
+ ✓ src/agora/widgets/registry.test.ts (11 tests) 22ms
+ ✓ src/lib/bff-v1/__tests__/contract-drift.test.ts (12 tests) 26ms
+stderr | src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+    at module.exports (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at HTMLCanvasElementImpl.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+    at HTMLCanvasElement.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+    at file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vega-scenegraph/src/util/canvas/context.js:4:13
+    at processTicksAndRejections (node:internal/process/task_queues:104:5) undefined
+
+ ✓ src/lib/bff-v1/agora/library.test.ts (7 tests) 26ms
+ ✓ src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx (8 tests) 260ms
+ ✓ src/agora/widgets/WidgetDataResolver.test.ts (15 tests) 14ms
+ ✓ src/agora/plugins/PluginRuntime.test.ts (28 tests) 194ms
+stderr | src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > a BE status revocation unmounts the running plugin and shows zh-TW copy
+Warning: An update to PluginWidgetHost inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PluginWidgetHost (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/plugins/PluginWidgetHost.tsx:20:104)
+
+stderr | src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx > PluginWidgetHost wiring > initial status failure never mounts; the 120s lease expiry stops a mounted plugin immediately
+Warning: An update to PluginWidgetHost inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at PluginWidgetHost (/workspace/scratch/cf851ce4a273/audit5_fe/src/agora/plugins/PluginWidgetHost.tsx:20:104)
+
+ ✓ src/agora/plugins/PluginWidgetHost.lifecycle.test.tsx (7 tests) 184ms
+stderr | src/agora/widgets/ChartSpecRenderer.test.tsx > ChartSpecRenderer > enforces Registry capability for Vega-Lite, rejects retired Recharts, and routes permitted composed ChartSpec 2.0 to lazy Vega-Lite
+Error: Not implemented: HTMLCanvasElement.prototype.getContext (without installing the canvas npm package)
+    at module.exports (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at HTMLCanvasElementImpl.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/nodes/HTMLCanvasElement-impl.js:42:5)
+    at HTMLCanvasElement.getContext (/workspace/scratch/cf851ce4a273/audit5_fe/node_modules/jsdom/lib/jsdom/living/generated/HTMLCanvasElement.js:131:58)
+    at file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vega-scenegraph/src/util/canvas/context.js:4:13
+    at processTicksAndRejections (node:internal/process/task_queues:104:5) undefined
+
+ ✓ src/agora/widgets/ChartSpecRenderer.test.tsx (15 tests) 464ms
+   ✓ ChartSpecRenderer > enforces Registry capability for Vega-Lite, rejects retired Recharts, and routes permitted composed ChartSpec 2.0 to lazy Vega-Lite  323ms
+ ✓ src/agora/trading-room/WorkspaceProposalPreview.test.tsx (5 tests) 158ms
+ ✓ src/agora/trading-room/WorkspaceWidgetRevisionDrawer.test.tsx (6 tests) 614ms
+ ✓ src/agora/i18n.guard.test.ts (9 tests) 46ms
+ ✓ src/agora/plugins/revocationPolling.test.ts (9 tests) 748ms
+ ✓ src/agora/plugins/pluginManifest.test.ts (5 tests) 26ms
+ ✓ src/agora/widgets/useWidgetData.test.tsx (3 tests) 245ms
+ ✓ src/agora/plugins/PluginWidgetHost.test.tsx (4 tests) 69ms
+ ✓ src/test/contract-generation-provenance.test.ts (7 tests) 378ms
+ ✓ src/agora/widgets/ChartSpecRenderer.plugin.test.tsx (4 tests) 75ms
+
+ Test Files  20 passed (20)
+      Tests  263 passed (263)
+   Start at  20:55:05
+   Duration  11.73s (transform 2.77s, setup 1.89s, collect 5.43s, tests 5.51s, environment 5.96s, prepare 1.13s)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit5_evidence/frontend/targeted-tests.json
