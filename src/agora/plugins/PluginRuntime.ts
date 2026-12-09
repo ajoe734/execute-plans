@@ -6,8 +6,11 @@ import {
 import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
 
 import {
-  PLUGIN_HOST_API_VERSION,
+  PLUGIN_INTERACTION_EVENT_VERSION,
+  isSupportedPluginHostApi,
   type PluginBlockReason,
+  type PluginEmitEvent,
+  type PluginInteractionParams,
   type PluginHostServices,
   type PluginHostState,
   type PluginInstance,
@@ -24,6 +27,7 @@ import {
   type PluginCatalog,
   type PluginCatalogEntry,
 } from "./catalog";
+import type { PluginStatusLookup } from "./revocationPolling";
 
 export interface PluginPin {
   plugin_id: string;
@@ -40,14 +44,6 @@ export async function sha256Digest(source: string): Promise<string> {
   const bytes = new TextEncoder().encode(source);
   const hash = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return `sha256:${Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** Same major, and the plugin must not need a newer minor/patch than the host offers. */
-export function isHostApiCompatible(pluginVersion: string, hostVersion = PLUGIN_HOST_API_VERSION): boolean {
-  if (!SEMVER.test(pluginVersion)) return false;
-  const [pM, pm, pp] = pluginVersion.split(".").map(Number);
-  const [hM, hm, hp] = hostVersion.split(".").map(Number);
-  return pM === hM && (pm < hm || (pm === hm && pp <= hp));
 }
 
 export type PluginResolution =
@@ -87,11 +83,8 @@ export function resolvePluginPin(
   ) {
     return { ok: false, reason: "missing" };
   }
-  if (
-    !isHostApiCompatible(entry.host_api_version) ||
-    !pin.host_api_version ||
-    pin.host_api_version !== entry.host_api_version
-  ) {
+  // Exact ABI identity: no same-major / older-minor matching.
+  if (!isSupportedPluginHostApi(entry.host_api_version) || pin.host_api_version !== entry.host_api_version) {
     return { ok: false, reason: "incompatible" };
   }
   if (pin.artifact_digest !== entry.artifact_digest) return { ok: false, reason: "digest_mismatch" };
@@ -116,16 +109,22 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** undefined = no payload, null = reject, otherwise a fresh primitive-only copy. */
-function normalizePayload(
-  payload: unknown,
-): Record<string, string | number | boolean | null> | undefined | null {
-  if (payload === undefined) return undefined;
-  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return null;
-  const out: Record<string, string | number | boolean | null> = {};
-  for (const [k, v] of Object.entries(payload)) {
+const MAX_PARAM_ARRAY = 200;
+
+/** undefined = no params, null = reject, otherwise a fresh primitive-only copy. */
+function normalizeParams(params: unknown): PluginInteractionParams | undefined | null {
+  if (params === undefined) return undefined;
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return null;
+  const out: PluginInteractionParams = {};
+  for (const [k, v] of Object.entries(params)) {
     if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) {
       out[k] = v;
+    } else if (
+      Array.isArray(v) &&
+      v.length <= MAX_PARAM_ARRAY &&
+      v.every((x) => typeof x === "string" || (typeof x === "number" && Number.isFinite(x)))
+    ) {
+      out[k] = [...v];
     } else {
       return null;
     }
@@ -146,7 +145,8 @@ export async function loadPlugin(
   const artifact = artifacts[pluginKey(entry.plugin_id, entry.plugin_version)];
   if (!artifact) return { ok: false, reason: "missing" };
   try {
-    if ((await sha256Digest(artifact.source)) !== entry.artifact_digest) {
+    // Digest authority is the generated Registry loader map (frozen source digest), compared to the pinned entry digest.
+    if (artifact.source_digest !== entry.artifact_digest) {
       return { ok: false, reason: "digest_mismatch" };
     }
     const mod = await artifact.load();
@@ -169,6 +169,11 @@ export interface PluginHostOptions {
   /** Current catalog; re-read on every lifecycle call so revocation blocks immediately. */
   getCatalog?: () => PluginCatalog;
   artifacts?: Record<string, PluginArtifact>;
+  /**
+   * Verified BE runtime status for this widget (see revocationPolling). Re-read on every lifecycle call: a missing,
+   * unverified or >120s-stale status blocks the plugin. There is no default: a host cannot be built without it.
+   */
+  getStatus: () => PluginStatusLookup;
   onInteraction?: (event: PluginInteractionEvent) => void;
   onStateChange?: (state: PluginHostState) => void;
 }
@@ -227,7 +232,26 @@ export class PluginHost {
       this.block(res.reason);
       return null;
     }
+    // Freshness lease: never ready without a verified, unexpired BE status that agrees with the pin.
+    const status = this.opts.getStatus();
+    if (status.ok === false) {
+      this.block(status.reason);
+      return null;
+    }
+    const item = status.item;
+    if (item.decision === "blocked_revoked") return this.reject("revoked");
+    if (item.decision === "blocked_incompatible") return this.reject("incompatible");
+    if (item.decision !== "allow" && item.decision !== "allow_deprecated") return this.reject("status_unverified");
+    const pin = this.opts.pin;
+    if (item.plugin_id !== pin.plugin_id || item.plugin_version !== pin.plugin_version) return this.reject("status_unverified");
+    if (item.artifact_digest !== pin.artifact_digest) return this.reject("digest_mismatch");
+    if (item.host_api_version !== pin.host_api_version) return this.reject("incompatible");
     return res.entry;
+  }
+
+  private reject(reason: PluginBlockReason): null {
+    this.block(reason);
+    return null;
   }
 
   private services(entry: PluginCatalogEntry, gen: number): PluginHostServices {
@@ -245,12 +269,17 @@ export class PluginHost {
         const remove = () => target.removeEventListener(type, wrapped, options);
         this.listeners.add(remove);
       },
-      emit: (event) => {
-        if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has(event?.type)) return;
+      emit: (event: PluginEmitEvent) => {
+        // Canonical {kind, params} only; the retired {type, payload} shape has no `kind` and is dropped.
+        if (this.disposed || gen !== this.gen || this.state.status !== "ready" || !allowed.has(event?.kind)) return;
         if (!this.admit()) return;
-        const payload = normalizePayload(event.payload);
-        if (payload === null) return;
-        this.opts.onInteraction?.(payload ? { type: event.type, payload } : { type: event.type });
+        const params = normalizeParams(event.params);
+        if (params === null) return;
+        this.opts.onInteraction?.({
+          event_version: PLUGIN_INTERACTION_EVENT_VERSION,
+          kind: event.kind,
+          params: params ?? {},
+        });
       },
     };
   }
@@ -395,7 +424,18 @@ export class PluginHost {
 
   /** Re-check admission now (call when the catalog changes, e.g. revocation push). */
   recheck(): void {
-    if (!this.disposed && this.instance) this.admit();
+    if (this.disposed) return;
+    if (this.instance) {
+      this.admit();
+      return;
+    }
+    // Not mounted because status was missing/expired: a fresh verified status lets it mount. Terminal reasons stay blocked.
+    if (
+      this.state.status === "blocked" &&
+      (this.state.reason === "status_unverified" || this.state.reason === "status_stale")
+    ) {
+      void this.mount();
+    }
   }
 
   dispose(): void {

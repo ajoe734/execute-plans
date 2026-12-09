@@ -8,6 +8,11 @@ import type { WidgetDataResult } from "@/agora/widgets/WidgetDataResolver";
 
 export const PLUGIN_HOST_API_VERSION = "1.0.0" as const;
 
+/** Exact ABI identity: a plugin/pin is supported only when it names precisely this host ABI (no same-major matching). */
+export function isSupportedPluginHostApi(version: unknown): boolean {
+  return version === PLUGIN_HOST_API_VERSION;
+}
+
 export type PluginTheme = "dark" | "light";
 
 export interface PluginSize {
@@ -15,11 +20,27 @@ export interface PluginSize {
   height: number;
 }
 
-/** Normalized interaction event; `type` must be in the registry entry's allowed_interactions. */
+/**
+ * Canonical interaction event (versioned `{kind, params}`; the retired `{type, payload}` shape is rejected).
+ * `kind` must be in the registry entry's allowed_interactions. `params` values are JSON primitives or
+ * primitive arrays (e.g. filter_workspace `{ fields: ["stage"], values: ["Screened"] }`).
+ */
+export type PluginInteractionParamValue = string | number | boolean | null | Array<string | number>;
+export type PluginInteractionParams = Record<string, PluginInteractionParamValue>;
+
+export const PLUGIN_INTERACTION_EVENT_VERSION = "1.0" as const;
+
+/** What a plugin emits through host.emit. */
+export interface PluginEmitEvent {
+  kind: string;
+  params?: PluginInteractionParams;
+}
+
+/** What the host delivers to the embedding app after allow-list + shape validation. */
 export interface PluginInteractionEvent {
-  type: string;
-  /** Opaque, JSON-serializable subject (row id, stage name, ...). */
-  payload?: Record<string, string | number | boolean | null>;
+  event_version: typeof PLUGIN_INTERACTION_EVENT_VERSION;
+  kind: string;
+  params: PluginInteractionParams;
 }
 
 export interface PluginHostServices {
@@ -31,7 +52,7 @@ export interface PluginHostServices {
     options?: AddEventListenerOptions,
   ): void;
   /** Normalized interaction; dropped by the host if not allowed or after dispose. */
-  emit(event: PluginInteractionEvent): void;
+  emit(event: PluginEmitEvent): void;
 }
 
 export interface PluginMountContext {
@@ -63,7 +84,11 @@ export type PluginBlockReason =
   | "revoked"
   | "denied"
   | "load_failed"
-  | "runtime_error";
+  | "runtime_error"
+  /** No verified BE runtime status yet (initial fetch pending/failed, or no workspace context). */
+  | "status_unverified"
+  /** Last verified BE status is older than the 120s freshness lease. */
+  | "status_stale";
 
 export type PluginHostState =
   | { status: "idle" }
