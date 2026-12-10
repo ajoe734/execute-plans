@@ -338,6 +338,13 @@ export const BFF_RISK_VALUES = [
 ] as const;
 
 export const BFF_REASON_CODES = [
+  "source_unavailable",
+  "source_stale",
+  "valuation_unavailable",
+  "valuation_stale",
+  "valuation_binding_mismatch",
+  "comparison_scope_unverified",
+  "no_reason_given",
   "tool_record_unavailable:no_proposal_submitted",
   "tool_record_unavailable",
   "no_proposal_submitted",
@@ -989,6 +996,13 @@ const EN_FALLBACK_RISK: Record<string, string> = {
 };
 
 const EN_FALLBACK_REASONS: Record<string, string> = {
+  source_unavailable: "The performance source is unavailable",
+  source_stale: "The performance source is out of date",
+  valuation_unavailable: "No valuation yet",
+  valuation_stale: "The latest valuation is out of date",
+  valuation_binding_mismatch: "The valuation does not match the current binding",
+  comparison_scope_unverified: "The comparison scope has not been verified",
+  no_reason_given: "The backend gave no reason",
   "tool_record_unavailable:no_proposal_submitted": "Tool record unavailable: no proposal submitted",
   tool_record_unavailable__no_proposal_submitted: "Tool record unavailable: no proposal submitted",
   tool_record_unavailable: "Tool execution record unavailable",

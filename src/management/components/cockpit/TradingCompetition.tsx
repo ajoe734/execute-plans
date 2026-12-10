@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import type { CockpitSectionMeta, CompetitionRow } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { reasonCodeLabel } from "@/lib/enumLabels";
+import { reasonCodeDisplay, reasonCodeLabel, type TranslateFn } from "@/lib/enumLabels";
 import { ageText, fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
 // FE-COCKPIT-TENANT-READ-MODEL-20261209 — per-card "updated at" line, plain failed-refresh note and optional last-fill line,
@@ -68,6 +68,12 @@ export interface TradingCompetitionProps {
   fallbackBuiltAt?: string | null;
 }
 
+/** Plain-words reason for an unranked row; a code this page cannot name is not shown raw. */
+function unrankedText(code: string | null | undefined, t: TranslateFn): string {
+  const shown = reasonCodeDisplay(code, t);
+  return shown.isKnown ? shown.text : t("mgmt.cockpit.competition.reasonUnrecognised");
+}
+
 export const TradingCompetition = ({ rows, loading, failed, stale, sectionMeta, fallbackBuiltAt }: TradingCompetitionProps) => {
   const { t } = useTranslation();
   const lastFillAt = rows?.map((r) => r.lastFillAt).filter((v): v is string => !!v).sort().pop() ?? null;
@@ -101,9 +107,12 @@ export const TradingCompetition = ({ rows, loading, failed, stale, sectionMeta, 
           <tbody>
             {rows.map((row) => (
               <tr key={row.personaId} data-testid="cockpit-competition-row">
-                <td className="py-1 font-mono">#{row.rank}</td>
+                <td className="py-1 font-mono">{row.rank === null ? t("mgmt.cockpit.competition.unranked") : `#${row.rank}`}</td>
                 <td className="py-1">
                   <Link to={row.href} className="text-primary hover:underline">{row.personaName}</Link>
+                  {row.rank === null && (
+                    <p className="text-xs text-muted-foreground" data-testid="cockpit-competition-unranked-reason">{unrankedText(row.unrankedReason, t)}</p>
+                  )}
                 </td>
                 <td className={`py-1 text-right font-mono ${toneClass(row.returnFraction)}`}>
                   {fmtPercent(row.returnFraction) ?? t("mgmt.cockpit.unavailableValue")}
