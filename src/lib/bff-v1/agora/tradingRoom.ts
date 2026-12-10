@@ -1453,6 +1453,28 @@ export async function getTradingRoomWorkspaceByStrategyWithMeta(
   return extractWorkspaceResult(responseBody, res.headers.get("ETag"));
 }
 
+/**
+ * Read the caller's desk workspace: the tenant/user-scoped default workspace the
+ * BFF serves from workspaces/lookup when no strategy_id is given (read-only; it
+ * is persisted by the first layout PATCH made with the returned ETag).
+ */
+export async function getTradingRoomDeskWorkspaceWithMeta(
+  baseUrl?: string,
+): Promise<TradingRoomWorkspaceResult> {
+  const base = resolvedBase(baseUrl);
+  const url = `${base}/bff/agora/trading-room/workspaces/lookup`;
+  const res = await bffSessionFetch(url, {
+    method: "GET",
+    credentials: "include",
+    headers: { Accept: "application/json", ...authHeaders() },
+  });
+  if (!res.ok) {
+    await throwTypedBffError(res, "GET", url);
+  }
+  const responseBody = await parseJson(res);
+  return extractWorkspaceResult(responseBody, res.headers.get("ETag"));
+}
+
 /** Apply controlled layout operations, creating a new workspace dashboard version. */
 export async function patchTradingRoomWorkspaceLayout(
   workspaceId: string,

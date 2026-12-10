@@ -19,6 +19,7 @@ import {
   getProposalBaseWorkspaceEtag,
   getTradingRoomWorkspace,
   WORKSPACE_NONE_ETAG,
+  getTradingRoomDeskWorkspaceWithMeta,
   getTradingRoomWorkspaceByStrategyWithMeta,
   getTradingRoomWorkspaceWithMeta,
   getTradingRoomWorkspaceProposal,
@@ -1019,6 +1020,43 @@ describe("Trading Room workspace proposal routes", () => {
     expect(fetchMock.mock.calls[0][1].credentials).toBe("include");
     expect(result.workspace.id).toBe("workspace-001");
     expect(result.etag).toBe('"ws-etag"');
+  });
+
+  it("reads the desk workspace from the strategy-less lookup with ETag and session (no strategy_id)", async () => {
+    setAuthProvider({ getToken: () => "tok-1", getTenantId: () => "ten-1" });
+    const deskWorkspace = {
+      ...mockWorkspace,
+      id: "trw_desk_0123456789abcdef",
+      strategyId: "__desk__",
+      strategyVersion: "desk-v1",
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        ok(
+          { data: deskWorkspace, meta: { etag: '"desk-etag"', workspace_id: deskWorkspace.id } },
+          200,
+          { ETag: '"desk-etag"' },
+        ),
+      );
+    globalThis.fetch = fetchMock;
+
+    const result = await getTradingRoomDeskWorkspaceWithMeta(BASE);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/bff/agora/trading-room/workspaces/lookup`);
+    expect(fetchMock.mock.calls[0][1].method).toBe("GET");
+    expect(fetchMock.mock.calls[0][1].credentials).toBe("include");
+    expect(result.workspace.id).toBe("trw_desk_0123456789abcdef");
+    expect(result.workspace.strategyId).toBe("__desk__");
+    expect(result.etag).toBe('"desk-etag"');
+  });
+
+  it.each([403, 503])("rejects the desk lookup with typed BffError on %s", async (status) => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(bffErrorResponse(status, "PERMISSION_DENIED", "x"));
+    await expect(getTradingRoomDeskWorkspaceWithMeta(BASE)).rejects.toMatchObject({ status });
   });
 
   it.each([404, 403, 503])("rejects scoped lookup with typed BffError on %s", async (status) => {

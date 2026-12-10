@@ -1,5 +1,5 @@
 import React from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
@@ -22,6 +22,7 @@ const V3_CHECKSUM = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}` as
 setAuthProvider({ getToken: () => null, getTenantId: () => "t1", getUserId: () => "u1" });
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  getTradingRoomPaperBook: vi.fn().mockResolvedValue(null),
   queryTradingData: vi.fn().mockResolvedValue({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "DATA_MISSING" }),
   listTradingRoomWorkspaceVersions: vi.fn().mockResolvedValue([
     {
@@ -164,6 +165,112 @@ vi.mock("echarts-for-react", async () => {
     default: () => ReactModule.createElement("div", { "data-testid": "mock-echarts" }),
   };
 });
+
+/**
+ * Recorded BFF shape: GET /bff/agora/trading-room/workspaces/lookup without
+ * strategy_id (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209, built by
+ * _build_default_desk_workspace on merged dev).
+ */
+const DESK_WORKSPACE = {
+  "id": "trw_desk_0123456789abcdef",
+  "userId": "u1",
+  "strategyId": "__desk__",
+  "strategyVersion": "desk-v1",
+  "dashboardVersion": 1,
+  "activeViewId": "desk_overview",
+  "views": [
+    {
+      "id": "desk_overview",
+      "title": "交易桌面",
+      "purpose": "尚無策略時檢視持倉與部位動作隊列。",
+      "order": 1,
+      "layoutTemplate": "desk_default_grid",
+      "rationale": "Default trader desk view surfacing current holdings and position actions.",
+      "dataAvailability": "partial",
+      "warnings": [
+        "Position data is scoped to the current trader and remains decision-support only."
+      ],
+      "viewKind": "desk_overview",
+      "titleKey": "agora.tradingRoom.views.desk_overview.title",
+      "purposeKey": "agora.tradingRoom.views.desk_overview.purpose",
+      "rationaleKey": "agora.tradingRoom.views.desk_overview.rationale",
+      "warningCodes": [
+        "desk_overview.warning.1"
+      ],
+      "widgetCount": 1,
+      "widgets": [
+        {
+          "id": "desk_position_action_queue",
+          "widgetType": "position_action_queue",
+          "title": "部位動作隊列",
+          "purpose": "持倉待裁示與風險事件",
+          "whyIncluded": "將持倉動作呈現為工作區內可移動與可隱藏的元件。",
+          "dataSource": "agora.positions.summary",
+          "query": {
+            "filters": {},
+            "sort": {},
+            "limit": 500,
+            "window": "20d"
+          },
+          "chartSpec": {
+            "spec_version": "1.0",
+            "kind": "table",
+            "encodings": {},
+            "transforms": [],
+            "tooltip_fields": [],
+            "thresholds": [],
+            "click_action": {
+              "kind": "request_widget_revision"
+            },
+            "options": {}
+          },
+          "interactions": [
+            {
+              "kind": "open_position"
+            },
+            {
+              "kind": "send_to_shadow"
+            },
+            {
+              "kind": "create_journal_note"
+            },
+            {
+              "kind": "request_widget_revision"
+            }
+          ],
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 6,
+            "minWidth": 3,
+            "minHeight": 2,
+            "maxWidth": 12,
+            "maxHeight": 8
+          },
+          "minSize": {
+            "width": 3,
+            "height": 2
+          },
+          "maxSize": {
+            "width": 12,
+            "height": 8
+          },
+          "sensitivity": "broker_sensitive",
+          "visible": true,
+          "dataAvailability": "partial",
+          "titleKey": "agora.tradingRoom.widgets.desk_position_action_queue.title",
+          "purposeKey": "agora.tradingRoom.widgets.desk_position_action_queue.purpose",
+          "whyIncludedKey": "agora.tradingRoom.widgets.desk_position_action_queue.whyIncluded"
+        }
+      ]
+    }
+  ],
+  "status": "active",
+  "generatedBy": "trading_servant",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-01T00:00:00Z"
+} as unknown as TradingRoomWorkspace;
 
 const dummyWorkspace: TradingRoomWorkspace = {
   id: "ws-test-123",
@@ -401,6 +508,70 @@ describe("WorkspaceGridEditor component", () => {
     );
     expect(screen.getByTestId("decision-queue-lane-entry-count").textContent).toBe("1");
     expect(screen.getByTestId("decision-queue-item-evt-001")).toBeTruthy();
+  });
+
+  it("renders the position_action_queue widget natively in the desk grid, passes validation, and shows the desk title", async () => {
+    setViewportWidth(1280);
+    render(<WorkspaceGridEditor initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+
+    const widget = DESK_WORKSPACE.views[0].widgets[0];
+    expect(validateTradingRoomWidgetSpec(widget, DESK_WORKSPACE).ok).toBe(true);
+    const card = screen.getByTestId("workspace-widget-desk_position_action_queue");
+    expect(within(card).getByTestId("position-action-queue-widget")).toBeTruthy();
+    expect(within(card).getByTestId("paper-book-no-order-action")).toBeTruthy();
+    // Native renderer: no chart renderer, no data resolver query for this widget.
+    expect(within(card).queryByTestId("chart-render-notice")).toBeNull();
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    expect(queryTradingData).not.toHaveBeenCalled();
+    // Desk workspace has no strategy: no raw "__desk__" id, no version chip, no switch-strategy button.
+    expect(screen.queryByText("__desk__")).toBeNull();
+    expect(screen.getByRole("heading", { name: "交易操盤室" })).toBeTruthy();
+    expect(screen.queryByTestId("workspace-switch-strategy")).toBeNull();
+  });
+
+  it("hides then restores the holdings widget on the desk workspace using the lookup ETag as If-Match", async () => {
+    setViewportWidth(1280);
+    render(<WorkspaceGridEditor initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+
+    fireEvent.click(screen.getByTestId("workspace-edit-mode-toggle"));
+    fireEvent.click(screen.getByTestId("workspace-widget-menu-desk_position_action_queue"));
+    fireEvent.click(within(screen.getByTestId("workspace-widget-menu-panel-desk_position_action_queue")).getByText("移除 Widget"));
+    expect(screen.queryByTestId("workspace-widget-desk_position_action_queue")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-restore-widget-desk_position_action_queue"));
+    expect(screen.getByTestId("workspace-widget-desk_position_action_queue")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("workspace-save-layout"));
+    await waitFor(() => {
+      expect(patchTradingRoomWorkspaceLayout).toHaveBeenCalledWith(
+        "trw_desk_0123456789abcdef",
+        {
+          operations: [
+            { kind: "remove_widget", widgetId: "desk_position_action_queue", payload: {} },
+            { kind: "add_registered_widget", payload: { widgetId: "desk_position_action_queue" } },
+          ],
+        },
+        expect.objectContaining({ ifMatch: '"desk-etag-1"' }),
+      );
+    });
+  });
+
+  it("keeps the holdings widget reachable in the stacked layout below 900px", () => {
+    setViewportWidth(800);
+    render(<WorkspaceGridEditor initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+
+    expect(screen.getByTestId("workspace-grid-stacked")).toBeTruthy();
+    expect(within(screen.getByTestId("workspace-grid-stacked")).getByTestId("position-action-queue-widget")).toBeTruthy();
+  });
+
+  it("does not render a hidden holdings widget (visible=false) but lists it for restore in edit mode", () => {
+    setViewportWidth(1280);
+    const hidden = {
+      ...DESK_WORKSPACE,
+      views: [{ ...DESK_WORKSPACE.views[0], widgets: [{ ...DESK_WORKSPACE.views[0].widgets[0], visible: false }] }],
+    } as TradingRoomWorkspace;
+    render(<WorkspaceGridEditor initialEtag='"desk-etag-2"' initialWorkspace={hidden} initialEditMode positionSummaries={[]} />);
+    expect(screen.queryByTestId("workspace-widget-desk_position_action_queue")).toBeNull();
+    expect(screen.getByTestId("workspace-restore-widget-desk_position_action_queue")).toBeTruthy();
   });
 
   it("projects widgets as ordered stacked cards below 900px without changing desktop coordinates", () => {
