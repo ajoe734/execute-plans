@@ -6537,6 +6537,9 @@ export default {
       unavailableValue: "暫無數據",
       unnamedPersona: "未命名交易員",
       asOf: "資料時間 {{time}}（台北）",
+      lastGoodNote: "顯示 {{time}} 的資料（最新一次讀取逾時）。",
+      lastGoodNoteNoTime: "顯示先前讀取的資料（最新一次讀取逾時）。",
+      rereadNote: "稍後會再讀取一次。",
       staleNote: "最新一次讀取失敗，以上為先前成功讀取的內容，可能已過時。",
       quarterlyNotEligible: "未達資格",
       quarterlyLoading: "正在讀取季度排名。",
@@ -6561,6 +6564,7 @@ export default {
         pnlToday: "今日損益",
         totalPnl: "總損益",
         unavailable: "無法計算（{{reason}}）",
+        snapshotUnavailable: "資金總覽暫時無法計算（{{reason}}）。",
         reason: {
           no_current_session_valuation: "今日尚無估值",
           no_valued_ledger_sample: "尚無已估值的帳本",

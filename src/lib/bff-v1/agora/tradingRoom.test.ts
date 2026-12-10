@@ -16,7 +16,9 @@ import {
   createTradingRoomWorkspaceProposal,
   createWidgetRevisionProposal,
   decideOnEvent,
+  getProposalBaseWorkspaceEtag,
   getTradingRoomWorkspace,
+  WORKSPACE_NONE_ETAG,
   getTradingRoomWorkspaceByStrategyWithMeta,
   getTradingRoomWorkspaceWithMeta,
   getTradingRoomWorkspaceProposal,
@@ -25,6 +27,7 @@ import {
   patchTradingRoomWorkspaceLayout,
   rollbackTradingRoomWorkspaceVersion,
   getTradingRoom,
+  queryTradingData,
   getDecisionEvent,
   getTradingRoomSystemSuggestions,
   getDecisionEventSystemSuggestions,
@@ -802,6 +805,9 @@ describe("Trading Room workspace proposal routes", () => {
         "Idempotency-Key"
       ],
     ).toBe("idem-accept-1");
+    expect(
+      (fetchMock.mock.calls[0][1].headers as Record<string, string>)["If-Match"],
+    ).toBe(WORKSPACE_NONE_ETAG);
     expect(result.id).toBe("workspace-001");
     expect(result.views).toEqual([]);
   });
@@ -837,9 +843,94 @@ describe("Trading Room workspace proposal routes", () => {
       BASE,
     );
 
+    expect(
+      (fetchMock.mock.calls[0][1].headers as Record<string, string>)["If-Match"],
+    ).toBe('"tr-workspace:none"');
     expect(result.workspace.id).toBe("workspace-001");
     expect(result.etag).toBe('"workspace-etag-v1"');
     expect(result.version?.id).toBe("version-001");
+  });
+
+  it("forwards explicit workspace ETag as If-Match on replace and captures baseWorkspaceEtag from proposal meta", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok(
+          {
+            data: {
+              proposalId: "proposal-replace-1",
+              strategyId: "strat-001",
+              strategyVersion: "v2",
+              status: "preview",
+              views: [],
+              dataAvailability: { status: "complete", sources: [] },
+            },
+            meta: {
+              generator: {
+                acceptanceMode: "replace",
+                baseWorkspaceEtag: '"tr-workspace:ws-001:v2:abcdef12"',
+              },
+            },
+          },
+          201,
+        ),
+      )
+      .mockResolvedValueOnce(
+        ok(
+          {
+            data: {
+              workspaceId: "workspace-001",
+              workspace: mockWorkspace,
+            },
+          },
+          200,
+          { ETag: '"tr-workspace:ws-001:v3:99998888"', "Idempotency-Replayed": "true" },
+        ),
+      );
+    globalThis.fetch = fetchMock;
+
+    const proposal = await createTradingRoomWorkspaceProposal(
+      "strat-001",
+      { strategyVersion: "v2" },
+      { idempotencyKey: "idem-create-replace" },
+      BASE,
+    );
+    const capturedEtag = getProposalBaseWorkspaceEtag(proposal);
+    expect(capturedEtag).toBe('"tr-workspace:ws-001:v2:abcdef12"');
+
+    const accepted = await acceptTradingRoomWorkspaceProposalWithMeta(
+      "strat-001",
+      proposal.proposalId,
+      { expectedStatus: "preview" },
+      { ifMatch: capturedEtag, idempotencyKey: "idem-accept-replace" },
+      BASE,
+    );
+    expect(
+      (fetchMock.mock.calls[1][1].headers as Record<string, string>)["If-Match"],
+    ).toBe('"tr-workspace:ws-001:v2:abcdef12"');
+    expect(
+      (fetchMock.mock.calls[1][1].headers as Record<string, string>)["Idempotency-Key"],
+    ).toBe("idem-accept-replace");
+    expect(accepted.etag).toBe('"tr-workspace:ws-001:v3:99998888"');
+  });
+
+  it("propagates typed 428 precondition errors on accept", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      bffErrorResponse(428, "STATE_CONFLICT", "If-Match header is required"),
+    );
+
+    await expect(
+      acceptTradingRoomWorkspaceProposalWithMeta(
+        "strat-001",
+        "proposal-001",
+        { expectedStatus: "preview" },
+        { idempotencyKey: "idem-accept-428" },
+        BASE,
+      ),
+    ).rejects.toMatchObject({
+      status: 428,
+      code: "STATE_CONFLICT",
+    });
   });
 
   it("fetches the accepted workspace by workspaceId when accept omits embedded workspace", async () => {
@@ -2215,3 +2306,104 @@ describe("getTradingRoomPaperBook & getTraderImitationComparison (FE-AGORA-SERVA
   });
 });
 
+
+describe("queryTradingData — POST /bff/agora/trading-data/query", () => {
+  const req = {
+    tenant_id: "t1",
+    user_id: "u1",
+    widget_type: "signal_decision_queue",
+    cutoff: "2026-12-07T00:00:00Z",
+    params: { strategy_id: "s1" },
+  };
+  const beData = {
+    widget_type: "signal_decision_queue",
+    status: "ok",
+    source: "agora.trading.events",
+    as_of: "2026-12-07T00:00:00Z",
+    cutoff: "2026-12-07T00:00:00Z",
+    lineage: [{ source_name: "agora.trading.events", record_count: 1, point_in_time: "2026-12-07T00:00:00Z", query_hash: "h", pipeline_version: "v1" }],
+    data: { events: [{ event_id: "e1" }], event_count: 1 },
+    unavailable_reason: null,
+  };
+
+  it("posts only the BE-allowed request fields and parses the AgoraEnvelope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok({ data: beData }));
+    globalThis.fetch = fetchMock;
+    const res = await queryTradingData(req, { baseUrl: BASE });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/bff\/agora\/trading-data\/query$/);
+    expect(init.method).toBe("POST");
+    expect(Object.keys(JSON.parse(init.body as string)).sort()).toEqual(
+      ["cutoff", "params", "tenant_id", "user_id", "widget_type"],
+    );
+    expect(res).toMatchObject({ status: "ok", source: "agora.trading.events", data: { events: [{ event_id: "e1" }] } });
+    expect(res.lineage[0].record_count).toBe(1);
+  });
+
+  it("preserves degraded status and unavailable_reason", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      ok({ data: { ...beData, status: "unavailable", data: {}, lineage: [], unavailable_reason: "TENANT_MISMATCH" } }),
+    );
+    expect(await queryTradingData(req, { baseUrl: BASE })).toMatchObject({
+      status: "unavailable",
+      unavailable_reason: "TENANT_MISMATCH",
+    });
+  });
+
+  it("maps 401/403 to FORBIDDEN, other HTTP errors to TRANSPORT_ERROR, bad bodies to INVALID_RESPONSE", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 403));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("FORBIDDEN");
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({}, 500));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("TRANSPORT_ERROR");
+    globalThis.fetch = vi.fn().mockResolvedValue(ok({ data: { status: "weird" } }));
+    expect((await queryTradingData(req, { baseUrl: BASE })).unavailable_reason).toBe("INVALID_RESPONSE");
+  });
+
+  it("propagates AbortError from the signal", async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new DOMException("x", "AbortError"));
+    await expect(queryTradingData(req, { baseUrl: BASE, signal: new AbortController().signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+
+  it("forwards full factor_series params verbatim using generated query types", async () => {
+    const factorReq = {
+      tenant_id: "t1",
+      user_id: "u1",
+      widget_type: "factor_series",
+      cutoff: "2026-12-08T00:00:00Z",
+      params: {
+        rule_ref: "rule-momentum-1",
+        rule_digest: "sha256:abc123",
+        dataset_ref: "tw_price_daily",
+        instrument: "2330.TW",
+        frequency: "1d",
+        window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+      },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      ok({
+        data: {
+          ...beData,
+          widget_type: "factor_series",
+          source: "agora.factor.series",
+          data: {
+            points: [
+              { timestamp: "2026-11-02T05:30:00Z", value: null },
+              { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
+            ],
+          },
+        },
+      }),
+    );
+    globalThis.fetch = fetchMock;
+    const res = await queryTradingData(factorReq, { baseUrl: BASE });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string).params).toEqual(factorReq.params);
+    expect(res.status).toBe("ok");
+    expect(res.data.points).toEqual([
+      { timestamp: "2026-11-02T05:30:00Z", value: null },
+      { timestamp: "2026-11-03T05:30:00Z", value: 1.25 },
+    ]);
+  });
+});

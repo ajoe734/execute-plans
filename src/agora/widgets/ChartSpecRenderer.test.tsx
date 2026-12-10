@@ -1,35 +1,21 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ChartSpecV1 } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type { ChartSpecV1, ChartSpecV2 } from "@/lib/bff-v1/agora/types";
 
-import { ChartSpecRenderer, validateChartSpecForRendering } from "./ChartSpecRenderer";
+import {
+  ChartSpecRenderer,
+  resolveChartRendererAdapter,
+  validateChartSpecForRendering,
+} from "./ChartSpecRenderer";
+import { decodeLegacyChartSpecV1 } from "./registry";
 
 vi.mock("echarts-for-react", async () => {
   const ReactModule = await import("react");
   return {
     default: ({ option }: { option: unknown }) =>
       ReactModule.createElement("div", { "data-option": JSON.stringify(option), "data-testid": "mock-echarts" }),
-  };
-});
-
-vi.mock("recharts", async () => {
-  const ReactModule = await import("react");
-  const Box = ({ children }: { children?: React.ReactNode }) => ReactModule.createElement("div", null, children);
-  const Leaf = () => ReactModule.createElement("span");
-  return {
-    Area: Leaf,
-    AreaChart: Box,
-    Bar: Leaf,
-    BarChart: Box,
-    CartesianGrid: Leaf,
-    Line: Leaf,
-    LineChart: Box,
-    ResponsiveContainer: Box,
-    Tooltip: Leaf,
-    XAxis: Leaf,
-    YAxis: Leaf,
   };
 });
 
@@ -50,11 +36,44 @@ describe("ChartSpecRenderer", () => {
     cleanup();
   });
 
-  it("renders simple chart kinds through the Recharts dispatch", () => {
+  it("renders migrated metric, line, area, and bar kinds through lazy ECharts (Recharts retired)", async () => {
     render(<ChartSpecRenderer data={[{ label: "Sharpe", value: 1.42 }]} spec={metricSpec()} />);
 
-    expect(screen.getByTestId("chart-renderer-recharts")).toBeTruthy();
+    expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
     expect(screen.getByText("1.42")).toBeTruthy();
+    expect(screen.queryByTestId("chart-renderer-recharts")).toBeNull();
+
+    cleanup();
+    for (const kind of ["line", "area", "bar"] as const) {
+      render(
+        <ChartSpecRenderer
+          data={[
+            { label: "D1", value: 0 },
+            { label: "D2", value: null },
+            { label: "D3", value: 15 },
+          ]}
+          spec={{
+            spec_version: "1.0",
+            kind,
+            encodings: {
+              x: { field: "label", type: "nominal" },
+              y: { field: "value", type: "quantitative" },
+            },
+          }}
+        />,
+      );
+      expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
+      const option = JSON.parse(
+        screen.getByTestId("mock-echarts").getAttribute("data-option") ?? "{}",
+      ) as { series?: Array<{ type?: string; data?: Array<number | null>; connectNulls?: boolean }> };
+      expect(option.series?.[0]?.type).toBe(kind === "bar" ? "bar" : "line");
+      // Preserve finite zero and explicit null gaps.
+      expect(option.series?.[0]?.data).toEqual([0, null, 15]);
+      if (kind !== "bar") {
+        expect(option.series?.[0]?.connectNulls).toBe(false);
+      }
+      cleanup();
+    }
   });
 
   it.each([
@@ -119,7 +138,7 @@ describe("ChartSpecRenderer", () => {
         size: { field: "size", type: "quantitative" as const },
       },
     },
-  ])("renders $kind through ECharts without the vulnerable lines series", ({
+  ])("renders $kind through lazy ECharts without the vulnerable lines series", async ({
     data,
     encodings,
     expectedSeries,
@@ -132,7 +151,7 @@ describe("ChartSpecRenderer", () => {
       />,
     );
 
-    expect(screen.getByTestId("chart-renderer-echarts")).toBeTruthy();
+    expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
     const option = JSON.parse(
       screen.getByTestId("mock-echarts").getAttribute("data-option") ?? "{}",
     ) as { series?: Array<{ type?: string }> };
@@ -178,18 +197,171 @@ describe("ChartSpecRenderer", () => {
     ).toContain("Interaction is not");
   });
 
-  it("fires only allowlisted declarative interactions", () => {
+  it("fires only allowlisted declarative interactions using canonical params", async () => {
     const onInteraction = vi.fn();
     render(
       <ChartSpecRenderer
         data={[{ label: "Evidence", value: 1 }]}
         onInteraction={onInteraction}
-        spec={metricSpec({ click_action: { kind: "open_evidence", payload: { evidence_id: "ev-1" } } })}
+        spec={metricSpec({ click_action: { kind: "open_evidence", params: { evidence_id: "ev-1" } } })}
       />,
     );
 
+    await screen.findByTestId("chart-renderer-echarts");
     fireEvent.click(screen.getByTestId("chart-spec-renderer"));
-    expect(onInteraction).toHaveBeenCalledWith({ kind: "open_evidence", payload: { evidence_id: "ev-1" } });
+    expect(onInteraction).toHaveBeenCalledWith({ kind: "open_evidence", params: { evidence_id: "ev-1" } });
+  });
+
+  it("decodes legacy saved click_action.payload via bounded decoder and rejects un-decoded payload", async () => {
+    const legacyRaw = {
+      ...metricSpec(),
+      click_action: { kind: "open_evidence", payload: { evidence_id: "ev-legacy" } },
+    };
+    expect(validateChartSpecForRendering(legacyRaw as unknown as ChartSpecV1)).toContain('canonical "params"');
+
+    const decoded = decodeLegacyChartSpecV1(legacyRaw);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    expect(decoded.migratedLegacyPayload).toBe(true);
+    expect(decoded.spec.click_action).toEqual({
+      kind: "open_evidence",
+      params: { evidence_id: "ev-legacy" },
+    });
+
+    const onInteraction = vi.fn();
+    render(
+      <ChartSpecRenderer
+        data={[{ label: "Evidence", value: 2 }]}
+        onInteraction={onInteraction}
+        spec={decoded.spec}
+      />,
+    );
+    await screen.findByTestId("chart-renderer-echarts");
+    fireEvent.click(screen.getByTestId("chart-spec-renderer"));
+    expect(onInteraction).toHaveBeenCalledWith({
+      kind: "open_evidence",
+      params: { evidence_id: "ev-legacy" },
+    });
+  });
+
+  it("enforces Registry capability for Vega-Lite, rejects retired Recharts, and routes permitted composed ChartSpec 2.0 to lazy Vega-Lite", async () => {
+    const onInteraction = vi.fn();
+    const leafV2: ChartSpecV2 = {
+      spec_version: "2.0",
+      chart: {
+        node_type: "leaf",
+        node_id: "root",
+        kind: "metric",
+        encodings: {
+          y: { field: "value", type: "quantitative" },
+          label: { field: "label", type: "nominal" },
+        },
+      },
+      interactions: [{ kind: "open_evidence", args: { id: "ev-2" } }],
+    };
+    render(
+      <ChartSpecRenderer
+        data={[{ label: "Sharpe", value: 2.05 }]}
+        onInteraction={onInteraction}
+        spec={leafV2}
+      />,
+    );
+    expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
+    expect(screen.getByText("2.05")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("chart-spec-renderer"));
+    expect(onInteraction).toHaveBeenCalledWith({
+      kind: "open_evidence",
+      params: { id: "ev-2" },
+    });
+
+    // Explicit retired Recharts request fails closed with compatibility_unavailable.
+    cleanup();
+    render(
+      <ChartSpecRenderer
+        data={[{ label: "Sharpe", value: 2.05 }]}
+        language="zh-TW"
+        rendererAdapter="recharts"
+        spec={metricSpec()}
+      />,
+    );
+    const retiredNotice = screen.getByTestId("chart-compatibility-unavailable");
+    expect(retiredNotice.getAttribute("data-compatibility-code")).toBe("RENDERER_ADAPTER_RETIRED");
+    expect(retiredNotice.textContent).toContain("此元件版本需要新版檢視引擎");
+
+    // Composed ChartSpec 2.0 on candidate_funnel (no vega_lite permission in registry v2) fails closed.
+    cleanup();
+    const layeredV2: ChartSpecV2 = {
+      spec_version: "2.0",
+      chart: {
+        node_type: "layer",
+        node_id: "root",
+        children: [
+          {
+            node_type: "leaf",
+            node_id: "price",
+            kind: "line",
+            encodings: {
+              x: { field: "trade_date", type: "temporal" },
+              y: { field: "close", type: "quantitative" },
+            },
+          },
+        ],
+      },
+    };
+    render(
+      <ChartSpecRenderer
+        data={[{ trade_date: "2026-12-07", close: 100 }]}
+        spec={layeredV2}
+        widgetType="candidate_funnel"
+      />,
+    );
+    const composedNotice = screen.getByTestId("chart-compatibility-unavailable");
+    expect(composedNotice.getAttribute("data-compatibility-code")).toBe("RENDERER_ADAPTER_UNAVAILABLE");
+    expect(composedNotice.textContent).toContain("Vega-Lite");
+
+    // Permitted v2 entry (`branch_flow_price_overlay`) routes layered ChartSpec 2.0 to lazy Vega-Lite!
+    cleanup();
+    const resolution = resolveChartRendererAdapter({
+      spec: layeredV2,
+      widgetType: "branch_flow_price_overlay",
+      registryVersion: "widget_registry.v2",
+      rendererAdapter: "vega_lite",
+    });
+    expect(resolution).toMatchObject({ ok: true, adapter: "vega_lite" });
+
+    render(
+      <ChartSpecRenderer
+        data={[{ trade_date: "2026-12-07", close: 100, cumulative_net_value: 25 }]}
+        registryVersion="widget_registry.v2"
+        rendererAdapter="vega_lite"
+        spec={layeredV2}
+        widgetType="branch_flow_price_overlay"
+      />,
+    );
+    await waitFor(
+      () => {
+        expect(screen.getByTestId("chart-renderer-vega-lite")).toBeTruthy();
+      },
+      { timeout: 10000 },
+    );
+
+    // Unsupported ChartSpec version fails closed.
+    cleanup();
+    const unsupportedVersion = {
+      spec_version: "2.5",
+      kind: "metric",
+      encodings: {},
+    } as unknown as ChartSpecV1;
+    render(
+      <ChartSpecRenderer
+        data={[{ label: "Future", value: 9 }]}
+        spec={unsupportedVersion}
+        widgetType="candidate_funnel"
+      />,
+    );
+    const versionNotice = screen.getByTestId("chart-compatibility-unavailable");
+    expect(versionNotice.getAttribute("data-compatibility-code")).toBe("SPEC_VERSION_UNSUPPORTED");
+    expect(versionNotice.textContent).toContain('Unsupported ChartSpec version "2.5"');
   });
 
   it("renders honest ChartNotice and does not fabricate fake data when data is undefined", () => {
@@ -204,7 +376,7 @@ describe("ChartSpecRenderer", () => {
           },
         }}
         widgetType="candidate_funnel"
-      />
+      />,
     );
 
     expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
@@ -217,7 +389,7 @@ describe("ChartSpecRenderer", () => {
       <ChartSpecRenderer
         spec={{ spec_version: "1.0", kind: "table", encodings: {} }}
         widgetType="winner_branch_scoreboard"
-      />
+      />,
     );
     expect(screen.getByText("AWAITING DISCLOSURES")).toBeTruthy();
 
@@ -225,7 +397,7 @@ describe("ChartSpecRenderer", () => {
       <ChartSpecRenderer
         spec={{ spec_version: "1.0", kind: "table", encodings: {} }}
         widgetType="related_branch_network"
-      />
+      />,
     );
     expect(screen.getByText("AWAITING DISCLOSURES")).toBeTruthy();
 
@@ -233,7 +405,7 @@ describe("ChartSpecRenderer", () => {
       <ChartSpecRenderer
         spec={{ spec_version: "1.0", kind: "table", encodings: {} }}
         widgetType="event_lead_distribution"
-      />
+      />,
     );
     expect(screen.getByText("TIMELINE UNAVAILABLE")).toBeTruthy();
 
@@ -241,7 +413,7 @@ describe("ChartSpecRenderer", () => {
       <ChartSpecRenderer
         spec={{ spec_version: "1.0", kind: "table", encodings: {} }}
         widgetType="confidence_decomposition"
-      />
+      />,
     );
     expect(screen.getByText("AWAITING DISCLOSURES")).toBeTruthy();
   });

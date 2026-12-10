@@ -6560,6 +6560,9 @@ export default {
       unavailableValue: "Not available",
       unnamedPersona: "Unnamed trader",
       asOf: "As of {{time}} (Taipei)",
+      lastGoodNote: "Showing data from {{time}} (Asia/Taipei); the latest read timed out.",
+      lastGoodNoteNoTime: "Showing data from an earlier read; the latest read timed out.",
+      rereadNote: "Reading again shortly.",
       staleNote: "The latest read failed; the values above are from an earlier successful read and may be stale.",
       quarterlyNotEligible: "Not eligible",
       quarterlyLoading: "Loading the quarterly ranking.",
@@ -6584,6 +6587,7 @@ export default {
         pnlToday: "PnL today",
         totalPnl: "Total PnL",
         unavailable: "Cannot be computed ({{reason}})",
+        snapshotUnavailable: "The capital overview could not be computed ({{reason}}).",
         reason: {
           no_current_session_valuation: "no valuation yet today",
           no_valued_ledger_sample: "no valued ledger sample",

@@ -1,0 +1,48 @@
+{
+  "task_id": "AGORA-VIZ-WP1-WIDGET-DATA-RESOLVER-20261207",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY (wire contract read from pantheon trading_data/models.py + SD_FREEZE_DATA_FACTOR \u00a72.4)",
+  "changed_files": [
+    "src/agora/widgets/WidgetDataResolver.ts",
+    "src/agora/widgets/WidgetDataResolver.test.ts",
+    "src/agora/widgets/useWidgetData.ts",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/lib/bff-v1/agora/tradingRoom.test.ts",
+    "src/agora/i18n.ts"
+  ],
+  "retired": [
+    "getWidgetData switch",
+    "score 85 / confidence 0.85 defaults",
+    "pos_default",
+    "cand_default",
+    "missing-to-zero expected_value"
+  ],
+  "transport": "POST /bff/agora/trading-data/query (single BFF hop; no OpenClaw/MCP)",
+  "cache_key": "tenant | user | entitlement | registry_version | widget_type | strategy_id | cutoff",
+  "states": [
+    "ok",
+    "empty",
+    "stale",
+    "denied",
+    "unavailable",
+    "loading"
+  ],
+  "verification": {
+    "vitest": "src/agora/widgets, src/agora/trading-room, src/agora/pages/trading-room, tradingRoom.test.ts: 12 files, 270 tests passed",
+    "tsc": "tsc --noEmit clean"
+  },
+  "caveats": [
+    "No live BFF verification.",
+    "entitlementKey is session-level (sorted roles+capabilities from useAuth().bffSession.identity); tenant/user come from bffSession with getAuthProvider() fallback so dev cookie sessions resolve. No live BFF verification of either path.",
+    "BE gaps (not FE scope): 38 registry widgets unwired -> unavailable; signal_decision_queue adapter lacks tenant scope on store fallback; position_action_queue has no adapter (D2)."
+  ],
+  "wire_contract": {
+    "request": "tenant_id,user_id,widget_type,cutoff?,params{strategy_id}",
+    "response": "AgoraEnvelope<WidgetDataQueryResponse>; ok->ok(empty rows->empty), degraded->stale, unavailable+DATA_MISSING|FILTERED_CUTOFF->empty, FORBIDDEN|TENANT_MISMATCH->denied, else unavailable",
+    "cache_clear": "identity/entitlement change, denied/TENANT_MISMATCH"
+  }
+}

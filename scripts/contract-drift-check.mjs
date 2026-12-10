@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { buildAllowlist as buildPluginAllowlist } from "./generate-plugin-manifest.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,6 +10,8 @@ const __filename = fileURLToPath(import.meta.url);
 const repoRoot = path.resolve(path.dirname(__filename), "..");
 const typesOutFile = path.join(repoRoot, "src/lib/bff-v1/agora/types.ts");
 const snapshotOutFile = path.join(repoRoot, "src/lib/bff-v1/agora/contract-snapshot.json");
+const widgetRegistryDirRel = "src/agora/widgets";
+const widgetRegistryReleaseFeRel = `${widgetRegistryDirRel}/registry.release.json`;
 const frontendHandoffRel = "docs/contracts/agora/frontend-generation-output.v1_13.json";
 const generatedOutputPaths = [
   "src/lib/bff-v1/agora/contract-snapshot.json",
@@ -18,9 +21,21 @@ const generatedOutputPaths = [
 const schemaRootRel = "services/control-plane/specs/agora";
 const openapiRootRel = "services/control-plane/openapi";
 const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_13.json`;
+const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
+const tradingDataModelsSourceRel = "bff/agora/trading_data/models.py";
+const requiredWidgetRegistryVersions = [
+  "widget_registry.v1",
+  "widget_registry.v2",
+];
+const widgetV31SchemaRels = [
+  "specs/agora/v3_1/chart_spec_v2.schema.json",
+  "specs/agora/v3_1/widget_registry_v2.schema.json",
+  "specs/agora/v3_1/widget_spec_v2_1.schema.json",
+];
 
 const args = new Set(process.argv.slice(2));
 const writeMode = args.has("--write");
+const checkMode = args.has("--check");
 const summaryMode = args.has("--summary");
 const bindHandoffMode = args.has("--bind-handoff");
 
@@ -200,6 +215,314 @@ function controlPlanePath(pantheonRoot, rel) {
   return path.join(pantheonRoot, "services/control-plane", rel);
 }
 
+function resolveWidgetRegistrySourceCommit(pantheonRoot, repoRelPaths) {
+  const commit = gitText(pantheonRoot, [
+    "log",
+    "-n",
+    "1",
+    "--format=%H",
+    "HEAD",
+    "--",
+    ...repoRelPaths,
+  ]);
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    throw new Error(
+      `Unable to resolve canonical Pantheon source commit for widget registry files: ${repoRelPaths.join(", ")}`,
+    );
+  }
+  return commit;
+}
+
+export function parseTradingDataModels(sourceText) {
+  const requiredEnums = ["WidgetDataStatus", "WidgetUnavailableReason"];
+  const requiredModels = ["WidgetLineageRef", "WidgetDataQueryRequest", "WidgetDataQueryResponse"];
+  const lines = sourceText.split(/\r?\n/);
+  const enums = new Map();
+  const models = new Map();
+  let current = null;
+
+  function mapPythonType(rawType, defaultExpr) {
+    const trimmed = rawType.trim();
+    const literalMatch = trimmed.match(/^Literal\[(.+)\]$/);
+    if (literalMatch) {
+      const literals = [...literalMatch[1].matchAll(/"([^"]+)"|'([^']+)'/g)].map((m) =>
+        literal(m[1] ?? m[2]),
+      );
+      if (literals.length > 0) return literals.join(" | ");
+    }
+    const optionalMatch = trimmed.match(/^Optional\[(.+)\]$/);
+    if (optionalMatch) {
+      return `${mapPythonType(optionalMatch[1], "")} | null`;
+    }
+    const listMatch = trimmed.match(/^List\[(.+)\]$/);
+    if (listMatch) {
+      return `Array<${mapPythonType(listMatch[1], "")}>`;
+    }
+    const dictMatch = trimmed.match(/^Dict\[([^,]+),\s*(.+)\]$/);
+    if (dictMatch) {
+      return `Record<${mapPythonType(dictMatch[1], "")}, ${mapPythonType(dictMatch[2], "")}>`;
+    }
+    if (trimmed === "str") return "string";
+    if (trimmed === "int" || trimmed === "float") return "number";
+    if (trimmed === "bool") return "boolean";
+    if (trimmed === "Any") {
+      return defaultExpr.includes("default_factory=dict") ? "Record<string, unknown>" : "unknown";
+    }
+    return cleanTypeName(trimmed);
+  }
+
+  for (const rawLine of lines) {
+    const classMatch = rawLine.match(/^class\s+([A-Za-z_][A-Za-z0-9_]*)\(([^)]+)\):\s*$/);
+    if (classMatch) {
+      const [, name, bases] = classMatch;
+      if (bases.includes("Enum")) {
+        current = { kind: "enum", name, values: [] };
+        enums.set(name, current);
+      } else if (bases.includes("BaseModel")) {
+        current = { kind: "model", name, fields: [] };
+        models.set(name, current);
+      } else {
+        current = null;
+      }
+      continue;
+    }
+    if (!current) continue;
+    if (/^\S/.test(rawLine)) {
+      current = null;
+      continue;
+    }
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("model_config")) continue;
+
+    if (current.kind === "enum") {
+      const memberMatch = trimmed.match(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"([^"]+)"|'([^']+)')\s*(?:#.*)?$/);
+      if (memberMatch) {
+        current.values.push(memberMatch[1] ?? memberMatch[2]);
+      }
+    } else if (current.kind === "model") {
+      const fieldMatch = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^=#]+?)(?:\s*=\s*([^#]+?))?\s*(?:#.*)?$/);
+      if (fieldMatch) {
+        const [, fieldName, fieldType, defaultExpr = ""] = fieldMatch;
+        const cleanDefault = defaultExpr.trim();
+        const isOptional = /^Optional\[/.test(fieldType.trim()) && cleanDefault === "None";
+        current.fields.push({
+          name: fieldName,
+          optional: isOptional,
+          tsType: mapPythonType(fieldType, cleanDefault),
+        });
+      }
+    }
+  }
+
+  for (const name of requiredEnums) {
+    const entry = enums.get(name);
+    if (!entry || entry.values.length === 0) {
+      throw new Error(`Canonical trading_data/models.py missing required enum ${name}`);
+    }
+  }
+  for (const name of requiredModels) {
+    const entry = models.get(name);
+    if (!entry || entry.fields.length === 0) {
+      throw new Error(`Canonical trading_data/models.py missing required model ${name}`);
+    }
+  }
+
+  const declarations = [];
+  for (const name of requiredEnums) {
+    const entry = enums.get(name);
+    const union = entry.values.map((v) => literal(v)).join(" | ");
+    declarations.push({
+      name,
+      text: `export type ${name} = ${union};\n`,
+    });
+  }
+  for (const name of requiredModels) {
+    const entry = models.get(name);
+    const fieldLines = entry.fields.map(
+      (f) => `  ${literal(f.name)}${f.optional ? "?" : ""}: ${f.tsType};`,
+    );
+    declarations.push({
+      name,
+      text: `export interface ${name} {\n${fieldLines.join("\n")}\n}\n`,
+    });
+  }
+
+  declarations.push(
+    { name: "TradingDataQueryStatus", text: "export type TradingDataQueryStatus = WidgetDataStatus;\n" },
+    { name: "TradingDataLineageRef", text: "export type TradingDataLineageRef = WidgetLineageRef;\n" },
+    { name: "TradingDataQueryRequest", text: "export type TradingDataQueryRequest = WidgetDataQueryRequest;\n" },
+    { name: "TradingDataQueryResponse", text: "export type TradingDataQueryResponse = WidgetDataQueryResponse;\n" },
+  );
+
+  return declarations;
+}
+
+export function loadTradingDataModelDeclarations(pantheonRoot) {
+  const fullPath = controlPlanePath(pantheonRoot, tradingDataModelsSourceRel);
+  if (!fs.existsSync(fullPath)) {
+    throw new Error(`Canonical trading_data models missing: ${fullPath}`);
+  }
+  return parseTradingDataModels(readText(fullPath));
+}
+
+export function loadWidgetRegistryContracts(pantheonRoot) {
+  const releasePath = controlPlanePath(pantheonRoot, widgetRegistryReleaseSourceRel);
+  if (!fs.existsSync(releasePath)) {
+    throw new Error(`Canonical widget registry release manifest missing: ${releasePath}`);
+  }
+  const releaseManifestBytes = fs.readFileSync(releasePath);
+  const releaseManifestSha256 = sha256Bytes(releaseManifestBytes);
+  const releaseManifest = JSON.parse(releaseManifestBytes.toString("utf8"));
+  if (!Array.isArray(releaseManifest?.releases) || releaseManifest.releases.length === 0) {
+    throw new Error("Canonical widget_registry.release.json must declare a non-empty releases array");
+  }
+
+  const releases = {};
+  const releaseFiles = [];
+  const sourceHashes = {
+    [`services/control-plane/${widgetRegistryReleaseSourceRel}`]: releaseManifestSha256,
+  };
+
+  for (const entry of releaseManifest.releases) {
+    const version = String(entry?.registry_version || "");
+    const fileName = String(entry?.file || "");
+    const declaredSha = String(entry?.sha256 || "");
+    if (!version || !fileName || !/^sha256:[0-9a-f]{64}$/.test(declaredSha)) {
+      throw new Error(`Invalid widget_registry.release.json entry: ${JSON.stringify(entry)}`);
+    }
+    if (fileName.includes("/") || fileName.includes("\\") || fileName.includes("..")) {
+      throw new Error(`Unsafe widget registry release filename: ${fileName}`);
+    }
+    if (Object.prototype.hasOwnProperty.call(releases, version)) {
+      throw new Error(`Duplicate registry_version in widget_registry.release.json: ${version}`);
+    }
+    const sourceRel = `specs/agora/${fileName}`;
+    const fullSourcePath = controlPlanePath(pantheonRoot, sourceRel);
+    if (!fs.existsSync(fullSourcePath)) {
+      throw new Error(`Canonical widget registry release file missing: ${fullSourcePath}`);
+    }
+    const bytes = fs.readFileSync(fullSourcePath);
+    const actualHex = sha256Bytes(bytes);
+    const actualPrefixed = `sha256:${actualHex}`;
+    if (actualPrefixed !== declaredSha) {
+      throw new Error(
+        `Canonical widget registry checksum mismatch for ${version}: manifest declares ${declaredSha}, actual ${actualPrefixed}`,
+      );
+    }
+    const parsed = JSON.parse(bytes.toString("utf8"));
+    if (parsed?.registry_version !== version) {
+      throw new Error(
+        `Canonical widget registry file ${fileName} declares registry_version=${String(parsed?.registry_version)}, expected ${version}`,
+      );
+    }
+    const feRel = `${widgetRegistryDirRel}/${fileName}`;
+    releases[version] = {
+      source_path: `services/control-plane/${sourceRel}`,
+      fe_path: feRel,
+      sha256: actualPrefixed,
+      state: String(entry.state || "active"),
+      created_at: String(entry.created_at || ""),
+    };
+    releaseFiles.push({
+      version,
+      fileName,
+      sourceRel: `services/control-plane/${sourceRel}`,
+      feRel,
+      sha256: actualPrefixed,
+      bytes,
+    });
+    sourceHashes[`services/control-plane/${sourceRel}`] = actualHex;
+  }
+
+  for (const requiredVersion of requiredWidgetRegistryVersions) {
+    if (!Object.prototype.hasOwnProperty.call(releases, requiredVersion)) {
+      throw new Error(`Canonical widget_registry.release.json missing required release ${requiredVersion}`);
+    }
+  }
+
+  const v31Schemas = [];
+  const schemaHashes = {};
+  for (const rel of widgetV31SchemaRels) {
+    const fullPath = controlPlanePath(pantheonRoot, rel);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`Canonical Agora v3_1 schema missing: ${fullPath}`);
+    }
+    const hex = sha256File(fullPath);
+    schemaHashes[rel] = hex;
+    sourceHashes[`services/control-plane/${rel}`] = hex;
+    v31Schemas.push({
+      rel,
+      fileName: path.basename(rel),
+      schema: readJson(fullPath),
+      scopedDefinitions: true,
+    });
+  }
+
+  const sourceCommit = resolveWidgetRegistrySourceCommit(pantheonRoot, Object.keys(sourceHashes).sort());
+  assertGitBoundFiles(pantheonRoot, sourceCommit, sourceHashes);
+
+  return {
+    sourceCommit,
+    releaseManifest: {
+      source_path: `services/control-plane/${widgetRegistryReleaseSourceRel}`,
+      fe_path: widgetRegistryReleaseFeRel,
+      sha256: `sha256:${releaseManifestSha256}`,
+      bytes: releaseManifestBytes,
+      parsed: releaseManifest,
+    },
+    releases,
+    releaseFiles,
+    schemas: v31Schemas,
+    schemaHashes,
+  };
+}
+
+export function writeWidgetRegistryProjection(targetRoot, widgetRegistry) {
+  const dir = path.join(targetRoot, widgetRegistryDirRel);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const item of widgetRegistry.releaseFiles) {
+    const outPath = path.join(targetRoot, item.feRel);
+    fs.writeFileSync(outPath, item.bytes);
+    console.log(`[contract-drift] wrote ${item.feRel}`);
+  }
+  const manifestOutPath = path.join(targetRoot, widgetRegistry.releaseManifest.fe_path);
+  fs.writeFileSync(manifestOutPath, widgetRegistry.releaseManifest.bytes);
+  console.log(`[contract-drift] wrote ${widgetRegistry.releaseManifest.fe_path}`);
+}
+
+export function assertWidgetRegistryProjection(targetRoot, widgetRegistry) {
+  const manifestPath = path.join(targetRoot, widgetRegistry.releaseManifest.fe_path);
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(
+      `${widgetRegistry.releaseManifest.fe_path} is missing. Run PANTHEON_CONTRACT_ROOT=<pantheon> npm run contract:drift:update.`,
+    );
+  }
+  const actualManifestBytes = fs.readFileSync(manifestPath);
+  if (!actualManifestBytes.equals(widgetRegistry.releaseManifest.bytes)) {
+    throw new Error(
+      `${widgetRegistry.releaseManifest.fe_path} drifted from canonical Pantheon ${widgetRegistry.releaseManifest.source_path}. ` +
+        "Run PANTHEON_CONTRACT_ROOT=<pantheon> npm run contract:drift:update and commit the result.",
+    );
+  }
+  for (const item of widgetRegistry.releaseFiles) {
+    const fePath = path.join(targetRoot, item.feRel);
+    if (!fs.existsSync(fePath)) {
+      throw new Error(
+        `${item.feRel} is missing. Run PANTHEON_CONTRACT_ROOT=<pantheon> npm run contract:drift:update.`,
+      );
+    }
+    const actualBytes = fs.readFileSync(fePath);
+    const actualSha = `sha256:${sha256Bytes(actualBytes)}`;
+    if (!actualBytes.equals(item.bytes) || actualSha !== item.sha256) {
+      throw new Error(
+        `${item.feRel} drifted from canonical Pantheon ${item.sourceRel} ` +
+          `(expected ${item.sha256}, actual ${actualSha}). ` +
+          "Run PANTHEON_CONTRACT_ROOT=<pantheon> npm run contract:drift:update and commit the result.",
+      );
+    }
+  }
+}
+
 function verifyFileHash(pantheonRoot, rel, expected, mismatches) {
   const actualPath = controlPlanePath(pantheonRoot, rel);
   if (!fs.existsSync(actualPath)) {
@@ -314,21 +637,36 @@ function loadBundle(pantheonRoot) {
     fail(`Handoff expected_output_paths mismatch: expected ${JSON.stringify(expectedOutputPaths)}, actual ${JSON.stringify(actualOutputRelPaths)}`);
   }
 
+  const widgetRegistry = loadWidgetRegistryContracts(pantheonRoot);
+  const tradingDataDeclarations = loadTradingDataModelDeclarations(pantheonRoot);
+
   const schemaEntries = Object.keys(files)
     .filter((rel) => rel.startsWith("specs/agora/") && rel.endsWith(".schema.json"))
     .sort();
-  const schemas = schemaEntries.map((rel) => ({
-    rel,
-    fileName: path.basename(rel),
-    schema: readJson(controlPlanePath(pantheonRoot, rel)),
-  }));
+  const schemas = [
+    ...schemaEntries.map((rel) => ({
+      rel,
+      fileName: path.basename(rel),
+      schema: readJson(controlPlanePath(pantheonRoot, rel)),
+      scopedDefinitions: false,
+    })),
+    ...widgetRegistry.schemas,
+  ];
+  const mergedFiles = {
+    ...files,
+    ...widgetRegistry.schemaHashes,
+  };
 
   const schemaNameByRel = new Map();
   const schemaNameByBasename = new Map();
+  const scopedSchemaNames = new Set();
   for (const entry of schemas) {
     const name = typeNameFromSchema(entry.schema, entry.fileName);
     schemaNameByRel.set(entry.rel, name);
     schemaNameByBasename.set(entry.fileName, name);
+    if (entry.scopedDefinitions) {
+      scopedSchemaNames.add(name);
+    }
   }
 
   const capabilityManifests = Object.keys(files)
@@ -367,14 +705,17 @@ function loadBundle(pantheonRoot) {
     },
     requestedBundleRel,
     latestBundle: latest.bundle,
-    files,
+    files: mergedFiles,
     openapiFiles,
     schemas,
     schemaNameByRel,
     schemaNameByBasename,
+    scopedSchemaNames,
     capabilityManifests,
     routePaths,
     requiredDefinitionChecksums,
+    widgetRegistry,
+    tradingDataDeclarations,
   };
 }
 
@@ -426,20 +767,56 @@ function cleanTypeName(raw) {
   return /^[A-Za-z_]/.test(cleaned) ? cleaned : `Agora${cleaned}`;
 }
 
+function scopedDefinitionName(schemaTypeName, rawDefName) {
+  return `${schemaTypeName}_${cleanTypeName(rawDefName)}`;
+}
+
 function refToType(ref, context) {
   if (typeof ref !== "string") return "unknown";
   const [refPath, fragment] = ref.split("#");
+  const targetSchemaName = refPath
+    ? context.schemaNameByBasename.get(path.basename(refPath))
+    : context.currentSchemaName;
+  const useScopedTarget = Boolean(
+    targetSchemaName && context.scopedSchemaNames?.has(targetSchemaName),
+  );
   if (fragment?.startsWith("/$defs/")) {
-    return cleanTypeName(decodeURIComponent(fragment.slice("/$defs/".length)));
+    const defName = decodeURIComponent(fragment.slice("/$defs/".length));
+    return useScopedTarget
+      ? scopedDefinitionName(targetSchemaName, defName)
+      : cleanTypeName(defName);
   }
   if (fragment?.startsWith("/definitions/")) {
-    return cleanTypeName(decodeURIComponent(fragment.slice("/definitions/".length)));
+    const defName = decodeURIComponent(fragment.slice("/definitions/".length));
+    return useScopedTarget
+      ? scopedDefinitionName(targetSchemaName, defName)
+      : cleanTypeName(defName);
   }
   if (!refPath || refPath === "") {
     return "unknown";
   }
   const basename = path.basename(refPath);
   return context.schemaNameByBasename.get(basename) || cleanTypeName(basename.replace(/\.schema\.json$/, ""));
+}
+
+function isPureConditionalConstraint(subschema) {
+  if (!subschema || typeof subschema !== "object") return false;
+  const hasConditional = Object.prototype.hasOwnProperty.call(subschema, "if")
+    || Object.prototype.hasOwnProperty.call(subschema, "then")
+    || Object.prototype.hasOwnProperty.call(subschema, "else");
+  if (!hasConditional) return false;
+  return !(
+    Object.prototype.hasOwnProperty.call(subschema, "$ref")
+    || Object.prototype.hasOwnProperty.call(subschema, "type")
+    || Object.prototype.hasOwnProperty.call(subschema, "enum")
+    || Object.prototype.hasOwnProperty.call(subschema, "const")
+    || Object.prototype.hasOwnProperty.call(subschema, "properties")
+    || Object.prototype.hasOwnProperty.call(subschema, "additionalProperties")
+    || Object.prototype.hasOwnProperty.call(subschema, "items")
+    || Array.isArray(subschema.oneOf)
+    || Array.isArray(subschema.anyOf)
+    || Array.isArray(subschema.allOf)
+  );
 }
 
 function schemaToType(schema, context, indent = 0) {
@@ -475,7 +852,14 @@ function schemaToType(schema, context, indent = 0) {
     return composeWithBase(schema.anyOf, "|");
   }
   if (Array.isArray(schema.allOf)) {
-    return composeWithBase(schema.allOf, "&");
+    const effectiveMembers = context.scopedSchema
+      ? schema.allOf.filter((item) => !isPureConditionalConstraint(item))
+      : schema.allOf;
+    if (effectiveMembers.length === 0) {
+      const base = compositionBase(schema);
+      return hasCompositionBase(base) ? schemaToType(base, context, indent) : "unknown";
+    }
+    return composeWithBase(effectiveMembers, "&");
   }
 
   if (Array.isArray(schema.enum)) {
@@ -526,6 +910,9 @@ function objectToType(schema, context, indent = 0) {
     if (schema.additionalProperties === true) {
       return "Record<string, unknown>";
     }
+    if (context.scopedSchema && schema.additionalProperties === undefined) {
+      return "Record<string, unknown>";
+    }
     return "Record<string, never>";
   }
 
@@ -545,9 +932,12 @@ function objectToType(schema, context, indent = 0) {
 
 function emitDeclaration(name, schema, context) {
   const body = schemaToType(schema, context, 0);
+  const effectiveAllOf = Array.isArray(schema?.allOf) && context.scopedSchema
+    ? schema.allOf.filter((item) => !isPureConditionalConstraint(item))
+    : schema?.allOf;
   const hasComposition = Array.isArray(schema?.oneOf)
     || Array.isArray(schema?.anyOf)
-    || Array.isArray(schema?.allOf);
+    || (Array.isArray(effectiveAllOf) && effectiveAllOf.length > 0);
   if (body.startsWith("{\n") && !hasComposition && !body.includes("} | {")) {
     return {
       name,
@@ -563,11 +953,8 @@ function emitDeclaration(name, schema, context) {
 function collectDeclarations(bundle) {
   const declarations = [];
   const seenNames = new Set();
-  const context = {
-    schemaNameByBasename: bundle.schemaNameByBasename,
-  };
 
-  function addDeclaration(name, schema) {
+  function addDeclaration(name, schema, context) {
     const safeName = cleanTypeName(name);
     if (seenNames.has(safeName)) return;
     seenNames.add(safeName);
@@ -575,13 +962,32 @@ function collectDeclarations(bundle) {
   }
 
   for (const entry of bundle.schemas) {
-    addDeclaration(typeNameFromSchema(entry.schema, entry.fileName), entry.schema);
+    const schemaName = typeNameFromSchema(entry.schema, entry.fileName);
+    const context = {
+      schemaNameByBasename: bundle.schemaNameByBasename,
+      scopedSchemaNames: bundle.scopedSchemaNames,
+      currentSchemaName: schemaName,
+      scopedSchema: Boolean(entry.scopedDefinitions),
+    };
+    addDeclaration(schemaName, entry.schema, context);
     for (const [definitionName, definition] of Object.entries(entry.schema.definitions || {})) {
-      addDeclaration(definitionName, definition);
+      const targetName = entry.scopedDefinitions
+        ? scopedDefinitionName(schemaName, definitionName)
+        : definitionName;
+      addDeclaration(targetName, definition, context);
     }
     for (const [defName, defSchema] of Object.entries(entry.schema.$defs || {})) {
-      addDeclaration(defName, defSchema);
+      const targetName = entry.scopedDefinitions
+        ? scopedDefinitionName(schemaName, defName)
+        : defName;
+      addDeclaration(targetName, defSchema, context);
     }
+  }
+
+  for (const decl of bundle.tradingDataDeclarations || []) {
+    if (seenNames.has(decl.name)) continue;
+    seenNames.add(decl.name);
+    declarations.push(decl);
   }
 
   return declarations;
@@ -622,6 +1028,16 @@ function buildSnapshot(bundle, capabilities, declarations) {
     extends: bundle.latestBundle.extends || null,
     files: bundle.files,
     required_definition_checksums: bundle.requiredDefinitionChecksums,
+    widget_registry: {
+      source_commit: bundle.widgetRegistry.sourceCommit,
+      release_manifest: {
+        source_path: bundle.widgetRegistry.releaseManifest.source_path,
+        fe_path: bundle.widgetRegistry.releaseManifest.fe_path,
+        sha256: bundle.widgetRegistry.releaseManifest.sha256,
+      },
+      releases: bundle.widgetRegistry.releases,
+      schemas: bundle.widgetRegistry.schemaHashes,
+    },
     schema_count: bundle.schemas.length,
     capability_count: capabilities.length,
     operation_count: bundle.routePaths.length,
@@ -635,7 +1051,7 @@ function generateTypes(bundle) {
   const schemaFiles = bundle.schemas.map((entry) => entry.rel);
   const snapshot = buildSnapshot(bundle, capabilities, declarations);
 
-  const sourceLine = `// Source: Pantheon ${bundle.requestedBundleRel}.`;
+  const sourceLine = `// Source: Pantheon ${bundle.requestedBundleRel} + ${widgetRegistryReleaseSourceRel} + ${tradingDataModelsSourceRel}.`;
   const text = [
     "// Generated by scripts/contract-drift-check.mjs --write.",
     sourceLine,
@@ -648,7 +1064,14 @@ function generateTypes(bundle) {
         extends: snapshot.extends,
         files: snapshot.files,
         requiredDefinitionChecksums: snapshot.required_definition_checksums,
+        widgetRegistry: snapshot.widget_registry,
       },
+      null,
+      2,
+    )} as const;`,
+    "",
+    `export const AGORA_WIDGET_REGISTRY_SNAPSHOT = ${JSON.stringify(
+      snapshot.widget_registry,
       null,
       2,
     )} as const;`,
@@ -683,12 +1106,13 @@ function generateTypes(bundle) {
   return { text, snapshot };
 }
 
-function writeGenerated(generated) {
+function writeGenerated(generated, widgetRegistry) {
   fs.mkdirSync(path.dirname(typesOutFile), { recursive: true });
   fs.writeFileSync(typesOutFile, generated.text, "utf8");
   fs.writeFileSync(snapshotOutFile, `${JSON.stringify(generated.snapshot, null, 2)}\n`, "utf8");
   console.log(`[contract-drift] wrote ${path.relative(repoRoot, typesOutFile)}`);
   console.log(`[contract-drift] wrote ${path.relative(repoRoot, snapshotOutFile)}`);
+  writeWidgetRegistryProjection(repoRoot, widgetRegistry);
 }
 
 function assertGeneratedFile(filePath, expected) {
@@ -708,6 +1132,9 @@ function main() {
   if (writeMode && bindHandoffMode) {
     fail("Generate and commit output with --write before using --bind-handoff");
   }
+  if (writeMode && checkMode) {
+    fail("Cannot combine --write and --check");
+  }
   const pantheonRoot = findPantheonRoot();
   const bundle = loadBundle(pantheonRoot);
   const generated = generateTypes(bundle);
@@ -715,6 +1142,8 @@ function main() {
   if (summaryMode) {
     console.log(`Pantheon root: ${pantheonRoot}`);
     console.log(`Bundle: ${bundle.requestedBundleRel}`);
+    console.log(`Widget registry commit: ${bundle.widgetRegistry.sourceCommit}`);
+    console.log(`Widget registry releases: ${Object.keys(bundle.widgetRegistry.releases).join(", ")}`);
     console.log(`Schemas: ${bundle.schemas.length}`);
     console.log(`Capabilities: ${collectCapabilities(bundle).length}`);
     console.log(`OpenAPI routes: ${bundle.routePaths.length}`);
@@ -722,13 +1151,16 @@ function main() {
   }
 
   if (writeMode) {
-    writeGenerated(generated);
+    writeGenerated(generated, bundle.widgetRegistry);
     console.log("[contract-drift] Commit generated output, then run this script with --bind-handoff.");
     return;
   }
 
   assertGeneratedFile(typesOutFile, generated.text);
   assertGeneratedFile(snapshotOutFile, `${JSON.stringify(generated.snapshot, null, 2)}\n`);
+  assertWidgetRegistryProjection(repoRoot, bundle.widgetRegistry);
+  // D1 plugin allowlist: catalog digests must equal the reviewed source bytes (throws on drift).
+  buildPluginAllowlist(repoRoot);
 
   const feHandoffPath = path.join(repoRoot, frontendHandoffRel);
   if (bindHandoffMode) {
@@ -741,7 +1173,8 @@ function main() {
 
   console.log(
     `[contract-drift] Agora bundle aligned: ${bundle.schemas.length} schemas, ` +
-      `${bundle.routePaths.length} routes, ${Object.keys(bundle.files || {}).length} sha256 entries.`,
+      `${bundle.routePaths.length} routes, ${Object.keys(bundle.files || {}).length} sha256 entries, ` +
+      `${bundle.widgetRegistry.releaseFiles.length} widget registry releases (${bundle.widgetRegistry.sourceCommit.slice(0, 12)}).`,
   );
 }
 

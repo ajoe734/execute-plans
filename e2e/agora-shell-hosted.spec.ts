@@ -737,10 +737,7 @@ async function installGlobalDrawersFixture(page: Page): Promise<{ managementCall
       );
     }
 
-    if (
-      path === `/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace` ||
-      path === `/bff/agora/trading-room/strategies/${STRATEGY_ID}/workspace`
-    ) {
+    if (path === `/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace`) {
       return jsonFulfill(
         route,
         {

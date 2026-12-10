@@ -43,6 +43,9 @@ import type {
   TradingRoomWorkspace,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import { ServantCorrectionSection } from "./ServantCorrectionSection";
+import { LibraryBrowserPanel } from "@/agora/library/LibraryBrowserPanel";
+import { libraryCopy } from "@/agora/i18n";
+import type { LibraryWorkspaceApplyResult } from "@/lib/bff-v1/agora/library";
 
 function safeResolveFn<T>(getter: () => T): T | null {
   try {
@@ -59,7 +62,8 @@ export type GlobalDrawerId =
   | "journal"
   | "expert-review"
   | "layout"
-  | "personalization";
+  | "personalization"
+  | "library";
 
 export interface ServantSessionTaskItem {
   id: string;
@@ -2714,6 +2718,98 @@ export function PersonalizationGlobalDrawer({
         servantPersonaId={servantPersonaId}
         servantDisplayName={servantDisplayName}
         defaultSubjectRef={defaultSubjectRef}
+      />
+    </DrawerContainer>
+  );
+}
+
+// ─── 7. Widget & Workspace Template Library Global Drawer ───────────────────
+
+export interface LibraryGlobalDrawerProps {
+  onClose: () => void;
+  isNarrowViewport: boolean;
+  isTradingRoom: boolean;
+  strategyId: string | null;
+}
+
+export function LibraryGlobalDrawer({
+  onClose,
+  isNarrowViewport,
+  isTradingRoom,
+  strategyId,
+}: LibraryGlobalDrawerProps): JSX.Element {
+  const { i18n } = useTranslation();
+  const [workspace, setWorkspace] = useState<TradingRoomWorkspace | null>(null);
+  const [workspaceEtag, setWorkspaceEtag] = useState<string | null>(null);
+
+  const loadActiveWorkspace = useCallback(async () => {
+    if (!isTradingRoom) {
+      setWorkspace(null);
+      setWorkspaceEtag(null);
+      return;
+    }
+    try {
+      let targetStrategyId = strategyId;
+      let targetStrategyVersion = "v1";
+      if (!targetStrategyId) {
+        const roomFn = safeResolveFn(() => getTradingRoom);
+        if (roomFn) {
+          const room = await roomFn();
+          const first = room?.strategies?.[0];
+          if (first) {
+            targetStrategyId = first.strategy_id;
+            targetStrategyVersion =
+              first.strategy_spec_registry_id ||
+              ((first as unknown as Record<string, unknown>).version_id as string | undefined) ||
+              "v1";
+          }
+        }
+      }
+      if (!targetStrategyId) {
+        setWorkspace(null);
+        setWorkspaceEtag(null);
+        return;
+      }
+      const getWsFn = safeResolveFn(() => getTradingRoomWorkspaceByStrategyWithMeta);
+      if (!getWsFn) return;
+      const meta = await getWsFn(targetStrategyId, targetStrategyVersion);
+      setWorkspace(meta.workspace);
+      setWorkspaceEtag(meta.etag);
+    } catch {
+      setWorkspace(null);
+      setWorkspaceEtag(null);
+    }
+  }, [isTradingRoom, strategyId]);
+
+  useEffect(() => {
+    void loadActiveWorkspace();
+  }, [loadActiveWorkspace]);
+
+  function handleApplied(result: LibraryWorkspaceApplyResult) {
+    setWorkspace(result.workspace);
+    setWorkspaceEtag(result.etag);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent<LibraryWorkspaceApplyResult>("agora:workspace-library-applied", {
+          detail: result,
+        }),
+      );
+    }
+  }
+
+  return (
+    <DrawerContainer
+      description={libraryCopy(i18n.language, "drawerSubtitle")}
+      isNarrowViewport={isNarrowViewport}
+      onClose={onClose}
+      testId="trading-desk-library-drawer"
+      title={libraryCopy(i18n.language, "drawerTitle")}
+    >
+      <LibraryBrowserPanel
+        onRefreshWorkspace={loadActiveWorkspace}
+        onWorkspaceApplied={handleApplied}
+        workspace={workspace}
+        workspaceEtag={workspaceEtag}
       />
     </DrawerContainer>
   );

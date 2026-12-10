@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
+import type { CockpitLastGood, CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
@@ -117,9 +117,13 @@ export interface CockpitTodayProps {
   loading: boolean;
   /** Names the section when the backend did not finish it. */
   incomplete: boolean;
+  /** Section served from the BFF last-good cache. */
+  lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
-export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) => {
+export const CockpitToday = ({ items, loading, incomplete, lastGood, rereadPending }: CockpitTodayProps) => {
   const { t } = useTranslation();
   const location = useLocation();
   return (
@@ -128,6 +132,9 @@ export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) 
       {items === undefined ? (
         <p className="text-sm text-muted-foreground">
           {incomplete || !loading ? t("mgmt.cockpit.today.incomplete") : t("mgmt.cockpit.today.loading")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="today-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("mgmt.cockpit.today.empty")}</p>
@@ -154,6 +161,11 @@ export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) 
             );
           })}
         </ul>
+      )}
+      {lastGood && (
+        <p className="mt-1 text-xs text-status-warning" data-testid="today-last-good">
+          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
+        </p>
       )}
     </Card>
   );

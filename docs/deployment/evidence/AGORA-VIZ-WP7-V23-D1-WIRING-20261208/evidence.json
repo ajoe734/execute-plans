@@ -1,0 +1,65 @@
+{
+  "task_id": "AGORA-VIZ-WP7-V23-D1-WIRING-20261208",
+  "owner": "Claude2",
+  "reviewer": "Antigravity",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "changed_files": [
+    "src/agora/widgets/ChartSpecRenderer.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/plugins/PluginWidgetHost.tsx",
+    "src/agora/plugins/revocationPolling.ts",
+    "scripts/generate-plugin-manifest.mjs",
+    "scripts/contract-drift-check.mjs",
+    "vite.config.ts"
+  ],
+  "design": {
+    "wiring": "WorkspaceGridEditor reads render_mode/plugin from the widget record (resolveWidgetPluginPin) and passes renderMode/plugin/strategyId/cutoff/params to ChartSpecRenderer; plugin mode lazy-loads PluginWidgetHost inside ChartAdapterErrorBoundary + Suspense. PluginWidgetHost now forwards params/dataSource to useWidgetData (WidgetDataResolver). Non-plugin widgets take the unchanged path.",
+    "build_manifest": "pluginManifestVitePlugin (vite.config.ts) fails the build if a catalog digest != reviewed source sha256, an unlisted file sits in reviewed/, an active plugin has no chunk, or a plugin shares a chunk; writeBundle emits plugin-manifest.json with per-chunk sha256 + sha384 SRI hashed from the on-disk bytes. `node scripts/generate-plugin-manifest.mjs --check <dist>` re-hashes for parity.",
+    "revocation_polling": "PluginRevocationStore: ref-counted, same-origin GET /plugin-manifest.json with If-None-Match/304, one in-flight request, 5s timeout, exponential backoff capped at 10min, fail-static on errors/invalid feed, monotonic downgrade only (revoked/disabled), recheck() on live hosts so revocation blocks immediately; stops and aborts when last host unmounts."
+  },
+  "verification": {
+    "vitest": "src/agora + src/i18n: 42 files, 672 tests passed (new: revocationPolling, PluginWidgetHost.lifecycle incl. 10x mount/unmount zero plugin listener leak and zh-TW states, ChartSpecRenderer.plugin, pluginManifest tamper/drift, resolveWidgetPluginPin)",
+    "tsc": "tsc -p tsconfig.app.json and tsconfig.node.json --noEmit clean",
+    "eslint": "0 errors (7 pre-existing-style warnings in touched files)",
+    "build": "vite build --mode development succeeded; generate-plugin-manifest.mjs --check: chunk SRI/SHA-256 parity OK for both reviewed plugins (isolated chunks)"
+  },
+  "caveats": [
+    "SD_FREEZE_PLUGIN_RUNTIME.md was not present in the worker-readable repo; behavior derived from the task brief, WP7 runtime evidence and D1 pipeline design.",
+    "Real-CSP execution is emulated in jsdom (eval blocked, no injected script); no browser run under the actual Caddy CSP header was performed.",
+    "Revocation feed is the static build manifest served same-origin; no live server/ETag deployment was verified.",
+    "scripts/contract-drift-check.mjs gained a plugin allowlist assertion but the full script could not run locally (PANTHEON_CONTRACT_ROOT checkout unavailable).",
+    "TradingRoomWidgetSpec 2.0 still has no typed plugin pin; wiring reads render_mode/plugin from the record (WidgetSpec 2.1 shape) via a carrier type."
+  ],
+  "rework_round_2": {
+    "defects_addressed": [
+      "PluginWidgetHost no longer skips revocation polling in test mode; injectable revocationStore seam; live revocation + 10x store/ResizeObserver/DOM cleanup tests",
+      "revocationPolling: stale aborted request no longer counts failures or reschedules; schedule() clears prior timer; same-origin url enforced",
+      "WorkspaceWidgetCard disables its own useWidgetData for plugin widgets (single BFF query), no duplicate banner; host honours dataAvailability=unavailable and refreshToken; WorkspaceGridEditor plugin component tests",
+      "generate-plugin-manifest: chunk isolation rejects any foreign module in a plugin chunk; checkDist verifies revoked/disabled parity, duplicate keys, chunk path traversal",
+      "all 9 zh-TW PluginBlockReason copy states covered; CSP test also guards Function constructor, inline handler attributes, javascript: URLs and string timers"
+    ],
+    "verification": {
+      "vitest src/agora": "42 files / 680 tests passed",
+      "tsc --noEmit": "clean",
+      "eslint": "0 errors",
+      "not_run": "vite build + --check dist (build requires VITE_GCP_IDENTITY_API_KEY public config absent in worker env)"
+    },
+    "known_gap": "onPluginInteraction is not yet routed from WorkspaceWidgetCard (no consumer defined for plugin interaction events in the workspace)"
+  },
+  "rework_round_3": {
+    "defects_addressed": [
+      "TS2322 in WorkspaceGridEditor.test.tsx:692/:704 fixed (removed non-existent strategyId prop; strategyId derives from initialWorkspace.strategyId)",
+      "generate-plugin-manifest.mjs: chunk path resolving to dist root ('' or '.') now rejected",
+      "revocationPolling: guard this.controller !== controller after await fetch/json"
+    ],
+    "verification": {
+      "npm run typecheck (tsc -p tsconfig.app.json --noEmit)": "exit 0",
+      "tsc -p tsconfig.node.json --noEmit": "exit 0",
+      "vitest src/agora src/i18n": "42 files / 680 tests passed",
+      "eslint": "0 errors (34 warnings)",
+      "vite build": "succeeded with VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false",
+      "generate-plugin-manifest.mjs --check": "exit 0, chunk SRI/SHA-256 parity OK"
+    },
+    "note": "bare 'tsc --noEmit' checks 0 files (root tsconfig files:[]); project configs used instead. Supersedes rework_round_2.verification.not_run."
+  }
+}

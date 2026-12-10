@@ -16,6 +16,7 @@ import type {
   WorkspaceLayoutOperation,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import {
+  getTradingRoomWorkspaceWithMeta,
   listTradingRoomWorkspaceVersions,
   patchTradingRoomWorkspaceLayout,
   rollbackTradingRoomWorkspaceVersion,
@@ -26,13 +27,24 @@ import {
   type TradingRoomStreamMode,
 } from "@/lib/bff-v1/agora/tradingRoom";
 import {
+  listLibraryInstallations,
+  type LibraryInstallation,
+  type LibraryWorkspaceApplyResult,
+} from "@/lib/bff-v1/agora/library";
+import {
   CHART_SPEC_KINDS,
   getActiveWidgetTypes,
   getWidgetRegistryEntry,
+  getWidgetRegistryEntryForVersion,
+  isChartSpecKind,
+  WIDGET_REGISTRY_VERSION,
   type ChartSpecKind,
   type WidgetRegistryEntry,
 } from "@/agora/widgets/registry";
-import ChartSpecRenderer from "@/agora/widgets/ChartSpecRenderer";
+import ChartSpecRenderer, { type ChartSelectionEvent } from "@/agora/widgets/ChartSpecRenderer";
+import { SelectionSyncCoordinator } from "@/agora/widgets/adapters/selectionSync";
+import type { PluginPin } from "@/agora/plugins/PluginRuntime";
+import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
 import {
   formatSensitivityLabel,
@@ -41,7 +53,20 @@ import {
 } from "./workspaceValidation";
 import { chartSpecForKind, chartSpecSummary } from "./workspaceChartSpec";
 import WorkspaceWidgetRevisionDrawer from "./WorkspaceWidgetRevisionDrawer";
-import { agoraCopy } from "@/agora/i18n";
+import {
+  LibraryBrowserPanel,
+  LibraryInstallBindingDialog,
+  LibrarySavePublishDialog,
+  type LibraryApplyMode,
+  type LibraryBrowserTab,
+} from "@/agora/library";
+import {
+  agoraCopy,
+  libraryCopy,
+  pluginBlockCopy,
+  widgetDataReasonCopy,
+  widgetDataStateCopy,
+} from "@/agora/i18n";
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
@@ -175,12 +200,14 @@ function mutationErrorMessage(error: unknown, fallback: string): string {
 
 function AddWidgetLibrary({
   onAdd,
+  onBrowseLibrary,
   onClose,
 }: {
   onAdd: (entry: WidgetRegistryEntry) => void;
+  onBrowseLibrary?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const entries = getActiveWidgetTypes()
     .map((widgetType) => getWidgetRegistryEntry(widgetType))
@@ -243,6 +270,17 @@ function AddWidgetLibrary({
             </DialogPrimitive.Close>
           </header>
 
+          {onBrowseLibrary ? (
+            <button
+              data-testid="workspace-add-open-library"
+              onClick={onBrowseLibrary}
+              style={{ ...secondaryButtonStyle, marginBottom: 8, width: "100%" }}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "browseLibraryFromAddDialog")}
+            </button>
+          ) : null}
+
           {Object.entries(grouped).map(([category, categoryEntries]) => (
             <section key={category} style={{ marginTop: 10 }}>
               <div style={{ color: COLORS.muted, fontSize: 11, fontWeight: 800, textTransform: "uppercase" }}>
@@ -279,6 +317,107 @@ function AddWidgetLibrary({
   );
 }
 
+type PinnedRegistryCarrier = {
+  registry_version?: string;
+  registryVersion?: string;
+  dependency_pins?: {
+    registry?: {
+      version?: string;
+    };
+  };
+};
+
+type PluginPinCarrier = {
+  render_mode?: string;
+  renderMode?: string;
+  plugin?: PluginPin | null;
+};
+
+/** WidgetSpec 2.1 plugin pin carried on the record; absent for every non-plugin widget. */
+export function resolveWidgetPluginPin(
+  widget: TradingRoomWidgetSpec,
+): { renderMode: "plugin"; plugin: PluginPin | null } | null {
+  const record = widget as TradingRoomWidgetSpec & PluginPinCarrier;
+  if ((record.render_mode ?? record.renderMode) !== "plugin") return null;
+  return { renderMode: "plugin", plugin: record.plugin ?? null };
+}
+
+/**
+ * Resolve the record-pinned widget registry version for a widget/workspace.
+ * Preserves explicit pins (`widget_registry.v2`, `widget_registry.v1`, etc.)
+ * and falls back to `WIDGET_REGISTRY_VERSION` only for legacy v1 records with
+ * no explicit pin. Never resolves `"latest"`.
+ */
+export function resolveRecordPinnedRegistryVersion(
+  widget: TradingRoomWidgetSpec,
+  workspace?: TradingRoomWorkspace | null,
+): string {
+  const widgetRecord = widget as TradingRoomWidgetSpec & PinnedRegistryCarrier;
+  const workspaceRecord = (workspace ?? null) as (TradingRoomWorkspace & PinnedRegistryCarrier) | null;
+  const candidate =
+    widgetRecord.registry_version ??
+    widgetRecord.registryVersion ??
+    widgetRecord.dependency_pins?.registry?.version ??
+    workspaceRecord?.registry_version ??
+    workspaceRecord?.registryVersion;
+  if (typeof candidate === "string" && candidate.trim().length > 0) {
+    return candidate.trim();
+  }
+  return WIDGET_REGISTRY_VERSION;
+}
+
+const FACTOR_SERIES_PARAM_KEYS = [
+  "rule_ref",
+  "rule_digest",
+  "dataset_ref",
+  "instrument",
+  "frequency",
+  "window",
+] as const;
+
+/**
+ * Extract full query params from a widget spec for `POST /bff/agora/trading-data/query`.
+ * Preserves `filters`, optional `params`, `window`, `limit`, and non-empty `sort`.
+ * For `factor_series` (BE `FactorSeriesParams` uses `extra="forbid"`), keeps only
+ * the six allowlisted factor-series fields so extraneous query metadata never causes 422/INVALID_REQUEST.
+ */
+export function extractWidgetQueryParams(widget: TradingRoomWidgetSpec): Record<string, unknown> {
+  const rawQuery = widget.query as TradingRoomWidgetSpec["query"] & {
+    params?: Record<string, unknown>;
+  };
+  const merged: Record<string, unknown> = {};
+  if (rawQuery?.filters && typeof rawQuery.filters === "object" && !Array.isArray(rawQuery.filters)) {
+    for (const [key, value] of Object.entries(rawQuery.filters)) {
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  if (rawQuery?.params && typeof rawQuery.params === "object" && !Array.isArray(rawQuery.params)) {
+    for (const [key, value] of Object.entries(rawQuery.params)) {
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  if (widget.widgetType === "factor_series") {
+    const factorParams: Record<string, unknown> = {};
+    for (const key of FACTOR_SERIES_PARAM_KEYS) {
+      if (merged[key] !== undefined) factorParams[key] = merged[key];
+    }
+    if (factorParams.window === undefined && rawQuery?.window !== undefined) {
+      factorParams.window = rawQuery.window;
+    }
+    return factorParams;
+  }
+  if (rawQuery?.window !== undefined && merged.window === undefined) {
+    merged.window = rawQuery.window;
+  }
+  if (rawQuery?.limit !== undefined && merged.limit === undefined) {
+    merged.limit = rawQuery.limit;
+  }
+  if (rawQuery?.sort && Object.keys(rawQuery.sort).length > 0 && merged.sort === undefined) {
+    merged.sort = rawQuery.sort;
+  }
+  return merged;
+}
+
 function WorkspaceWidgetCard({
   editMode,
   selected = false,
@@ -292,9 +431,19 @@ function WorkspaceWidgetCard({
   onMenuToggle,
   onRemove,
   onRequestRevision,
+  onSaveToLibrary,
+  revokedInstallation,
+  onManageRevoked,
   widget,
+  workspace,
   workspaceEvents = [],
+  strategyId,
+  dataCutoff,
+  onSelectionEvent,
+  activeGroupSelections,
 }: {
+  strategyId?: string | null;
+  dataCutoff?: string | null;
   editMode: boolean;
   menuOpen: boolean;
   onChangeChart: (kind: ChartSpecKind) => void;
@@ -302,18 +451,55 @@ function WorkspaceWidgetCard({
   onMenuToggle: () => void;
   onRemove: () => void;
   onRequestRevision: () => void;
+  onSaveToLibrary?: () => void;
+  revokedInstallation?: LibraryInstallation | null;
+  onManageRevoked?: (installation: LibraryInstallation) => void;
   widget: TradingRoomWidgetSpec;
+  workspace?: TradingRoomWorkspace;
   workspaceEvents?: TradingDecisionEvent[];
   selected?: boolean;
   onSelect?: () => void;
   streamMode?: TradingRoomStreamMode;
   queueUpdatedAt?: string | null;
   onSelectDecisionEvent?: (decisionEventId: string) => void;
+  onSelectionEvent?: (event: ChartSelectionEvent) => void;
+  activeGroupSelections?: Readonly<Record<string, ChartSelectionEvent>>;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const validation = validateTradingRoomWidgetSpec(widget);
-  const entry = getWidgetRegistryEntry(widget.widgetType);
-  const chartKinds = entry?.allowed_chart_kinds ?? [...CHART_SPEC_KINDS];
+  const pinnedRegistryVersion = resolveRecordPinnedRegistryVersion(widget, workspace);
+  const pinnedEntryResult = getWidgetRegistryEntryForVersion(widget.widgetType, pinnedRegistryVersion);
+  const entry = pinnedEntryResult.ok ? pinnedEntryResult.entry : undefined;
+  const chartKinds: ChartSpecKind[] = entry?.allowed_chart_kinds
+    ? (entry.allowed_chart_kinds as readonly string[]).filter(isChartSpecKind)
+    : [...CHART_SPEC_KINDS];
+  const widgetParams = extractWidgetQueryParams(widget);
+  const pluginMode = resolveWidgetPluginPin(widget);
+  const isPlugin = pluginMode?.renderMode === "plugin";
+  const refreshToken = workspaceEvents.map((ev) => `${ev.decision_event_id}:${ev.state}`).join("|");
+  // Plugin widgets own their single resolver query inside PluginWidgetHost; the card must not issue a second one.
+  const resolved = useWidgetData({
+    widgetType: widget.widgetType,
+    strategyId,
+    cutoff: dataCutoff,
+    params: widgetParams,
+    dataSource: widget.dataSource,
+    registryVersion: pinnedRegistryVersion,
+    refreshToken,
+    enabled:
+      validation.ok &&
+      !revokedInstallation &&
+      !isPlugin &&
+      !isDecisionQueueWidget(widget.widgetType) &&
+      widget.dataAvailability !== "unavailable",
+  });
+  const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
+  const resolvedAvailability =
+    widget.dataAvailability === "unavailable" || (!isPlugin && (resolved.state === "denied" || resolved.state === "unavailable"))
+      ? "unavailable"
+      : !isPlugin && resolved.state === "loading"
+        ? "partial"
+        : widget.dataAvailability;
 
   return (
     <section
@@ -422,6 +608,16 @@ function WorkspaceWidgetCard({
               }}
             >
               <button onClick={onRequestRevision} style={menuButtonStyle} type="button">{t("agora.tradingRoom.editor.askServant")}</button>
+              {onSaveToLibrary ? (
+                <button
+                  data-testid={`workspace-widget-save-library-${widget.id}`}
+                  onClick={onSaveToLibrary}
+                  style={menuButtonStyle}
+                  type="button"
+                >
+                  {libraryCopy(i18n.language, "saveWidgetAction")}
+                </button>
+              ) : null}
               <button onClick={onDuplicate} style={menuButtonStyle} type="button">{t("agora.tradingRoom.editor.duplicateWidget")}</button>
               <button onClick={onRemove} style={dangerMenuButtonStyle} type="button">{t("agora.tradingRoom.editor.removeWidget")}</button>
               <div style={{ borderTop: `1px solid ${COLORS.border}`, marginTop: 4, paddingTop: 6 }}>
@@ -458,7 +654,45 @@ function WorkspaceWidgetCard({
         <span>{chartSpecSummary(widget.chartSpec)}</span>
       </div>
       <div style={{ minHeight: 0, flex: 1, padding: "0 10px 10px" }}>
-        {validation.ok && isDecisionQueueWidget(widget.widgetType) ? (
+        {revokedInstallation ? (
+          <div
+            data-testid={`workspace-widget-revoked-blocked-${widget.id}`}
+            role="alert"
+            style={{
+              background: "rgba(255, 107, 107, 0.12)",
+              border: `1px solid ${COLORS.danger}`,
+              borderRadius: 6,
+              color: COLORS.danger,
+              display: "grid",
+              gap: 6,
+              fontSize: 12,
+              marginTop: 8,
+              padding: 10,
+            }}
+          >
+            <strong>{pluginBlockCopy(i18n.language, "revoked")}</strong>
+            <div style={{ color: COLORS.textSoft, fontSize: 11 }}>
+              {libraryCopy(i18n.language, "revokedBannerBody")}
+            </div>
+            {onManageRevoked ? (
+              <div>
+                <button
+                  data-testid={`workspace-widget-revoked-replace-${widget.id}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onManageRevoked(revokedInstallation);
+                  }}
+                  style={secondaryButtonStyle}
+                  type="button"
+                >
+                  {revokedInstallation.updateAvailable
+                    ? libraryCopy(i18n.language, "chooseReplacementAction")
+                    : libraryCopy(i18n.language, "uninstallAction")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : validation.ok && isDecisionQueueWidget(widget.widgetType) ? (
           <DecisionQueueWidget
             events={workspaceEvents}
             onSelectEvent={onSelectDecisionEvent}
@@ -466,14 +700,44 @@ function WorkspaceWidgetCard({
             updatedAt={queueUpdatedAt}
           />
         ) : validation.ok ? (
+          <>
+            {!isPlugin && resolved.state !== "ok" ? (
+              <div
+                data-testid={`workspace-widget-${widget.id}-data-state`}
+                data-state={resolved.state}
+                style={{ color: resolved.state === "denied" ? COLORS.danger : COLORS.muted, fontSize: 11, padding: "2px 0" }}
+              >
+                {widgetDataStateCopy(i18n.language, resolved.state)}
+                {resolved.state === "stale" && resolved.asOf ? ` · ${resolved.asOf}` : ""}
+                {resolved.state === "unavailable" && reasonDetail ? ` · ${reasonDetail}` : ""}
+              </div>
+            ) : null}
           <ChartSpecRenderer
-            data={widget.dataAvailability === "unavailable" ? [] : getWidgetData(widget.widgetType, workspaceEvents)}
+            data={resolvedAvailability === "unavailable" ? [] : resolved.rows}
+            externalSelection={
+              activeGroupSelections
+                ? Object.values(activeGroupSelections).find((ev) => ev.sourceWidgetId !== widget.id) ?? null
+                : null
+            }
             height={170}
+            language={i18n.language}
+            onSelectionChange={(event) => {
+              onSelectionEvent?.({ ...event, sourceWidgetId: widget.id });
+            }}
+            registryVersion={pinnedRegistryVersion}
             spec={widget.chartSpec}
+            widgetId={widget.id}
             widgetType={widget.widgetType}
             dataSource={widget.dataSource}
-            dataAvailability={widget.dataAvailability}
+            dataAvailability={resolvedAvailability}
+            refreshToken={refreshToken}
+            renderMode={pluginMode?.renderMode}
+            plugin={pluginMode?.plugin}
+            strategyId={strategyId}
+            cutoff={dataCutoff}
+            params={widgetParams}
           />
+          </>
         ) : (
           <div data-testid={`workspace-widget-${widget.id}-validation`} style={{ color: COLORS.danger, fontSize: 12 }}>
             {validation.messages.join(" ")}
@@ -482,42 +746,6 @@ function WorkspaceWidgetCard({
       </div>
     </section>
   );
-}
-
-function getWidgetData(widgetType: string, events: TradingDecisionEvent[]): Record<string, unknown>[] | undefined {
-  if (widgetType === "signal_decision_queue" || widgetType === "overview_decision_queue") {
-    return events.map((ev) => ({
-      event_id: ev.decision_event_id,
-      event_type: ev.event_kind,
-      instrument: ev.subject.symbol,
-      status: ev.state,
-      suggested_action: ev.suggested_action,
-      triggered_at: ev.triggered_at,
-    }));
-  }
-  if (widgetType === "position_action_queue") {
-    const posEvents = events.filter(
-      (ev) => ev.event_kind === "add" || ev.event_kind === "reduce" || ev.event_kind === "exit"
-    );
-    return posEvents.map((ev) => ({
-      position_id: ev.position_ref || "pos_default",
-      instrument: ev.subject.symbol,
-      action_type: ev.event_kind,
-      status: ev.state,
-      triggered_at: ev.triggered_at,
-    }));
-  }
-  if (widgetType === "candidate_ranking_table") {
-    const candEvents = events.filter((ev) => ev.event_kind === "entry" || ev.candidate_ref);
-    return candEvents.map((ev) => ({
-      candidate_id: ev.candidate_ref || "cand_default",
-      instrument: ev.subject.symbol,
-      score: Math.round(ev.confidence?.value * 100 || 85),
-      confidence: ev.confidence?.value || 0.85,
-      expected_value: ev.expected_value?.net || 0,
-    }));
-  }
-  return undefined;
 }
 
 function pendingEventTotal(strategy: TradingRoomStrategyEntry): number {
@@ -545,7 +773,7 @@ export function WorkspaceGridEditor({
   queueUpdatedAt,
   onSelectDecisionEvent,
 }: WorkspaceGridEditorProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isNarrowViewport = useIsNarrowViewport();
   const [baseWorkspace, setBaseWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
   const [draftWorkspace, setDraftWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
@@ -558,10 +786,37 @@ export function WorkspaceGridEditor({
   const [error, setError] = useState<string | null>(null);
   const [menuWidgetId, setMenuWidgetId] = useState<string | null>(null);
   const [showAddLibrary, setShowAddLibrary] = useState(false);
+  const [libraryBrowserOpen, setLibraryBrowserOpen] = useState(false);
+  const [libraryBrowserTab, setLibraryBrowserTab] = useState<LibraryBrowserTab>("all");
+  const [librarySaveDialog, setLibrarySaveDialog] = useState<{
+    open: boolean;
+    mode: "save_widget" | "save_template";
+    widget?: TradingRoomWidgetSpec | null;
+  }>({ open: false, mode: "save_template" });
+  const [libraryLifecycleDialog, setLibraryLifecycleDialog] = useState<{
+    open: boolean;
+    mode: LibraryApplyMode;
+    installation?: LibraryInstallation | null;
+    targetReleaseId?: string | null;
+  }>({ open: false, mode: "upgrade" });
+  const [installations, setInstallations] = useState<LibraryInstallation[]>([]);
+  const [installationsRevision, setInstallationsRevision] = useState(0);
   const [events, setEvents] = useState<PersonalizationEvent[]>([]);
   const [versions, setVersions] = useState<TradingRoomDashboardVersion[]>([]);
   const [versionError, setVersionError] = useState<string | null>(null);
   const [revisionTarget, setRevisionTarget] = useState<{ viewId: string; widgetId: string } | null>(null);
+  const selectionCoordinatorRef = useRef<SelectionSyncCoordinator | null>(null);
+  if (!selectionCoordinatorRef.current) {
+    selectionCoordinatorRef.current = new SelectionSyncCoordinator();
+  }
+  const [activeGroupSelections, setActiveGroupSelections] = useState<Record<string, ChartSelectionEvent>>({});
+
+  useEffect(() => {
+    const coordinator = selectionCoordinatorRef.current;
+    return () => {
+      coordinator?.clear();
+    };
+  }, []);
 
   useEffect(() => {
     setBaseWorkspace(cloneWorkspace(initialWorkspace));
@@ -593,6 +848,49 @@ export function WorkspaceGridEditor({
       cancelled = true;
     };
   }, [initialWorkspace.id, baseWorkspace.dashboardVersion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (typeof listLibraryInstallations !== "function") return;
+    void listLibraryInstallations()
+      .then((rows) => {
+        if (cancelled) return;
+        setInstallations(
+          rows.filter(
+            (ins) =>
+              ins.workspaceId === draftWorkspace.id &&
+              (ins.status === "active" || ins.status === "revoked_blocked"),
+          ),
+        );
+      })
+      .catch(() => {
+        // Optional read-only Library installation status; never blocks Workspace editing.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftWorkspace.id, baseWorkspace.dashboardVersion, installationsRevision]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onGlobalApply = (event: Event) => {
+      const detail = (event as CustomEvent<LibraryWorkspaceApplyResult>).detail;
+      if (!detail?.workspace || detail.workspace.id !== draftWorkspace.id) return;
+      setBaseWorkspace(cloneWorkspace(detail.workspace));
+      setDraftWorkspace(cloneWorkspace(detail.workspace));
+      setCurrentEtag(detail.etag);
+      setPendingOps([]);
+      setEditMode(false);
+      setSaveState("idle");
+      setError(null);
+      setInstallationsRevision((prev) => prev + 1);
+      onWorkspaceChange?.(detail);
+    };
+    window.addEventListener("agora:workspace-library-applied", onGlobalApply);
+    return () => {
+      window.removeEventListener("agora:workspace-library-applied", onGlobalApply);
+    };
+  }, [draftWorkspace.id, onWorkspaceChange]);
 
   const views = useMemo(() => sortedViews(draftWorkspace), [draftWorkspace]);
   const activeView = views.find((view) => view.id === activeViewId) ?? views[0];
@@ -870,6 +1168,61 @@ export function WorkspaceGridEditor({
     onWorkspaceChange?.(result);
   }
 
+  function handleLibraryWorkspaceApplied(result: LibraryWorkspaceApplyResult) {
+    setBaseWorkspace(cloneWorkspace(result.workspace));
+    setDraftWorkspace(cloneWorkspace(result.workspace));
+    setCurrentEtag(result.etag);
+    setPendingOps([]);
+    setEditMode(false);
+    setSaveState("idle");
+    setError(null);
+    setInstallationsRevision((prev) => prev + 1);
+    onWorkspaceChange?.(result);
+  }
+
+  async function handleRefreshWorkspaceFromServer() {
+    if (typeof getTradingRoomWorkspaceWithMeta !== "function") return;
+    try {
+      const fresh = await getTradingRoomWorkspaceWithMeta(draftWorkspace.id);
+      setBaseWorkspace(cloneWorkspace(fresh.workspace));
+      setDraftWorkspace(cloneWorkspace(fresh.workspace));
+      setCurrentEtag(fresh.etag);
+      setPendingOps([]);
+      setInstallationsRevision((prev) => prev + 1);
+      onWorkspaceChange?.(fresh);
+    } catch {
+      // Keep current state if refresh fails.
+    }
+  }
+
+  const revokedByWidgetId = useMemo(() => {
+    const map = new Map<string, LibraryInstallation>();
+    for (const ins of installations) {
+      if (ins.status !== "revoked_blocked") continue;
+      for (const wid of ins.installedWidgetIds ?? []) {
+        map.set(wid, ins);
+      }
+    }
+    return map;
+  }, [installations]);
+
+  function handleWidgetSelectionChange(event: ChartSelectionEvent) {
+    const coordinator = selectionCoordinatorRef.current;
+    const published = coordinator?.publish({
+      sourceWidgetId: event.sourceWidgetId,
+      groupId: event.groupId,
+      selectionId: event.selectionId,
+      selectionType: event.selectionType,
+      fields: event.fields,
+      value: event.value,
+    });
+    if (!published) return;
+    setActiveGroupSelections((prev) => ({
+      ...prev,
+      [published.groupId]: published,
+    }));
+  }
+
   function renderWidgetCard(widget: TradingRoomWidgetSpec, viewId: string, stacked = false) {
     return (
       <div
@@ -878,9 +1231,11 @@ export function WorkspaceGridEditor({
         style={stacked ? { minHeight: 260, width: "100%" } : undefined}
       >
         <WorkspaceWidgetCard
+          activeGroupSelections={activeGroupSelections}
           editMode={editMode}
           onSelect={() => setSelectedWidgetId(widget.id)}
           onSelectDecisionEvent={onSelectDecisionEvent}
+          onSelectionEvent={handleWidgetSelectionChange}
           queueUpdatedAt={queueUpdatedAt}
           selected={selectedWidgetId === widget.id}
           streamMode={streamMode}
@@ -893,8 +1248,24 @@ export function WorkspaceGridEditor({
             setMenuWidgetId(null);
             setRevisionTarget({ viewId, widgetId: widget.id });
           }}
+          onSaveToLibrary={() => {
+            setMenuWidgetId(null);
+            setLibrarySaveDialog({ open: true, mode: "save_widget", widget });
+          }}
+          revokedInstallation={revokedByWidgetId.get(widget.id) ?? null}
+          onManageRevoked={(ins) => {
+            setLibraryLifecycleDialog({
+              open: true,
+              mode: ins.updateAvailable ? "upgrade" : "uninstall",
+              installation: ins,
+              targetReleaseId: ins.updateAvailable?.newerReleaseId ?? null,
+            });
+          }}
           widget={widget}
+          workspace={draftWorkspace}
           workspaceEvents={workspaceEvents}
+          strategyId={draftWorkspace.strategyId}
+          dataCutoff={dataCutoff}
         />
       </div>
     );
@@ -984,6 +1355,25 @@ export function WorkspaceGridEditor({
               type="button"
             >
               {t("agora.tradingRoom.editor.askServantHeader")}
+            </button>
+            <button
+              data-testid="workspace-open-library"
+              onClick={() => {
+                setLibraryBrowserTab("all");
+                setLibraryBrowserOpen(true);
+              }}
+              style={secondaryButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "openLibraryFromWorkspace")}
+            </button>
+            <button
+              data-testid="workspace-save-template"
+              onClick={() => setLibrarySaveDialog({ open: true, mode: "save_template" })}
+              style={secondaryButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "saveCurrentWorkspace")}
             </button>
             <button
               data-testid="workspace-header-version-history"
@@ -1082,8 +1472,116 @@ export function WorkspaceGridEditor({
         </div>
 
         {selectedWidget ? (
-          <div data-testid="workspace-selected-widget" style={{ color: COLORS.textSoft, fontSize: 12 }}>
-            {t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}
+          <div
+            data-testid="workspace-selected-widget"
+            style={{ alignItems: "center", color: COLORS.textSoft, display: "flex", flexWrap: "wrap", fontSize: 12, gap: 8 }}
+          >
+            <span>{t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}</span>
+            <button
+              data-testid="workspace-selected-save-widget"
+              onClick={() =>
+                setLibrarySaveDialog({ open: true, mode: "save_widget", widget: selectedWidget })
+              }
+              style={chipButtonStyle}
+              type="button"
+            >
+              {libraryCopy(i18n.language, "saveWidgetAction")}
+            </button>
+          </div>
+        ) : null}
+
+        {installations.length > 0 ? (
+          <div
+            data-testid="workspace-library-installations-strip"
+            style={{
+              background: COLORS.panelInset,
+              border: `1px solid ${installations.some((i) => i.status === "revoked_blocked") ? COLORS.danger : COLORS.border}`,
+              borderRadius: 8,
+              display: "grid",
+              gap: 6,
+              padding: "8px 12px",
+            }}
+          >
+            {installations.some((i) => i.status === "revoked_blocked") ? (
+              <div data-testid="workspace-revoked-plugin-banner" role="alert" style={{ color: COLORS.danger, fontSize: 12 }}>
+                <strong>{libraryCopy(i18n.language, "revokedBannerTitle")}</strong>{" "}
+                <span style={{ color: COLORS.textSoft }}>{libraryCopy(i18n.language, "revokedBannerBody")}</span>
+              </div>
+            ) : null}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              {installations.map((ins) => (
+                <div
+                  data-testid={`workspace-installed-pin-${ins.installationId}`}
+                  key={ins.installationId}
+                  style={{
+                    alignItems: "center",
+                    background: COLORS.panel,
+                    border: `1px solid ${ins.status === "revoked_blocked" ? COLORS.danger : COLORS.borderStrong}`,
+                    borderRadius: 6,
+                    display: "inline-flex",
+                    flexWrap: "wrap",
+                    fontSize: 11,
+                    gap: 6,
+                    padding: "4px 8px",
+                  }}
+                >
+                  <span style={{ color: COLORS.text, fontWeight: 700 }}>
+                    {libraryCopy(i18n.language, "pinnedVersionLabel", {
+                      version: ins.pinnedReleaseVersion ?? "1.0.0",
+                    })}
+                  </span>
+                  {ins.updateAvailable ? (
+                    <button
+                      data-testid={`workspace-install-upgrade-${ins.installationId}`}
+                      onClick={() =>
+                        setLibraryLifecycleDialog({
+                          open: true,
+                          mode: "upgrade",
+                          installation: ins,
+                          targetReleaseId: ins.updateAvailable?.newerReleaseId ?? null,
+                        })
+                      }
+                      style={chipButtonStyle}
+                      type="button"
+                    >
+                      {libraryCopy(i18n.language, "updateAvailableBadge", {
+                        version: ins.updateAvailable.newerReleaseVersion,
+                      })}
+                    </button>
+                  ) : null}
+                  {ins.status === "active" && ins.previousInstallationId ? (
+                    <button
+                      data-testid={`workspace-install-rollback-${ins.installationId}`}
+                      onClick={() =>
+                        setLibraryLifecycleDialog({
+                          open: true,
+                          mode: "rollback",
+                          installation: ins,
+                        })
+                      }
+                      style={chipButtonStyle}
+                      type="button"
+                    >
+                      {libraryCopy(i18n.language, "rollbackAction")}
+                    </button>
+                  ) : null}
+                  <button
+                    data-testid={`workspace-install-uninstall-${ins.installationId}`}
+                    onClick={() =>
+                      setLibraryLifecycleDialog({
+                        open: true,
+                        mode: "uninstall",
+                        installation: ins,
+                      })
+                    }
+                    style={chipButtonStyle}
+                    type="button"
+                  >
+                    {libraryCopy(i18n.language, "uninstallAction")}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         ) : null}
 
@@ -1137,6 +1635,11 @@ export function WorkspaceGridEditor({
         {showAddLibrary ? (
           <AddWidgetLibrary
             onAdd={handleAddFromLibrary}
+            onBrowseLibrary={() => {
+              setShowAddLibrary(false);
+              setLibraryBrowserTab("all");
+              setLibraryBrowserOpen(true);
+            }}
             onClose={() => setShowAddLibrary(false)}
           />
         ) : null}
@@ -1311,6 +1814,76 @@ export function WorkspaceGridEditor({
         view={revisionView}
         widget={revisionWidget}
         workspace={draftWorkspace}
+      />
+
+      {libraryBrowserOpen ? (
+        <div
+          aria-label={libraryCopy(i18n.language, "drawerTitle")}
+          aria-modal="true"
+          data-testid="workspace-library-modal"
+          role="dialog"
+          style={{
+            alignItems: "center",
+            background: "rgba(6, 8, 14, 0.65)",
+            display: "flex",
+            inset: 0,
+            justifyContent: "center",
+            padding: 16,
+            position: "fixed",
+            zIndex: 55,
+          }}
+        >
+          <div
+            style={{
+              background: COLORS.panelElevated,
+              border: `1px solid ${COLORS.borderStrong}`,
+              borderRadius: 10,
+              maxHeight: "90vh",
+              maxWidth: 780,
+              overflowY: "auto",
+              padding: 16,
+              width: "100%",
+            }}
+          >
+            <LibraryBrowserPanel
+              initialTab={libraryBrowserTab}
+              onClose={() => setLibraryBrowserOpen(false)}
+              onRefreshWorkspace={handleRefreshWorkspaceFromServer}
+              onWorkspaceApplied={handleLibraryWorkspaceApplied}
+              targetViewId={activeView.id}
+              workspace={draftWorkspace}
+              workspaceEtag={currentEtag}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <LibrarySavePublishDialog
+        mode={librarySaveDialog.mode}
+        onClose={() => setLibrarySaveDialog((prev) => ({ ...prev, open: false }))}
+        onSaved={() => {
+          setLibrarySaveDialog((prev) => ({ ...prev, open: false }));
+          setInstallationsRevision((prev) => prev + 1);
+        }}
+        open={librarySaveDialog.open}
+        widget={librarySaveDialog.widget}
+        workspace={draftWorkspace}
+      />
+
+      <LibraryInstallBindingDialog
+        installation={libraryLifecycleDialog.installation}
+        mode={libraryLifecycleDialog.mode}
+        onApplied={(result) => {
+          handleLibraryWorkspaceApplied(result);
+          setLibraryLifecycleDialog((prev) => ({ ...prev, open: false }));
+        }}
+        onClose={() => setLibraryLifecycleDialog((prev) => ({ ...prev, open: false }))}
+        onRefreshWorkspace={handleRefreshWorkspaceFromServer}
+        open={libraryLifecycleDialog.open}
+        targetReleaseId={libraryLifecycleDialog.targetReleaseId}
+        targetViewId={activeView.id}
+        workspace={draftWorkspace}
+        workspaceEtag={currentEtag}
       />
     </section>
   );

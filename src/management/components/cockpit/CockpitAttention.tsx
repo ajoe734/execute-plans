@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { CockpitAttentionItem } from "@/lib/v5/management/cockpit";
-import { ageText } from "@/lib/v5/management/cockpit";
+import type { CockpitAttentionItem, CockpitLastGood } from "@/lib/v5/management/cockpit";
+import { ageText, fmtTaipei } from "@/lib/v5/management/cockpit";
 
 const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
 
@@ -28,6 +28,10 @@ export interface CockpitAttentionProps {
   stale: CockpitAttentionItem[];
   loading: boolean;
   incomplete: boolean;
+  /** Section served from the BFF last-good cache. */
+  lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
 const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
@@ -57,7 +61,7 @@ const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
   );
 };
 
-export const CockpitAttention = ({ active, stale, loading, incomplete }: CockpitAttentionProps) => {
+export const CockpitAttention = ({ active, stale, loading, incomplete, lastGood, rereadPending }: CockpitAttentionProps) => {
   const { t } = useTranslation();
   const now = Date.now();
   return (
@@ -66,6 +70,9 @@ export const CockpitAttention = ({ active, stale, loading, incomplete }: Cockpit
       {active === undefined ? (
         <p className="text-sm text-muted-foreground">
           {incomplete || !loading ? t("mgmt.cockpit.attention.incomplete") : t("mgmt.cockpit.attention.loading")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="attention-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : (
         <>
@@ -83,6 +90,11 @@ export const CockpitAttention = ({ active, stale, loading, incomplete }: Cockpit
             </div>
           )}
         </>
+      )}
+      {lastGood && (
+        <p className="mt-1 text-xs text-status-warning" data-testid="attention-last-good">
+          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
+        </p>
       )}
     </Card>
   );

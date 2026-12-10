@@ -1,0 +1,103 @@
+{
+  "task_id": "AGORA-VIZ-P0-FE-IF-MATCH-AND-PARAMS-20261208",
+  "title": "P0-1: FE If-Match on proposal accept, WidgetDataResolver params/pinned registryVersion, generated query types",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "pinned_identities": {
+    "fe_merged_dev_commit": "d1c245c498b3d08c6b4001734286f8e1633d5a8b",
+    "fe_generated_output_commit": "b398f0218b676b98b50e1dce935fdb7fe3d7486c",
+    "fe_generated_types_sha256": "b297ae338aecfba464d55c845eff173979cb3939a7ed9e4a38066e945fc72ce7",
+    "types_ts_sha256": "b7f44162de671f98e2526d3d3c68fc117c57b11b956cc57de92b2d544b73d8f0",
+    "pantheon_dev_ref": "ead9b7c60d5dfb4e74f9da9c4d588132a4a8914e",
+    "pantheon_trading_data_models_commit": "b8420057b7688becf71a8e769a735c7a28bcbe11",
+    "pantheon_v1_13_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5",
+    "pantheon_widget_registry_source_commit": "ea986e738fccf20793c7db36812c8d6da28af901",
+    "bundle_index_sha256": "0a03e5efd1a0af3b109dd0386041374c966bc5247655a60b556b9d921e043940",
+    "openapi_sha256": "56f12e43bb6041a0f83bf4ff69bf13ae86a335a38246f68a10f0a4ef3a856087"
+  },
+  "changed_files": [
+    "scripts/contract-drift-check.mjs",
+    "src/lib/bff-v1/agora/types.ts",
+    "src/lib/bff-v1/agora/contract-snapshot.json",
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/lib/bff-v1/agora/tradingRoom.test.ts",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.tsx",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+    "src/agora/widgets/WidgetDataResolver.ts",
+    "src/agora/widgets/WidgetDataResolver.test.ts",
+    "src/agora/widgets/useWidgetData.ts",
+    "src/agora/widgets/useWidgetData.test.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "src/agora/i18n.ts",
+    "e2e/agora-shell-hosted.spec.ts",
+    "docs/contracts/agora/frontend-generation-output.v1_13.json",
+    "docs/deployment/evidence/AGORA-VIZ-P0-FE-IF-MATCH-AND-PARAMS-20261208/evidence.json"
+  ],
+  "retirement_ledger": [
+    {
+      "id": "R1",
+      "symbol": "src/lib/bff-v1/agora/tradingRoom.ts:TradingDataQueryRequest / TradingDataQueryStatus / TradingDataLineageRef / TradingDataQueryResponse (hand-typed)",
+      "action": "MIGRATE_DELETE",
+      "disposition": "Deleted all hand-typed trading-data query request/response declarations in tradingRoom.ts. Extended scripts/contract-drift-check.mjs to parse Pantheon services/control-plane/bff/agora/trading_data/models.py and emit WidgetDataStatus, WidgetUnavailableReason, WidgetLineageRef, WidgetDataQueryRequest, WidgetDataQueryResponse, and TradingDataQuery* aliases into src/lib/bff-v1/agora/types.ts. tradingRoom.ts and WidgetDataResolver.ts now import and re-export the generated types. Repo grep confirms 0 hand-typed TradingDataQueryRequest/Response declarations remain."
+    },
+    {
+      "id": "R2",
+      "symbol": "e2e/agora-shell-hosted.spec.ts:/bff/agora/trading-room/strategies/${STRATEGY_ID}/workspace (Alias A E2E route stub)",
+      "action": "DELETE",
+      "disposition": "Removed redundant Alias A E2E route stub in e2e/agora-shell-hosted.spec.ts per SD_FREEZE_LIBRARY_PERSISTENCE §1.3, retaining only canonical Alias B (/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace). Repo grep confirms 0 occurrences of /bff/agora/trading-room/strategies/ remain."
+    }
+  ],
+  "acceptance_mapping": {
+    "AC1": "Added WORKSPACE_NONE_ETAG ('\"tr-workspace:none\"') and getProposalBaseWorkspaceEtag() in src/lib/bff-v1/agora/tradingRoom.ts; acceptTradingRoomWorkspaceProposal and acceptTradingRoomWorkspaceProposalWithMeta accept TradingRoomWorkspaceMutationOptions and always send If-Match (supplied current workspace ETag or '\"tr-workspace:none\"') avoiding HTTP 428 against Pantheon PR #8571; mapped HTTP 428 in fallbackErrorCode to STATE_CONFLICT. Updated TradingRoomWorkspace.tsx to pass the proposal base/current workspace ETag (or '\"tr-workspace:none\"'), reuse a stable Idempotency-Key across transient failure retries for the same (proposalId, ifMatch) pair, clear stale proposal state on 412 (workspace_already_exists / workspace_etag_mismatch) and 428, display localized zh-TW/en-US conflict copy, and reload the latest workspace via GET on retry. Verified in tradingRoom.test.ts, TradingRoomWorkspace.test.tsx, and TradingRoomPage.test.tsx.",
+    "AC2": "Extended WidgetDataResolver.ts (WidgetDataRequest.params, dataSource, deterministic serializeWidgetParams, buildWidgetQueryParams) to forward full widget params including factor_series params without injecting extra keys (matching BE FactorSeriesParams extra='forbid'), include dataSource + serialized params in the cache key, enforce pinned registryVersion via loadWidgetRegistry (fail-closed REGISTRY_VERSION_UNSUPPORTED on 'latest'/unknown without issuing BFF calls) and allowed_data_sources validation (UNAPPROVED_DATA_SOURCE / INACTIVE_WIDGET_TYPE), and extract positions / risk_metrics / risk / metrics arrays and flat risk_metrics adapter payloads in rowsFromWidgetData. Updated useWidgetData.ts (deep serialized paramsKey dependency) and WorkspaceGridEditor.tsx (resolveRecordPinnedRegistryVersion, extractWidgetQueryParams allowlisting factor_series keys, localized widgetDataReasonCopy). Verified in WidgetDataResolver.test.ts, useWidgetData.test.tsx, and WorkspaceGridEditor.test.tsx.",
+    "AC3": "Generated WidgetDataQueryRequest/Response and TradingDataQuery* types into src/lib/bff-v1/agora/types.ts from Pantheon trading_data/models.py via scripts/contract-drift-check.mjs, replaced hand-typed declarations in tradingRoom.ts, removed Alias A stub in e2e/agora-shell-hosted.spec.ts, added zh-TW/en-US copy in src/agora/i18n.ts for all 12 widget unavailable reasons and 412/428 workspace accept conflicts, and bound docs/contracts/agora/frontend-generation-output.v1_13.json to commit b398f0218b676b98b50e1dce935fdb7fe3d7486c."
+  },
+  "runtime_budget": "No recurring job, emitter, or persistent writer added (in-memory query cache and React component state only).",
+  "verification": [
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "result": "passed (0 errors)"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed (0 errors)"
+    },
+    {
+      "command": "npx vitest run src/agora src/lib/bff-v1/agora src/lib/bff-v1/__tests__/contract-drift.test.ts src/test/contract-generation-provenance.test.ts",
+      "result": "passed (52 test files, 918 tests passed after merging origin/dev PR #1202)"
+    },
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-worker-worktrees/pantheon/agora-viz-arch-v23-docs-r2-20261208 npm run test:contract",
+      "result": "passed (52 schemas, 99 routes, 78 sha256 entries, 2 widget registry releases aligned; contract-drift.test.ts 11/11 passed)"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && npm run scan:bundle-credentials && rm -rf dist",
+      "result": "passed (Vite build 1m 1s, credential scan clean, dist cleaned before commit)"
+    },
+    {
+      "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs && npx vitest run src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts",
+      "result": "passed (12 publish promote, 5 APT prep, 70 deploy/release safety tests passed)"
+    },
+    {
+      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
+      "result": "passed (exit 0; production +698/-74 net +624, test +607/-10 net +597)"
+    },
+    {
+      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD --skip-merge",
+      "result": "verified on final HEAD before push"
+    },
+    {
+      "command": "git diff --diff-filter=ACMRTUXB --name-only origin/dev..HEAD | xargs python3 scripts/git/check_generated_files.py",
+      "result": "verified on final HEAD before push"
+    }
+  ],
+  "not_claimed": [
+    "Not merged, not deployed to hosted dev, and not hosted-accepted",
+    "No live BFF probe or hosted Playwright E2E run executed in this FE-only task"
+  ]
+}
