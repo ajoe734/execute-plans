@@ -20,13 +20,18 @@ const generatedOutputPaths = [
 
 const schemaRootRel = "services/control-plane/specs/agora";
 const openapiRootRel = "services/control-plane/openapi";
-const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_16.json`;
+const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_17.json`;
 const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
+// The release manifest is re-published for each Registry release: a frozen bundle keeps its
+// original pin and a later bundle in the chain re-pins the current bytes (mirrors Pantheon
+// scripts/agora_schema_bundle.py SUPERSEDABLE_MEMBERS). Every other member stays immutable.
+const supersedableBundleMembers = new Set([widgetRegistryReleaseSourceRel]);
 const tradingDataModelsSourceRel = "bff/agora/trading_data/models.py";
 const requiredWidgetRegistryVersions = [
   "widget_registry.v1",
   "widget_registry.v2",
   "widget_registry.v3",
+  "widget_registry.v4",
 ];
 
 const args = new Set(process.argv.slice(2));
@@ -112,7 +117,7 @@ export function frontendHandoffRelForVersion(bundleVersion) {
   return `docs/contracts/agora/frontend-generation-output.v${slug}.json`;
 }
 
-export function validateFrontendHandoff(root, handoff, contract, expectedContractFamily = "agora.v1.16") {
+export function validateFrontendHandoff(root, handoff, contract, expectedContractFamily = "agora.v1.17") {
   if (handoff.contract_family !== expectedContractFamily || handoff.generated !== true
     || handoff.frontend?.repo !== "ajoe734/execute-plans") {
     throw new Error(`Frontend generation handoff identity is invalid (expected ${expectedContractFamily})`);
@@ -135,7 +140,7 @@ export function validateFrontendHandoff(root, handoff, contract, expectedContrac
   assertGitBoundFiles(root, handoff.frontend.runtime_commit, hashes);
 }
 
-export function buildFrontendHandoff(root, contract, contractFamily = "agora.v1.16") {
+export function buildFrontendHandoff(root, contract, contractFamily = "agora.v1.17") {
   const runtimeCommit = gitText(root, ["rev-parse", "HEAD"]);
   const hashes = generatedFileHashes(root);
   // Binding happens after committing the generated output. This avoids both a
@@ -538,6 +543,11 @@ function verifyFileHash(pantheonRoot, rel, expected, mismatches) {
   }
 }
 
+export function isSupersededBundleMember(chain, index, rel) {
+  return supersedableBundleMembers.has(rel)
+    && chain.slice(index + 1).some((later) => Object.hasOwn(later.bundle.files || {}, rel));
+}
+
 function openapiRelFromBundlePath(bundleOpenapiPath) {
   return String(bundleOpenapiPath || "").replace(/^services\/control-plane\//, "");
 }
@@ -582,7 +592,9 @@ function loadBundle(pantheonRoot) {
       }
     }
     for (const [rel, expected] of Object.entries(item.bundle.files || {})) {
-      verifyFileHash(pantheonRoot, rel, expected, mismatches);
+      if (!isSupersededBundleMember(chain, i, rel)) {
+        verifyFileHash(pantheonRoot, rel, expected, mismatches);
+      }
       files[rel] = expected;
     }
     if (item.bundle.openapi?.path && item.bundle.openapi?.sha256) {
