@@ -152,8 +152,8 @@ vi.mock("react-router-dom", () => ({
 vi.mock("react-grid-layout", async () => {
   const ReactModule = await import("react");
   return {
-    default: ({ children }: { children: React.ReactNode }) =>
-      ReactModule.createElement("div", { "data-testid": "mock-grid-layout" }, children),
+    default: ({ children, width }: { children: React.ReactNode; width?: number }) =>
+      ReactModule.createElement("div", { "data-grid-width": width, "data-testid": "mock-grid-layout" }, children),
   };
 });
 vi.mock("react-grid-layout/css/styles.css", () => ({}));
@@ -553,6 +553,58 @@ describe("WorkspaceGridEditor component", () => {
         expect.objectContaining({ ifMatch: '"desk-etag-1"' }),
       );
     });
+  });
+
+  it("sizes the grid from its container and follows resizes without queuing a layout edit", () => {
+    setViewportWidth(1280);
+    let containerWidth = 1250;
+    const observers: Array<() => void> = [];
+    const clientWidth = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => containerWidth);
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { observers.push(callback); }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      render(<WorkspaceGridEditor initialEditMode initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+      const grid = () => screen.getByTestId("mock-grid-layout").getAttribute("data-grid-width");
+      // Wider than the page would be the 1320 px the grid used to be fixed to.
+      expect(grid()).toBe("1250");
+      containerWidth = 853;
+      act(() => observers.forEach((notify) => notify()));
+      expect(grid()).toBe("853");
+      // Never narrower than 12 usable columns.
+      containerWidth = 400;
+      act(() => observers.forEach((notify) => notify()));
+      expect(grid()).toBe(String(12 * 48 + 13 * 12));
+      expect(screen.getByTestId("workspace-grid-drop-surface").style.minWidth).toBe("0");
+      expect(screen.queryByTestId("workspace-unsaved-bar")).toBeNull();
+      expect(patchTradingRoomWorkspaceLayout).not.toHaveBeenCalled();
+    } finally {
+      clientWidth.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("selecting a widget fills a reserved slot and does not change the structure above the grid", () => {
+    setViewportWidth(1280);
+    render(<WorkspaceGridEditor initialEditMode initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+    const slot = screen.getByTestId("workspace-selected-widget-slot");
+    const parentChildren = Array.from(slot.parentElement!.parentElement!.children);
+    expect(slot.style.height).toBe("28px");
+    expect(screen.queryByTestId("workspace-selected-widget")).toBeNull();
+    fireEvent.mouseDown(screen.getByTestId("workspace-widget-menu-desk_position_action_queue"));
+    expect(within(slot).getByTestId("workspace-selected-widget")).toBeTruthy();
+    expect(screen.getByTestId("workspace-selected-widget-slot")).toBe(slot);
+    expect(Array.from(slot.parentElement!.parentElement!.children)).toEqual(parentChildren);
+  });
+
+  it("below 900px selection keeps its own row and no reserved slot is added", () => {
+    setViewportWidth(500);
+    render(<WorkspaceGridEditor initialEditMode initialEtag='"desk-etag-1"' initialWorkspace={DESK_WORKSPACE} positionSummaries={[]} />);
+    expect(screen.queryByTestId("workspace-selected-widget-slot")).toBeNull();
+    fireEvent.mouseDown(screen.getByTestId("workspace-widget-desk_position_action_queue"));
+    expect(screen.getByTestId("workspace-selected-widget")).toBeTruthy();
   });
 
   it("keeps the holdings widget reachable in the stacked layout below 900px", () => {

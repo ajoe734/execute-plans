@@ -1626,7 +1626,7 @@ export function WorkspaceGridEditor({
               selected: selection happens on mouse down, and anything that moves
               the grid then swallows the click that follows. */}
           {isNarrowViewport ? null : (
-            <div style={{ display: "flex", flex: "1 1 0", height: 28, justifyContent: "flex-end", minWidth: 260, overflow: "hidden" }}>
+            <div data-testid="workspace-selected-widget-slot" style={{ display: "flex", flex: "1 1 0", height: 28, justifyContent: "flex-end", minWidth: 260, overflow: "hidden" }}>
               {selectedWidgetRow}
             </div>
           )}
