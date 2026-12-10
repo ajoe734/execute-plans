@@ -5,6 +5,7 @@ import type {
   ChartSpecV2,
   WidgetRegistryV2_entry,
   WidgetRegistryV3_entry,
+  WidgetRegistryV4_entry,
 } from "@/lib/bff-v1/agora/types";
 import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
 import type { PluginPin } from "@/agora/plugins/PluginRuntime";
@@ -109,7 +110,7 @@ export function validateChartSpecForRendering(spec: RenderableChartSpec): string
 
 function isV2RegistryEntry(
   entry: AnyWidgetRegistryEntry | undefined,
-): entry is WidgetRegistryV2_entry | WidgetRegistryV3_entry {
+): entry is WidgetRegistryV2_entry | WidgetRegistryV3_entry | WidgetRegistryV4_entry {
   return Boolean(entry && "allowed_renderer_adapters" in entry);
 }
 
@@ -133,6 +134,15 @@ export function resolveChartRendererAdapter(params: {
       state: "compatibility_unavailable",
       code: "RENDERER_ADAPTER_RETIRED",
       message: "Recharts renderer adapter has been retired from Agora; use ECharts or Vega-Lite.",
+    };
+  }
+
+  if (rendererAdapter === "plugin") {
+    return {
+      ok: false,
+      state: "compatibility_unavailable",
+      code: "RENDERER_ADAPTER_UNAVAILABLE",
+      message: 'The plugin renderer adapter requires render_mode "plugin" and cannot render as a chart.',
     };
   }
 
