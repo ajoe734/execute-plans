@@ -1,7 +1,7 @@
 {
   "task_id": "FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209",
   "owner": "Claude",
-  "reviewer": "Antigravity",
+  "reviewer": "Antigravity2",
   "scope": "frontend only; no BFF change",
   "design": {
     "tall_desktop": "viewport height >= 820 px or width < 900 px: shell stays one screen (h-dvh, overflow hidden); panes own their scroll",
