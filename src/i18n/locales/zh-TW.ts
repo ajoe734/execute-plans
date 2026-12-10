@@ -6555,6 +6555,8 @@ export default {
         return: "報酬率",
         pnl: "損益",
         fills: "成交數",
+        unranked: "未排名",
+        reasonUnrecognised: "後端提供了本頁無法辨識的原因",
       },
       capital: {
         loading: "正在讀取資金總覽。",
@@ -8293,6 +8295,13 @@ export default {
       rollback_to_paper: "回滾至模擬",
     },
     reasons: {
+      source_unavailable: "績效來源目前無法讀取",
+      source_stale: "績效來源已過時",
+      valuation_unavailable: "尚無估值",
+      valuation_stale: "最近一次估值已過時",
+      valuation_binding_mismatch: "估值與目前的綁定不符",
+      comparison_scope_unverified: "比較範圍尚未確認",
+      no_reason_given: "後端沒有提供原因",
       tool_record_unavailable__no_proposal_submitted: "無法取得工具執行紀錄：未提交提案",
       tool_record_unavailable: "無法取得工具執行紀錄",
       no_proposal_submitted: "本輪循環未提交任何提案",

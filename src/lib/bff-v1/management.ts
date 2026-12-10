@@ -3539,6 +3539,19 @@ function adaptCockpitAttentionItem(raw: unknown): CockpitAttentionItem | null {
   };
 }
 
+/** Reason code for an unranked trader, read only from performance_context in the agreed order; never guessed. */
+function unrankedReasonCode(raw: unknown): string {
+  const ctx = isObject(raw) ? raw : {};
+  const valuation = nullableString(ctx.valuation_status);
+  const failure = nullableString(ctx.valuation_failure_reason);
+  if (failure && valuation !== "last_valued_sample") return failure;
+  const source = nullableString(ctx.source_status);
+  if (source === "unavailable" || source === "stale") return `source_${source}`;
+  if (valuation === "unavailable" || valuation === "stale" || valuation === "binding_mismatch") return `valuation_${valuation}`;
+  const reasons = isObject(ctx.metric_reasons) ? ctx.metric_reasons : {};
+  return nullableString(reasons.pnl_comparison) ?? "no_reason_given";
+}
+
 function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: unknown): CockpitTradingSections {
   const incomplete = asArray<unknown>(data.incomplete_sections)?.filter((v): v is string => typeof v === "string") ?? [];
   const sh = isObject(data.system_health) ? data.system_health : null;
@@ -3582,26 +3595,36 @@ function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: un
     (st) => st === "unavailable" || st === "error" || st === "incomplete",
   );
   const pulse = isObject(data.trading_pulse) ? data.trading_pulse : null;
-  // Rows keep the backend order and rank; rows the backend did not rank are skipped, never re-ranked here.
+  // Rows keep the backend order; ranked rows come first, then unranked ones with the backend's reason. The page never ranks.
   const competition = pulse && Array.isArray(pulse.rankings) && !incomplete.includes("trading_pulse")
-    ? pulse.rankings.filter(isObject).flatMap((r): CompetitionRow[] => {
-        const personaId = asString(r.persona_id);
-        const rank = asNullableNumber(r.rank);
-        if (!personaId || rank === null || r.ranking_eligible === false) return [];
-        const links = isObject(r.links) ? r.links : {};
-        return [{
-          personaId,
-          personaName: asString(r.persona_name, personaId),
-          rank,
-          returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
-          pnl: asNullableNumber(r.pnl),
-          fillCount: asNullableNumber(r.fill_count),
-          currency: nullableString(r.currency),
-          asOf: nullableString(r.as_of),
-          lastFillAt: nullableString(r.last_fill_at),
-          href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
-        }];
-      })
+    ? (() => {
+        const ranked: CompetitionRow[] = [];
+        const unranked: CompetitionRow[] = [];
+        for (const r of pulse.rankings.filter(isObject)) {
+          const personaId = asString(r.persona_id);
+          if (!personaId) continue;
+          const rank = asNullableNumber(r.rank);
+          const isRanked = rank !== null && r.ranking_eligible !== false;
+          // Unranked rows must name their runtime and binding; this keeps retired probe rows off the card.
+          if (!isRanked && !(asString(r.runtime_id) && asString(r.runtime_binding_id))) continue;
+          const links = isObject(r.links) ? r.links : {};
+          const row: CompetitionRow = {
+            personaId,
+            personaName: asString(r.persona_name, personaId),
+            rank: isRanked ? rank : null,
+            returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
+            pnl: asNullableNumber(r.pnl),
+            fillCount: asNullableNumber(r.fill_count),
+            currency: nullableString(r.currency),
+            asOf: nullableString(r.as_of),
+            lastFillAt: nullableString(r.last_fill_at),
+            href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
+          };
+          if (isRanked) ranked.push(row);
+          else unranked.push({ ...row, unrankedReason: unrankedReasonCode(r.performance_context) });
+        }
+        return [...ranked, ...unranked];
+      })()
     : null;
   return {
     competition,
