@@ -414,3 +414,56 @@
     padding-right: 0.5rem;
   }
 }
+
+/*
+ * FE-AGORA-WIDGET-MENU-AND-1280-GRID-20261210
+ *
+ * While a trading room workspace grid is on screen (desktop), the document is
+ * the only vertical scroll owner: the shell, the main region and every wrapper
+ * around the grid grow with their content, so only content inside a widget
+ * scrolls on its own. Pages without a workspace grid keep the rules above.
+ * Below 900 px nothing here applies.
+ */
+@media (min-width: 900px) {
+  .agora-shell:has(.agora-workspace-grid) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .agora-shell:has(.agora-workspace-grid) > .agora-desk-shell {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .agora-shell:has(.agora-workspace-grid) .agora-desk-shell > div:has(> .agora-desk-main) {
+    flex: 1 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .agora-shell:has(.agora-workspace-grid) .agora-desk-main {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  /* An open side drawer stays one screen tall and follows the page scroll. */
+  .agora-shell:has(.agora-workspace-grid) .agora-desk-main ~ aside {
+    align-self: flex-start;
+    height: 100dvh;
+    position: sticky;
+    top: 0;
+  }
+
+  /* Inline styles on these wrappers describe the fixed-height shell. */
+  .agora-shell:has(.agora-workspace-grid) .agora-grid-flow {
+    flex: 1 0 auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Row child: keep its width rules, release only its scroll box. */
+  .agora-shell:has(.agora-workspace-grid) .agora-grid-flow-column {
+    overflow: visible !important;
+  }
+}

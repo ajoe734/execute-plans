@@ -623,6 +623,7 @@ export function TradingRoomWorkspace({
 
   return (
     <div
+      className="agora-grid-flow"
       data-testid={`strategy-workspace-${strategyId}`}
       style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflow: "hidden" }}
     >
@@ -663,15 +664,18 @@ export function TradingRoomWorkspace({
       </div>
 
       <div
+        className="agora-grid-flow"
         data-mobile-workspace-pane={mobilePane}
         data-testid="trading-room-workspace-layout"
         style={{ display: "flex", flex: 1, overflow: "hidden" }}
       >
         <div
+          className="agora-grid-flow-column"
           data-testid="trading-room-workspace-column"
           style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0, overflowX: "hidden", overflowY: "auto" }}
         >
           <div
+            className="agora-grid-flow"
             data-mobile-pane-hidden={mobilePane !== "workspace"}
             data-testid="trading-room-workspace-surface"
             style={{ display: "flex", flex: "1 0 560px", flexDirection: "column", minHeight: 560, overflow: "hidden" }}
@@ -835,6 +839,7 @@ export function DeskWorkspaceView({
 
   return (
     <div
+      className="agora-grid-flow"
       data-testid="trading-room-desk-workspace"
       style={{ display: "flex", flex: "1 0 420px", flexDirection: "column", minHeight: 420, minWidth: 0, overflow: "hidden", width: "100%" }}
     >

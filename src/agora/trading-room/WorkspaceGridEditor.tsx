@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useTranslation } from "react-i18next";
 import "@/i18n";
@@ -76,7 +76,10 @@ import {
 import { useIsNarrowViewport } from "@/agora/responsive";
 
 const GRID_COLS = 12;
-const GRID_WIDTH = 1320;
+/** Used only until the container has a measurable width (e.g. no layout engine). */
+const DEFAULT_GRID_WIDTH = 1320;
+/** 12 columns of at least 48 px plus the 12 px gaps and outer padding. */
+const MIN_GRID_WIDTH = 12 * 48 + 13 * 12;
 const ROW_HEIGHT = 74;
 const COLORS = {
   accent: "#e8b750",
@@ -121,6 +124,27 @@ function newUUID(): string {
     return crypto.randomUUID();
   }
   return `id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Grid width follows its container. Placements are saved in grid columns, so a
+ * width change only rescales the columns and never produces a layout edit.
+ */
+function useContainerGridWidth() {
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(DEFAULT_GRID_WIDTH);
+  useLayoutEffect(() => {
+    if (!node) return;
+    const measure = () => {
+      if (node.clientWidth > 0) setWidth(Math.max(MIN_GRID_WIDTH, node.clientWidth));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [setNode, width] as const;
 }
 
 function cloneWorkspace(workspace: TradingRoomWorkspace): TradingRoomWorkspace {
@@ -872,6 +896,7 @@ export function WorkspaceGridEditor({
 }: WorkspaceGridEditorProps) {
   const { t, i18n } = useTranslation();
   const isNarrowViewport = useIsNarrowViewport();
+  const [gridContainerRef, gridWidth] = useContainerGridWidth();
   const isDeskWorkspace = initialWorkspace.strategyId === DESK_WORKSPACE_STRATEGY_ID;
   const [baseWorkspace, setBaseWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
   const [draftWorkspace, setDraftWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
@@ -1371,6 +1396,27 @@ export function WorkspaceGridEditor({
     );
   }
 
+  const selectedWidgetRow = selectedWidget ? (
+    <div
+      data-testid="workspace-selected-widget"
+      style={{ alignItems: "center", color: COLORS.textSoft, display: "flex", flexWrap: isNarrowViewport ? "wrap" : "nowrap", fontSize: 12, gap: 8, minWidth: 0 }}
+    >
+      <span style={isNarrowViewport ? undefined : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        {t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}
+      </span>
+      <button
+        data-testid="workspace-selected-save-widget"
+        onClick={() =>
+          setLibrarySaveDialog({ open: true, mode: "save_widget", widget: selectedWidget })
+        }
+        style={isNarrowViewport ? chipButtonStyle : { ...chipButtonStyle, flexShrink: 0, whiteSpace: "nowrap" }}
+        type="button"
+      >
+        {libraryCopy(i18n.language, "saveWidgetAction")}
+      </button>
+    </div>
+  ) : null;
+
   if (!activeView) {
     return (
       <div data-testid="trading-room-workspace-empty" style={{ color: COLORS.muted, fontSize: 13, padding: 16 }}>
@@ -1381,6 +1427,7 @@ export function WorkspaceGridEditor({
 
   return (
     <section
+      className="agora-workspace-grid agora-grid-flow"
       data-testid="trading-room-workspace-shell"
       style={{ background: COLORS.panelInset, color: COLORS.text, display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflow: "hidden" }}
     >
@@ -1575,26 +1622,17 @@ export function WorkspaceGridEditor({
               );
             })}
           </nav>
+          {/* Desktop keeps this slot at a fixed height whether or not a widget is
+              selected: selection happens on mouse down, and anything that moves
+              the grid then swallows the click that follows. */}
+          {isNarrowViewport ? null : (
+            <div style={{ display: "flex", flex: "1 1 0", height: 28, justifyContent: "flex-end", minWidth: 260, overflow: "hidden" }}>
+              {selectedWidgetRow}
+            </div>
+          )}
         </div>
 
-        {selectedWidget ? (
-          <div
-            data-testid="workspace-selected-widget"
-            style={{ alignItems: "center", color: COLORS.textSoft, display: "flex", flexWrap: "wrap", fontSize: 12, gap: 8 }}
-          >
-            <span>{t("agora.tradingRoom.editor.askServantSelected", { title: agoraCopy(t, undefined, selectedWidget.title) })}</span>
-            <button
-              data-testid="workspace-selected-save-widget"
-              onClick={() =>
-                setLibrarySaveDialog({ open: true, mode: "save_widget", widget: selectedWidget })
-              }
-              style={chipButtonStyle}
-              type="button"
-            >
-              {libraryCopy(i18n.language, "saveWidgetAction")}
-            </button>
-          </div>
-        ) : null}
+        {isNarrowViewport ? selectedWidgetRow : null}
 
         {installations.length > 0 ? (
           <div
@@ -1751,7 +1789,7 @@ export function WorkspaceGridEditor({
         ) : null}
       </header>
 
-      <div data-testid={`workspace-active-view-${activeView.id}`} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
+      <div className="agora-grid-flow" data-testid={`workspace-active-view-${activeView.id}`} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
         <div style={{ color: COLORS.textSoft, fontSize: 13, lineHeight: 1.5, marginBottom: 12 }}>
           <strong style={{ color: COLORS.text }}>{agoraCopy(t, undefined, activeView.title)}</strong> · {agoraCopy(t, undefined, activeView.purpose)}
           {activeView.warnings?.length ? (
@@ -1787,7 +1825,7 @@ export function WorkspaceGridEditor({
             {visibleWidgets.map((widget) => renderWidgetCard(widget, activeView.id, true))}
           </div>
         ) : (
-          <div data-testid="workspace-grid-drop-surface" style={{ minWidth: 1320, width: "100%" }}>
+          <div data-testid="workspace-grid-drop-surface" ref={gridContainerRef} style={{ minWidth: 0, width: "100%" }}>
             <GridLayout
               className="layout"
               cols={GRID_COLS}
@@ -1798,7 +1836,7 @@ export function WorkspaceGridEditor({
               margin={[12, 12]}
               onLayoutChange={handleLayoutChange}
               rowHeight={ROW_HEIGHT}
-              width={GRID_WIDTH}
+              width={gridWidth}
             >
               {visibleWidgets.map((widget) => renderWidgetCard(widget, activeView.id, false))}
             </GridLayout>
