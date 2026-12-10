@@ -55,6 +55,7 @@ const PAGES = [
 // Tall viewports keep the never-scroll shell (FE-AGORA-SCROLL-OWNERS-20261201).
 const DESKTOP_SIZES = [
   { width: 1600, height: 960 },
+  { width: 1920, height: 960 },
   { width: 1920, height: 1080 },
   { width: 2560, height: 1440 },
 ] as const;
@@ -67,7 +68,12 @@ const SHORT_SIZES = [
   { width: 1440, height: 700 },
 ] as const;
 
-const SESSION_SIZES = [{ width: 1600, height: 960, minConversation: 400 }] as const;
+// 1272x636 stays in the session test: it is now a short viewport, so the
+// document is scrolled to its end first and every other assertion is kept.
+const SESSION_SIZES = [
+  { width: 1272, height: 636, minConversation: 300, short: true },
+  { width: 1600, height: 960, minConversation: 400, short: false },
+] as const;
 
 function recordedFor(method: string, path: string, query: string): RecordedResponse | undefined {
   const sameRoute = FIXTURE.responses.filter((item) => item.method === method && item.path === path);
@@ -215,6 +221,11 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       await installRecordedBff(page);
       await openPage(page, `/agora/strategy-workshop/${WORKSHOP_ID}`, "servant-composer-input");
       await expect(page.getByTestId("workshop-cards-list")).toBeVisible();
+      const scrollDocumentToEnd = async () => {
+        await page.evaluate(() => { document.scrollingElement!.scrollTop = document.scrollingElement!.scrollHeight; });
+        await page.waitForTimeout(100);
+      };
+      if (size.short) await scrollDocumentToEnd();
 
       const layout = await page.evaluate(() => {
         const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
@@ -223,7 +234,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
         // Older builds have no test id on the rail scroller; use its first child.
         const railScroll = document.querySelector<HTMLElement>('[data-testid="completeness-rail-scroll"]')
           ?? document.querySelector<HTMLElement>('[data-testid="completeness-rail"] > div')!;
-        const scrollers = [document.scrollingElement!, main, conversation, railScroll];
+        const scrollers = [main, conversation, railScroll];
         return {
           main: { scrollHeight: main.scrollHeight, clientHeight: main.clientHeight, bottom: main.getBoundingClientRect().bottom },
           conversation: {
@@ -235,6 +246,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
             bottom: q("completeness-rail").getBoundingClientRect().bottom,
           },
           allScrollTopsZero: scrollers.every((el) => el.scrollTop === 0),
+          documentScrollTop: document.scrollingElement!.scrollTop,
           viewport: { width: window.innerWidth, height: window.innerHeight },
         };
       });
@@ -245,6 +257,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       expect(layout.rail.overflowY).toBe("auto");
       expect(layout.rail.bottom, "completeness rail stays inside main").toBeLessThanOrEqual(layout.main.bottom + 1);
       expect(layout.allScrollTopsZero).toBe(true);
+      if (size.short) expect(layout.documentScrollTop, "short viewport: document is scrolled to the work area").toBeGreaterThan(0);
+      else expect(layout.documentScrollTop).toBe(0);
 
       // Composer input and submit are fully on screen with every scroll at 0.
       for (const id of ["servant-composer-input", "servant-composer-submit"]) {
@@ -287,7 +301,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       if (scrolled.conversationOverflows) expect(scrolled.conversationScrollTop).toBeGreaterThan(0);
       if (scrolled.railOverflows) expect(scrolled.railScrollTop).toBeGreaterThan(0);
       expect(scrolled.mainScrollTop).toBe(0);
-      expect(scrolled.documentScrollTop).toBe(0);
+      if (size.short) expect(scrolled.documentScrollTop, "pane scrolling leaves the document in place").toBe(layout.documentScrollTop);
+      else expect(scrolled.documentScrollTop).toBe(0);
       expect(await boxOf(page, "strategy-workshop-runtime-header")).toEqual(headerBefore);
       expect(await boxOf(page, "servant-composer")).toEqual(composerBefore);
       // Mouse wheel over the conversation is consumed by the conversation.
@@ -295,6 +310,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       await page.mouse.wheel(0, 600);
       await page.waitForTimeout(150);
       expect(await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="trading-desk-main"]')!.scrollTop)).toBe(0);
+      if (size.short) await scrollDocumentToEnd();
       test.info().annotations.push({ type: "pane-overflow", description: JSON.stringify(scrolled) });
 
       // The optional tools are one click away and stay inside the conversation pane.
@@ -315,7 +331,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
         return { scrollHeight: main.scrollHeight, clientHeight: main.clientHeight, documentScrollHeight: document.scrollingElement!.scrollHeight };
       });
       expect(openMain.scrollHeight).toBeLessThanOrEqual(openMain.clientHeight + 1);
-      expect(openMain.documentScrollHeight).toBeLessThanOrEqual(size.height + 1);
+      if (!size.short) expect(openMain.documentScrollHeight).toBeLessThanOrEqual(size.height + 1);
+      if (size.short) await scrollDocumentToEnd();
       for (const id of ["servant-composer-input", "servant-composer-submit", "servant-composer-submit-disabled-reason"]) {
         const box = await page.getByTestId(id).boundingBox();
         expect(box, `${id} with tools open`).not.toBeNull();

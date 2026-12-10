@@ -1,7 +1,7 @@
 {
   "task_id": "FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209",
   "owner": "Claude",
-  "reviewer": "Antigravity2",
+  "reviewer": "Claude2",
   "scope": "frontend only; no BFF change",
   "design": {
     "tall_desktop": "viewport height >= 820 px or width < 900 px: shell stays one screen (h-dvh, overflow hidden); panes own their scroll",
@@ -56,13 +56,18 @@
         "result": "25 passed (2.2m)",
         "note": "after merging origin/dev (GlobalDrawers.tsx changed); built dist at that head served by vite preview because the loaded host exceeded the 120 s webServer timeout"
       }
+    },
+    "review_fix_run": {
+      "command": "npx playwright test e2e/agora-scroll-owners.spec.ts --project=chromium -g 'session panes|tall viewport|never scroll'",
+      "result": "10 passed",
+      "note": "adds 1920x960 tall size (screenshots workshop-list-1920x960.png, workshop-session-1920x960.png) and the restored 1272x636 session test"
     }
   },
   "changed_assertions": [
     {
       "where": "e2e/agora-scroll-owners.spec.ts",
-      "change": "DESKTOP_SIZES 1272x636 moved from never-scroll to the new SHORT_SIZES tests; SESSION_SIZES 1272x636 (min conversation 200) removed from the fixed-shell session test and replaced by short-viewport tests requiring >= 300 px; 1920x1080 added to the tall set",
-      "justification": "the never-scroll rule applies only to tall viewports now; the replaced short case is covered by stricter assertions"
+      "change": "DESKTOP_SIZES 1272x636 moved from never-scroll to the new SHORT_SIZES tests (1920x960 and 1920x1080 added to the tall set); SESSION_SIZES keeps 1272x636 with minConversation raised 200 -> 300: the session test now scrolls the document to its end first and keeps every prior assertion (composer input/submit/disabled reason on screen incl. tools open, reason next to the submit row, pane scrolling leaves header and composer in place, rail inside main, main not scrolling); only the document scrollTop expectations differ (>0 and unchanged by pane scrolling, instead of 0) and the tools-open documentScrollHeight<=viewport check applies to tall sizes only",
+      "justification": "the never-scroll rule applies only to tall viewports now; no short-viewport assertion was dropped: the former 1272x636 session checks are retained on the short size, plus the new short-viewport page tests"
     },
     {
       "where": "e2e/agora-shell-hosted.spec.ts expectSinglePageScrollOwner",
@@ -71,6 +76,6 @@
     }
   ],
   "runtime_budget": "CSS and class names only: no recurring job, persistent writer or BFF call added",
-  "screenshots": "screenshots/ (top and scrolled at 1280x632 and other short sizes; workshop-list/session at 1920x1080)",
+  "screenshots": "screenshots/ (top and scrolled at 1280x632 and other short sizes; workshop-list/session at 1920x960 and 1920x1080)",
   "hosted_acceptance": "pending: coordinator reruns the read-only repro after a release contains this change"
 }
