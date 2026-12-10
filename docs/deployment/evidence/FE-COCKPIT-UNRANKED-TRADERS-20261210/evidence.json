@@ -1,0 +1,13 @@
+{
+  "task_id": "FE-COCKPIT-UNRANKED-TRADERS-20261210",
+  "functional_evidence": {
+    "tests": "npx vitest run src/management src/lib: 221 files, all pass on rerun (one unrelated Chromium-journey test timed out once on the first full run and passed on rerun); tsc -p tsconfig.app.json clean",
+    "new_test": "src/management/components/cockpit/__tests__/CockpitUnranked.test.tsx uses the hosted 2026-12-09 shapes (青禾 rank 1, 澄川 rank 2, 衡岳 unranked fill_count 8, null return/pnl) plus 169 retired probes, in zh-TW and en-US",
+    "changed_assertions": "none; no existing test changed or deleted",
+    "decisions": [
+      "Only unranked rows need runtime_id and runtime_binding_id to be listed; ranked rows keep their previous behaviour, so existing ranked fixtures without runtime ids still show.",
+      "Reason codes are new BFF_REASON_CODES entries (source_*, valuation_*, comparison_scope_unverified, no_reason_given) in enumLabels and both locales; a backend code the page cannot name shows a generic sentence, never the raw code."
+    ],
+    "hosted_acceptance": "pending: cockpit coordinator read-only browser check after release (criterion 7)"
+  }
+}

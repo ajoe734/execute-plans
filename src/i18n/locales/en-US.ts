@@ -6578,6 +6578,8 @@ export default {
         return: "Return",
         pnl: "PnL",
         fills: "Fills",
+        unranked: "Unranked",
+        reasonUnrecognised: "The backend gave a reason this page cannot name",
       },
       capital: {
         loading: "Loading the capital overview.",
@@ -8316,6 +8318,13 @@ export default {
       rollback_to_paper: "Roll Back to Paper",
     },
     reasons: {
+      source_unavailable: "The performance source is unavailable",
+      source_stale: "The performance source is out of date",
+      valuation_unavailable: "No valuation yet",
+      valuation_stale: "The latest valuation is out of date",
+      valuation_binding_mismatch: "The valuation does not match the current binding",
+      comparison_scope_unverified: "The comparison scope has not been verified",
+      no_reason_given: "The backend gave no reason",
       tool_record_unavailable__no_proposal_submitted: "Tool record unavailable: no proposal submitted",
       tool_record_unavailable: "Tool execution record unavailable",
       no_proposal_submitted: "No proposal submitted in this cycle",

@@ -268,7 +268,10 @@ export interface CockpitTradingSections {
 export interface CompetitionRow {
   personaId: string;
   personaName: string;
-  rank: number;
+  /** Backend rank; null when the backend did not rank this trader. */
+  rank: number | null;
+  /** Reason code for an unranked row (from performance_context); shown through reasonCodeLabel. */
+  unrankedReason?: string | null;
   returnFraction: number | null;
   pnl: number | null;
   fillCount: number | null;
