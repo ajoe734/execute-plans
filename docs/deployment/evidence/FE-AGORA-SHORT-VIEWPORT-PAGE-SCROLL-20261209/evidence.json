@@ -50,7 +50,12 @@
       "command": "npx playwright test e2e/agora-scroll-owners.spec.ts --project=chromium",
       "result": "25 passed (2.3m)",
       "git_show_HEAD_responsive_css_contains_agora-desk-shell": true,
-      "note": "supersedes the earlier 25 passed that predated the lost css; a7fc4e3a8 had responsive.css identical to origin/dev"
+      "note": "supersedes the earlier 25 passed that predated the lost css; a7fc4e3a8 had responsive.css identical to origin/dev",
+      "merged_head_rerun": {
+        "tested_head": "43fd562ba3473c40ed3b73a09117bcaac5d454a0",
+        "result": "25 passed (2.2m)",
+        "note": "after merging origin/dev (GlobalDrawers.tsx changed); built dist at that head served by vite preview because the loaded host exceeded the 120 s webServer timeout"
+      }
     }
   },
   "changed_assertions": [
