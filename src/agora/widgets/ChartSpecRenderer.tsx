@@ -1,38 +1,69 @@
-import React, { useMemo } from "react";
-import type { EChartsOption } from "echarts";
-import ReactECharts from "echarts-for-react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import React, { Suspense } from "react";
 
-import type { ChartSpecV1 } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type {
+  ChartSpecV1,
+  ChartSpecV2,
+  WidgetRegistryV2_entry,
+  WidgetRegistryV3_entry,
+} from "@/lib/bff-v1/agora/types";
+import type { PluginInteractionEvent } from "@/agora/plugins/hostApi";
+import type { PluginPin } from "@/agora/plugins/PluginRuntime";
+import type { RuntimeStatusContext } from "@/agora/plugins/revocationPolling";
+import { vegaWidgetCopy, vegaWidgetErrorToCopyKey } from "@/agora/i18n";
 
 import {
   chartRendererForKind,
+  getWidgetRegistryEntry,
+  getWidgetRegistryEntryForPin,
+  getWidgetRegistryEntryForVersion,
+  isChartSpecV2Leaf,
   isWidgetInteractionKind,
-  type ChartSpecKind,
-  type WidgetInteractionKind,
   validateChartSpecGrammar,
+  WIDGET_REGISTRY_V2_VERSION,
+  type AnyWidgetRegistryEntry,
+  type WidgetRendererAdapter,
 } from "./registry";
+import type {
+  ChartAdapterResolution,
+  ChartDataRow,
+  ChartInteraction,
+  ChartSelectionEvent,
+  RenderableChartSpec,
+} from "./adapters/types";
 
-export type ChartDataRow = Record<string, unknown>;
-export type ChartInteraction = NonNullable<ChartSpecV1["click_action"]>;
+export type { ChartDataRow, ChartInteraction, ChartSelectionEvent, RenderableChartSpec };
+
+const LazyEChartsAdapter = React.lazy(() => import("./adapters/EChartsAdapter"));
+const LazyPluginWidgetHost = React.lazy(() => import("@/agora/plugins/PluginWidgetHost"));
+const LazyVegaLiteChartAdapter = React.lazy(() => import("./adapters/VegaLiteChartAdapter"));
 
 export interface ChartSpecRendererProps {
-  spec: ChartSpecV1;
+  spec: RenderableChartSpec;
   data?: ChartDataRow[];
   height?: number;
   onInteraction?: (interaction: ChartInteraction) => void;
+  widgetId?: string;
+  widgetType?: string;
+  dataSource?: string;
+  dataAvailability?: string;
+  rendererAdapter?: WidgetRendererAdapter;
+  registryVersion?: string;
+  registryChecksum?: string | null;
+  language?: string;
+  timezone?: string;
+  externalSelection?: ChartSelectionEvent | null;
+  onSelectionChange?: (event: ChartSelectionEvent) => void;
+  /** WidgetSpec 2.1 render_mode; "plugin" delegates to the pinned, D1-reviewed PluginWidgetHost. */
+  renderMode?: "builtin" | "chart_spec" | "plugin";
+  plugin?: PluginPin | null;
+  /** Plugin data scope, forwarded verbatim to WidgetDataResolver (the host fetches; `data` is ignored). */
+  strategyId?: string | null;
+  cutoff?: string | null;
+  params?: Record<string, unknown>;
+  /** Workspace (or proposal) context the authorized BE plugin runtime status is queried with. */
+  pluginRuntimeContext?: RuntimeStatusContext | null;
+  onPluginInteraction?: (event: PluginInteractionEvent) => void;
+  refreshToken?: unknown;
 }
 
 const UNSAFE_KEY_PATTERN = /(callback|dangerouslySetInnerHTML|eval|formatter|function|html|iframe|on[A-Z]|script)/u;
@@ -55,15 +86,161 @@ function hasUnsafeRenderableValue(value: unknown): boolean {
   return false;
 }
 
-export function validateChartSpecForRendering(spec: ChartSpecV1): string | null {
+export function validateChartSpecForRendering(spec: RenderableChartSpec): string | null {
   const grammarFailure = validateChartSpecGrammar(spec);
   if (grammarFailure) {
     return grammarFailure.message;
+  }
+  if (spec.spec_version === "2.0") {
+    if (
+      hasUnsafeRenderableValue(spec.chart) ||
+      hasUnsafeRenderableValue(spec.interactions) ||
+      hasUnsafeRenderableValue(spec.selections)
+    ) {
+      return "ChartSpec contains renderer-unsafe callback, HTML, script, or executable code markers.";
+    }
+    return null;
   }
   if (hasUnsafeRenderableValue(spec.options) || hasUnsafeRenderableValue(spec.transforms) || hasUnsafeRenderableValue(spec.click_action)) {
     return "ChartSpec contains renderer-unsafe callback, HTML, script, or executable code markers.";
   }
   return null;
+}
+
+function isV2RegistryEntry(
+  entry: AnyWidgetRegistryEntry | undefined,
+): entry is WidgetRegistryV2_entry | WidgetRegistryV3_entry {
+  return Boolean(entry && "allowed_renderer_adapters" in entry);
+}
+
+/**
+ * Resolve the permitted runtime renderer adapter against the pinned Registry entry.
+ * Recharts is retired from Agora dispatch; unsupported or disallowed adapters fail
+ * closed with `compatibility_unavailable` and never silently fall back (SD_FREEZE_VEGA_LITE §2.1 & §2.3).
+ */
+export function resolveChartRendererAdapter(params: {
+  spec: RenderableChartSpec;
+  widgetType?: string;
+  registryVersion?: string;
+  registryChecksum?: string | null;
+  rendererAdapter?: WidgetRendererAdapter;
+}): ChartAdapterResolution {
+  const { spec, widgetType, registryVersion, registryChecksum, rendererAdapter } = params;
+
+  if (rendererAdapter === "recharts") {
+    return {
+      ok: false,
+      state: "compatibility_unavailable",
+      code: "RENDERER_ADAPTER_RETIRED",
+      message: "Recharts renderer adapter has been retired from Agora; use ECharts or Vega-Lite.",
+    };
+  }
+
+  let registryEntry: AnyWidgetRegistryEntry | undefined;
+  if (registryVersion) {
+    if (typeof registryChecksum === "string" && registryChecksum.trim().length > 0) {
+      const pinned = getWidgetRegistryEntryForPin(
+        widgetType ?? "",
+        registryVersion,
+        registryChecksum.trim(),
+      );
+      if (!pinned.ok) {
+        const pinFailure = pinned as { ok: false; code: string; message: string };
+        return {
+          ok: false,
+          state: "compatibility_unavailable",
+          code: pinFailure.code,
+          message: pinFailure.message,
+        };
+      }
+      registryEntry = pinned.entry;
+    } else {
+      const loaded = getWidgetRegistryEntryForVersion(widgetType ?? "", registryVersion);
+      if (!loaded.ok) {
+        const loadFailure = loaded as { ok: false; message: string };
+        return {
+          ok: false,
+          state: "compatibility_unavailable",
+          code: "REGISTRY_VERSION_UNSUPPORTED",
+          message: loadFailure.message,
+        };
+      }
+      registryEntry = (loaded as { ok: true; entry: AnyWidgetRegistryEntry | undefined }).entry;
+    }
+    if (widgetType && !registryEntry) {
+      return {
+        ok: false,
+        state: "compatibility_unavailable",
+        code: "UNKNOWN_WIDGET_TYPE",
+        message: `Widget type "${widgetType}" is not registered in pinned registry "${registryVersion}".`,
+      };
+    }
+  } else if (widgetType && (spec.spec_version === "2.0" || rendererAdapter === "vega_lite")) {
+    registryEntry = getWidgetRegistryEntry(widgetType, WIDGET_REGISTRY_V2_VERSION);
+  }
+
+  const isComposedV2 = spec.spec_version === "2.0" && !isChartSpecV2Leaf(spec.chart);
+  const requestsVega = rendererAdapter === "vega_lite" || isComposedV2;
+
+  if (requestsVega) {
+    if (isComposedV2 && rendererAdapter && rendererAdapter !== "vega_lite") {
+      return {
+        ok: false,
+        state: "compatibility_unavailable",
+        code: "RENDERER_ADAPTER_UNAVAILABLE",
+        message: `ChartSpec 2.0 "${spec.chart.node_type}" composition requires a pinned Vega-Lite renderer adapter and cannot be silently downgraded.`,
+      };
+    }
+    if (isV2RegistryEntry(registryEntry)) {
+      if (!registryEntry.allowed_renderer_adapters.includes("vega_lite")) {
+        return {
+          ok: false,
+          state: "compatibility_unavailable",
+          code: isComposedV2 ? "RENDERER_ADAPTER_UNAVAILABLE" : "ADAPTER_NOT_ALLOWED",
+          message: isComposedV2
+            ? `ChartSpec 2.0 "${spec.chart.node_type}" composition requires a pinned Vega-Lite renderer adapter, which is not permitted for "${registryEntry.widget_type}".`
+            : `Renderer adapter "vega_lite" is not permitted for "${registryEntry.widget_type}" in the pinned widget registry.`,
+        };
+      }
+      if (isComposedV2) {
+        const nodeType = spec.chart.node_type;
+        if (
+          (nodeType === "layer" && !registryEntry.allowed_composition.layer) ||
+          (nodeType === "facet" && !registryEntry.allowed_composition.facet) ||
+          (nodeType === "concat" && !registryEntry.allowed_composition.concat)
+        ) {
+          return {
+            ok: false,
+            state: "compatibility_unavailable",
+            code: "RENDERER_ADAPTER_UNAVAILABLE",
+            message: `ChartSpec 2.0 "${nodeType}" composition is not permitted for "${registryEntry.widget_type}" in the pinned widget registry.`,
+          };
+        }
+      }
+    }
+    return { ok: true, adapter: "vega_lite", registryEntry };
+  }
+
+  if (rendererAdapter === "echarts" || rendererAdapter === "builtin") {
+    if (isV2RegistryEntry(registryEntry) && !registryEntry.allowed_renderer_adapters.includes(rendererAdapter)) {
+      return {
+        ok: false,
+        state: "compatibility_unavailable",
+        code: "ADAPTER_NOT_ALLOWED",
+        message: `Renderer adapter "${rendererAdapter}" is not permitted for "${registryEntry.widget_type}" in the pinned widget registry.`,
+      };
+    }
+    return { ok: true, adapter: rendererAdapter, registryEntry };
+  }
+
+  const leafKind = spec.spec_version === "2.0"
+    ? (isChartSpecV2Leaf(spec.chart) ? spec.chart.kind : "line")
+    : spec.kind;
+  return {
+    ok: true,
+    adapter: chartRendererForKind(leafKind),
+    registryEntry,
+  };
 }
 
 function asRows(data: ChartDataRow[] | undefined): ChartDataRow[] {
@@ -109,11 +286,6 @@ function formatValue(value: unknown): string {
     return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
   }
   return textFrom(value) || "-";
-}
-
-function chartTitle(spec: ChartSpecV1): string {
-  const label = firstField(spec, ["label", "y", "value", "x"]);
-  return label || spec.kind;
 }
 
 function ChartFrame({
@@ -165,33 +337,28 @@ function ChartNotice({
   dataSource?: string;
 }) {
   let statusLabel = "DATA UNAVAILABLE";
-  let statusColor = "#8c96a6";
+  const statusColor = "#8c96a6";
   let icon = "⚡";
   let detailedDescription = message;
 
   if (widgetType === "strategy_status_summary" || widgetType === "research_progress") {
     statusLabel = "AWAITING TELEMETRY";
-    statusColor = "#8c96a6";
     icon = "✓";
     detailedDescription = "No status summary or progress logs have been synchronized.";
   } else if (widgetType === "candidate_funnel" || widgetType === "candidate_ranking_table") {
     statusLabel = "NO CANDIDATES";
-    statusColor = "#8c96a6";
     icon = "🔍";
     detailedDescription = "Awaiting candidate monitoring telemetry from BFF.";
   } else if (widgetType?.includes("branch") || widgetType?.includes("winner") || widgetType === "confidence_decomposition") {
     statusLabel = "AWAITING DISCLOSURES";
-    statusColor = "#8c96a6";
     icon = "📊";
     detailedDescription = "Winner branch scoring and relationship indicators are not available.";
   } else if (widgetType?.includes("migration") || widgetType?.includes("network")) {
     statusLabel = "MIGRATIONS UNAVAILABLE";
-    statusColor = "#8c96a6";
     icon = "🔗";
     detailedDescription = "No capital migration metrics or network topology data are active.";
   } else if (widgetType?.includes("event") || widgetType === "catalyst_timeline") {
     statusLabel = "TIMELINE UNAVAILABLE";
-    statusColor = "#8c96a6";
     icon = "📅";
     detailedDescription = "No event lead times or catalyst timelines have been synchronized.";
   } else if (
@@ -203,12 +370,10 @@ function ChartNotice({
     widgetType === "shadow_scoreboard"
   ) {
     statusLabel = "NO ACTIVE POSITIONS";
-    statusColor = "#8c96a6";
     icon = "💼";
     detailedDescription = "No active positions, sizing events, or decision queues have been loaded.";
   } else if (widgetType === "evidence_trace" || widgetType === "evidence_references" || widgetType?.includes("evidence")) {
     statusLabel = "EVIDENCE UNAVAILABLE";
-    statusColor = "#8c96a6";
     icon = "🛡️";
     detailedDescription = "No validation evidence, backtest reports, or OOS indices have been synchronized.";
   }
@@ -251,172 +416,6 @@ function ChartNotice({
           Source: {dataSource}
         </div>
       )}
-    </div>
-  );
-}
-
-function MetricRenderer({ rows, spec }: { rows: ChartDataRow[]; spec: ChartSpecV1 }) {
-  const valueField = firstField(spec, ["value", "y", "x"]);
-  const labelField = firstField(spec, ["label", "x"]);
-  const firstRow = rows[0];
-  return (
-    <div className="flex h-full min-h-[140px] flex-col justify-center gap-2" data-testid="chart-renderer-recharts">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{formatValue(valueFrom(firstRow, labelField) || chartTitle(spec))}</div>
-      <div className="text-4xl font-semibold text-slate-900">{formatValue(valueFrom(firstRow, valueField))}</div>
-    </div>
-  );
-}
-
-function RechartsRenderer({ rows, spec, height }: { rows: ChartDataRow[]; spec: ChartSpecV1; height: number }) {
-  if (spec.kind === "metric") {
-    return <MetricRenderer rows={rows} spec={spec} />;
-  }
-
-  const xField = firstField(spec, ["x", "time", "label"], "label") ?? "label";
-  const yField = firstField(spec, ["y", "value"], "value") ?? "value";
-  const color = "#e8b750";
-  const common = (
-    <>
-      <CartesianGrid stroke="#2a2e38" strokeDasharray="3 3" />
-      <XAxis dataKey={xField} tick={{ fill: "#8c96a6", fontSize: 11 }} />
-      <YAxis tick={{ fill: "#8c96a6", fontSize: 11 }} />
-      <Tooltip contentStyle={{ background: "#171b22", borderColor: "#2a2e38", color: "#f0ece4" }} />
-    </>
-  );
-
-  return (
-    <div data-testid="chart-renderer-recharts" style={{ height }}>
-      <ResponsiveContainer height="100%" width="100%">
-        {spec.kind === "area" ? (
-          <AreaChart data={rows}>
-            {common}
-            <Area dataKey={yField} fill="rgba(232, 183, 80, 0.12)" stroke={color} type="monotone" />
-          </AreaChart>
-        ) : spec.kind === "bar" ? (
-          <BarChart data={rows}>
-            {common}
-            <Bar dataKey={yField} fill={color} />
-          </BarChart>
-        ) : (
-          <LineChart data={rows}>
-            {common}
-            <Line dataKey={yField} dot={false} stroke={color} strokeWidth={2} type="monotone" />
-          </LineChart>
-        )}
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-function echartOptionFor(kind: ChartSpecKind, spec: ChartSpecV1, rows: ChartDataRow[]): EChartsOption {
-  const xField = firstField(spec, ["x", "time", "label"], "x");
-  const yField = firstField(spec, ["y", "value"], "y");
-  const valueField = firstField(spec, ["value", "size", "y"], "value");
-  const sourceField = firstField(spec, ["source"], "source");
-  const targetField = firstField(spec, ["target"], "target");
-
-  if (kind === "network" || kind === "sankey") {
-    const nodes = new Map<string, { name: string }>();
-    const links = rows.map((row) => {
-      const source = textFrom(valueFrom(row, sourceField));
-      const target = textFrom(valueFrom(row, targetField));
-      if (source) nodes.set(source, { name: source });
-      if (target) nodes.set(target, { name: target });
-      return { source, target, value: numberFrom(valueFrom(row, valueField)) || 1 };
-    }).filter((link) => link.source && link.target);
-    return {
-      tooltip: {},
-      series: [
-        kind === "sankey"
-          ? { type: "sankey", data: [...nodes.values()], links }
-          : { type: "graph", layout: "force", roam: false, data: [...nodes.values()], links },
-      ],
-    };
-  }
-
-  if (kind === "candlestick") {
-    const open = firstField(spec, ["open"], "open");
-    const high = firstField(spec, ["high"], "high");
-    const low = firstField(spec, ["low"], "low");
-    const close = firstField(spec, ["close"], "close");
-    return {
-      xAxis: { type: "category", data: rows.map((row) => textFrom(valueFrom(row, xField))) },
-      yAxis: { scale: true },
-      tooltip: { trigger: "axis" },
-      series: [
-        {
-          type: "candlestick",
-          data: rows.map((row) => [
-            numberFrom(valueFrom(row, open)),
-            numberFrom(valueFrom(row, close)),
-            numberFrom(valueFrom(row, low)),
-            numberFrom(valueFrom(row, high)),
-          ]),
-        },
-      ],
-    };
-  }
-
-  if (kind === "gauge") {
-    return {
-      series: [
-        {
-          type: "gauge",
-          progress: { show: true },
-          data: [{ value: numberFrom(valueFrom(rows[0], valueField)), name: chartTitle(spec) }],
-        },
-      ],
-    };
-  }
-
-  if (kind === "heatmap") {
-    return {
-      xAxis: { type: "category" },
-      yAxis: { type: "category" },
-      visualMap: { min: 0, max: Math.max(...rows.map((row) => numberFrom(valueFrom(row, valueField))), 1) },
-      tooltip: {},
-      series: [
-        {
-          type: "heatmap",
-          data: rows.map((row) => [
-            textFrom(valueFrom(row, xField)),
-            textFrom(valueFrom(row, yField)),
-            numberFrom(valueFrom(row, valueField)),
-          ]),
-        },
-      ],
-    };
-  }
-
-  const sizeField = firstField(spec, ["size"], undefined);
-  const maxSizeValue = sizeField
-    ? Math.max(...rows.map((row) => numberFrom(valueFrom(row, sizeField))), 1)
-    : 1;
-  return {
-    xAxis: { type: "value" },
-    yAxis: { type: "value" },
-    tooltip: { trigger: "item" },
-    series: [
-      {
-        type: "scatter",
-        symbolSize: sizeField
-          ? (d: number[]) => Math.max(8, (d[2] / maxSizeValue) * 40)
-          : 8,
-        data: rows.map((row) => {
-          const base: number[] = [numberFrom(valueFrom(row, xField)), numberFrom(valueFrom(row, yField))];
-          if (sizeField) base.push(numberFrom(valueFrom(row, sizeField)));
-          return base;
-        }),
-      },
-    ],
-  } as EChartsOption;
-}
-
-function EChartsRenderer({ rows, spec, height }: { rows: ChartDataRow[]; spec: ChartSpecV1; height: number }) {
-  const option = useMemo(() => echartOptionFor(spec.kind, spec, rows), [rows, spec]);
-  return (
-    <div data-testid="chart-renderer-echarts">
-      <ReactECharts lazyUpdate notMerge option={option} style={{ height }} />
     </div>
   );
 }
@@ -501,14 +500,161 @@ function BuiltinChartRenderer({ rows, spec }: { rows: ChartDataRow[]; spec: Char
   return <TableRenderer rows={rows} spec={spec} />;
 }
 
-export interface ChartSpecRendererProps {
-  spec: ChartSpecV1;
-  data?: ChartDataRow[];
-  height?: number;
-  onInteraction?: (interaction: ChartInteraction) => void;
-  widgetType?: string;
+function CompatibilityUnavailableNotice({
+  code,
+  message,
+  dataSource,
+  language,
+}: {
+  code: string;
+  message: string;
   dataSource?: string;
-  dataAvailability?: string;
+  language?: string;
+}) {
+  const localizedSummary = vegaWidgetCopy(language, vegaWidgetErrorToCopyKey(code));
+  return (
+    <div
+      data-compatibility-code={code}
+      data-compatibility-state="compatibility_unavailable"
+      data-testid="chart-compatibility-unavailable"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        height: "100%",
+        minHeight: 120,
+        background: "#121620",
+        border: "1px solid #3a2e22",
+        borderRadius: 6,
+        padding: 12,
+        textAlign: "center",
+        color: "#f0ece4",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 10,
+          fontWeight: 800,
+          color: "#e8b750",
+          letterSpacing: "0.08em",
+          marginBottom: 4,
+        }}
+      >
+        COMPATIBILITY UNAVAILABLE
+      </div>
+      <div style={{ fontSize: 11, color: "#c4ccda", maxWidth: 280, lineHeight: 1.4 }}>
+        {message || localizedSummary}
+      </div>
+      {message && localizedSummary !== message ? (
+        <div style={{ fontSize: 10, color: "#8c96a6", maxWidth: 280, marginTop: 4 }}>
+          {localizedSummary}
+        </div>
+      ) : null}
+      {dataSource && (
+        <div style={{ fontSize: 9, color: "#8c96a6", marginTop: 6 }}>
+          Source: {dataSource}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdapterLoadingFallback({ height }: { height: number }) {
+  return (
+    <div
+      data-testid="chart-adapter-loading"
+      style={{
+        alignItems: "center",
+        color: "#8c96a6",
+        display: "flex",
+        fontSize: 11,
+        height,
+        justifyContent: "center",
+        minHeight: 120,
+      }}
+    >
+      Loading chart engine…
+    </div>
+  );
+}
+
+class ChartAdapterErrorBoundary extends React.Component<
+  { children: React.ReactNode; language?: string; resetKey: string },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; language?: string; resetKey: string }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          data-testid="chart-adapter-error-boundary"
+          role="alert"
+          style={{
+            alignItems: "center",
+            background: "#121620",
+            border: "1px solid #3a2430",
+            borderRadius: 6,
+            color: "#c4ccda",
+            display: "flex",
+            flexDirection: "column",
+            fontSize: 12,
+            height: "100%",
+            justifyContent: "center",
+            minHeight: 120,
+            padding: 12,
+            textAlign: "center",
+          }}
+        >
+          {vegaWidgetCopy(this.props.language, "renderFailed")}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function primaryInteractionForSpec(spec: RenderableChartSpec): ChartInteraction | undefined {
+  if (spec.spec_version === "2.0") {
+    const primary = spec.interactions?.[0];
+    if (!primary) return undefined;
+    return {
+      kind: primary.kind,
+      ...(primary.args ? { params: { ...primary.args } } : {}),
+    };
+  }
+  return spec.click_action;
+}
+
+function projectSingleLeafV2ToRenderSpec(spec: ChartSpecV2): ChartSpecV1 | null {
+  if (!isChartSpecV2Leaf(spec.chart)) {
+    return null;
+  }
+  const clickAction = primaryInteractionForSpec(spec);
+  return {
+    spec_version: "1.0",
+    kind: spec.chart.kind,
+    encodings: spec.chart.encodings,
+    ...(spec.chart.transforms ? { transforms: spec.chart.transforms } : {}),
+    ...(spec.chart.tooltip_fields ? { tooltip_fields: spec.chart.tooltip_fields } : {}),
+    ...(spec.chart.thresholds ? { thresholds: spec.chart.thresholds } : {}),
+    ...(clickAction ? { click_action: clickAction } : {}),
+    ...(spec.chart.options ? { options: { ...spec.chart.options } } : {}),
+  };
 }
 
 export function ChartSpecRenderer({
@@ -516,34 +662,169 @@ export function ChartSpecRenderer({
   data,
   height = 260,
   onInteraction,
+  widgetId,
   widgetType,
   dataSource,
   dataAvailability,
+  rendererAdapter,
+  registryVersion,
+  registryChecksum,
+  language,
+  timezone = "UTC",
+  externalSelection,
+  onSelectionChange,
+  renderMode,
+  plugin,
+  strategyId,
+  cutoff,
+  params,
+  onPluginInteraction,
+  pluginRuntimeContext,
+  refreshToken,
 }: ChartSpecRendererProps) {
-  const validationMessage = validateChartSpecForRendering(spec);
-  if (validationMessage) {
-    return <ChartNotice message={validationMessage} widgetType={widgetType} dataSource={dataSource} />;
+  if (renderMode === "plugin") {
+    // Plugin errors are isolated per widget; an unpinned/unsupported plugin fails closed inside the host.
+    return (
+      <ChartAdapterErrorBoundary language={language} resetKey={`${widgetId ?? ""}:plugin:${plugin?.plugin_id ?? ""}@${plugin?.plugin_version ?? ""}`}>
+        <Suspense fallback={<AdapterLoadingFallback height={height} />}>
+          <LazyPluginWidgetHost
+            cutoff={cutoff}
+            dataSource={dataSource}
+            height={height}
+            dataAvailability={dataAvailability}
+            onInteraction={onPluginInteraction}
+            refreshToken={refreshToken}
+            params={params}
+            pin={plugin}
+            registryVersion={registryVersion ?? WIDGET_REGISTRY_V2_VERSION}
+            strategyId={strategyId}
+            widgetType={widgetType ?? ""}
+            widgetId={widgetId ?? ""}
+            runtimeContext={pluginRuntimeContext ?? null}
+          />
+        </Suspense>
+      </ChartAdapterErrorBoundary>
+    );
+  }
+  const grammarFailure = validateChartSpecGrammar(spec);
+  if (grammarFailure?.state === "compatibility_unavailable") {
+    return (
+      <CompatibilityUnavailableNotice
+        code={grammarFailure.code}
+        dataSource={dataSource}
+        language={language}
+        message={grammarFailure.message}
+      />
+    );
   }
 
-  const isUnavailable = dataAvailability === "unavailable" || (dataAvailability === "partial" && data && data.length === 0);
-  const rows = asRows(data);
-  const renderer = chartRendererForKind(spec.kind);
+  const validationMessage = validateChartSpecForRendering(spec);
+  if (validationMessage) {
+    return <ChartNotice message={validationMessage} dataSource={dataSource} />;
+  }
 
-  return (
-    <ChartFrame interaction={spec.click_action} onInteraction={onInteraction}>
-      {isUnavailable || rows.length === 0 ? (
+  const resolution = resolveChartRendererAdapter({
+    spec,
+    widgetType,
+    registryVersion,
+    registryChecksum,
+    rendererAdapter,
+  });
+  if (!resolution.ok) {
+    const rejected = resolution as { ok: false; code: string; message: string };
+    return (
+      <CompatibilityUnavailableNotice
+        code={rejected.code}
+        dataSource={dataSource}
+        language={language}
+        message={rejected.message}
+      />
+    );
+  }
+  const resolved = resolution as {
+    ok: true;
+    adapter: "builtin" | "echarts" | "vega_lite";
+    registryEntry?: AnyWidgetRegistryEntry;
+  };
+
+  const isUnavailable =
+    dataAvailability === "unavailable" ||
+    (dataAvailability === "partial" && data && data.length === 0);
+  const rows = asRows(data);
+  const interaction = primaryInteractionForSpec(spec);
+
+  if (isUnavailable || rows.length === 0) {
+    return (
+      <ChartFrame interaction={interaction} onInteraction={onInteraction}>
         <ChartNotice
           message="No chart data is available for this WidgetSpec."
           widgetType={widgetType}
           dataSource={dataSource}
         />
-      ) : renderer === "recharts" ? (
-        <RechartsRenderer height={height} rows={rows} spec={spec} />
-      ) : renderer === "echarts" ? (
-        <EChartsRenderer height={height} rows={rows} spec={spec} />
-      ) : (
-        <BuiltinChartRenderer rows={rows} spec={spec} />
-      )}
+      </ChartFrame>
+    );
+  }
+
+  if (resolved.adapter === "vega_lite") {
+    const boundaryKey = `${widgetId ?? ""}:${spec.spec_version}:${rows.length}`;
+    return (
+      <ChartFrame interaction={interaction} onInteraction={onInteraction}>
+        <ChartAdapterErrorBoundary language={language} resetKey={boundaryKey}>
+          <Suspense fallback={<AdapterLoadingFallback height={height} />}>
+            <LazyVegaLiteChartAdapter
+              dataSource={dataSource}
+              externalSelection={externalSelection}
+              height={height}
+              language={language}
+              onSelectionChange={onSelectionChange}
+              registryEntry={resolved.registryEntry}
+              registryVersion={registryVersion}
+              rows={rows}
+              spec={spec}
+              timezone={timezone}
+              widgetId={widgetId}
+              widgetType={widgetType}
+            />
+          </Suspense>
+        </ChartAdapterErrorBoundary>
+      </ChartFrame>
+    );
+  }
+
+  const renderSpec =
+    spec.spec_version === "2.0" ? projectSingleLeafV2ToRenderSpec(spec) : spec;
+  if (!renderSpec) {
+    return (
+      <CompatibilityUnavailableNotice
+        code="RENDERER_ADAPTER_UNAVAILABLE"
+        dataSource={dataSource}
+        language={language}
+        message="Composed ChartSpec requires Vega-Lite adapter."
+      />
+    );
+  }
+
+  if (resolved.adapter === "echarts") {
+    const boundaryKey = `${widgetId ?? ""}:${renderSpec.kind}:${rows.length}`;
+    return (
+      <ChartFrame interaction={interaction} onInteraction={onInteraction}>
+        <ChartAdapterErrorBoundary language={language} resetKey={boundaryKey}>
+          <Suspense fallback={<AdapterLoadingFallback height={height} />}>
+            <LazyEChartsAdapter
+              height={height}
+              rows={rows}
+              spec={renderSpec}
+              widgetType={widgetType}
+            />
+          </Suspense>
+        </ChartAdapterErrorBoundary>
+      </ChartFrame>
+    );
+  }
+
+  return (
+    <ChartFrame interaction={interaction} onInteraction={onInteraction}>
+      <BuiltinChartRenderer rows={rows} spec={renderSpec} />
     </ChartFrame>
   );
 }

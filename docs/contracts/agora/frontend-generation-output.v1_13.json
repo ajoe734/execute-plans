@@ -4,11 +4,11 @@
   "generated": true,
   "frontend": {
     "repo": "ajoe734/execute-plans",
-    "runtime_commit": "434d9b00b0e950be8c9e58b0ee78ac54edb7f2c2",
+    "runtime_commit": "7f72958786a9042a99e12eca2a95d007801344e7",
     "generated_from_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5",
     "bundle_index_sha256": "0a03e5efd1a0af3b109dd0386041374c966bc5247655a60b556b9d921e043940",
     "openapi_sha256": "56f12e43bb6041a0f83bf4ff69bf13ae86a335a38246f68a10f0a4ef3a856087",
-    "generated_types_sha256": "3f4229c743153369c614e981a3c8364748088fb5adf192d73446c48ef5920e86"
+    "generated_types_sha256": "532ea3836c10b1bdc768f8ac5be324f3381ccf68dca66d3d9b7ee94b862b3eb0"
   },
   "generation_metadata": {
     "expected_output_paths": [
@@ -18,5 +18,5 @@
     "file_hash_algorithm": "sha256-exact-git-bytes-v1",
     "generated_types_hash_algorithm": "sha256-path-tab-filehash-lf-v1"
   },
-  "generated_at": "2026-11-27T18:38:46+00:00"
+  "generated_at": "2026-12-09T02:34:48+00:00"
 }

@@ -3,7 +3,7 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import type { CompetitionRow } from "@/lib/v5/management/cockpit";
+import type { CockpitLastGood, CompetitionRow } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
@@ -12,9 +12,13 @@ export interface TradingCompetitionProps {
   loading: boolean;
   failed: boolean;
   stale?: boolean;
+  /** Section served from the BFF last-good cache. */
+  lastGood?: CockpitLastGood;
+  /** The overview will be read once more shortly (this section was cut). */
+  rereadPending?: boolean;
 }
 
-export const TradingCompetition = ({ rows, loading, failed, stale }: TradingCompetitionProps) => {
+export const TradingCompetition = ({ rows, loading, failed, stale, lastGood, rereadPending }: TradingCompetitionProps) => {
   const { t } = useTranslation();
   const asOf = rows?.map((r) => r.asOf).filter((v): v is string => !!v).sort().pop() ?? null;
   return (
@@ -28,6 +32,9 @@ export const TradingCompetition = ({ rows, loading, failed, stale }: TradingComp
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">
           {loading && !failed ? t("mgmt.cockpit.competition.loading") : t("mgmt.cockpit.competition.unavailable")}
+          {rereadPending && (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid="competition-reread-note">{t("mgmt.cockpit.rereadNote")}</span>
+          )}
         </p>
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="cockpit-competition-empty">
@@ -68,6 +75,11 @@ export const TradingCompetition = ({ rows, loading, failed, stale }: TradingComp
       {asOf && (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("mgmt.cockpit.asOf", { time: fmtTaipei(asOf) })}
+        </p>
+      )}
+      {lastGood && (
+        <p className="mt-1 text-xs text-status-warning" data-testid="competition-last-good">
+          {fmtTaipei(lastGood.lastKnownAt) ? t("mgmt.cockpit.lastGoodNote", { time: fmtTaipei(lastGood.lastKnownAt) }) : t("mgmt.cockpit.lastGoodNoteNoTime")}
         </p>
       )}
       {stale && <p className="mt-1 text-xs text-status-warning" data-testid="competition-stale">{t("mgmt.cockpit.staleNote")}</p>}

@@ -1,0 +1,34 @@
+{
+  "task_id": "AGORA-VIZ-R2-WP7-PLUGIN-D1-HOST-BUILD-FE-20261208",
+  "title": "WP-7 D1 FE: Emitted artifact graph manifest/loader, 120s BE status freshness lease, exact ABI & Workspace actions",
+  "owner": "Claude2",
+  "reviewer": "Antigravity2",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "depends_on": [
+    "AGORA-VIZ-R2-WP1-WP5-FE-ADMISSION-AND-RESOLVER-20261208",
+    "AGORA-VIZ-R2-WP7-PLUGIN-RECORDS-STATUS-BE-20261208"
+  ],
+  "acceptance": {
+    "1_emitted_graph_and_loader": "scripts/generate-plugin-manifest.mjs emits plugin-manifest.json (v2) with one canonical PluginArtifactManifestV1 per plugin (source_digest, build_recipe_digest, entry, files[path,kind,bytes,sha256] over the transitive emitted graph: static+dynamic imports, css, assets) plus a sibling sha384 SRI map; --write-loader generates src/agora/plugins/loaderMap.generated.ts (literal import() loaders + frozen source digests); --check verifies loader-map sync, per-file sha256/SRI/bytes, graph closure and path containment. catalog.ts no longer holds ?raw sources; revocationPolling.ts no longer reads /plugin-manifest.json.",
+    "2_freshness_lease": "revocationPolling.ts PluginRuntimeStatusStore queries GET /bff/agora/widget-runtime/status (context_kind/id/revision + widget_ids + known_status_revision, session-authorized via bffSessionFetch + shared auth headers). Lease = min(120s, valid_until-checked_at) on a monotonic clock from request send time; never renewed by failures; expiry timer notifies hosts; PluginHost.admit() blocks status_unverified (no/failed initial status, no context, missing item) and status_stale (>=120s). BE decisions mapped: blocked_revoked->revoked (terminal), blocked_incompatible->incompatible, unavailable->status_unverified, pin/status digest/id/version/ABI disagreement blocked.",
+    "3_abi_and_actions": "hostApi.ts: canonical {kind, params} emitted by plugins, delivered as {event_version:'1.0', kind, params}; legacy {type,payload} dropped; isSupportedPluginHostApi is exact-equality (same-major matching retired). WorkspaceGridEditor.pluginInteractionToSelection maps filter_workspace to a Workspace selection in the group declared by the widget's own filter_workspace interaction (never plugin-chosen) and publishes through the existing SelectionSyncCoordinator."
+  },
+  "reviewed_source_change": "NONE. Reviewed plugin sources and docs/contracts/agora/widget-plugin-catalog.v1.json are byte-identical to dev because they are outside this task's artifact contract. FOLLOW-UP REQUIRED: candidateFunnelBars 1.0.0/1.1.0 still emit the retired {type, payload} shape, which the host now drops, so the reviewed funnel's click cannot reach Workspace actions until a D1-reviewed version emitting {kind, params} is added to the catalog (docs/contracts + library fixtures). Canonical emit/delivery and the filter_workspace Workspace mapping are proven with synthetic plugin modules and unit tests.",
+  "verification": {
+    "vitest src/agora/plugins + ChartSpecRenderer.plugin.test.tsx": "pass (plugins 51/51 incl. 3 freshness probes: initial-failure never mounts, 119_999ms fresh/120_000ms stale, failure never extends lease)",
+    "vitest src/agora": "697 passed, 3 failed \u2014 all 3 are Vega adapter tests that cannot resolve 'vega' (the worker's shared node_modules lacks vega/vega-lite; not touched by this task)",
+    "typecheck app/agora (excluding missing vega modules)": "0 errors",
+    "eslint (touched files)": "0 errors",
+    "emitted graph check": "real vite/rollup build of the generated loader map with pluginManifestVitePlugin, then node scripts/generate-plugin-manifest.mjs --check <dist>: parity OK",
+    "not run": "full `vite build` and contract:drift (worker node_modules lacks @tailwindcss/vite and the Pantheon contract checkout); BE endpoint exercised only against test doubles, not a live BFF"
+  },
+  "reopen_fixes_20261209": {
+    "be_envelope_unwrapped": "revocationPolling.parseResponse reads body.data",
+    "context_revision": "workspace ETag (currentEtag) threaded into WorkspaceWidgetCard; fail closed when absent; quoted/weak ETag normalized",
+    "context_kinds": "library_release added",
+    "expiry_timer": "re-armed when fired early",
+    "tests": "vitest src/agora/plugins + ChartSpecRenderer.plugin: 57 passed; tsc clean; WorkspaceGridEditor.test Vega FE-1.2 timeout is pre-existing (fails identically on prior head)"
+  }
+}

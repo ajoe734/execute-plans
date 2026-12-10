@@ -4,8 +4,10 @@ import type { TFunction } from "i18next";
 import {
   acceptTradingRoomWorkspaceProposalWithMeta,
   createTradingRoomWorkspaceProposal,
+  getProposalBaseWorkspaceEtag,
   getTradingRoomPaperBook,
   getTradingRoomWorkspaceByStrategyWithMeta,
+  WORKSPACE_NONE_ETAG,
   type TradingRoomAggregate,
   type TradingRoomPaperBookReadback,
   type TradingRoomStrategyEntry,
@@ -13,6 +15,7 @@ import {
   type TradingRoomWorkspaceResult,
   type TradingRoomStreamMode,
 } from "@/lib/bff-v1/agora/tradingRoom";
+import { workspaceAcceptConflictCopy } from "@/agora/i18n";
 import { BffError, isTimeoutError } from "@/lib/bff-v1/errors";
 import { ensurePaperBook } from "@/lib/bff-v1/agora/paperBook";
 import type { TradingRoomWorkspaceProposal } from "@/lib/bff-v1/agora/tradingRoomTypes";
@@ -35,13 +38,20 @@ function safeResolveFn<T>(getter: () => T): T | null {
   }
 }
 
+const DEFAULT_WORKSPACE_NONE_ETAG = WORKSPACE_NONE_ETAG ?? '"tr-workspace:none"';
+
 export interface TradingRoomUiError {
   message: string;
   status?: number;
   code?: string;
 }
 
-export function tradingRoomErrorMessage(err: BffError, fallback: string, t: TFunction): string {
+export function tradingRoomErrorMessage(
+  err: BffError,
+  fallback: string,
+  t: TFunction,
+  language?: string,
+): string {
   switch (err.status) {
     case 403:
       return t("agora.tradingRoom.errors.readForbidden");
@@ -49,8 +59,18 @@ export function tradingRoomErrorMessage(err: BffError, fallback: string, t: TFun
       return t("agora.tradingRoom.errors.proposalNotFound");
     case 409:
       return t("agora.tradingRoom.errors.proposalConflict");
-    case 412:
+    case 412: {
+      const reason = typeof err.details?.reason === "string" ? err.details.reason : "";
+      if (reason === "workspace_already_exists") {
+        return workspaceAcceptConflictCopy(language, "workspace_already_exists");
+      }
+      if (reason === "workspace_etag_mismatch") {
+        return workspaceAcceptConflictCopy(language, "workspace_etag_mismatch");
+      }
       return t("agora.tradingRoom.errors.proposalStale");
+    }
+    case 428:
+      return workspaceAcceptConflictCopy(language, "precondition_required");
     case 501:
       return t("agora.tradingRoom.errors.notImplemented");
     default:
@@ -58,11 +78,16 @@ export function tradingRoomErrorMessage(err: BffError, fallback: string, t: TFun
   }
 }
 
-export function toTradingRoomUiError(err: unknown, fallback: string, t: TFunction): TradingRoomUiError {
+export function toTradingRoomUiError(
+  err: unknown,
+  fallback: string,
+  t: TFunction,
+  language?: string,
+): TradingRoomUiError {
   if (err instanceof BffError) {
     return {
       code: err.code,
-      message: tradingRoomErrorMessage(err, fallback, t),
+      message: tradingRoomErrorMessage(err, fallback, t, language),
       status: err.status,
     };
   }
@@ -77,6 +102,7 @@ export function shouldClearStaleWorkspaceState(error: TradingRoomUiError): boole
     error.status === 404 ||
     error.status === 409 ||
     error.status === 412 ||
+    error.status === 428 ||
     error.status === 501
   ) {
     return true;
@@ -655,7 +681,7 @@ export function TradingRoomWorkspace({
   streamMode,
   queueUpdatedAt,
 }: TradingRoomWorkspaceProps): JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const filteredEvents = events.filter((ev) => ev.strategy_id === strategyId);
 
   const resolvedStrategyVersion = strategyVersion ?? strategy?.strategy_spec_registry_id ?? "";
@@ -678,6 +704,14 @@ export function TradingRoomWorkspace({
   // Revision created by an explicit user regeneration: skip the saved-workspace
   // restore for that revision only (StrictMode-safe: never consumed/reset).
   const regenerateRevisionRef = useRef<number | null>(null);
+  // Latest known workspace ETag for CAS replacement when accepting a regenerated proposal.
+  const lastWorkspaceEtagRef = useRef<string | null>(null);
+  // Stable Idempotency-Key for retrying the same proposal accept after transient failures.
+  const acceptIdempotencyRef = useRef<{
+    proposalId: string;
+    ifMatch: string;
+    key: string;
+  } | null>(null);
 
 
   const activeDecisionEvent =
@@ -691,6 +725,8 @@ export function TradingRoomWorkspace({
     setSelectedPreviewViewId(null);
     setMobilePane("decisions");
     setSelectedDecisionEventId(filteredEvents[0]?.decision_event_id ?? null);
+    lastWorkspaceEtagRef.current = null;
+    acceptIdempotencyRef.current = null;
   }, [strategyId, resolvedStrategyVersion]);
 
   useEffect(() => {
@@ -743,19 +779,29 @@ export function TradingRoomWorkspace({
       .then((outcome) => {
         if (cancelled) return;
         if ("saved" in outcome) {
+          lastWorkspaceEtagRef.current = outcome.saved.etag;
+          acceptIdempotencyRef.current = null;
           setWorkspaceResult(outcome.saved);
           setProposalLoading(false);
           return;
         }
         const { nextProposal } = outcome;
+        acceptIdempotencyRef.current = null;
         setProposal(nextProposal);
         setSelectedPreviewViewId(nextProposal.views[0]?.id ?? null);
         setProposalLoading(false);
       })
       .catch((err) => {
         if (cancelled) return;
-        const nextError = toTradingRoomUiError(err, t("agora.tradingRoom.page.proposalUnavailable"), t);
+        const nextError = toTradingRoomUiError(
+          err,
+          t("agora.tradingRoom.page.proposalUnavailable"),
+          t,
+          i18n.language,
+        );
         if (shouldClearStaleWorkspaceState(nextError)) {
+          lastWorkspaceEtagRef.current = null;
+          acceptIdempotencyRef.current = null;
           setProposal(null);
           setWorkspaceResult(null);
           setSelectedPreviewViewId(null);
@@ -783,21 +829,51 @@ export function TradingRoomWorkspace({
     setOpenInEditMode(Boolean(options.openEditMode));
     setAccepting(true);
     setProposalError(null);
+    const readBaseEtag = safeResolveFn(() => getProposalBaseWorkspaceEtag);
+    const proposalBaseEtag = readBaseEtag ? readBaseEtag(proposal) : null;
+    const resolvedIfMatch =
+      proposalBaseEtag ??
+      workspaceResult?.etag ??
+      lastWorkspaceEtagRef.current ??
+      DEFAULT_WORKSPACE_NONE_ETAG;
+    const existingAttempt = acceptIdempotencyRef.current;
+    const idempotencyKey =
+      existingAttempt &&
+      existingAttempt.proposalId === proposal.proposalId &&
+      existingAttempt.ifMatch === resolvedIfMatch
+        ? existingAttempt.key
+        : newUUID();
+    acceptIdempotencyRef.current = {
+      proposalId: proposal.proposalId,
+      ifMatch: resolvedIfMatch,
+      key: idempotencyKey,
+    };
     try {
       const nextWorkspace = await acceptTradingRoomWorkspaceProposalWithMeta(
         strategyId,
         proposal.proposalId,
         { expectedStatus: "preview" },
-        { idempotencyKey: newUUID() },
+        { ifMatch: resolvedIfMatch, idempotencyKey },
       );
+      acceptIdempotencyRef.current = null;
+      lastWorkspaceEtagRef.current = nextWorkspace.etag;
       setWorkspaceResult(nextWorkspace);
     } catch (err) {
       setOpenInEditMode(false);
-      const nextError = toTradingRoomUiError(err, t("agora.tradingRoom.layoutProposal.applyFailed"), t);
+      const nextError = toTradingRoomUiError(
+        err,
+        t("agora.tradingRoom.layoutProposal.applyFailed"),
+        t,
+        i18n.language,
+      );
       if (shouldClearStaleWorkspaceState(nextError)) {
+        acceptIdempotencyRef.current = null;
+        lastWorkspaceEtagRef.current = null;
         setProposal(null);
         setWorkspaceResult(null);
         setSelectedPreviewViewId(null);
+      } else if (nextError.status === 400 || nextError.status === 422) {
+        acceptIdempotencyRef.current = null;
       }
       setProposalError(nextError);
     } finally {
@@ -813,6 +889,8 @@ export function TradingRoomWorkspace({
 
   function retryProposal() {
     setOpenInEditMode(false);
+    lastWorkspaceEtagRef.current = null;
+    acceptIdempotencyRef.current = null;
     setWorkspaceResult(null);
     setProposal(null);
     setSelectedPreviewViewId(null);
@@ -821,6 +899,7 @@ export function TradingRoomWorkspace({
 
   function regenerateProposal() {
     regenerateRevisionRef.current = proposalRevision + 1;
+    acceptIdempotencyRef.current = null;
     setWorkspaceResult(null);
     setProposal(null);
     setSelectedPreviewViewId(null);
@@ -900,6 +979,7 @@ export function TradingRoomWorkspace({
               onSelectDecisionEvent={handleSelectDecisionEvent}
               onWorkspaceChange={(next) => {
                 setOpenInEditMode(false);
+                lastWorkspaceEtagRef.current = next.etag;
                 setWorkspaceResult(next);
               }}
               queueUpdatedAt={queueUpdatedAt}
