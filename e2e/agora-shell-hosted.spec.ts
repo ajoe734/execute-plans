@@ -39,6 +39,8 @@ if (IS_HOSTED_FE && !AUTH_TOKEN) {
 
 const VIEWPORTS = [
   { name: "desktop-narrow", width: 1280, height: 900 },
+  // FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209: short screen, the page scrolls.
+  { name: "desktop-short", width: 1280, height: 632 },
   { name: "desktop-wide", width: 2560, height: 1440 },
 ] as const;
 
@@ -71,6 +73,7 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
       documentWidth: scroller.scrollWidth,
       bodyHeight: document.body.scrollHeight,
       bodyWidth: document.body.scrollWidth,
+      mainHeight: main.getBoundingClientRect().height,
       mainOverflowX: getComputedStyle(main).overflowX,
       mainOverflowY: getComputedStyle(main).overflowY,
       shellHeight: shell.getBoundingClientRect().height,
@@ -83,12 +86,22 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
     };
   });
 
-  expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+  // FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209: tall desktop viewports keep
+  // the never-scroll shell; short ones (below 820 px high, 900 px and wider)
+  // scroll the document and give the work area about one screen.
+  const shortViewport = dimensions.viewportWidth >= 900 && dimensions.viewportHeight <= 819;
+  if (shortViewport) {
+    expect(dimensions.documentHeight, "short viewport: the document scrolls").toBeGreaterThan(dimensions.viewportHeight + 1);
+    expect(dimensions.mainHeight, "short viewport: work area is about one screen").toBeGreaterThanOrEqual(dimensions.viewportHeight - 48);
+    expect(dimensions.shellOverflow).toBe("visible");
+  } else {
+    expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.shellOverflow).toBe("hidden");
+  }
   expect(dimensions.documentWidth, "document.scrollingElement must not scroll horizontally").toBeLessThanOrEqual(dimensions.viewportWidth + 1);
-  expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
   expect(dimensions.bodyWidth).toBeLessThanOrEqual(dimensions.viewportWidth + 1);
-  expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
-  expect(dimensions.shellOverflow).toBe("hidden");
   expect(dimensions.mainOverflowX).toBe("hidden");
   expect(dimensions.mainOverflowY).toBe("auto");
   // The tab bar never scrolls vertically (it used to overflow by 1 px).
