@@ -47,6 +47,10 @@ import type { PluginPin } from "@/agora/plugins/PluginRuntime";
 import { useWidgetData } from "@/agora/widgets/useWidgetData";
 import { FACTOR_EVALUATOR_SEMANTICS_VERSION } from "@/agora/widgets/WidgetDataResolver";
 import { DecisionQueueWidget, isDecisionQueueWidget } from "@/agora/widgets/DecisionQueueWidget";
+import { PositionActionQueueWidget, isPositionActionQueueWidget } from "@/agora/widgets/PositionActionQueueWidget";
+
+/** strategyId the BFF gives the trader's default desk workspace (no strategy). */
+export const DESK_WORKSPACE_STRATEGY_ID = "__desk__";
 import {
   formatSensitivityLabel,
   resolveRecordRegistryPin,
@@ -108,6 +112,8 @@ export interface WorkspaceGridEditorProps {
   /** When the decision queue last changed. */
   queueUpdatedAt?: string | null;
   onSelectDecisionEvent?: (decisionEventId: string) => void;
+  /** Aggregate position summaries shown by the position_action_queue widget. */
+  positionSummaries?: unknown[];
 }
 
 function newUUID(): string {
@@ -496,6 +502,7 @@ function WorkspaceWidgetCard({
   workspace,
   workspaceEtag = null,
   workspaceEvents = [],
+  positionSummaries,
   strategyId,
   dataCutoff,
   onSelectionEvent,
@@ -518,6 +525,7 @@ function WorkspaceWidgetCard({
   /** Workspace ETag: the BE status context revision. Absent => plugins fail closed. */
   workspaceEtag?: string | null;
   workspaceEvents?: TradingDecisionEvent[];
+  positionSummaries?: unknown[];
   selected?: boolean;
   onSelect?: () => void;
   streamMode?: TradingRoomStreamMode;
@@ -558,6 +566,7 @@ function WorkspaceWidgetCard({
       !revokedInstallation &&
       !isPlugin &&
       !isDecisionQueueWidget(widget.widgetType) &&
+      !isPositionActionQueueWidget(widget.widgetType) &&
       widget.dataAvailability !== "unavailable",
   });
   const reasonDetail = widgetDataReasonCopy(i18n.language, resolved.reason);
@@ -759,6 +768,12 @@ function WorkspaceWidgetCard({
               </div>
             ) : null}
           </div>
+        ) : validation.ok && isPositionActionQueueWidget(widget.widgetType) ? (
+          <PositionActionQueueWidget
+            key={strategyId ?? DESK_WORKSPACE_STRATEGY_ID}
+            positionSummaries={positionSummaries}
+            strategyId={strategyId && strategyId !== DESK_WORKSPACE_STRATEGY_ID ? strategyId : undefined}
+          />
         ) : validation.ok && isDecisionQueueWidget(widget.widgetType) ? (
           <DecisionQueueWidget
             events={workspaceEvents}
@@ -853,9 +868,11 @@ export function WorkspaceGridEditor({
   streamMode,
   queueUpdatedAt,
   onSelectDecisionEvent,
+  positionSummaries,
 }: WorkspaceGridEditorProps) {
   const { t, i18n } = useTranslation();
   const isNarrowViewport = useIsNarrowViewport();
+  const isDeskWorkspace = initialWorkspace.strategyId === DESK_WORKSPACE_STRATEGY_ID;
   const [baseWorkspace, setBaseWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
   const [draftWorkspace, setDraftWorkspace] = useState(() => cloneWorkspace(initialWorkspace));
   const [currentEtag, setCurrentEtag] = useState<string | null>(initialEtag ?? null);
@@ -1346,6 +1363,7 @@ export function WorkspaceGridEditor({
           workspace={draftWorkspace}
           workspaceEtag={currentEtag}
           workspaceEvents={workspaceEvents}
+          positionSummaries={positionSummaries}
           strategyId={draftWorkspace.strategyId}
           dataCutoff={dataCutoff}
         />
@@ -1384,12 +1402,16 @@ export function WorkspaceGridEditor({
                 {t("agora.tradingRoom.editor.workspaceEyebrow")}
               </div>
               <h2 style={{ color: COLORS.text, fontSize: 18, fontWeight: 900, margin: 0 }}>
-                {draftWorkspace.strategyId}
+                {isDeskWorkspace
+                  ? t("agora.tradingRoom.editor.deskTitle", { defaultValue: "交易桌面" })
+                  : draftWorkspace.strategyId}
               </h2>
             </div>
-            <span style={{ background: COLORS.panelElevated, border: `1px solid ${COLORS.borderStrong}`, borderRadius: 999, color: COLORS.textSoft, fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
-              v{draftWorkspace.strategyVersion}
-            </span>
+            {isDeskWorkspace ? null : (
+              <span style={{ background: COLORS.panelElevated, border: `1px solid ${COLORS.borderStrong}`, borderRadius: 999, color: COLORS.textSoft, fontSize: 11, fontWeight: 700, padding: "3px 8px" }}>
+                v{draftWorkspace.strategyVersion}
+              </span>
+            )}
             <span
               data-testid="workspace-dashboard-version"
               style={{ background: "rgba(232, 183, 80, 0.14)", border: "1px solid rgba(232, 183, 80, 0.42)", borderRadius: 999, color: COLORS.accent, fontSize: 11, fontWeight: 800, padding: "3px 8px" }}
@@ -1402,14 +1424,16 @@ export function WorkspaceGridEditor({
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-            <button
-              data-testid="workspace-switch-strategy"
-              onClick={onSwitchStrategy}
-              style={secondaryButtonStyle}
-              type="button"
-            >
-              {t("agora.tradingRoom.editor.switchStrategy")}
-            </button>
+            {isDeskWorkspace ? null : (
+              <button
+                data-testid="workspace-switch-strategy"
+                onClick={onSwitchStrategy}
+                style={secondaryButtonStyle}
+                type="button"
+              >
+                {t("agora.tradingRoom.editor.switchStrategy")}
+              </button>
+            )}
             <button
               data-testid="workspace-back-to-workshop"
               onClick={onBackToWorkshop}

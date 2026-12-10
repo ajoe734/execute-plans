@@ -23,6 +23,7 @@ import type {
 const tradingRoomMocks = vi.hoisted(() => ({
   getTradingRoom: vi.fn(),
   getTradingRoomPaperBook: vi.fn(),
+  getTradingRoomDeskWorkspaceWithMeta: vi.fn(),
   getTradingRoomWorkspaceByStrategyWithMeta: vi.fn(),
   listDecisionEvents: vi.fn(),
   listTradingRoomWorkspaceVersions: vi.fn(),
@@ -42,6 +43,8 @@ vi.mock("@/lib/bff-v1/agora/tradingRoom", async (importOriginal) => {
     getTradingRoom: (...args: unknown[]) => tradingRoomMocks.getTradingRoom(...args),
     getTradingRoomPaperBook: (...args: unknown[]) =>
       tradingRoomMocks.getTradingRoomPaperBook(...args),
+    getTradingRoomDeskWorkspaceWithMeta: (...args: unknown[]) =>
+      tradingRoomMocks.getTradingRoomDeskWorkspaceWithMeta(...args),
     getTradingRoomWorkspaceByStrategyWithMeta: (...args: unknown[]) =>
       tradingRoomMocks.getTradingRoomWorkspaceByStrategyWithMeta(...args),
     listDecisionEvents: (...args: unknown[]) => tradingRoomMocks.listDecisionEvents(...args),
@@ -203,6 +206,112 @@ const REAL_STRATEGY_AGGREGATE: TradingRoomAggregate = {
   data_cutoff: "2026-12-09T13:30:00Z",
 };
 
+/**
+ * Recorded BFF shape: GET /bff/agora/trading-room/workspaces/lookup without
+ * strategy_id (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209, built by
+ * _build_default_desk_workspace on merged dev).
+ */
+const DESK_WORKSPACE = {
+  "id": "trw_desk_0123456789abcdef",
+  "userId": "u1",
+  "strategyId": "__desk__",
+  "strategyVersion": "desk-v1",
+  "dashboardVersion": 1,
+  "activeViewId": "desk_overview",
+  "views": [
+    {
+      "id": "desk_overview",
+      "title": "交易桌面",
+      "purpose": "尚無策略時檢視持倉與部位動作隊列。",
+      "order": 1,
+      "layoutTemplate": "desk_default_grid",
+      "rationale": "Default trader desk view surfacing current holdings and position actions.",
+      "dataAvailability": "partial",
+      "warnings": [
+        "Position data is scoped to the current trader and remains decision-support only."
+      ],
+      "viewKind": "desk_overview",
+      "titleKey": "agora.tradingRoom.views.desk_overview.title",
+      "purposeKey": "agora.tradingRoom.views.desk_overview.purpose",
+      "rationaleKey": "agora.tradingRoom.views.desk_overview.rationale",
+      "warningCodes": [
+        "desk_overview.warning.1"
+      ],
+      "widgetCount": 1,
+      "widgets": [
+        {
+          "id": "desk_position_action_queue",
+          "widgetType": "position_action_queue",
+          "title": "部位動作隊列",
+          "purpose": "持倉待裁示與風險事件",
+          "whyIncluded": "將持倉動作呈現為工作區內可移動與可隱藏的元件。",
+          "dataSource": "agora.positions.summary",
+          "query": {
+            "filters": {},
+            "sort": {},
+            "limit": 500,
+            "window": "20d"
+          },
+          "chartSpec": {
+            "spec_version": "1.0",
+            "kind": "table",
+            "encodings": {},
+            "transforms": [],
+            "tooltip_fields": [],
+            "thresholds": [],
+            "click_action": {
+              "kind": "request_widget_revision"
+            },
+            "options": {}
+          },
+          "interactions": [
+            {
+              "kind": "open_position"
+            },
+            {
+              "kind": "send_to_shadow"
+            },
+            {
+              "kind": "create_journal_note"
+            },
+            {
+              "kind": "request_widget_revision"
+            }
+          ],
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 6,
+            "minWidth": 3,
+            "minHeight": 2,
+            "maxWidth": 12,
+            "maxHeight": 8
+          },
+          "minSize": {
+            "width": 3,
+            "height": 2
+          },
+          "maxSize": {
+            "width": 12,
+            "height": 8
+          },
+          "sensitivity": "broker_sensitive",
+          "visible": true,
+          "dataAvailability": "partial",
+          "titleKey": "agora.tradingRoom.widgets.desk_position_action_queue.title",
+          "purposeKey": "agora.tradingRoom.widgets.desk_position_action_queue.purpose",
+          "whyIncludedKey": "agora.tradingRoom.widgets.desk_position_action_queue.whyIncluded"
+        }
+      ]
+    }
+  ],
+  "status": "active",
+  "generatedBy": "trading_servant",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-01T00:00:00Z"
+} as unknown as TradingRoomWorkspace;
+
 const REAL_WORKSPACE: TradingRoomWorkspace = {
   id: "ws-tr-winner-v4",
   userId: "admintest",
@@ -277,6 +386,10 @@ beforeEach(async () => {
   vi.clearAllMocks();
   tradingRoomMocks.getTradingRoom.mockResolvedValue(ZERO_STRATEGY_AGGREGATE);
   tradingRoomMocks.getTradingRoomPaperBook.mockResolvedValue(null);
+  tradingRoomMocks.getTradingRoomDeskWorkspaceWithMeta.mockResolvedValue({
+    workspace: DESK_WORKSPACE,
+    etag: '"desk-etag-1"',
+  });
   tradingRoomMocks.listDecisionEvents.mockResolvedValue({ items: [], etag: '"ev-1"' });
   tradingRoomMocks.listTradingRoomWorkspaceVersions.mockResolvedValue([]);
   tradingRoomMocks.subscribeTradingRoomStream.mockReturnValue(() => undefined);
@@ -331,6 +444,11 @@ afterEach(() => {
 
 describe("LayoutAdjustmentGlobalDrawer (FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209)", () => {
   it("disables all three action buttons with visible zh-TW reasons when trading room has zero strategies (admintest hosted shape)", async () => {
+    // This case covers a desk workspace with nothing to act on (no views).
+    tradingRoomMocks.getTradingRoomDeskWorkspaceWithMeta.mockResolvedValue({
+      workspace: { ...DESK_WORKSPACE, views: [] },
+      etag: '"desk-etag-0"',
+    });
     render(
       <MemoryRouter initialEntries={["/agora/trading-room"]}>
         <div style={{ display: "flex" }}>
@@ -386,12 +504,47 @@ describe("LayoutAdjustmentGlobalDrawer (FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-2026120
       "layout-drawer-toggle-edit-mode-reason",
     );
 
-    expect(widgetRevisionReason.textContent).toContain("策略工坊");
-    expect(layoutProposalReason.textContent).toContain("策略工坊");
-    expect(toggleEditModeReason.textContent).toContain("策略工坊");
+    // Zero strategies now resolves to the trader's desk workspace; here it has no
+    // views, so the reasons say the loaded workspace has nothing to act on
+    // (previously: "go to the workshop" because no workspace existed at all).
+    expect(widgetRevisionReason.textContent).toContain("目前工作區尚無可修改的元件");
+    expect(layoutProposalReason.textContent).toContain("未提供整體版面調整提案入口");
+    expect(toggleEditModeReason.textContent).toContain("請先在交易操盤室開啟策略工作區畫布");
 
     // No extra BFF call is triggered by disabled controls
     expect(tradingRoomMocks.getTradingRoomWorkspaceByStrategyWithMeta).not.toHaveBeenCalled();
+    expect(tradingRoomMocks.getTradingRoomDeskWorkspaceWithMeta).toHaveBeenCalled();
+  });
+
+  it("lists the desk workspace widgets when no strategy exists and its edit-mode button toggles the desk grid", async () => {
+    render(
+      <MemoryRouter initialEntries={["/agora/trading-room"]}>
+        <div style={{ display: "flex" }}>
+          <TradingRoomPage />
+          <LayoutAdjustmentGlobalDrawer
+            isNarrowViewport={false}
+            isTradingRoom={true}
+            onClose={vi.fn()}
+            onNavigateToTradingRoom={vi.fn()}
+            selectedWidget={null}
+            strategyId={null}
+          />
+        </div>
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId("workspace-widget-desk_position_action_queue");
+    const list = await screen.findByTestId("layout-drawer-widget-list");
+    expect(list.textContent).toContain("部位動作隊列");
+    expect(tradingRoomMocks.getTradingRoomWorkspaceByStrategyWithMeta).not.toHaveBeenCalled();
+
+    const toggle = screen.getByTestId("layout-drawer-toggle-edit-mode") as HTMLButtonElement;
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(screen.queryByTestId("workspace-edit-toolbar")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("workspace-edit-toolbar")).toBeDefined();
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("workspace-edit-toolbar")).toBeNull();
   });
 
   it("enables only buttons whose target action exists with a rendered strategy workspace and produces visible results on click", async () => {
@@ -545,6 +698,10 @@ describe("LayoutAdjustmentGlobalDrawer (FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-2026120
   });
 
   it("shows a visible zh-TW message instead of failing silently when any target is removed after render before click", async () => {
+    tradingRoomMocks.getTradingRoomDeskWorkspaceWithMeta.mockResolvedValue({
+      workspace: { ...DESK_WORKSPACE, views: [] },
+      etag: '"desk-etag-0"',
+    });
     const cases = [
       {
         targetTestId: "workspace-header-ask-servant",

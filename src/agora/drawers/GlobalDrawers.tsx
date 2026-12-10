@@ -31,6 +31,7 @@ import {
 } from "@/lib/bff-v1/agora/servant";
 import {
   getTradingRoom,
+  getTradingRoomDeskWorkspaceWithMeta,
   getTradingRoomWorkspaceByStrategyWithMeta,
   listDecisionEvents,
   listTradingRoomWorkspaceVersions,
@@ -1760,15 +1761,14 @@ export function LayoutAdjustmentGlobalDrawer({
             "v1";
         }
       }
-      if (!targetStrategyId) {
-        setWorkspace(null);
-        setLoading(false);
-        return;
-      }
-      const meta = await getTradingRoomWorkspaceByStrategyWithMeta(
-        targetStrategyId,
-        targetStrategyVersion,
-      );
+      // No strategy at all: the trader's desk workspace (read-only lookup
+      // without strategy_id) is what the trading room grid shows.
+      const meta = targetStrategyId
+        ? await getTradingRoomWorkspaceByStrategyWithMeta(
+            targetStrategyId,
+            targetStrategyVersion,
+          )
+        : await getTradingRoomDeskWorkspaceWithMeta();
       setWorkspace(meta.workspace);
       setWorkspaceEtag(meta.etag);
     } catch (err) {

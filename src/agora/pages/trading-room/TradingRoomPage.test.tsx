@@ -25,6 +25,7 @@ vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
   getProposalBaseWorkspaceEtag: vi.fn(() => null),
   getTradingRoom: vi.fn(),
   getTradingRoomPaperBook: vi.fn(),
+  getTradingRoomDeskWorkspaceWithMeta: vi.fn(),
   getTradingRoomWorkspaceByStrategyWithMeta: vi.fn(),
   listDecisionEvents: vi.fn(),
   listTradingRoomWorkspaceVersions: vi.fn(),
@@ -610,6 +611,112 @@ const MOCK_PROPOSAL: TradingRoomWorkspaceProposal = {
   },
 };
 
+/**
+ * Recorded BFF shape: GET /bff/agora/trading-room/workspaces/lookup without
+ * strategy_id (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209, built by
+ * _build_default_desk_workspace on merged dev).
+ */
+const DESK_WORKSPACE = {
+  "id": "trw_desk_0123456789abcdef",
+  "userId": "u1",
+  "strategyId": "__desk__",
+  "strategyVersion": "desk-v1",
+  "dashboardVersion": 1,
+  "activeViewId": "desk_overview",
+  "views": [
+    {
+      "id": "desk_overview",
+      "title": "交易桌面",
+      "purpose": "尚無策略時檢視持倉與部位動作隊列。",
+      "order": 1,
+      "layoutTemplate": "desk_default_grid",
+      "rationale": "Default trader desk view surfacing current holdings and position actions.",
+      "dataAvailability": "partial",
+      "warnings": [
+        "Position data is scoped to the current trader and remains decision-support only."
+      ],
+      "viewKind": "desk_overview",
+      "titleKey": "agora.tradingRoom.views.desk_overview.title",
+      "purposeKey": "agora.tradingRoom.views.desk_overview.purpose",
+      "rationaleKey": "agora.tradingRoom.views.desk_overview.rationale",
+      "warningCodes": [
+        "desk_overview.warning.1"
+      ],
+      "widgetCount": 1,
+      "widgets": [
+        {
+          "id": "desk_position_action_queue",
+          "widgetType": "position_action_queue",
+          "title": "部位動作隊列",
+          "purpose": "持倉待裁示與風險事件",
+          "whyIncluded": "將持倉動作呈現為工作區內可移動與可隱藏的元件。",
+          "dataSource": "agora.positions.summary",
+          "query": {
+            "filters": {},
+            "sort": {},
+            "limit": 500,
+            "window": "20d"
+          },
+          "chartSpec": {
+            "spec_version": "1.0",
+            "kind": "table",
+            "encodings": {},
+            "transforms": [],
+            "tooltip_fields": [],
+            "thresholds": [],
+            "click_action": {
+              "kind": "request_widget_revision"
+            },
+            "options": {}
+          },
+          "interactions": [
+            {
+              "kind": "open_position"
+            },
+            {
+              "kind": "send_to_shadow"
+            },
+            {
+              "kind": "create_journal_note"
+            },
+            {
+              "kind": "request_widget_revision"
+            }
+          ],
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 6,
+            "minWidth": 3,
+            "minHeight": 2,
+            "maxWidth": 12,
+            "maxHeight": 8
+          },
+          "minSize": {
+            "width": 3,
+            "height": 2
+          },
+          "maxSize": {
+            "width": 12,
+            "height": 8
+          },
+          "sensitivity": "broker_sensitive",
+          "visible": true,
+          "dataAvailability": "partial",
+          "titleKey": "agora.tradingRoom.widgets.desk_position_action_queue.title",
+          "purposeKey": "agora.tradingRoom.widgets.desk_position_action_queue.purpose",
+          "whyIncludedKey": "agora.tradingRoom.widgets.desk_position_action_queue.whyIncluded"
+        }
+      ]
+    }
+  ],
+  "status": "active",
+  "generatedBy": "trading_servant",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "updatedAt": "2026-01-01T00:00:00Z"
+} as unknown as TradingRoomWorkspace;
+
 const MOCK_WORKSPACE: TradingRoomWorkspace = {
   id: "workspace-001",
   userId: "user-001",
@@ -737,6 +844,10 @@ describe("TradingRoomPage", () => {
       etag: '"events-etag-v1"',
     });
     vi.mocked(tradingRoomModule.decideOnEvent).mockResolvedValue({});
+    vi.mocked(tradingRoomModule.getTradingRoomDeskWorkspaceWithMeta).mockResolvedValue({
+      etag: '"desk-etag-1"',
+      workspace: DESK_WORKSPACE,
+    });
     vi.mocked(tradingRoomModule.getTradingRoomWorkspaceByStrategyWithMeta).mockRejectedValue(
       new BffError(404, { error: { code: "RESOURCE_NOT_FOUND", message: "no saved workspace" } } as never),
     );
@@ -1040,10 +1151,125 @@ describe("TradingRoomPage", () => {
     expect(readiness).not.toHaveTextContent("目前無法確認資料來源可用性");
   });
 
-  it("shows position action queue panel", async () => {
+  it("shows position actions only through the position_action_queue widget in the strategy grid (no fixed rail)", async () => {
+    const deskWidget = DESK_WORKSPACE.views[0].widgets[0];
+    vi.mocked(tradingRoomModule.getTradingRoomWorkspaceByStrategyWithMeta).mockResolvedValue({
+      etag: '"ws-pos-1"',
+      workspace: {
+        ...MOCK_WORKSPACE,
+        views: [{
+          ...MOCK_WORKSPACE.views[0],
+          widgets: [
+            ...MOCK_WORKSPACE.views[0].widgets,
+            { ...deskWidget, id: "overview_position_action_queue", placement: { ...deskWidget.placement, y: 6 } },
+          ],
+        }, ...MOCK_WORKSPACE.views.slice(1)],
+      },
+    });
     render(<TradingRoomPage />);
-    await screen.findByTestId("trading-room-page");
-    expect(screen.getByTestId("position-action-queue")).toBeDefined();
+    const card = await screen.findByTestId("workspace-widget-overview_position_action_queue");
+    expect(within(card).getByTestId("position-action-queue-widget")).toBeDefined();
+    expect(within(card).getByTestId("position-action-queue")).toBeDefined();
+    expect(screen.queryByTestId("trading-room-position-surface")).toBeNull();
+    expect(document.querySelectorAll('[data-testid="paper-book-panel"]').length).toBe(1);
+  });
+
+  it("shows the trader's desk workspace with the holdings widget when there are no strategies, read once from the strategy-less lookup", async () => {
+    vi.mocked(tradingRoomModule.getTradingRoom).mockResolvedValue({ ...MOCK_AGGREGATE, strategies: [] });
+    render(<TradingRoomPage />);
+    await screen.findByTestId("trading-room-default-entry");
+    const card = await screen.findByTestId("workspace-widget-desk_position_action_queue");
+    expect(within(card).getByTestId("position-action-queue")).toBeDefined();
+    expect(screen.getByTestId("trading-room-desk-workspace")).toBeDefined();
+    expect(screen.queryByTestId("trading-room-position-surface")).toBeNull();
+    expect(document.querySelectorAll('[data-testid="paper-book-panel"]').length).toBe(1);
+    expect(tradingRoomModule.getTradingRoomDeskWorkspaceWithMeta).toHaveBeenCalledTimes(1);
+    expect(tradingRoomModule.getTradingRoomWorkspaceByStrategyWithMeta).not.toHaveBeenCalled();
+  });
+
+  it("hides the holdings widget on the desk workspace in edit mode and persists it with the lookup ETag, then restores it", async () => {
+    vi.mocked(tradingRoomModule.getTradingRoom).mockResolvedValue({ ...MOCK_AGGREGATE, strategies: [] });
+    const hiddenWidget = { ...DESK_WORKSPACE.views[0].widgets[0], visible: false };
+    const hiddenWorkspace = {
+      ...DESK_WORKSPACE,
+      dashboardVersion: 2,
+      generatedBy: "user_modified",
+      views: [{ ...DESK_WORKSPACE.views[0], widgets: [hiddenWidget] }],
+    } as TradingRoomWorkspace;
+    vi.mocked(tradingRoomModule.patchTradingRoomWorkspaceLayout).mockResolvedValueOnce({
+      etag: '"desk-etag-2"',
+      workspace: hiddenWorkspace,
+    });
+    render(<TradingRoomPage />);
+    await screen.findByTestId("workspace-widget-desk_position_action_queue");
+    fireEvent.click(screen.getByTestId("workspace-edit-mode-toggle"));
+    fireEvent.click(screen.getByTestId("workspace-widget-menu-desk_position_action_queue"));
+    fireEvent.click(within(screen.getByTestId("workspace-widget-menu-panel-desk_position_action_queue")).getByText("移除 Widget"));
+    expect(screen.queryByTestId("workspace-widget-desk_position_action_queue")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-save-layout"));
+    await waitFor(() => expect(tradingRoomModule.patchTradingRoomWorkspaceLayout).toHaveBeenCalledTimes(1));
+    const [workspaceId, body, options] = vi.mocked(tradingRoomModule.patchTradingRoomWorkspaceLayout).mock.calls[0];
+    expect(workspaceId).toBe("trw_desk_0123456789abcdef");
+    expect(options).toMatchObject({ ifMatch: '"desk-etag-1"' });
+    expect(JSON.stringify(body.operations)).toContain("remove_widget");
+    expect(JSON.stringify(body.operations)).toContain("desk_position_action_queue");
+    // Saved: the grid no longer shows the widget, and edit mode offers it for restore.
+    await waitFor(() => expect(screen.queryByTestId("workspace-widget-desk_position_action_queue")).toBeNull());
+    if (!screen.queryByTestId("workspace-edit-toolbar")) fireEvent.click(screen.getByTestId("workspace-edit-mode-toggle"));
+    await screen.findByTestId("workspace-restore-widget-desk_position_action_queue");
+  });
+
+  it("drags and resizes the desk holdings widget, saves with the lookup ETag, and a reload reads the persisted placement", async () => {
+    vi.mocked(tradingRoomModule.getTradingRoom).mockResolvedValue({ ...MOCK_AGGREGATE, strategies: [] });
+    const deskWidget = DESK_WORKSPACE.views[0].widgets[0];
+    const moved = {
+      ...DESK_WORKSPACE,
+      dashboardVersion: 2,
+      generatedBy: "user_modified",
+      views: [{
+        ...DESK_WORKSPACE.views[0],
+        widgets: [{ ...deskWidget, placement: { ...deskWidget.placement, x: 3, y: 2, width: 8, height: 5 } }],
+      }],
+    } as TradingRoomWorkspace;
+    vi.mocked(tradingRoomModule.patchTradingRoomWorkspaceLayout).mockResolvedValueOnce({ etag: '"desk-etag-2"', workspace: moved });
+    const first = render(<TradingRoomPage />);
+    await screen.findByTestId("workspace-widget-desk_position_action_queue");
+    fireEvent.click(screen.getByTestId("workspace-edit-mode-toggle"));
+    act(() => {
+      gridCallbacks.onLayoutChange?.([{ i: "desk_position_action_queue", x: 3, y: 2, w: 8, h: 5 }]);
+    });
+    fireEvent.click(screen.getByTestId("workspace-save-layout"));
+    await waitFor(() =>
+      expect(tradingRoomModule.patchTradingRoomWorkspaceLayout).toHaveBeenCalledWith(
+        "trw_desk_0123456789abcdef",
+        {
+          operations: [
+            { kind: "move_widget", widgetId: "desk_position_action_queue", payload: { x: 3, y: 2 } },
+            { kind: "resize_widget", widgetId: "desk_position_action_queue", payload: { width: 8, height: 5 } },
+          ],
+        },
+        expect.objectContaining({ ifMatch: '"desk-etag-1"', idempotencyKey: expect.any(String) }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByTestId("workspace-dashboard-version").textContent).toContain("v2"));
+
+    // Reload: the BFF now serves the persisted desk workspace.
+    first.unmount();
+    vi.mocked(tradingRoomModule.getTradingRoomDeskWorkspaceWithMeta).mockResolvedValue({ etag: '"desk-etag-2"', workspace: moved });
+    render(<TradingRoomPage />);
+    await screen.findByTestId("workspace-widget-desk_position_action_queue");
+    expect(screen.getByTestId("workspace-dashboard-version").textContent).toContain("v2");
+  });
+
+  it("shows an honest retryable error when the desk workspace cannot be read", async () => {
+    vi.mocked(tradingRoomModule.getTradingRoom).mockResolvedValue({ ...MOCK_AGGREGATE, strategies: [] });
+    vi.mocked(tradingRoomModule.getTradingRoomDeskWorkspaceWithMeta)
+      .mockRejectedValueOnce(new BffError(500, { error: { code: "INTERNAL_ERROR", message: "desk unavailable" } } as never));
+    render(<TradingRoomPage />);
+    const err = await screen.findByTestId("trading-room-desk-workspace-error");
+    expect(err.textContent).toContain("desk unavailable");
+    fireEvent.click(screen.getByTestId("trading-room-desk-workspace-retry"));
+    await screen.findByTestId("workspace-widget-desk_position_action_queue");
   });
 
   it("does not show risk banner when risk state is normal", async () => {
