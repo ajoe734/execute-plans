@@ -13,7 +13,10 @@ import type {
 } from "@/lib/bff-v1/agora/types";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
-import { assertWidgetRegistryProjection } from "../../../scripts/contract-drift-check.mjs";
+import {
+  assertWidgetRegistryProjection,
+  isSupersededBundleMember,
+} from "../../../scripts/contract-drift-check.mjs";
 import {
   AGORA_WIDGET_CONTRACT_HASHES,
   CHART_ENCODING_CHANNELS,
@@ -30,6 +33,9 @@ import {
   WIDGET_REGISTRY_V3,
   WIDGET_REGISTRY_V3_ENTRY_COUNT,
   WIDGET_REGISTRY_V3_VERSION,
+  WIDGET_REGISTRY_V4,
+  WIDGET_REGISTRY_V4_ENTRY_COUNT,
+  WIDGET_REGISTRY_V4_VERSION,
   chartRendererForKind,
   decodeLegacyChartSpecV1,
   getActiveWidgetTypes,
@@ -43,11 +49,14 @@ import {
   validateChartSpecGrammar,
   validateChartSpecV2Grammar,
   validateWidgetSpecAgainstRegistry,
+  validateWidgetSpecV2_1AgainstRegistry,
 } from "./registry";
+import { resolveChartRendererAdapter } from "./ChartSpecRenderer";
 
 const registryV1Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v1.json");
 const registryV2Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v2.json");
 const registryV3Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v3.json");
+const registryV4Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v4.json");
 const releaseManifestPath = path.resolve(process.cwd(), "src/agora/widgets/registry.release.json");
 
 function sha256(filePath: string): string {
@@ -230,6 +239,104 @@ describe("Agora widget registry", () => {
     );
   });
 
+  it("projects immutable v4 as v3 plus the candidate_funnel plugin release", () => {
+    const v4Hex = "6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc";
+    const v4Pin = `sha256:${v4Hex}`;
+    expect(sha256(registryV4Path)).toBe(v4Hex);
+    expect(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV4).toBe(v4Hex);
+    expect(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV4Schema).toBe(
+      "1469a1a625a6155171925c9dfd903ec5bf11e54537c056b0510fcaf50e87bfd9",
+    );
+    expect(WIDGET_REGISTRY_RELEASE_MANIFEST.releases).toContainEqual(
+      expect.objectContaining({ registry_version: "widget_registry.v4", sha256: v4Pin }),
+    );
+    expect(WIDGET_REGISTRY_V4.supersedes).toBe("widget_registry.v3");
+    expect(WIDGET_REGISTRY_V4.entries).toHaveLength(WIDGET_REGISTRY_V4_ENTRY_COUNT);
+    expect(getActiveWidgetTypes(WIDGET_REGISTRY_V4_VERSION).sort()).toEqual(
+      getActiveWidgetTypes(WIDGET_REGISTRY_V3_VERSION).sort(),
+    );
+    for (const entry of WIDGET_REGISTRY_V4.entries) {
+      if (entry.widget_type === "candidate_funnel") continue;
+      expect(entry).toEqual(getWidgetRegistryEntry(entry.widget_type, WIDGET_REGISTRY_V3_VERSION));
+    }
+
+    const funnel = getWidgetRegistryEntryForPin("candidate_funnel", "widget_registry.v4", v4Pin);
+    expect(funnel).toMatchObject({
+      ok: true,
+      checksum: v4Pin,
+      entry: { renderer: "plugin", allowed_renderer_adapters: ["echarts", "plugin"] },
+    });
+    expect(
+      getWidgetRegistryEntry("candidate_funnel", WIDGET_REGISTRY_V3_VERSION)?.renderer,
+    ).toBe("chart_spec");
+    expect(
+      resolveWidgetRegistryPin(
+        "widget_registry.v4",
+        `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}`,
+      ),
+    ).toMatchObject({ ok: false, code: "REGISTRY_CHECKSUM_MISMATCH" });
+  });
+
+  it("admits only exact approved plugin releases for a v4-pinned candidate_funnel", () => {
+    const checksum = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV4}` as const;
+    const descriptor = getWidgetRegistryEntry("candidate_funnel", WIDGET_REGISTRY_V4_VERSION)!
+      .plugin!;
+    const releases = descriptor.approved_versions!;
+    expect(releases.map((release) => release.plugin_version)).toEqual(["1.0.0", "1.1.0"]);
+
+    const validate = (pin: (typeof releases)[number], pluginId = descriptor.plugin_id) => {
+      const plugin = { plugin_id: pluginId, ...pin };
+      return validateWidgetSpecV2_1AgainstRegistry({
+        spec_version: "2.1",
+        widget_id: "widget-funnel",
+        widget_type: "candidate_funnel",
+        title: "Funnel",
+        registry_version: "widget_registry.v4",
+        registry_checksum: checksum,
+        data_source_id: "agora.candidate.members",
+        query: {},
+        render_mode: "plugin",
+        renderer_adapter: "plugin",
+        plugin: { ...plugin, config: {} },
+        dependency_pins: { registry: { version: "widget_registry.v4", checksum }, plugin },
+        sensitivity: "user_private",
+        interactions: [],
+      } as unknown as WidgetSpecV2_1);
+    };
+
+    for (const release of releases) {
+      expect(validate(release)).toEqual(expect.objectContaining({ ok: true }));
+    }
+    const [older, latest] = releases;
+    // The plugin adapter is never rendered through the chart adapters.
+    expect(
+      resolveChartRendererAdapter({
+        spec: { spec_version: "1.0", kind: "bar", encodings: {} },
+        widgetType: "candidate_funnel",
+        registryVersion: "widget_registry.v4",
+        registryChecksum: checksum,
+        rendererAdapter: "plugin",
+      }),
+    ).toMatchObject({ ok: false, code: "RENDERER_ADAPTER_UNAVAILABLE" });
+    // Digest of one approved release never authorizes another version.
+    expect(validate({ ...older, artifact_digest: latest.artifact_digest })).toMatchObject({
+      ok: false,
+      code: "PLUGIN_DIGEST_MISMATCH",
+    });
+    expect(validate({ ...latest, plugin_version: "9.9.9" })).toMatchObject({
+      ok: false,
+      code: "PIN_MISMATCH",
+    });
+    expect(validate({ ...older, host_api_version: "2.0.0" })).toMatchObject({
+      ok: false,
+      code: "PIN_MISMATCH",
+    });
+    expect(validate(latest, "unapproved-plugin")).toMatchObject({
+      ok: false,
+      code: "PIN_MISMATCH",
+    });
+  });
+
   it("exports the ChartSpec allowlists without omissions", () => {
     expect(CHART_SPEC_KINDS).toHaveLength(13);
     expect(CHART_ENCODING_CHANNELS).toHaveLength(18);
@@ -262,7 +369,7 @@ describe("Agora widget registry", () => {
       expect(v3.checksum).toBe(`sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}`);
     }
 
-    for (const invalid of ["latest", "widget_registry.v4", ""]) {
+    for (const invalid of ["latest", "widget_registry.v5", ""]) {
       expect(loadWidgetRegistry(invalid)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
@@ -341,7 +448,7 @@ describe("Agora widget registry", () => {
     });
 
     // latest / unsupported versions fail closed
-    for (const badVersion of ["latest", "widget_registry.v4", ""]) {
+    for (const badVersion of ["latest", "widget_registry.v5", ""]) {
       expect(resolveWidgetRegistryPin(badVersion, v3Pin)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
@@ -743,6 +850,18 @@ describe("Agora widget registry", () => {
     expect(validateChartSpecV2Grammar(blockedPreview.preview)).toBeNull();
   });
 
+  it("lets a later bundle re-pin only the release manifest", () => {
+    const manifest = "specs/agora/widget_registry.release.json";
+    const frozen = "specs/agora/widget_registry.v3.json";
+    const chain = [
+      { bundle: { files: { [manifest]: "old", [frozen]: "old" } } },
+      { bundle: { files: { [manifest]: "new", [frozen]: "new" } } },
+    ];
+    expect(isSupersededBundleMember(chain, 0, manifest)).toBe(true);
+    expect(isSupersededBundleMember(chain, 1, manifest)).toBe(false);
+    expect(isSupersededBundleMember(chain, 0, frozen)).toBe(false);
+  });
+
   it("enforces CI byte/checksum drift guard on projected widget registry files", () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "registry-drift-"));
     try {
@@ -751,7 +870,9 @@ describe("Agora widget registry", () => {
       const v1Bytes = fs.readFileSync(registryV1Path);
       const v2Bytes = fs.readFileSync(registryV2Path);
       const v3Bytes = fs.readFileSync(registryV3Path);
+      const v4Bytes = fs.readFileSync(registryV4Path);
       const manifestBytes = fs.readFileSync(releaseManifestPath);
+      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v4.json"), v4Bytes);
       fs.writeFileSync(path.join(widgetsDir, "widget_registry.v1.json"), v1Bytes);
       fs.writeFileSync(path.join(widgetsDir, "widget_registry.v2.json"), v2Bytes);
       fs.writeFileSync(path.join(widgetsDir, "widget_registry.v3.json"), v3Bytes);
@@ -784,6 +905,13 @@ describe("Agora widget registry", () => {
             feRel: "src/agora/widgets/widget_registry.v3.json",
             sha256: `sha256:${sha256(registryV3Path)}`,
             bytes: v3Bytes,
+          },
+          {
+            version: "widget_registry.v4",
+            sourceRel: "services/control-plane/specs/agora/widget_registry.v4.json",
+            feRel: "src/agora/widgets/widget_registry.v4.json",
+            sha256: `sha256:${sha256(registryV4Path)}`,
+            bytes: v4Bytes,
           },
         ],
       };

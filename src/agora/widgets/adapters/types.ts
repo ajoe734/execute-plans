@@ -46,7 +46,7 @@ export interface ChartAdapterProps {
 
 export interface ResolvedChartAdapter {
   ok: true;
-  adapter: Exclude<WidgetRendererAdapter, "recharts">;
+  adapter: Exclude<WidgetRendererAdapter, "recharts" | "plugin">;
   registryEntry?: AnyWidgetRegistryEntry;
 }
 

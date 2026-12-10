@@ -1,0 +1,22 @@
+{
+  "handoff_version": "1.0",
+  "contract_family": "agora.v1.17",
+  "generated": true,
+  "frontend": {
+    "repo": "ajoe734/execute-plans",
+    "runtime_commit": "5dd1b4d209c313351b0cbfce867324719fd1b6be",
+    "generated_from_contract_commit": "a05e896e8fbec4c27c3b70fd9030f8c8d1b0aec1",
+    "bundle_index_sha256": "a6260accc859fe3a7c34d78f458aa5eed316cd2e2985a4ea32f79901342d7b65",
+    "openapi_sha256": "defe60396bb53d912ff6c4be004a94ac43e2a23c4040d8f1ba960ee413763e48",
+    "generated_types_sha256": "f1823857869d752ef2fb9585965d4e4a7707b0c7c5e3c599cd28085ab63ff1a6"
+  },
+  "generation_metadata": {
+    "expected_output_paths": [
+      "src/lib/bff-v1/agora/contract-snapshot.json",
+      "src/lib/bff-v1/agora/types.ts"
+    ],
+    "file_hash_algorithm": "sha256-exact-git-bytes-v1",
+    "generated_types_hash_algorithm": "sha256-path-tab-filehash-lf-v1"
+  },
+  "generated_at": "2026-12-10T04:31:37+00:00"
+}
