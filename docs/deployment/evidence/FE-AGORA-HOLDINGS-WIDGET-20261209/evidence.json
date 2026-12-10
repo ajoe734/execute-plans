@@ -16,7 +16,7 @@
   "modified_surfaces": [
     "src/agora/widgets/PositionActionQueueWidget.tsx (new: PaperBookPanel/PositionActionQueue moved here unchanged except the fixed 280px width and left border removed; PositionActionQueueWidget + isPositionActionQueueWidget)",
     "src/agora/widgets/PositionActionQueueWidget.test.tsx (new)",
-    "src/agora/trading-room/WorkspaceGridEditor.tsx (native renderer branch, no data-resolver query for the type, positionSummaries prop, desk workspace title; hides version chip and switch-strategy button for the desk workspace)",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx (native renderer branch, no data-resolver query for the type, positionSummaries prop, desk workspace title via existing key agora.tradingRoom.mobile.tradingRoom; hides version chip and switch-strategy button for the desk workspace)",
     "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
     "src/agora/pages/trading-room/TradingRoomWorkspace.tsx (rail removed; PaperBookPanel/PositionActionQueue re-exported; new DeskWorkspaceView)",
     "src/agora/pages/trading-room/TradingRoomPage.tsx (both no-strategy branches show default entry + DeskWorkspaceView)",
@@ -26,14 +26,14 @@
     "src/lib/bff-v1/agora/tradingRoom.ts (getTradingRoomDeskWorkspaceWithMeta: GET workspaces/lookup without strategy_id; returns data + ETag)",
     "src/lib/bff-v1/agora/tradingRoom.test.ts",
     "src/agora/responsive.css (dead rail selectors replaced by widget containment)",
-    "e2e/agora-servant-core-hosted.spec.ts, e2e/agora-narrow-responsive-hosted.spec.ts (selectors moved to the widget)",
-    "src/i18n/locales/zh-TW.ts, src/i18n/locales/en-US.ts (3 keys each: editor.deskTitle, page.deskWorkspaceLoading, page.deskWorkspaceUnavailable; not in the declared artifact list but src/agora/i18n.guard.test.ts fails on any t() key missing from both catalogs, so they are required)"
+    "e2e/agora-servant-core-hosted.spec.ts, e2e/agora-narrow-responsive-hosted.spec.ts (selectors moved to the widget)"
   ],
   "not_changed": [
     "No BFF code (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209 is merged on dev, PR #8707).",
     "src/lib/bff-v1/agora/types.ts not regenerated; no new holdings client: the widget still reads getTradingRoomPaperBook.",
     "No widget registry file, problem register or workflow file.",
-    "paper-book-ensure is never invoked by any new code path or test; no VM/SSH access."
+    "paper-book-ensure is never invoked by any new code path or test; no VM/SSH access.",
+    "No locale catalog files: the desk loading/error/title text reuses existing keys agora.tradingRoom.page.loading, page.loadFailed and mobile.tradingRoom, so src/agora/i18n.guard.test.ts passes without new keys (locale files are outside the artifact contract)."
   ],
   "runtime_budget": {
     "recurring_jobs_added": 0,
@@ -58,8 +58,8 @@
   "validation": {
     "typecheck_app": "tsc -p tsconfig.app.json --noEmit: exit 0",
     "typecheck_agora": "tsc -p tsconfig.agora.json --noEmit: exit 0",
-    "vitest_src_agora_and_bff_v1_agora": "59 files, 997 tests: all pass after adding locale keys (one i18n guard failure before adding them)",
-    "vitest_src_test_bff_v1_platform_i18n": "120 files, 1683 tests passed",
+    "vitest_src_agora_and_bff_v1_agora": "59 files, 997 tests passed (final head)",
+    "vitest_src_test_bff_v1_platform_i18n": "120 files, 1683 tests passed (run before the locale-key removal; the removal only changed three UI strings and the i18n guard in the agora run passes)",
     "eslint": "0 errors on changed sources and both e2e specs",
     "playwright_list": "both e2e specs parse and list (6 tests); not executed (hosted/fixture server run belongs to acceptance)"
   },

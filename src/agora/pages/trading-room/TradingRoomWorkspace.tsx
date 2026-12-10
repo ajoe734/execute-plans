@@ -824,7 +824,7 @@ export function DeskWorkspaceView({
       .catch((err) => {
         if (cancelled) return;
         setError(
-          toTradingRoomUiError(err, t("agora.tradingRoom.page.deskWorkspaceUnavailable", { defaultValue: "無法載入交易桌面工作區" }), t).message,
+          toTradingRoomUiError(err, t("agora.tradingRoom.page.loadFailed"), t).message,
         );
         setState("error");
       });
@@ -840,7 +840,7 @@ export function DeskWorkspaceView({
     >
       {state === "loading" ? (
         <div data-testid="trading-room-desk-workspace-loading" role="status" style={{ color: "#8c96a6", fontSize: 12, padding: 16 }}>
-          {t("agora.tradingRoom.page.deskWorkspaceLoading", { defaultValue: "載入交易桌面…" })}
+          {t("agora.tradingRoom.page.loading")}
         </div>
       ) : state === "error" || !result ? (
         <div data-testid="trading-room-desk-workspace-error" role="alert" style={{ color: "#f87171", fontSize: 13, padding: 16 }}>

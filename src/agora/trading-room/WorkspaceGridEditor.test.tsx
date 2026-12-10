@@ -525,7 +525,7 @@ describe("WorkspaceGridEditor component", () => {
     expect(queryTradingData).not.toHaveBeenCalled();
     // Desk workspace has no strategy: no raw "__desk__" id, no version chip, no switch-strategy button.
     expect(screen.queryByText("__desk__")).toBeNull();
-    expect(screen.getByRole("heading", { name: "交易桌面" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "交易操盤室" })).toBeTruthy();
     expect(screen.queryByTestId("workspace-switch-strategy")).toBeNull();
   });
 

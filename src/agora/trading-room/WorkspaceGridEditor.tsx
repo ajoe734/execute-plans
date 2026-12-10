@@ -1403,7 +1403,7 @@ export function WorkspaceGridEditor({
               </div>
               <h2 style={{ color: COLORS.text, fontSize: 18, fontWeight: 900, margin: 0 }}>
                 {isDeskWorkspace
-                  ? t("agora.tradingRoom.editor.deskTitle", { defaultValue: "交易桌面" })
+                  ? t("agora.tradingRoom.mobile.tradingRoom")
                   : draftWorkspace.strategyId}
               </h2>
             </div>
