@@ -145,19 +145,12 @@
     overflow: visible !important;
   }
 
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="trading-room-position-surface"],
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="position-action-queue"] {
-    flex: 0 0 auto !important;
-    overflow: visible !important;
-    width: 100% !important;
-  }
-
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="position-action-queue"] {
-    border-left: 0 !important;
-    border-top: 1px solid #2a2e38;
+  /* Holdings are the position_action_queue widget inside the workspace grid
+     (stacked full-width cards below 900px); keep it from clipping or squeezing. */
+  [data-testid="position-action-queue-widget"],
+  [data-testid="trading-room-desk-workspace"] {
+    max-width: 100%;
+    min-width: 0;
   }
 
   [data-testid="trading-room-workspace-surface"],

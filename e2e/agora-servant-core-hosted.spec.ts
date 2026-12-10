@@ -79,7 +79,7 @@ const WORKSPACE = {
       purpose: "決策佇列與狀態",
       order: 1,
       layoutTemplate: "overview-grid",
-      widgetCount: 1,
+      widgetCount: 2,
       dataAvailability: "complete",
       widgets: [
         {
@@ -101,6 +101,40 @@ const WORKSPACE = {
           minSize: { width: 2, height: 2 },
           maxSize: { width: 12, height: 8 },
           sensitivity: "user_private",
+          visible: true,
+        },
+        // Recorded BFF shape of the registry widget position_action_queue
+        // (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209: strategy workspaces carry
+        // one visible position_action_queue widget in the first view).
+        {
+          id: "overview_position_action_queue",
+          widgetType: "position_action_queue",
+          title: "部位動作隊列",
+          purpose: "持倉待裁示與風險事件",
+          whyIncluded: "將持倉動作呈現為工作區內可移動與可隱藏的元件。",
+          dataSource: "agora.positions.summary",
+          dataAvailability: "partial",
+          query: { filters: { strategyId: STRATEGY_ID }, sort: {}, limit: 500, window: "20d" },
+          chartSpec: {
+            spec_version: "1.0",
+            kind: "table",
+            encodings: {},
+            transforms: [],
+            tooltip_fields: [],
+            thresholds: [],
+            click_action: { kind: "request_widget_revision" },
+            options: {},
+          },
+          interactions: [
+            { kind: "open_position" },
+            { kind: "send_to_shadow" },
+            { kind: "create_journal_note" },
+            { kind: "request_widget_revision" },
+          ],
+          placement: { x: 0, y: 3, width: 12, height: 4, minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 8 },
+          minSize: { width: 3, height: 2 },
+          maxSize: { width: 12, height: 8 },
+          sensitivity: "broker_sensitive",
           visible: true,
         },
       ],
@@ -871,7 +905,11 @@ test.describe("FE-AGORA-SERVANT-CORE-20261127 recorded-fixture proof", () => {
       timeout: 30_000,
     });
 
-    const positionQueue = page.getByTestId("position-action-queue");
+    // Holdings live in the position_action_queue workspace widget, not a fixed rail.
+    const holdingsWidget = page.getByTestId("workspace-widget-overview_position_action_queue");
+    await expect(holdingsWidget).toBeVisible();
+    await expect(page.getByTestId("trading-room-position-surface")).toHaveCount(0);
+    const positionQueue = holdingsWidget.getByTestId("position-action-queue");
     await expect(positionQueue).toBeVisible();
     await expect(page.getByTestId("paper-book-proxy-badge")).toContainText(
       "pantheon_paper_proxy",
@@ -1120,8 +1158,12 @@ test.describe("FE-AGORA-SERVANT-CORE-20261127 hosted dev proof", () => {
     await page.goto(
       `${FE_BASE_URL}/agora/trading-room/26037823-b24e-43c5-ab67-90098c555a6c`,
     );
-    const positionQueue = page.getByTestId("position-action-queue");
+    // Holdings are the position_action_queue widget inside the workspace grid.
+    const positionQueue = page
+      .getByTestId("position-action-queue-widget")
+      .getByTestId("position-action-queue");
     await expect(positionQueue).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("trading-room-position-surface")).toHaveCount(0);
     await expect(page.getByTestId("paper-book-proxy-badge")).toContainText(
       "pantheon_paper_proxy",
     );
