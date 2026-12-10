@@ -631,6 +631,7 @@ export function TradingRoomPage({
   if (hasNoWorkshopStrategies) {
     return (
       <div
+        className="agora-grid-flow"
         data-testid="trading-room-page"
         style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "auto", background: "#111417", color: "#f0ece4" }}
       >
@@ -648,6 +649,7 @@ export function TradingRoomPage({
 
   return (
     <div
+      className="agora-grid-flow"
       data-testid="trading-room-page"
       style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "hidden", background: "#111417", color: "#f0ece4" }}
     >
@@ -765,7 +767,7 @@ export function TradingRoomPage({
           queueUpdatedAt={queueUpdatedAt}
         />
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "auto" }}>
+        <div className="agora-grid-flow" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "auto" }}>
           <div style={{ display: "flex", flex: "0 0 auto", flexDirection: "column" }}>
             <TradingRoomDefaultEntry
               aggregate={aggregate}
