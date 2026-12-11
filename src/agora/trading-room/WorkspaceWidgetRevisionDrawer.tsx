@@ -88,8 +88,8 @@ function relatedEvidence(widget: TradingRoomWidgetSpec, view?: TradingRoomViewSp
 function interactionSummary(widget: TradingRoomWidgetSpec): string {
   return widget.interactions
     .map((interaction) => {
-      const payload = interaction.payload ? ` ${stableText(interaction.payload)}` : "";
-      return `${interaction.kind}${payload}`;
+      const params = interaction.params ? ` ${stableText(interaction.params)}` : "";
+      return `${interaction.kind}${params}`;
     })
     .join(" · ") || "-";
 }

@@ -32,7 +32,7 @@ const PROBE_C = probe("bg-li", "me-300");
 
 const execFileAsync = promisify(execFile);
 
-const ROOT_ENTRIES = ["index.html", "src", "public", "package.json", "vite.config.ts", "tailwind.config.ts", "components.json", ".lovable", "scripts/lib"];
+const ROOT_ENTRIES = ["index.html", "src", "public", "package.json", "vite.config.ts", "tailwind.config.ts", "components.json", ".lovable", "scripts/lib", "scripts/generate-plugin-manifest.mjs", "docs/contracts/agora/widget-plugin-catalog.v1.json"];
 
 // Builds from an isolated temp copy of the FE build inputs so the real FE root
 // (including a gate-provided pantheon-contract/ checkout) is never touched.

@@ -55,12 +55,14 @@ import {
   ExpertReviewGlobalDrawer,
   JournalReplayGlobalDrawer,
   LayoutAdjustmentGlobalDrawer,
+  LibraryGlobalDrawer,
   PersonalizationGlobalDrawer,
   ServantSessionTasksSection,
   ShadowGlobalDrawer,
   type GlobalDrawerId,
   type ServantSessionTaskItem,
 } from "./drawers/GlobalDrawers";
+import { libraryCopy } from "./i18n";
 import { ServantCorrectionSection } from "./drawers/ServantCorrectionSection";
 import "./responsive.css";
 
@@ -286,7 +288,7 @@ function CommandBar({
   traderStyle,
   triggerRef,
 }: CommandBarProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { signOut } = useAuth();
   const { interactionAllowed } = useAgoraWriteAccess();
   const [signingOut, setSigningOut] = useState(false);
@@ -325,6 +327,7 @@ function CommandBar({
   const expertReviewDrawerOpen = activeDrawer === "expert-review";
   const layoutDrawerOpen = activeDrawer === "layout";
   const personalizationDrawerOpen = activeDrawer === "personalization";
+  const libraryDrawerOpen = activeDrawer === "library";
 
   return (
     <header
@@ -519,6 +522,25 @@ function CommandBar({
             type="button"
           >
             {t("agora.drawers.toolbar.personalization")}
+          </button>
+
+          <button
+            aria-label={libraryCopy(
+              i18n.language,
+              libraryDrawerOpen ? "closeDrawerAria" : "openDrawerAria",
+            )}
+            aria-pressed={libraryDrawerOpen}
+            className={cn(
+              "inline-flex h-8 shrink-0 items-center rounded-md border px-2.5 text-xs font-medium transition-colors",
+              libraryDrawerOpen
+                ? "border-[rgba(232,183,80,0.35)] bg-[rgba(232,183,80,0.12)] text-[#e8b750]"
+                : "border-[#2a2e38] bg-transparent text-[#c5cad2] hover:bg-[#171b22]",
+            )}
+            data-testid="global-drawer-trigger-library"
+            onClick={() => onToggleDrawer("library")}
+            type="button"
+          >
+            {libraryCopy(i18n.language, "toolbarLabel")}
           </button>
         </div>
 
@@ -1753,6 +1775,15 @@ export function TradingDeskLayout({
             onClose={() => setActiveDrawer(null)}
             servantDisplayName={servantDisplayName}
             servantPersonaId={servantPersonaId}
+            strategyId={currentStrategy}
+          />
+        )}
+
+        {activeDrawer === "library" && (
+          <LibraryGlobalDrawer
+            isNarrowViewport={isNarrow}
+            isTradingRoom={activeTab === "trading-room"}
+            onClose={() => setActiveDrawer(null)}
             strategyId={currentStrategy}
           />
         )}

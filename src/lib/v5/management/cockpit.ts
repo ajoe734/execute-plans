@@ -238,6 +238,24 @@ export interface CockpitSystemHealth {
   staleAttention: number | null;
 }
 
+/** Overview sections that each carry their own built_at on meta.surfaces. */
+export type CockpitSectionName = "trading_pulse" | "today" | "attention" | "capital_snapshot";
+
+/** BFF-COCKPIT-TENANT-READ-MODEL-20261209: when a section's value was computed and why its latest refresh failed, if it did. */
+export interface CockpitSectionMeta {
+  builtAt: string | null;
+  refreshError: { at: string | null; reason: string } | null;
+}
+
+export type CockpitSectionMetas = Partial<Record<CockpitSectionName, CockpitSectionMeta>>;
+
+/** meta.read_model of the overview: the stored copy served to this tenant and role set. */
+export interface CockpitReadModel {
+  builtAt: string | null;
+  /** current, refreshing or building; other values are kept as sent. */
+  status: string;
+}
+
 export interface CockpitTradingSections {
   systemHealth: CockpitSystemHealth | null;
   today: { items: CockpitTodayItem[]; status: string } | null;
@@ -250,12 +268,17 @@ export interface CockpitTradingSections {
 export interface CompetitionRow {
   personaId: string;
   personaName: string;
-  rank: number;
+  /** Backend rank; null when the backend did not rank this trader. */
+  rank: number | null;
+  /** Reason code for an unranked row (from performance_context); shown through reasonCodeLabel. */
+  unrankedReason?: string | null;
   returnFraction: number | null;
   pnl: number | null;
   fillCount: number | null;
   currency: string | null;
   asOf: string | null;
+  /** Latest fill of this trader; apart from asOf (the valuation time). */
+  lastFillAt?: string | null;
   href: string;
 }
 
@@ -283,7 +306,11 @@ export interface TradingCapital {
   totalPnl: TradingCapitalValue;
   currency: string | null;
   asOf: string | null;
+  /** Latest fill over the valued rows; apart from asOf (the valuation time). */
+  lastFillAt?: string | null;
   personas: TradingCapitalPersonaLine[];
+  /** Overview view only: reason the whole capital block is unavailable (never rendered raw). */
+  unavailableReason?: string | null;
 }
 
 export interface CockpitDataSourceSummary {

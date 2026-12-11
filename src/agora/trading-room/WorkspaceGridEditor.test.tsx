@@ -5,9 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } from "@/lib/bff-v1/agora/tradingRoom";
-import { WorkspaceGridEditor } from "./WorkspaceGridEditor";
+import { PLUGIN_CATALOG } from "@/agora/plugins/catalog";
+import { AGORA_WIDGET_CONTRACT_HASHES } from "@/agora/widgets/registry";
+import { FACTOR_EVALUATOR_SEMANTICS_VERSION } from "@/agora/widgets/WidgetDataResolver";
+import { setAuthProvider } from "@/lib/bff-v1/headers";
+import {
+  extractWidgetQueryParams,
+  resolveRecordPinnedRegistryVersion,
+  WorkspaceGridEditor,
+} from "./WorkspaceGridEditor";
+import { validateTradingRoomWidgetSpec } from "./workspaceValidation";
+
+const V2_CHECKSUM = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV2}` as const;
+const V3_CHECKSUM = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}` as const;
+
+setAuthProvider({ getToken: () => null, getTenantId: () => "t1", getUserId: () => "u1" });
 
 vi.mock("@/lib/bff-v1/agora/tradingRoom", () => ({
+  queryTradingData: vi.fn().mockResolvedValue({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "DATA_MISSING" }),
   listTradingRoomWorkspaceVersions: vi.fn().mockResolvedValue([
     {
       id: "ver-1",
@@ -150,24 +165,6 @@ vi.mock("echarts-for-react", async () => {
   };
 });
 
-vi.mock("recharts", async () => {
-  const ReactModule = await import("react");
-  const Box = ({ children }: { children?: React.ReactNode }) => ReactModule.createElement("div", null, children);
-  return {
-    Area: () => null,
-    AreaChart: Box,
-    Bar: () => null,
-    BarChart: Box,
-    CartesianGrid: () => null,
-    Line: () => null,
-    LineChart: Box,
-    ResponsiveContainer: Box,
-    Tooltip: () => null,
-    XAxis: () => null,
-    YAxis: () => null,
-  };
-});
-
 const dummyWorkspace: TradingRoomWorkspace = {
   id: "ws-test-123",
   userId: "user-1",
@@ -295,6 +292,17 @@ describe("WorkspaceGridEditor component", () => {
 
     expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
     expect(screen.getByTestId("chart-render-notice").textContent).toContain("AWAITING TELEMETRY");
+  });
+
+  it("shows an explicit denied state and never fabricates rows when the data query is denied", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockResolvedValueOnce({ widget_type: "x", status: "unavailable", source: "s", as_of: "", cutoff: "", lineage: [], data: {}, unavailable_reason: "FORBIDDEN" });
+    const widget = dummyWorkspace.views[0].widgets[0];
+    render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={dummyWorkspace} />);
+    await waitFor(() =>
+      expect(screen.getByTestId(`workspace-widget-${widget.id}-data-state`).getAttribute("data-state")).toBe("denied"),
+    );
+    expect(screen.getByTestId("chart-render-notice")).toBeTruthy();
   });
 
   it("wires events data to widgets correctly", () => {
@@ -514,5 +522,523 @@ describe("WorkspaceGridEditor component", () => {
     });
 
     expect(onWorkspaceChange).toHaveBeenCalled();
+  });
+
+  it("forwards canonical Data V2 query and record-pinned registryVersion/checksum to queryTradingData", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockClear();
+    vi.mocked(queryTradingData).mockResolvedValueOnce({
+      widget_type: "candidate_ranking_table",
+      status: "ok",
+      source: "agora.candidate.members",
+      as_of: "2026-12-08T00:00:00Z",
+      cutoff: "2026-12-08T00:00:00Z",
+      lineage: [],
+      data: { candidates: [{ candidate_id: "cand-1", score: 0.91 }] },
+      unavailable_reason: null,
+    });
+
+    const pinnedWorkspace: TradingRoomWorkspace = {
+      ...dummyWorkspace,
+      views: [
+        {
+          ...dummyWorkspace.views[0],
+          widgets: [
+            {
+              ...dummyWorkspace.views[0].widgets[0],
+              id: "widget-pinned-v2",
+              widgetType: "candidate_ranking_table",
+              dataSource: "agora.candidate.members",
+              chartSpec: {
+                spec_version: "1.0",
+                kind: "table",
+                encodings: {
+                  x: { field: "candidate_id", type: "nominal" },
+                  y: { field: "score", type: "quantitative" },
+                },
+              },
+              query: {
+                filters: { strategy_id: "strat-1", sector: "semiconductor", min_score: 0.7 },
+                limit: 50,
+                window: "30d",
+                sort: { score: "desc" },
+              },
+              registry_version: "widget_registry.v2",
+            } as TradingRoomWorkspace["views"][number]["widgets"][number],
+          ],
+        },
+      ],
+    };
+
+    render(
+      <WorkspaceGridEditor
+        dataCutoff="2026-12-08T00:00:00Z"
+        initialEtag="etag-123"
+        initialWorkspace={pinnedWorkspace}
+      />,
+    );
+
+    await waitFor(() => expect(queryTradingData).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(queryTradingData).mock.calls[0][0]).toEqual({
+      request_version: "2.0",
+      widget_type: "candidate_ranking_table",
+      data_source_id: "agora.candidate.members",
+      query: {
+        strategy_id: "strat-1",
+        limit: 50,
+      },
+      registry_version: "widget_registry.v2",
+      registry_checksum: V2_CHECKSUM,
+      cutoff: "2026-12-08T00:00:00Z",
+    });
+  });
+
+  it("extracts factor_series Data V2 params with evaluator_semantics_version and resolves record-pinned registryVersion", () => {
+    const baseWidget = dummyWorkspace.views[0].widgets[0];
+    const factorWidget = {
+      ...baseWidget,
+      widgetType: "factor_series",
+      dataSource: "agora.factor.series",
+      query: {
+        filters: {
+          strategy_id: "strat-1",
+          rule_ref: "rule-mom-1",
+          rule_digest: "sha256:abc",
+          dataset_ref: "tw_price_daily",
+          instrument: "2330.TW",
+          frequency: "1d",
+          window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+        },
+        limit: 250,
+        sort: { ts: "asc" as const },
+      },
+      dependency_pins: { registry: { version: "widget_registry.v3" } },
+    } as typeof baseWidget;
+
+    expect(extractWidgetQueryParams(factorWidget)).toEqual({
+      rule_ref: "rule-mom-1",
+      rule_digest: "sha256:abc",
+      evaluator_semantics_version: FACTOR_EVALUATOR_SEMANTICS_VERSION,
+      dataset_ref: "tw_price_daily",
+      instrument: "2330.TW",
+      frequency: "1d",
+      window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+    });
+    expect(resolveRecordPinnedRegistryVersion(factorWidget, dummyWorkspace)).toBe("widget_registry.v3");
+    expect(resolveRecordPinnedRegistryVersion(baseWidget, dummyWorkspace)).toBe("widget_registry.v1");
+  });
+
+  it("fails closed at validation with zh-TW localized reason when pinned registry version is unsupported without querying BFF (FE-1.3)", async () => {
+    const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+    vi.mocked(queryTradingData).mockClear();
+
+    const unsupportedPinWorkspace: TradingRoomWorkspace = {
+      ...dummyWorkspace,
+      views: [
+        {
+          ...dummyWorkspace.views[0],
+          widgets: [
+            {
+              ...dummyWorkspace.views[0].widgets[0],
+              id: "widget-bad-pin",
+              registry_version: "latest",
+            } as TradingRoomWorkspace["views"][number]["widgets"][number],
+          ],
+        },
+      ],
+    };
+
+    render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={unsupportedPinWorkspace} />);
+    const validationNode = await screen.findByTestId("workspace-widget-widget-bad-pin-validation");
+    expect(validationNode.getAttribute("data-validation-code")).toBe("REGISTRY_VERSION_UNSUPPORTED");
+    expect(validationNode.textContent).toContain("註冊表版本不受支援");
+    expect(validationNode.textContent).not.toContain("REGISTRY_VERSION_UNSUPPORTED");
+    expect(queryTradingData).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveWidgetPluginPin", () => {
+  it("returns the pin only for render_mode=plugin records", async () => {
+    const { resolveWidgetPluginPin } = await import("./WorkspaceGridEditor");
+    const pin = { plugin_id: "p", plugin_version: "1.0.0", artifact_digest: `sha256:${"a".repeat(64)}`, host_api_version: "1.0.0" };
+    expect(resolveWidgetPluginPin({ widgetType: "x" } as never)).toBeNull();
+    expect(resolveWidgetPluginPin({ render_mode: "chart_spec", plugin: pin } as never)).toBeNull();
+    expect(resolveWidgetPluginPin({ render_mode: "plugin", plugin: pin } as never)).toEqual({ renderMode: "plugin", plugin: pin });
+    expect(resolveWidgetPluginPin({ render_mode: "plugin" } as never)).toEqual({ renderMode: "plugin", plugin: null });
+  });
+
+  describe("FE-1 & FE-2 direction-contract and plugin-authority probes", () => {
+    const e = PLUGIN_CATALOG.plugins[1];
+    const pin = {
+      plugin_id: e.plugin_id,
+      plugin_version: e.plugin_version,
+      artifact_digest: e.artifact_digest,
+      host_api_version: e.host_api_version,
+    };
+
+    it("rejects candidate_funnel with unapproved plugin config as RENDERER_MISMATCH without mounting plugin or querying BFF (FE-2.1)", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+
+      const unapprovedPluginWidget = {
+        ...dummyWorkspace.views[0].widgets[0],
+        id: "widget-unapproved-plugin",
+        widgetType: "candidate_funnel",
+        dataSource: "agora.candidate.members",
+        registry_version: "widget_registry.v2",
+        registry_checksum: V2_CHECKSUM,
+        render_mode: "plugin" as const,
+        plugin: pin,
+        chartSpec: {
+          spec_version: "1.0" as const,
+          kind: "bar" as const,
+          encodings: {
+            x: { field: "status", type: "nominal" as const },
+            y: { field: "count", type: "quantitative" as const },
+          },
+        },
+      };
+
+      expect(validateTradingRoomWidgetSpec(unapprovedPluginWidget)).toMatchObject({
+        ok: false,
+        code: "RENDERER_MISMATCH",
+      });
+      // Stray plugin config on render_mode="chart_spec" is also rejected with RENDERER_MISMATCH.
+      expect(
+        validateTradingRoomWidgetSpec({
+          ...unapprovedPluginWidget,
+          render_mode: "chart_spec",
+        }),
+      ).toMatchObject({
+        ok: false,
+        code: "RENDERER_MISMATCH",
+      });
+
+      const pluginWorkspace: TradingRoomWorkspace = {
+        ...dummyWorkspace,
+        views: [{ ...dummyWorkspace.views[0], widgets: [unapprovedPluginWidget] }],
+      };
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={pluginWorkspace} />);
+      const validationNode = await screen.findByTestId("workspace-widget-widget-unapproved-plugin-validation");
+      expect(validationNode.getAttribute("data-validation-code")).toBe("RENDERER_MISMATCH");
+      expect(screen.queryByTestId("plugin-widget-host")).toBeNull();
+      expect(queryTradingData).not.toHaveBeenCalled();
+    });
+
+    it("admits factor_series pinned to widget_registry.v3, sends Data V2, and reaches renderer while rejecting v2 pin (FE-1.1)", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+      vi.mocked(queryTradingData).mockResolvedValueOnce({
+        widget_type: "factor_series",
+        status: "ok",
+        source: "agora.factor.series",
+        as_of: "2026-12-08T00:00:00Z",
+        cutoff: "2026-12-08T00:00:00Z",
+        lineage: [],
+        data: {
+          points: [
+            { timestamp: "2026-11-02T05:30:00Z", value: null, validity_reason: "insufficient_history" },
+            { timestamp: "2026-11-03T05:30:00Z", value: 1.42, validity_reason: null },
+          ],
+        },
+        unavailable_reason: null,
+      });
+
+      const factorWidget = {
+        ...dummyWorkspace.views[0].widgets[0],
+        id: "widget-factor-v3",
+        widgetType: "factor_series",
+        title: "Momentum Factor",
+        dataSource: "agora.factor.series",
+        registry_version: "widget_registry.v3",
+        registry_checksum: V3_CHECKSUM,
+        chartSpec: {
+          spec_version: "2.0" as const,
+          chart: {
+            node_type: "leaf" as const,
+            node_id: "root",
+            kind: "line" as const,
+            encodings: {
+              x: { field: "timestamp", type: "temporal" as const },
+              y: { field: "value", type: "quantitative" as const },
+            },
+          },
+        },
+        query: {
+          filters: {
+            rule_ref: "rule-mom-1",
+            rule_digest: "sha256:aaa111",
+            dataset_ref: "tw_price_daily",
+            instrument: "2330.TW",
+            frequency: "1d",
+            window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+          },
+        },
+        interactions: [],
+        sensitivity: "user_private" as const,
+      };
+
+      expect(validateTradingRoomWidgetSpec(factorWidget)).toMatchObject({
+        ok: true,
+        registryVersion: "widget_registry.v3",
+        registryChecksum: V3_CHECKSUM,
+      });
+      // Same factor_series pinned to v2 MUST fail closed as UNKNOWN_WIDGET_TYPE.
+      expect(
+        validateTradingRoomWidgetSpec({
+          ...factorWidget,
+          registry_version: "widget_registry.v2",
+          registry_checksum: V2_CHECKSUM,
+        }),
+      ).toMatchObject({
+        ok: false,
+        code: "UNKNOWN_WIDGET_TYPE",
+      });
+
+      const factorWorkspace: TradingRoomWorkspace = {
+        ...dummyWorkspace,
+        views: [{ ...dummyWorkspace.views[0], widgets: [factorWidget] }],
+      };
+      render(
+        <WorkspaceGridEditor
+          dataCutoff="2026-12-08T00:00:00Z"
+          initialEtag="etag-123"
+          initialWorkspace={factorWorkspace}
+        />,
+      );
+
+      await waitFor(() => expect(queryTradingData).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(queryTradingData).mock.calls[0][0]).toEqual({
+        request_version: "2.0",
+        widget_type: "factor_series",
+        data_source_id: "agora.factor.series",
+        query: {
+          rule_ref: "rule-mom-1",
+          rule_digest: "sha256:aaa111",
+          evaluator_semantics_version: FACTOR_EVALUATOR_SEMANTICS_VERSION,
+          dataset_ref: "tw_price_daily",
+          instrument: "2330.TW",
+          frequency: "1d",
+          window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+        },
+        registry_version: "widget_registry.v3",
+        registry_checksum: V3_CHECKSUM,
+        cutoff: "2026-12-08T00:00:00Z",
+      });
+      expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
+      expect(screen.queryByTestId("workspace-widget-widget-factor-v3-validation")).toBeNull();
+    });
+
+    it("admits Registry-approved Vega layer composition without top-level .kind and reaches VegaLiteChartAdapter (FE-1.2)", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+      vi.mocked(queryTradingData).mockResolvedValueOnce({
+        widget_type: "branch_flow_price_overlay",
+        status: "ok",
+        source: "winner_branch.branch_flow_daily",
+        as_of: "2026-12-08T00:00:00Z",
+        cutoff: "2026-12-08T00:00:00Z",
+        lineage: [],
+        data: {
+          records: [
+            { trade_date: "2026-12-06T00:00:00Z", close: 100, cumulative_net_value: 15 },
+            { trade_date: "2026-12-07T00:00:00Z", close: 104, cumulative_net_value: 28 },
+          ],
+        },
+        unavailable_reason: null,
+      });
+
+      const vegaLayerWidget = {
+        ...dummyWorkspace.views[0].widgets[0],
+        id: "widget-vega-layer",
+        widgetType: "branch_flow_price_overlay",
+        title: "Branch Flow Price Overlay",
+        dataSource: "winner_branch.branch_flow_daily",
+        registry_version: "widget_registry.v2",
+        registry_checksum: V2_CHECKSUM,
+        renderer_adapter: "vega_lite" as const,
+        chartSpec: {
+          spec_version: "2.0" as const,
+          chart: {
+            node_type: "layer" as const,
+            node_id: "root",
+            children: [
+              {
+                node_type: "leaf" as const,
+                node_id: "price_line",
+                kind: "line" as const,
+                encodings: {
+                  x: { field: "trade_date", type: "temporal" as const },
+                  y: { field: "close", type: "quantitative" as const },
+                },
+              },
+              {
+                node_type: "leaf" as const,
+                node_id: "flow_area",
+                kind: "area" as const,
+                encodings: {
+                  x: { field: "trade_date", type: "temporal" as const },
+                  y: { field: "cumulative_net_value", type: "quantitative" as const },
+                },
+              },
+            ],
+          },
+        },
+        interactions: [],
+        sensitivity: "user_private" as const,
+      };
+
+      expect(validateTradingRoomWidgetSpec(vegaLayerWidget)).toMatchObject({
+        ok: true,
+        registryVersion: "widget_registry.v2",
+      });
+      // Unapproved layer composition on candidate_funnel must fail closed with COMPOSITION_NOT_ALLOWED.
+      expect(
+        validateTradingRoomWidgetSpec({
+          ...vegaLayerWidget,
+          widgetType: "candidate_funnel",
+          dataSource: "agora.candidate.members",
+          renderer_adapter: undefined,
+        }),
+      ).toMatchObject({
+        ok: false,
+        code: "COMPOSITION_NOT_ALLOWED",
+      });
+
+      const vegaWorkspace: TradingRoomWorkspace = {
+        ...dummyWorkspace,
+        views: [{ ...dummyWorkspace.views[0], widgets: [vegaLayerWidget] }],
+      };
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={vegaWorkspace} />);
+
+      await waitFor(() => expect(queryTradingData).toHaveBeenCalledTimes(1));
+      await waitFor(
+        () => {
+          expect(screen.getByTestId("chart-renderer-vega-lite")).toBeTruthy();
+        },
+        { timeout: 10000 },
+      );
+      expect(screen.queryByTestId("workspace-widget-widget-vega-layer-validation")).toBeNull();
+    });
+
+    it("fails closed on registry checksum mismatch and maps DATASET_NOT_ENTITLED to denied state in card (FE-1.3 / FE-2.4)", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+
+      const badChecksumWidget = {
+        ...dummyWorkspace.views[0].widgets[0],
+        id: "widget-bad-checksum",
+        registry_version: "widget_registry.v3",
+        registry_checksum: `sha256:${"0".repeat(64)}`,
+      };
+      render(
+        <WorkspaceGridEditor
+          initialEtag="etag-123"
+          initialWorkspace={{
+            ...dummyWorkspace,
+            views: [{ ...dummyWorkspace.views[0], widgets: [badChecksumWidget] }],
+          }}
+        />,
+      );
+      const valNode = await screen.findByTestId("workspace-widget-widget-bad-checksum-validation");
+      expect(valNode.getAttribute("data-validation-code")).toBe("REGISTRY_CHECKSUM_MISMATCH");
+      expect(queryTradingData).not.toHaveBeenCalled();
+
+      cleanup();
+      vi.mocked(queryTradingData).mockResolvedValueOnce({
+        widget_type: "factor_series",
+        status: "denied",
+        source: "agora.factor.series",
+        as_of: "2026-12-08T00:00:00Z",
+        cutoff: "2026-12-08T00:00:00Z",
+        lineage: [],
+        data: {},
+        unavailable_reason: "DATASET_NOT_ENTITLED",
+      });
+      const entitledFactorWorkspace: TradingRoomWorkspace = {
+        ...dummyWorkspace,
+        views: [
+          {
+            ...dummyWorkspace.views[0],
+            widgets: [
+              {
+                ...dummyWorkspace.views[0].widgets[0],
+                id: "widget-factor-denied",
+                widgetType: "factor_series",
+                dataSource: "agora.factor.series",
+                registry_version: "widget_registry.v3",
+                registry_checksum: V3_CHECKSUM,
+                chartSpec: {
+                  spec_version: "1.0",
+                  kind: "line",
+                  encodings: {
+                    x: { field: "timestamp", type: "temporal" },
+                    y: { field: "value", type: "quantitative" },
+                  },
+                },
+                interactions: [],
+              },
+            ],
+          },
+        ],
+      };
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={entitledFactorWorkspace} />);
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("workspace-widget-widget-factor-denied-data-state").getAttribute("data-state"),
+        ).toBe("denied"),
+      );
+    });
+  });
+
+  describe("Library toolbar and save/browse integration (WP-8 FE)", () => {
+    it("opens the Library modal from the workspace header and opens Save Workspace Template dialog", async () => {
+      render(<WorkspaceGridEditor initialEtag="etag-123" initialWorkspace={dummyWorkspace} />);
+      fireEvent.click(screen.getByTestId("workspace-open-library"));
+      expect(await screen.findByTestId("workspace-library-modal")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("library-browser-close-btn"));
+      expect(screen.queryByTestId("workspace-library-modal")).toBeNull();
+
+      fireEvent.click(screen.getByTestId("workspace-save-template"));
+      expect(await screen.findByTestId("library-save-publish-dialog")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("library-save-publish-close"));
+      expect(screen.queryByTestId("library-save-publish-dialog")).toBeNull();
+    });
+  });
+});
+
+describe("pluginInteractionToSelection (plugin interaction -> Workspace action)", () => {
+  const declared = { id: "w-plug", interactions: [{ kind: "filter_workspace", args: { group_id: "grp1", fields: ["stage"] } }] } as never;
+  const ev = (over: Record<string, unknown> = {}) =>
+    ({ event_version: "1.0", kind: "filter_workspace", params: { fields: ["stage"], values: ["screened"] }, ...over }) as never;
+
+  it("maps a canonical filter_workspace event to a selection in the widget's declared group", async () => {
+    const { pluginInteractionToSelection } = await import("./WorkspaceGridEditor");
+    expect(pluginInteractionToSelection(declared, ev())).toEqual({
+      type: "selection.changed",
+      sourceWidgetId: "w-plug",
+      groupId: "grp1",
+      selectionId: "plugin:w-plug",
+      selectionType: "point",
+      revision: 0,
+      fields: ["stage"],
+      value: { stage: ["screened"] },
+    });
+    expect(pluginInteractionToSelection(declared, ev({ params: { fields: ["stage"], values: [] } }))).toMatchObject({
+      type: "selection.cleared",
+      value: null,
+    });
+  });
+
+  it("ignores retired {type,payload}, wrong versions, undeclared interactions, plugin-chosen groups and bad params", async () => {
+    const { pluginInteractionToSelection } = await import("./WorkspaceGridEditor");
+    expect(pluginInteractionToSelection(declared, { type: "filter_workspace", payload: { stage: "x" } } as never)).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ event_version: "0.9" }))).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ kind: "send_to_shadow" }))).toBeNull();
+    expect(pluginInteractionToSelection({ id: "w", interactions: [] } as never, ev())).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ params: { group_id: "evil", fields: [], values: ["a"] } }))).toBeNull();
+    expect(pluginInteractionToSelection(declared, ev({ params: { fields: ["a", "b", "c", "d", "e"], values: ["a"] } }))).toBeNull();
+    const out = pluginInteractionToSelection(declared, ev({ params: { group_id: "evil", fields: ["stage"], values: ["a"] } }));
+    expect(out?.groupId).toBe("grp1");
   });
 });

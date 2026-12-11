@@ -43,6 +43,9 @@ import type {
   TradingRoomWorkspace,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import { ServantCorrectionSection } from "./ServantCorrectionSection";
+import { LibraryBrowserPanel } from "@/agora/library/LibraryBrowserPanel";
+import { libraryCopy } from "@/agora/i18n";
+import type { LibraryWorkspaceApplyResult } from "@/lib/bff-v1/agora/library";
 
 function safeResolveFn<T>(getter: () => T): T | null {
   try {
@@ -59,7 +62,8 @@ export type GlobalDrawerId =
   | "journal"
   | "expert-review"
   | "layout"
-  | "personalization";
+  | "personalization"
+  | "library";
 
 export interface ServantSessionTaskItem {
   id: string;
@@ -105,6 +109,7 @@ export function ServantSessionTasksSection({
   const [sentClarificationBySession, setSentClarificationBySession] = useState<Record<string, string>>({});
   const [quickReports, setQuickReports] = useState<ServantTraderReport[]>([]);
   const [requestingReport, setRequestingReport] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     const listReportsFn = safeResolveFn(() => listServantTraderReports);
@@ -125,9 +130,14 @@ export function ServantSessionTasksSection({
   }, []);
 
   const handleRequestQuickReport = useCallback(async () => {
+    if (requestingReport) return;
     const createReportFn = safeResolveFn(() => createServantTraderReport);
-    if (!createReportFn || requestingReport) return;
+    if (!createReportFn) {
+      setReportError("目前無法使用報表整理服務，請稍後再試。");
+      return;
+    }
     setRequestingReport(true);
+    setReportError(null);
     try {
       const report = await createReportFn({ report_kind: "on_demand" });
       if (report) {
@@ -135,9 +145,13 @@ export function ServantSessionTasksSection({
           report,
           ...prev.filter((item) => item.report_id !== report.report_id),
         ]);
+      } else {
+        setReportError("報表整理未回傳結果，請稍後再試。");
       }
-    } catch {
-      // Ignore error in compact card; main report history lives on Strategy Performance.
+    } catch (err) {
+      setReportError(
+        err instanceof Error ? err.message : "報表整理失敗，請稍後再試。",
+      );
     } finally {
       setRequestingReport(false);
     }
@@ -229,7 +243,19 @@ export function ServantSessionTasksSection({
       option: ServantClarificationOption,
     ) => {
       const sendMsgFn = safeResolveFn(() => sendServantSessionMessage);
-      if (!sendMsgFn) return;
+      if (!sendMsgFn) {
+        setDetailsBySession((prev) => ({
+          ...prev,
+          [sessionId]: {
+            loading: prev[sessionId]?.loading ?? false,
+            terminating: prev[sessionId]?.terminating ?? false,
+            state: prev[sessionId]?.state ?? null,
+            stream: prev[sessionId]?.stream ?? null,
+            error: "clarification_service_unavailable",
+          },
+        }));
+        return;
+      }
       setSentClarificationBySession((prev) => ({
         ...prev,
         [sessionId]: option.label,
@@ -247,8 +273,18 @@ export function ServantSessionTasksSection({
           },
         });
         await refreshSessionDetail(sessionId);
-      } catch {
-        // Error surfaced by refreshSessionDetail if session read fails.
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "clarification_send_failed";
+        setDetailsBySession((prev) => ({
+          ...prev,
+          [sessionId]: {
+            loading: false,
+            terminating: false,
+            state: prev[sessionId]?.state ?? null,
+            stream: prev[sessionId]?.stream ?? null,
+            error: reason,
+          },
+        }));
       }
     },
     [refreshSessionDetail],
@@ -634,6 +670,15 @@ export function ServantSessionTasksSection({
               : t("agora.drawers.servantTasks.reportQuickRequest")}
           </button>
         </div>
+        {reportError ? (
+          <div
+            data-testid="servant-drawer-report-error"
+            role="alert"
+            style={{ color: "#f87171", fontSize: 11 }}
+          >
+            {reportError}
+          </div>
+        ) : null}
         {quickReports.length === 0 ? (
           <div style={{ color: "#8c96a6", fontSize: 11 }}>
             {t("agora.drawers.servantTasks.reportQuickEmpty")}
@@ -1609,6 +1654,72 @@ function versionIdOf(ver: TradingRoomDashboardVersion): string {
   return String(rec.id ?? rec.versionId ?? `v-${ver.dashboardVersion}`);
 }
 
+const LAYOUT_ACTION_COPY = {
+  loadingReason: "正在載入交易操盤室工作區，請稍候載入完成後再操作。",
+  noWorkspaceWidgetRevision:
+    "請先前往「策略工坊」建立策略並加入交易操盤室，待工作區與元件建立後即可開啟元件修改提案流程。",
+  noWorkspaceLayoutProposal:
+    "請先前往「策略工坊」建立策略並加入交易操盤室，待工作區建立整體版面提案入口後即可操作。",
+  noWorkspaceEditMode:
+    "請先前往「策略工坊」建立策略並加入交易操盤室，待工作區畫布載入後即可切換編輯模式。",
+  workspaceErrorWidgetRevision:
+    "無法載入目前策略工作區，請先重新載入或切換至已建立工作區的策略後再修改元件。",
+  workspaceErrorLayoutProposal:
+    "無法載入目前策略工作區，請先重新載入或切換至已建立工作區的策略後再開啟整體版面提案。",
+  workspaceErrorEditMode:
+    "無法載入目前策略工作區，請先重新載入或切換至已建立工作區的策略後再切換畫布編輯模式。",
+  noWidgetAvailable:
+    "目前工作區尚無可修改的元件，請先在工作區新增元件後再開啟元件修改提案流程。",
+  noLayoutProposalEntry:
+    "目前工作區畫面未提供整體版面調整提案入口；請先切換至提案預覽畫面，或改用元件修改與畫布編輯模式調整。",
+  noEditModeEntry:
+    "請先在交易操盤室開啟策略工作區畫布，待畫布編輯控制項顯示後即可切換編輯模式。",
+  missingWidgetRevisionAtClick:
+    "目前交易操盤室畫面已找不到元件修改提案入口或可調整元件；請先確認策略工作區已載入後再試。",
+  missingLayoutProposalAtClick:
+    "目前交易操盤室畫面已找不到整體版面調整提案入口；請先確認工作區提案控制項已顯示後再試。",
+  missingEditModeAtClick:
+    "目前交易操盤室畫面已找不到畫布編輯模式切換控制項；請先確認策略工作區畫布已載入後再試。",
+} as const;
+
+interface LayoutDomTargets {
+  selectedWidgetAskServant: boolean;
+  headerAskServant: boolean;
+  layoutProposalOpen: boolean;
+  editModeToggle: boolean;
+}
+
+function findEnabledDomActionByTestId(testId: string): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const escaped = testId.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const el = document.querySelector<HTMLElement>(`[data-testid="${escaped}"]`);
+  if (!el) return null;
+  if (el instanceof HTMLButtonElement && el.disabled) return null;
+  if (el.getAttribute("aria-disabled") === "true") return null;
+  return el;
+}
+
+function readLayoutDomTargets(selectedWidget: string | null): LayoutDomTargets {
+  return {
+    selectedWidgetAskServant: Boolean(
+      selectedWidget &&
+        findEnabledDomActionByTestId(`workspace-widget-ask-servant-${selectedWidget}`),
+    ),
+    headerAskServant: Boolean(findEnabledDomActionByTestId("workspace-header-ask-servant")),
+    layoutProposalOpen: Boolean(findEnabledDomActionByTestId("workspace-layout-proposal-open")),
+    editModeToggle: Boolean(findEnabledDomActionByTestId("workspace-edit-mode-toggle")),
+  };
+}
+
+function sameLayoutDomTargets(a: LayoutDomTargets, b: LayoutDomTargets): boolean {
+  return (
+    a.selectedWidgetAskServant === b.selectedWidgetAskServant &&
+    a.headerAskServant === b.headerAskServant &&
+    a.layoutProposalOpen === b.layoutProposalOpen &&
+    a.editModeToggle === b.editModeToggle
+  );
+}
+
 export function LayoutAdjustmentGlobalDrawer({
   onClose,
   isNarrowViewport,
@@ -1626,6 +1737,10 @@ export function LayoutAdjustmentGlobalDrawer({
     view: TradingRoomViewSpec;
     widget: TradingRoomWidgetSpec;
   } | null>(null);
+  const [domTargets, setDomTargets] = useState<LayoutDomTargets>(() =>
+    readLayoutDomTargets(selectedWidget),
+  );
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   const loadWorkspace = useCallback(async () => {
     if (!isTradingRoom) return;
@@ -1668,6 +1783,30 @@ export function LayoutAdjustmentGlobalDrawer({
     void loadWorkspace();
   }, [loadWorkspace]);
 
+  const syncDomTargets = useCallback(() => {
+    const next = readLayoutDomTargets(selectedWidget);
+    setDomTargets((prev) => (sameLayoutDomTargets(prev, next) ? prev : next));
+  }, [selectedWidget]);
+
+  useEffect(() => {
+    syncDomTargets();
+    if (!isTradingRoom || typeof document === "undefined" || typeof MutationObserver === "undefined") {
+      return;
+    }
+    const root = document.body;
+    if (!root) return;
+    const observer = new MutationObserver(() => {
+      syncDomTargets();
+    });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-testid", "disabled", "aria-disabled"],
+    });
+    return () => observer.disconnect();
+  }, [isTradingRoom, syncDomTargets, workspace, loading]);
+
   const allWidgets: Array<{ view: TradingRoomViewSpec; widget: TradingRoomWidgetSpec }> = [];
   if (workspace) {
     for (const v of workspace.views) {
@@ -1677,8 +1816,50 @@ export function LayoutAdjustmentGlobalDrawer({
     }
   }
 
-  function triggerTradingRoomDomAction(selector: string): boolean {
-    const el = document.querySelector<HTMLElement>(selector);
+  const hasWorkspaceWidgets = Boolean(workspace && allWidgets.length > 0);
+  const canOpenWidgetRevision =
+    domTargets.selectedWidgetAskServant ||
+    domTargets.headerAskServant ||
+    hasWorkspaceWidgets;
+  const canOpenLayoutProposal = domTargets.layoutProposalOpen;
+  const canToggleEditMode = domTargets.editModeToggle;
+
+  const hasAnyWorkspaceSurface = Boolean(
+    workspace || domTargets.headerAskServant || domTargets.editModeToggle,
+  );
+
+  const widgetRevisionDisabledReason = canOpenWidgetRevision
+    ? null
+    : loading
+      ? LAYOUT_ACTION_COPY.loadingReason
+      : errorReason
+        ? LAYOUT_ACTION_COPY.workspaceErrorWidgetRevision
+        : workspace
+          ? LAYOUT_ACTION_COPY.noWidgetAvailable
+          : LAYOUT_ACTION_COPY.noWorkspaceWidgetRevision;
+
+  const layoutProposalDisabledReason = canOpenLayoutProposal
+    ? null
+    : loading
+      ? LAYOUT_ACTION_COPY.loadingReason
+      : errorReason
+        ? LAYOUT_ACTION_COPY.workspaceErrorLayoutProposal
+        : hasAnyWorkspaceSurface
+          ? LAYOUT_ACTION_COPY.noLayoutProposalEntry
+          : LAYOUT_ACTION_COPY.noWorkspaceLayoutProposal;
+
+  const toggleEditModeDisabledReason = canToggleEditMode
+    ? null
+    : loading
+      ? LAYOUT_ACTION_COPY.loadingReason
+      : errorReason
+        ? LAYOUT_ACTION_COPY.workspaceErrorEditMode
+        : workspace
+          ? LAYOUT_ACTION_COPY.noEditModeEntry
+          : LAYOUT_ACTION_COPY.noWorkspaceEditMode;
+
+  function triggerTradingRoomDomAction(testId: string): boolean {
+    const el = findEnabledDomActionByTestId(testId);
     if (el) {
       el.click();
       return true;
@@ -1687,26 +1868,66 @@ export function LayoutAdjustmentGlobalDrawer({
   }
 
   function handleOpenWidgetRevisionFlow() {
-    if (selectedWidget) {
-      if (
-        triggerTradingRoomDomAction(
-          `[data-testid="workspace-widget-ask-servant-${selectedWidget}"]`,
-        )
-      ) {
-        return;
-      }
-    }
-    if (triggerTradingRoomDomAction('[data-testid="workspace-header-ask-servant"]')) {
+    setActionFeedback(null);
+    if (
+      selectedWidget &&
+      triggerTradingRoomDomAction(`workspace-widget-ask-servant-${selectedWidget}`)
+    ) {
       return;
     }
     const matched =
       (selectedWidget
         ? allWidgets.find((item) => widgetIdOf(item.widget) === selectedWidget)
         : undefined) ?? allWidgets[0];
+    const hasGridShell =
+      typeof document !== "undefined" &&
+      Boolean(document.querySelector('[data-testid="trading-room-workspace-shell"]'));
+    const hasGridSelection =
+      typeof document !== "undefined" &&
+      Boolean(document.querySelector('[data-testid="workspace-selected-widget"]'));
+    if (hasGridShell && !hasGridSelection && matched) {
+      setActiveRevisionTarget(matched);
+      return;
+    }
+    if (triggerTradingRoomDomAction("workspace-header-ask-servant")) {
+      return;
+    }
     if (matched) {
       setActiveRevisionTarget(matched);
+      return;
     }
+    setActionFeedback(LAYOUT_ACTION_COPY.missingWidgetRevisionAtClick);
+    syncDomTargets();
   }
+
+  function handleOpenLayoutProposal() {
+    setActionFeedback(null);
+    if (triggerTradingRoomDomAction("workspace-layout-proposal-open")) {
+      return;
+    }
+    setActionFeedback(LAYOUT_ACTION_COPY.missingLayoutProposalAtClick);
+    syncDomTargets();
+  }
+
+  function handleToggleEditMode() {
+    setActionFeedback(null);
+    if (triggerTradingRoomDomAction("workspace-edit-mode-toggle")) {
+      return;
+    }
+    setActionFeedback(LAYOUT_ACTION_COPY.missingEditModeAtClick);
+    syncDomTargets();
+  }
+
+  const disabledActionButtonStyle: React.CSSProperties = {
+    background: "#171b22",
+    border: "1px solid #2a2e38",
+    borderRadius: 6,
+    color: "#5a6270",
+    cursor: "not-allowed",
+    fontSize: 12,
+    padding: "6px 10px",
+    opacity: 0.75,
+  };
 
   return (
     <DrawerContainer
@@ -1795,61 +2016,160 @@ export function LayoutAdjustmentGlobalDrawer({
                 ? t("agora.drawers.layout.selectedWidgetLine", { widget: selectedWidget })
                 : t("agora.drawers.layout.noWidgetSelected")}
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
-                type="button"
-                data-testid="layout-drawer-open-widget-revision"
-                onClick={handleOpenWidgetRevisionFlow}
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div
                 style={{
-                  background: "#e8b750",
-                  border: "1px solid #e8b750",
-                  borderRadius: 6,
-                  color: "#111417",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  padding: "6px 12px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 8,
                 }}
               >
-                {t("agora.drawers.layout.openWidgetRevision")}
-              </button>
-              <button
-                type="button"
-                data-testid="layout-drawer-open-layout-proposal"
-                onClick={() => {
-                  triggerTradingRoomDomAction('[data-testid="workspace-layout-proposal-open"]');
-                }}
+                <button
+                  type="button"
+                  data-testid="layout-drawer-open-widget-revision"
+                  disabled={!canOpenWidgetRevision}
+                  aria-describedby={
+                    widgetRevisionDisabledReason
+                      ? "layout-drawer-open-widget-revision-reason"
+                      : undefined
+                  }
+                  onClick={handleOpenWidgetRevisionFlow}
+                  style={
+                    canOpenWidgetRevision
+                      ? {
+                          background: "#e8b750",
+                          border: "1px solid #e8b750",
+                          borderRadius: 6,
+                          color: "#111417",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          padding: "6px 12px",
+                        }
+                      : disabledActionButtonStyle
+                  }
+                >
+                  {t("agora.drawers.layout.openWidgetRevision")}
+                </button>
+                {widgetRevisionDisabledReason ? (
+                  <span
+                    id="layout-drawer-open-widget-revision-reason"
+                    data-testid="layout-drawer-open-widget-revision-reason"
+                    style={{ color: "#aab1bc", fontSize: 11, lineHeight: 1.45, flex: "1 1 200px" }}
+                  >
+                    {widgetRevisionDisabledReason}
+                  </span>
+                ) : null}
+              </div>
+
+              <div
                 style={{
-                  background: "#12161f",
-                  border: "1px solid #2a2e38",
-                  borderRadius: 6,
-                  color: "#c5cad2",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  padding: "6px 10px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 8,
                 }}
               >
-                {t("agora.drawers.layout.openLayoutProposal")}
-              </button>
-              <button
-                type="button"
-                data-testid="layout-drawer-toggle-edit-mode"
-                onClick={() => {
-                  triggerTradingRoomDomAction('[data-testid="workspace-edit-mode-toggle"]');
-                }}
+                <button
+                  type="button"
+                  data-testid="layout-drawer-open-layout-proposal"
+                  disabled={!canOpenLayoutProposal}
+                  aria-describedby={
+                    layoutProposalDisabledReason
+                      ? "layout-drawer-open-layout-proposal-reason"
+                      : undefined
+                  }
+                  onClick={handleOpenLayoutProposal}
+                  style={
+                    canOpenLayoutProposal
+                      ? {
+                          background: "#12161f",
+                          border: "1px solid #2a2e38",
+                          borderRadius: 6,
+                          color: "#c5cad2",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          padding: "6px 10px",
+                        }
+                      : disabledActionButtonStyle
+                  }
+                >
+                  {t("agora.drawers.layout.openLayoutProposal")}
+                </button>
+                {layoutProposalDisabledReason ? (
+                  <span
+                    id="layout-drawer-open-layout-proposal-reason"
+                    data-testid="layout-drawer-open-layout-proposal-reason"
+                    style={{ color: "#aab1bc", fontSize: 11, lineHeight: 1.45, flex: "1 1 200px" }}
+                  >
+                    {layoutProposalDisabledReason}
+                  </span>
+                ) : null}
+              </div>
+
+              <div
                 style={{
-                  background: "#12161f",
-                  border: "1px solid #2a2e38",
-                  borderRadius: 6,
-                  color: "#c5cad2",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  padding: "6px 10px",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 8,
                 }}
               >
-                {t("agora.drawers.layout.toggleGridEditMode")}
-              </button>
+                <button
+                  type="button"
+                  data-testid="layout-drawer-toggle-edit-mode"
+                  disabled={!canToggleEditMode}
+                  aria-describedby={
+                    toggleEditModeDisabledReason
+                      ? "layout-drawer-toggle-edit-mode-reason"
+                      : undefined
+                  }
+                  onClick={handleToggleEditMode}
+                  style={
+                    canToggleEditMode
+                      ? {
+                          background: "#12161f",
+                          border: "1px solid #2a2e38",
+                          borderRadius: 6,
+                          color: "#c5cad2",
+                          cursor: "pointer",
+                          fontSize: 12,
+                          padding: "6px 10px",
+                        }
+                      : disabledActionButtonStyle
+                  }
+                >
+                  {t("agora.drawers.layout.toggleGridEditMode")}
+                </button>
+                {toggleEditModeDisabledReason ? (
+                  <span
+                    id="layout-drawer-toggle-edit-mode-reason"
+                    data-testid="layout-drawer-toggle-edit-mode-reason"
+                    style={{ color: "#aab1bc", fontSize: 11, lineHeight: 1.45, flex: "1 1 200px" }}
+                  >
+                    {toggleEditModeDisabledReason}
+                  </span>
+                ) : null}
+              </div>
             </div>
+            {actionFeedback ? (
+              <div
+                data-testid="layout-drawer-action-feedback"
+                role="alert"
+                style={{
+                  background: "#231c14",
+                  border: "1px solid #6b4e23",
+                  borderRadius: 6,
+                  color: "#e8b750",
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  padding: "8px 10px",
+                }}
+              >
+                {actionFeedback}
+              </div>
+            ) : null}
           </div>
 
           {loading ? (
@@ -1912,7 +2232,10 @@ export function LayoutAdjustmentGlobalDrawer({
                       <button
                         type="button"
                         data-testid={`layout-drawer-revise-widget-${wid}`}
-                        onClick={() => setActiveRevisionTarget({ view, widget })}
+                        onClick={() => {
+                          setActionFeedback(null);
+                          setActiveRevisionTarget({ view, widget });
+                        }}
                         style={{
                           background: "#12161f",
                           border: "1px solid #e8b750",
@@ -2095,8 +2418,12 @@ export function PersonalizationGlobalDrawer({
       statementOverride?: string;
     },
   ) => {
+    if (habitSubmitting) return;
     const patchHabitsFn = safeResolveFn(() => patchServantHabits);
-    if (!patchHabitsFn || habitSubmitting) return;
+    if (!patchHabitsFn) {
+      setHabitsError("habit_service_unavailable");
+      return;
+    }
     const effectiveStatement = (options?.statementOverride ?? habitStatementInput).trim();
     if ((action === "add" || action === "replace") && !effectiveStatement) return;
     setHabitSubmitting(true);
@@ -2714,6 +3041,98 @@ export function PersonalizationGlobalDrawer({
         servantPersonaId={servantPersonaId}
         servantDisplayName={servantDisplayName}
         defaultSubjectRef={defaultSubjectRef}
+      />
+    </DrawerContainer>
+  );
+}
+
+// ─── 7. Widget & Workspace Template Library Global Drawer ───────────────────
+
+export interface LibraryGlobalDrawerProps {
+  onClose: () => void;
+  isNarrowViewport: boolean;
+  isTradingRoom: boolean;
+  strategyId: string | null;
+}
+
+export function LibraryGlobalDrawer({
+  onClose,
+  isNarrowViewport,
+  isTradingRoom,
+  strategyId,
+}: LibraryGlobalDrawerProps): JSX.Element {
+  const { i18n } = useTranslation();
+  const [workspace, setWorkspace] = useState<TradingRoomWorkspace | null>(null);
+  const [workspaceEtag, setWorkspaceEtag] = useState<string | null>(null);
+
+  const loadActiveWorkspace = useCallback(async () => {
+    if (!isTradingRoom) {
+      setWorkspace(null);
+      setWorkspaceEtag(null);
+      return;
+    }
+    try {
+      let targetStrategyId = strategyId;
+      let targetStrategyVersion = "v1";
+      if (!targetStrategyId) {
+        const roomFn = safeResolveFn(() => getTradingRoom);
+        if (roomFn) {
+          const room = await roomFn();
+          const first = room?.strategies?.[0];
+          if (first) {
+            targetStrategyId = first.strategy_id;
+            targetStrategyVersion =
+              first.strategy_spec_registry_id ||
+              ((first as unknown as Record<string, unknown>).version_id as string | undefined) ||
+              "v1";
+          }
+        }
+      }
+      if (!targetStrategyId) {
+        setWorkspace(null);
+        setWorkspaceEtag(null);
+        return;
+      }
+      const getWsFn = safeResolveFn(() => getTradingRoomWorkspaceByStrategyWithMeta);
+      if (!getWsFn) return;
+      const meta = await getWsFn(targetStrategyId, targetStrategyVersion);
+      setWorkspace(meta.workspace);
+      setWorkspaceEtag(meta.etag);
+    } catch {
+      setWorkspace(null);
+      setWorkspaceEtag(null);
+    }
+  }, [isTradingRoom, strategyId]);
+
+  useEffect(() => {
+    void loadActiveWorkspace();
+  }, [loadActiveWorkspace]);
+
+  function handleApplied(result: LibraryWorkspaceApplyResult) {
+    setWorkspace(result.workspace);
+    setWorkspaceEtag(result.etag);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent<LibraryWorkspaceApplyResult>("agora:workspace-library-applied", {
+          detail: result,
+        }),
+      );
+    }
+  }
+
+  return (
+    <DrawerContainer
+      description={libraryCopy(i18n.language, "drawerSubtitle")}
+      isNarrowViewport={isNarrowViewport}
+      onClose={onClose}
+      testId="trading-desk-library-drawer"
+      title={libraryCopy(i18n.language, "drawerTitle")}
+    >
+      <LibraryBrowserPanel
+        onRefreshWorkspace={loadActiveWorkspace}
+        onWorkspaceApplied={handleApplied}
+        workspace={workspace}
+        workspaceEtag={workspaceEtag}
       />
     </DrawerContainer>
   );

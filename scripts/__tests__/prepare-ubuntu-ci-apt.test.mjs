@@ -7,6 +7,13 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 const helper = resolve("scripts/prepare-ubuntu-ci-apt.sh");
+const OCF = "https://mirrors.ocf.berkeley.edu/ubuntu/";
+const MIT = "https://mirrors.mit.edu/ubuntu/";
+const PRINCETON = "https://mirror.math.princeton.edu/pub/ubuntu/";
+const AZURE = "http://azure.archive.ubuntu.com/ubuntu/";
+const ARCHIVE = "http://archive.ubuntu.com/ubuntu/";
+// Offline probe: succeeds unless the URL contains one of the listed hosts.
+const probeFailing = (...hosts) => hosts.length ? `case "$1" in ${hosts.map((h) => `*${h}*`).join("|")}) exit 1;; esac; exit 0` : "exit 0";
 const source = `Types: deb
 URIs: mirror+file:/etc/apt/apt-mirrors.txt
 Suites: noble noble-updates noble-backports noble-security
@@ -26,7 +33,7 @@ function fixture(t, sources = source, os = 'ID=ubuntu\nVERSION_ID="24.04"\n') {
   const thirdParty = join(root, "etc/apt/sources.list.d/microsoft.list");
   writeFileSync(thirdParty, "existing unrelated source\n");
   const run = (env = {}, args = []) => spawnSync("bash", [helper, ...args], {
-    env: { ...process.env, GITHUB_ACTIONS: "true", RUNNER_OS: "Linux", RUNNER_ARCH: "X64", CI_APT_ROOT: root, ...env },
+    env: { ...process.env, CI_APT_PROBE_CMD: probeFailing(), GITHUB_ACTIONS: "true", RUNNER_OS: "Linux", RUNNER_ARCH: "X64", CI_APT_ROOT: root, ...env },
     encoding: "utf8",
     timeout: 15000,
   });
@@ -37,7 +44,7 @@ test("bypasses the failed mirror selector while preserving signed suites and unr
   const f = fixture(t);
   const result = f.run();
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(readFileSync(f.path, "utf8"), source.replace("mirror+file:/etc/apt/apt-mirrors.txt", "https://mirror.math.princeton.edu/pub/ubuntu/"));
+  assert.equal(readFileSync(f.path, "utf8"), source.replace("mirror+file:/etc/apt/apt-mirrors.txt", OCF));
   assert.equal(readFileSync(f.thirdParty, "utf8"), "existing unrelated source\n");
   const config = readFileSync(f.config, "utf8");
   // Read the effective options with APT itself, rather than only matching text.
@@ -50,11 +57,52 @@ test("bypasses the failed mirror selector while preserving signed suites and unr
   assert.equal(f.run().status, 0, "preparation is idempotent");
 });
 
-test("routes Azure, direct archive and security stanzas through the verified official mirror", (t) => {
+test("routes Azure, direct archive and security stanzas through the first reachable mirror", (t) => {
   const sources = source.replace("mirror+file:/etc/apt/apt-mirrors.txt", "http://azure.archive.ubuntu.com/ubuntu/") + "\nTypes: deb\nURIs: https://archive.ubuntu.com/ubuntu/\nSuites: noble-updates\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n\nTypes: deb\nURIs: https://security.ubuntu.com/ubuntu/\nSuites: noble-security\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n";
   const f = fixture(t, sources);
   assert.equal(f.run().status, 0);
-  assert.equal(readFileSync(f.path, "utf8"), sources.replaceAll(/https?:\/\/(?:azure\.archive|archive|security)\.ubuntu\.com\/ubuntu\//g, "https://mirror.math.princeton.edu/pub/ubuntu/"));
+  assert.equal(readFileSync(f.path, "utf8"), sources.replaceAll(/https?:\/\/(?:azure\.archive|archive|security)\.ubuntu\.com\/ubuntu\//g, OCF));
+});
+
+test("falls back past unreachable mirrors in allowlist order", (t) => {
+  const cases = [
+    [["ocf.berkeley"], MIT],
+    [["ocf.berkeley", "mirrors.mit"], PRINCETON],
+    [["ocf.berkeley", "mirrors.mit", "princeton"], AZURE],
+    [["ocf.berkeley", "mirrors.mit", "princeton", "azure.archive"], ARCHIVE],
+  ];
+  for (const [down, expected] of cases) {
+    const f = fixture(t);
+    const result = f.run({ CI_APT_PROBE_CMD: probeFailing(...down) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(f.path, "utf8"), source.replace("mirror+file:/etc/apt/apt-mirrors.txt", expected));
+    assert.ok(readFileSync(f.config, "utf8").includes('APT::Update::Error-Mode "any";'));
+  }
+});
+
+test("probes dists/noble/InRelease and stops at the first reachable mirror", (t) => {
+  const f = fixture(t);
+  const log = join(f.root, "probe.log");
+  const result = f.run({ CI_APT_PROBE_CMD: `echo "$1" >> ${log}; case "$1" in *ocf.berkeley*) exit 1;; esac` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [`${OCF}dists/noble/InRelease`, `${MIT}dists/noble/InRelease`]);
+});
+
+test("is idempotent across every allowlisted mirror URI and re-selects", (t) => {
+  for (const uri of [OCF, MIT, PRINCETON, AZURE, ARCHIVE]) {
+    const f = fixture(t, source.replace("mirror+file:/etc/apt/apt-mirrors.txt", uri));
+    const result = f.run({ CI_APT_PROBE_CMD: probeFailing("ocf.berkeley") });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(f.path, "utf8"), source.replace("mirror+file:/etc/apt/apt-mirrors.txt", MIT));
+  }
+});
+
+test("fails closed without modifying sources when no mirror is reachable", (t) => {
+  const f = fixture(t);
+  const result = f.run({ CI_APT_PROBE_CMD: "exit 1" });
+  assert.notEqual(result.status, 0);
+  assert.equal(readFileSync(f.path, "utf8"), source);
+  assert.throws(() => readFileSync(f.config, "utf8"));
 });
 
 test("refuses unsupported hosts before modifying their sources", (t) => {

@@ -41,7 +41,7 @@ const portfolioRaw = {
   data: {
     totalNav: 301403.22, totalCash: 256910.5, grossExposure: 44492.72, leverage: 0.147619,
     unrealizedPnl: 1403.22, pnlToday: null, total_pnl: 1403.22, currency: "TWD",
-    as_of: "2026-11-30T05:30:00Z", unavailable_reasons: { pnlToday: "no_current_session_valuation" },
+    as_of: "2026-11-30T05:30:00Z", last_fill_at: "2026-11-30T05:30:00Z", unavailable_reasons: { pnlToday: "no_current_session_valuation" },
     persona_breakdown: TRADERS.map((t) => ({ persona_id: t.id, persona_name: t.name, nav: 100000 + t.pnl, pnl: t.pnl })),
   },
 };
@@ -113,7 +113,8 @@ function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
     const data: Record<string, unknown> = {
       cockpit: adaptCockpitSnapshot(raw),
       "portfolioBook.summary": adaptTradingCapital(portfolioRaw),
-      "quarterlyRanking.list": quarterlyRows,
+      // older-BFF shape of the countdown read: default rows, formula read separately
+      "quarterlyRanking.countdown": { view: "full", rows: quarterlyRows },
       "quarterlyRanking.formula": { version: "pm12-return-on-capital-v2" },
       dataSources: adaptCockpitSummaryRead(summaryBody),
     };
@@ -125,14 +126,14 @@ function renderCockpit(lang: string, raw: unknown = cockpitRaw) {
 describe("cockpit from hosted-shape payloads", () => {
   beforeEach(() => mocks.useV5Live.mockReset());
 
-  it("issues exactly five reads (was seven) and the real loaders request none of the dropped routes", async () => {
+  it("issues exactly five hooks (was seven; countdown replaces list) and the real loaders request none of the dropped routes", async () => {
     liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     renderCockpit("zh-TW");
     const keys = new Set(mocks.useV5Live.mock.calls.map((c) => c[2]?.cacheKey));
     expect(keys).toEqual(new Set([
       "oversight.cockpit", "oversight.portfolioBook.summary",
-      "oversight.quarterlyRanking.list", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
+      "oversight.quarterlyRanking.countdown", "oversight.quarterlyRanking.formula", "oversight.dataSources.cockpitSummary",
     ]));
     const loaders = new Map<string, (signal: AbortSignal) => Promise<unknown>>();
     for (const c of mocks.useV5Live.mock.calls) loaders.set(c[2]?.cacheKey, c[0]);
@@ -167,7 +168,9 @@ describe("cockpit from hosted-shape payloads", () => {
     expect(card).toHaveTextContent("TWD 44,492.72");
     expect(card).toHaveTextContent("+TWD 1,403.22");
     expect(card).toHaveTextContent("無法計算（今日尚無估值）");
-    expect(card).toHaveTextContent("2026-11-30 13:30");
+    // as_of is the valuation time and is no longer labelled as the data time; the last fill is its own line
+    expect(screen.getByTestId("capital-last-fill")).toHaveTextContent("最後成交 2026-11-30 13:30（台北）");
+    expect(card).not.toHaveTextContent("資料時間");
     expect(within(screen.getByTestId("cockpit-capital-personas")).getAllByRole("listitem")).toHaveLength(3);
   });
 
