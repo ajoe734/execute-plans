@@ -870,7 +870,7 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
     }
   }, 60_000);
 
-  it("completes full Trading Pulse acceptance roundtrips at 1440px and 390px (hidden sidebar, real /bff/personas/<id> entity GET with trailing sub-resources, and contextual header return)", async () => {
+  it.each([false, true])("completes full Trading Pulse acceptance roundtrips with delayed reconciliation reads before reload=%s", async (reconcile) => {
     const FE = "https://app.dev.mvl-cap.tw", BFF = "https://api.dev.mvl-cap.tw";
     const fe = "a".repeat(40), bff = "b".repeat(40);
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "shared-pulse-acceptance-fixture-"));
@@ -1003,6 +1003,7 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
         ],
       },
     };
+    const order: string[] = [];
     const html = `<html><head><style>@media (max-width: 1023px) { nav { display: none; } }</style></head>
       <body><header>Private session</header><nav><a href="/management/trading-pulse">交易脈動 Trading Pulse</a></nav>
       <main><h1>Persona Fleet</h1><input id="dev-account"><input id="dev-password"><button>Sign in</button></main>
@@ -1011,7 +1012,7 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
         const isEn = () => localStorage.getItem('pantheon.locale') === 'en-US';
         async function renderPulse() {
           history.pushState({}, '', '/management/trading-pulse');
-          await fetch(api + '/bff/management/trading-pulse');
+          const overview = await (await fetch(api + '/bff/management/trading-pulse')).json();
           document.querySelector('main').innerHTML = isEn()
             ? '<section><h1>Trading Pulse</h1><p>Operational Personas: 1 · Paper: 1</p>' +
               '<table><thead><tr><th>Persona</th><th>Fills</th><th>Fill Rate</th><th>P&amp;L</th></tr></thead>' +
@@ -1023,6 +1024,8 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
               '<tbody><tr><td><a id="persona-entry" href="/management/personas/persona-offline">離線甲</a> 1234 模擬交易 <a id="journey-entry" href="/management/trade-journeys/tj-offline?tenant_id=offline-tenant&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">查看交易旅程</a></td>' +
               '<td>0 筆成交</td><td>0%（該次意向 7 股、成交 0 股）</td><td>尚無成交損益</td></tr></tbody></table>' +
               '<details><summary>資料診斷</summary><div>rt-offline rb-offline</div></details></section>';
+          if (overview.data.runtime_rows[0].performance_context.ledger_fill_count === 1)
+            document.querySelector('tbody td:nth-child(2)').innerText = '1 筆成交';
           bindPulseLinks();
           await fetch(api + '/bff/management/trading-pulse/rankings');
         }
@@ -1066,10 +1069,48 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
             document.querySelector('[role="option"]').onclick = () => { document.querySelector('[role="dialog"]').remove(); renderPulse(); };
           }
         });
+        if (location.pathname === '/management/trading-pulse') renderPulse();
       </script></body></html>`;
     const fixtureChromium = { launch: async () => ({
       newContext: async (options: any) => {
         const ctx = await browser.newContext(options), install = ctx.route.bind(ctx);
+        const stale = reconcile && options.viewport.width === 390;
+        let overviewCount = 0;
+        if (stale) ctx.once("page", (page) => {
+          // Hold Playwright's second pair of body reads independently of the
+          // browser's fetch(). A premature reload releases them in the new
+          // document so Chromium itself reports any lost response bodies.
+          let release: () => void;
+          const gate = new Promise<void>((resolve) => { release = resolve; });
+          const seen = new Map<string, number>();
+          page.on("response", (res) => {
+            const endpoint = new URL(res.url()).pathname;
+            if (!endpoint.startsWith("/bff/management/trading-pulse")) return;
+            seen.set(endpoint, (seen.get(endpoint) ?? 0) + 1);
+            if (seen.get(endpoint) !== 2) return;
+            const json = res.json.bind(res);
+            res.json = async () => {
+              const name = endpoint.endsWith("/rankings") ? "rankings" : "overview";
+              order.push(name + " pending");
+              await gate;
+              const data = await json();
+              order.push(name + " read");
+              return data;
+            };
+          });
+          const evaluate = page.evaluate.bind(page), reload = page.reload.bind(page);
+          let reloading = false;
+          page.evaluate = async (fn: any, arg?: any) => {
+            const value = await evaluate(fn, arg);
+            if (arg?.endpoint?.endsWith("/rankings")) setImmediate(() => { if (!reloading) release(); });
+            return value;
+          };
+          page.reload = async (opts) => {
+            order.push("reload");
+            reloading = true;
+            try { return await reload(opts); } finally { release(); }
+          };
+        });
         ctx.route = async (pattern: any, guard: any) => install(pattern, async (route: any) => guard({
           request: () => route.request(), abort: (reason: string) => route.abort(reason),
           continue: async () => {
@@ -1077,7 +1118,15 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
             if (url.origin === FE) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
             let body: unknown = { data: {} };
             if (url.pathname === "/bff/me") body = { data: { tenant_id: "offline-tenant", roles: ["viewer"] } };
-            else if (url.pathname === "/bff/management/trading-pulse") body = overviewPayload;
+            else if (url.pathname === "/bff/management/trading-pulse") {
+              const payload = structuredClone(overviewPayload);
+              if (stale && ++overviewCount === 1) {
+                const row = payload.data.runtime_rows[0];
+                row.performance_context.ledger_fill_count = 1;
+                row.telemetry_summary.collected_at = "2026-11-22T11:00:00Z";
+              }
+              body = payload;
+            }
             else if (url.pathname === "/bff/management/trading-pulse/rankings") body = rankingsPayload;
             else if (url.pathname === "/bff/personas/persona-offline") body = { data: { id: "persona-offline", tenantId: "offline-tenant", name: "離線甲｜1234 Paper" } };
             else if (url.pathname.startsWith("/bff/personas/persona-offline/")) body = { data: { items: [] } };
@@ -1119,6 +1168,12 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
         fetchImpl: async (url: string) => ({ status: 200, json: async () => url === FE + "/deployment.json" ? manifest : version }),
       });
       expect(result.out.failures).toEqual([]);
+      if (reconcile) {
+        expect(result.out.runs[1].reconciliation).toMatchObject({ wire_attempts: 2, ui_reconciled: true });
+        expect(order.slice(0, 2)).toEqual(["overview pending", "rankings pending"]);
+        expect(order.slice(2, 4).sort()).toEqual(["overview read", "rankings read"]);
+        expect(order.slice(4)).toEqual(["reload"]);
+      }
       expect(result.out.pass).toBe(true);
       expect(result.out.runs.map((r: any) => ({ locale: r.locale, width: r.width, entry: r.entry, failures: r.failures }))).toEqual([
         { locale: "zh-TW", width: 1440, entry: "sidebar", failures: [] },

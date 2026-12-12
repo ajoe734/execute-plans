@@ -1,0 +1,105 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-RESPONSE-DRAIN-20261213",
+  "work_package": "RC1 WP1.2",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-RESPONSE-DRAIN-20261213",
+  "merge_target": "dev",
+  "base_commit": "9f7eac713a98de002348f7ba4a9fb40c0290023e",
+  "source_commit": "79206ebd0ca30694f9dc0a290b96f251f5d03363",
+  "scope": "Offline repair of Trading Pulse response capture in the original read-only browser runner. No changes to product code, financial witnesses, caller, deployment or CI.",
+  "incident": {
+    "redacted_receipt": "trading-pulse-48992230878-response-body-redacted.json",
+    "summary_sha256": "a8238186118507fc6eb53bb26ec73f794e83a3e4be4a9d77c99f9f42c6bd0272",
+    "previous_root": 48149274124,
+    "root": 48992230878,
+    "observed": "Two zh-TW/390 response.json Network.getResponseBody failures. Three contexts ran. The receipt does not identify the navigation or endpoints and does not establish financial acceptance."
+  },
+  "reproduction": {
+    "environment": "Node v22.23.2, Playwright 1.65.1, Chromium, intercepted offline fixtures only",
+    "negative_control_commit": "17f5badd311f23fe69459e25f0da7fb17555b6a5",
+    "command": "timeout 85 npm test -- src/test/persona-strategy-hosted-readonly.test.ts -t 'delayed reconciliation reads before reload=true'",
+    "trigger": "Only zh-TW/390 starts with stale UI and wire data. The independent fixture then advances a source timestamp and reconciles on attempt two. The test holds Playwright JSON reads independently of the page fetches. It releases the reads on the next event loop turn, or after DOMContentLoaded if a premature reload has already started.",
+    "old_order": [
+      "overview pending",
+      "rankings pending",
+      "reload",
+      "two Chromium Network.getResponseBody navigated-away errors"
+    ],
+    "old_exit": 1,
+    "fixed_order": [
+      "overview pending",
+      "rankings pending",
+      "both bodies read in either completion order",
+      "reload",
+      "fresh overview and rankings captured",
+      "UI reconciled"
+    ],
+    "fixed_exit": 0,
+    "interpretation": "The runner can replace the document after browserRead finishes but before Playwright retrieves either body. This reproduces a concrete navigation race locally. The hosted trigger remains unconfirmed."
+  },
+  "boundaries": [
+    "Observe matching BFF GETs from request dispatch through headers and JSON completion. Preserve header order, path, query and status. Exclude unrelated reads and open streams from body capture.",
+    "Drain before login click, sidebar or palette selection, conditional reconciliation reload, Persona keyboard Enter, on-screen returns including recovery, journey entry and scoped-list detail click. Reset view evidence only after the preceding work settles.",
+    "Require HTTP 200 and a JSON object from the current view for both overview and rankings, Persona entity, and exact journey detail and timeline. Retain the separate wire, identity, scope and visible financial checks.",
+    "One 20-second deadline per drain includes late arrivals. Missing reads, request failures, body errors and expired drains fail the run. Drain and remove page observers before closing each isolated context."
+  ],
+  "verification": [
+    {
+      "command": "timeout 120 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 104,
+      "failed": 0,
+      "skipped": 0,
+      "coverage": "Deferred headers and bodies during view reset and teardown, out-of-order completion, cross-view/context isolation, failed GET, non-JSON, malformed JSON, HTTP errors, protocol failures, deadlines, observer cleanup and independent financial checks. Three-context negative fixture rejects malformed rankings, missing Persona JSON and final-return protocol failure."
+    },
+    {
+      "command": "timeout 420 npm test -- src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0,
+      "passed": 48,
+      "failed": 0,
+      "coverage": "Original CLI and strict pair/auth checks, business-write and foreign-origin blocking, three Chromium viewer contexts, mobile palette, Persona and journey roundtrips with and without reconciliation reload."
+    },
+    {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 55 node_modules/.bin/eslint src/test/persona-strategy-hosted-readonly.test.ts scripts/accept-{persona-strategy,trading-pulse}-hosted-readonly.mjs scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --check scripts/accept-persona-strategy-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs && git diff --check origin/dev",
+      "exit_code": 0
+    }
+  ],
+  "helper_handoff": {
+    "instruction": "Both script hashes change. The RC1 WP1.2 coordinator must use both adjacent files from the same containing frontend commit and verify any pinned copies or hashes together. The runner requires observePulseReads from the matching helper. Original caller #8828, CLI, stdin and report contract stay unchanged.",
+    "files": [
+      {
+        "path": "scripts/accept-persona-strategy-hosted-readonly.mjs",
+        "base_sha256": "8d7fe4da24ab26fc30277698554b14a80845aa3ce8982eb8960c286f3ade17fa",
+        "sha256": "3ccc0b9160b0d8a1639e2bc7d8fae4c9c5f97c62d1dcd57bb702185942008f2b"
+      },
+      {
+        "path": "scripts/accept-trading-pulse-hosted-readonly.mjs",
+        "base_sha256": "39d95904e253efb5410c1e06ef538882a4260aee61f1c91c35c6b6e7b46bcf09",
+        "sha256": "1af480bd3aa48ed9af6b453f5bc74f1c7ad40bb7113b5da621355c90c882f170"
+      }
+    ]
+  },
+  "delivery_at_submission": {
+    "source": "committed",
+    "local_tests": "passed",
+    "independent_review": "pending",
+    "merge": "pending",
+    "deploy": "not initiated",
+    "hosted_acceptance": "pending with the existing RC1 WP1.2 release coordinator"
+  },
+  "hosted_followup": {
+    "command": "node scripts/accept-persona-strategy-hosted-readonly.mjs --mode trading-pulse --out-dir <private-dir> < input.json",
+    "required": "Use the existing deployment path for the next containing exact FE/BFF pair, with original viewer authentication, independent current and historical witnesses and unchanged pair before/after. Require CLI exit 0, pass true, zero failures and blocked writes across zh-TW/1440, zh-TW/390 and en-US/1440. Return residual failures to RC1 WP1.2. No separate deployment requested."
+  }
+}
