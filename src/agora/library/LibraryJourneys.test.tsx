@@ -44,12 +44,14 @@ import {
   setAuthProvider,
 } from "@/lib/bff-v1/headers";
 import { queryTradingData } from "@/lib/bff-v1/agora/tradingRoom";
+import { buildWidgetLibraryPayload, buildWorkspaceTemplatePayload } from "./LibrarySavePublishDialog";
 import WorkspaceGridEditor from "@/agora/trading-room/WorkspaceGridEditor";
 import { validateTradingRoomWidgetSpec } from "@/agora/trading-room/workspaceValidation";
 import { LibraryGlobalDrawer } from "@/agora/drawers/GlobalDrawers";
 import {
   getWidgetRegistryEntry,
   loadWidgetRegistry,
+  validateWidgetSpecAgainstRegistry,
   type WidgetRegistryLoadSuccess,
 } from "@/agora/widgets/registry";
 import { VEGA_DEPENDENCY_PINS } from "@/agora/widgets/adapters/types";
@@ -96,6 +98,31 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
     cleanup();
     clearAuthProvider();
     vi.unstubAllGlobals();
+  });
+
+  it("accepts the published 2.2 Library widget at the registry entry point", () => {
+    expect(validateWidgetSpecAgainstRegistry(makeCanonicalVegaWidgetSpecV2_2())).toMatchObject({
+      ok: true,
+      registry_version: PINNED_REGISTRY_V3_VERSION,
+      registry_checksum: PINNED_REGISTRY_V3_CHECKSUM,
+    });
+  });
+
+  it("keeps the canonical chart and pins in both Library payloads after serialization", () => {
+    const canonical = makeCanonicalVegaWidgetSpecV2_2();
+    const widget = makeVegaWidgetSpec();
+    const workspace = makeBaseWorkspace();
+    workspace.views[0].widgets = [widget];
+    const template = JSON.parse(JSON.stringify(buildWorkspaceTemplatePayload(workspace, [])));
+    for (const record of [buildWidgetLibraryPayload(widget), template.views[0].widgets[0]]) {
+      expect(record).toMatchObject({
+        spec_version: canonical.spec_version,
+        chartSpec: canonical.chart_spec,
+        dependency_pins: canonical.dependency_pins,
+        renderer_adapter: canonical.renderer_adapter,
+      });
+      expect(validateTradingRoomWidgetSpec(record, workspace).ok).toBe(true);
+    }
   });
 
   it("Canonical fixture parity: live Registry pins, ChartSpec 2.1 / WidgetSpec 2.2 Vega composition, Registry-approved Plugin source, Factor series, and ECharts specs", () => {
