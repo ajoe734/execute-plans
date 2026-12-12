@@ -4,6 +4,7 @@ import type {
   AgoraDataV2_WidgetDataQueryRequestV2,
   ChartSpecV1,
   ChartSpecV2,
+  ChartSpecV2_1,
   ChartSpecV2_interaction,
   WidgetDataQueryRequest,
   WidgetDataQueryResponse,
@@ -18,6 +19,7 @@ export type {
   AgoraDataV2_WidgetDataQueryRequestV2,
   ChartSpecV1,
   ChartSpecV2,
+  ChartSpecV2_1,
   WidgetSpecV2,
   WidgetSpecV2_1,
   WidgetSpecV2_2,
@@ -42,7 +44,7 @@ export type WidgetInteraction = NonNullable<ChartSpecV1["click_action"]>;
 export type WidgetInteractionKind = WidgetInteraction["kind"];
 export type TradingRoomChartSpec =
   | ChartSpecV1
-  | (ChartSpecV2 & { encodings?: Record<string, ChartEncoding> });
+  | ((ChartSpecV2 | ChartSpecV2_1) & { encodings?: Record<string, ChartEncoding> });
 export type TradingRoomWidgetInteraction =
   | WidgetInteraction
   | (ChartSpecV2_interaction & { params?: Record<string, unknown> });
@@ -76,6 +78,12 @@ export interface WidgetSize {
   height: number;
 }
 
+export interface TradingRoomDependencyPins {
+  registry?: TradingRoomRegistryPin;
+  plugin?: WidgetSpecV2_2["dependency_pins"]["plugin"];
+  vega?: WidgetSpecV2_2["dependency_pins"]["vega"];
+}
+
 export interface TradingRoomWidgetSpec {
   id: string;
   widgetType: string;
@@ -90,21 +98,15 @@ export interface TradingRoomWidgetSpec {
   registry_version?: string;
   registryChecksum?: string;
   registry_checksum?: string;
-  dependencyPins?: {
-    registry?: TradingRoomRegistryPin;
-    plugin?: TradingRoomWidgetPluginPin;
-  };
-  dependency_pins?: {
-    registry?: TradingRoomRegistryPin;
-    plugin?: TradingRoomWidgetPluginPin;
-  };
+  dependencyPins?: TradingRoomDependencyPins;
+  dependency_pins?: TradingRoomDependencyPins;
   renderMode?: "builtin" | "chart_spec" | "plugin";
   render_mode?: "builtin" | "chart_spec" | "plugin";
   rendererAdapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
   renderer_adapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
   plugin?: TradingRoomWidgetPluginPin | null;
   query: {
-    filters: Record<string, unknown>;
+    filters?: Record<string, unknown>;
     params?: Record<string, unknown>;
     sort?: Record<string, "asc" | "desc">;
     limit?: number;

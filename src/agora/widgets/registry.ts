@@ -1,6 +1,7 @@
 import type {
   ChartSpecV1,
   ChartSpecV2,
+  ChartSpecV2_1,
   ChartSpecV2_chart_node,
   ChartSpecV2_interaction,
   ChartSpecV2_leaf,
@@ -12,10 +13,12 @@ import type {
   WidgetRegistryV4_entry,
   WidgetSpecV2,
   WidgetSpecV2_1,
+  WidgetSpecV2_2,
   interaction as ChartSpecV1Interaction,
 } from "@/lib/bff-v1/agora/types";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
+import { VEGA_DEPENDENCY_PINS } from "./adapters/types";
 import registryReleaseManifestSource from "./registry.release.json";
 import widgetRegistryV1Source from "./widget_registry.v1.json";
 import widgetRegistryV2Source from "./widget_registry.v2.json";
@@ -39,8 +42,8 @@ export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
   WIDGET_REGISTRY_V3_VERSION,
   WIDGET_REGISTRY_V4_VERSION,
 ] as const;
-export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1"] as const;
-export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0"] as const;
+export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1", "2.2"] as const;
+export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0", "2.1"] as const;
 export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
 export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 42 as const;
 export const WIDGET_REGISTRY_V3_ENTRY_COUNT = 43 as const;
@@ -1007,7 +1010,7 @@ export function previewMigrateChartSpecV1ToV2(
   };
 }
 
-// ── Forbidden content & closed ChartSpec 2.0 interaction checks ──────────────
+// ── Forbidden content & closed ChartSpec interaction checks ──────────────
 
 function scanForbiddenContent(
   value: unknown,
@@ -1048,6 +1051,7 @@ function scanForbiddenContent(
 }
 
 function validateChartSpecV2Interaction(
+  version: "2.0" | "2.1",
   raw: unknown,
   pathPrefix: string,
 ): WidgetRegistryValidationFailure | null {
@@ -1058,12 +1062,13 @@ function validateChartSpecV2Interaction(
       message: `Interaction at ${pathPrefix} must be an object.`,
     };
   }
+  const field = version === "2.1" ? "params" : "args";
   for (const key of Object.keys(raw)) {
-    if (key !== "kind" && key !== "args") {
+    if (key !== "kind" && key !== field) {
       return {
         code: "SCHEMA_ADDITIONAL_PROPERTY",
         path: `${pathPrefix}.${key}`,
-        message: `ChartSpec 2.0 interaction does not permit property "${key}" (only "kind" and "args" are allowed).`,
+        message: `ChartSpec ${version} interaction does not permit property "${key}" (only "kind" and "${field}" are allowed).`,
       };
     }
   }
@@ -1072,27 +1077,27 @@ function validateChartSpecV2Interaction(
     return {
       code: "UNAPPROVED_INTERACTION",
       path: `${pathPrefix}.kind`,
-      message: `Interaction is not in the ChartSpec 2.0 allowlist: ${String(kind)}`,
+      message: `Interaction is not in the ChartSpec ${version} allowlist: ${String(kind)}`,
     };
   }
-  if (raw.args === undefined) {
+  const args = raw[field];
+  if (args === undefined) {
     return null;
   }
-  if (!isPlainObject(raw.args)) {
+  if (!isPlainObject(args)) {
     return {
       code: "UNAPPROVED_INTERACTION",
-      path: `${pathPrefix}.args`,
-      message: `Interaction args at ${pathPrefix}.args must be an object.`,
+      path: `${pathPrefix}.${field}`,
+      message: `Interaction ${field} at ${pathPrefix}.${field} must be an object.`,
     };
   }
-  const args = raw.args;
   const checkClosedKeys = (allowed: string[]) => {
     const set = new Set(allowed);
     for (const k of Object.keys(args)) {
       if (!set.has(k)) {
         return {
           code: "SCHEMA_ADDITIONAL_PROPERTY" as const,
-          path: `${pathPrefix}.args.${k}`,
+          path: `${pathPrefix}.${field}.${k}`,
           message: `Interaction "${kind}" does not permit arg "${k}".`,
         };
       }
@@ -1106,8 +1111,8 @@ function validateChartSpecV2Interaction(
     if (typeof args.id !== "string" || args.id.length === 0) {
       return {
         code: "SCHEMA_REQUIRED",
-        path: `${pathPrefix}.args.id`,
-        message: `Interaction "${kind}" requires non-empty string args.id.`,
+        path: `${pathPrefix}.${field}.id`,
+        message: `Interaction "${kind}" requires non-empty string ${field}.id.`,
       };
     }
   } else if (kind === "filter_workspace") {
@@ -1116,7 +1121,7 @@ function validateChartSpecV2Interaction(
     if (typeof args.group_id !== "string" || !NODE_ID_PATTERN.test(args.group_id)) {
       return {
         code: "SCHEMA_REQUIRED",
-        path: `${pathPrefix}.args.group_id`,
+        path: `${pathPrefix}.${field}.group_id`,
         message: "filter_workspace requires a valid group_id.",
       };
     }
@@ -1128,7 +1133,7 @@ function validateChartSpecV2Interaction(
     ) {
       return {
         code: "SCHEMA_REQUIRED",
-        path: `${pathPrefix}.args.fields`,
+        path: `${pathPrefix}.${field}.fields`,
         message: "filter_workspace requires 1..4 non-empty string fields.",
       };
     }
@@ -1140,7 +1145,7 @@ function validateChartSpecV2Interaction(
     ) {
       return {
         code: "UNAPPROVED_INTERACTION",
-        path: `${pathPrefix}.args.values`,
+        path: `${pathPrefix}.${field}.values`,
         message: "filter_workspace values must be at most 200 strings or numbers.",
       };
     }
@@ -1150,7 +1155,7 @@ function validateChartSpecV2Interaction(
     if (typeof args.group_id !== "string" || !NODE_ID_PATTERN.test(args.group_id)) {
       return {
         code: "SCHEMA_REQUIRED",
-        path: `${pathPrefix}.args.group_id`,
+        path: `${pathPrefix}.${field}.group_id`,
         message: "cross_highlight requires a valid group_id.",
       };
     }
@@ -1162,7 +1167,7 @@ function validateChartSpecV2Interaction(
     ) {
       return {
         code: "UNAPPROVED_INTERACTION",
-        path: `${pathPrefix}.args.keys`,
+        path: `${pathPrefix}.${field}.keys`,
         message: "cross_highlight keys must be at most 200 strings.",
       };
     }
@@ -1175,7 +1180,7 @@ function validateChartSpecV2Interaction(
     if (args.note !== undefined && (typeof args.note !== "string" || args.note.length > 500)) {
       return {
         code: "UNAPPROVED_INTERACTION",
-        path: `${pathPrefix}.args.note`,
+        path: `${pathPrefix}.${field}.note`,
         message: "request_widget_revision note must be a string <= 500 chars.",
       };
     }
@@ -1184,10 +1189,10 @@ function validateChartSpecV2Interaction(
     if (extra) return extra;
   }
 
-  return scanForbiddenContent(args, `${pathPrefix}.args`);
+  return scanForbiddenContent(args, `${pathPrefix}.${field}`);
 }
 
-// ── ChartSpec 1.0 & 2.0 Grammar Validators ──────────────────────────────────
+// ── ChartSpec Grammar Validators ──────────────────────────────────
 
 export function validateChartSpecV1Grammar(
   chartSpec: ChartSpecV1,
@@ -1244,16 +1249,17 @@ export function validateChartSpecV1Grammar(
 }
 
 export function validateChartSpecV2Grammar(
-  chartSpec: ChartSpecV2,
+  chartSpec: ChartSpecV2 | ChartSpecV2_1,
   entry?: AnyWidgetRegistryEntry,
 ): WidgetRegistryValidationFailure | null {
   if (!isPlainObject(chartSpec)) {
     return {
       code: "UNAPPROVED_CHART_KIND",
-      message: "ChartSpec 2.0 must be an object.",
+      message: "ChartSpec must be an object.",
     };
   }
-  if (chartSpec.spec_version !== "2.0") {
+  const version = chartSpec.spec_version;
+  if (version !== "2.0" && version !== "2.1") {
     return {
       state: "compatibility_unavailable",
       code: "SPEC_VERSION_UNSUPPORTED",
@@ -1265,7 +1271,7 @@ export function validateChartSpecV2Grammar(
       return {
         code: "SCHEMA_ADDITIONAL_PROPERTY",
         path: key,
-        message: `ChartSpec 2.0 does not permit unknown top-level property "${key}".`,
+        message: `ChartSpec ${version} does not permit unknown top-level property "${key}".`,
       };
     }
   }
@@ -1273,7 +1279,7 @@ export function validateChartSpecV2Grammar(
     return {
       code: "SCHEMA_REQUIRED",
       path: "chart",
-      message: "ChartSpec 2.0 requires a chart node.",
+      message: "ChartSpec requires a chart node.",
     };
   }
 
@@ -1302,7 +1308,7 @@ export function validateChartSpecV2Grammar(
       return {
         code: "CHART_DEPTH_EXCEEDED",
         path: pathPrefix,
-        message: `ChartSpec 2.0 composition depth exceeds maximum ${MAX_CHART_DEPTH}.`,
+        message: `ChartSpec ${version} composition depth exceeds maximum ${MAX_CHART_DEPTH}.`,
       };
     }
     if (!isPlainObject(node)) {
@@ -1325,7 +1331,7 @@ export function validateChartSpecV2Grammar(
       return {
         code: "CHART_NODE_ID_DUPLICATE",
         path: `${pathPrefix}.node_id`,
-        message: `Duplicate ChartSpec 2.0 node_id "${nodeId}".`,
+        message: `Duplicate ChartSpec ${version} node_id "${nodeId}".`,
       };
     }
     seenNodeIds.add(nodeId);
@@ -1336,7 +1342,7 @@ export function validateChartSpecV2Grammar(
         return {
           code: "CHART_LEAF_LIMIT_EXCEEDED",
           path: pathPrefix,
-          message: `ChartSpec 2.0 leaf count exceeds maximum ${MAX_CHART_LEAVES}.`,
+          message: `ChartSpec ${version} leaf count exceeds maximum ${MAX_CHART_LEAVES}.`,
         };
       }
       for (const key of Object.keys(node)) {
@@ -1344,7 +1350,7 @@ export function validateChartSpecV2Grammar(
           return {
             code: "SCHEMA_ADDITIONAL_PROPERTY",
             path: `${pathPrefix}.${key}`,
-            message: `ChartSpec 2.0 leaf does not permit property "${key}".`,
+            message: `ChartSpec ${version} leaf does not permit property "${key}".`,
           };
         }
       }
@@ -1352,7 +1358,7 @@ export function validateChartSpecV2Grammar(
         return {
           code: "UNAPPROVED_CHART_KIND",
           path: `${pathPrefix}.kind`,
-          message: `Chart kind is not in the ChartSpec 2.0 allowlist: ${String(node.kind)}`,
+          message: `Chart kind is not in the ChartSpec ${version} allowlist: ${String(node.kind)}`,
         };
       }
       if (allowedChartKinds && allowedChartKinds.size > 0 && !allowedChartKinds.has(node.kind)) {
@@ -1374,7 +1380,7 @@ export function validateChartSpecV2Grammar(
           return {
             code: "UNAPPROVED_CHART_KIND",
             path: `${pathPrefix}.encodings.${channel}`,
-            message: `Encoding channel is not in the ChartSpec 2.0 allowlist: ${channel}`,
+            message: `Encoding channel is not in the ChartSpec ${version} allowlist: ${channel}`,
           };
         }
         if (!isPlainObject(enc)) {
@@ -1452,7 +1458,7 @@ export function validateChartSpecV2Grammar(
             return {
               code: "UNAPPROVED_TRANSFORM",
               path: `${pathPrefix}.transforms[${i}].type`,
-              message: `Transform is not in the ChartSpec 2.0 allowlist: ${String(t.type)}`,
+              message: `Transform is not in the ChartSpec ${version} allowlist: ${String(t.type)}`,
             };
           }
           if (allowedTransforms && !allowedTransforms.has(t.type)) {
@@ -1483,7 +1489,7 @@ export function validateChartSpecV2Grammar(
             return {
               code: "SCHEMA_ADDITIONAL_PROPERTY",
               path: `${pathPrefix}.options.${optKey}`,
-              message: `ChartSpec 2.0 options does not permit key "${optKey}".`,
+              message: `ChartSpec ${version} options does not permit key "${optKey}".`,
             };
           }
           if (
@@ -1493,7 +1499,7 @@ export function validateChartSpecV2Grammar(
             return {
               code: "SCHEMA_ADDITIONAL_PROPERTY",
               path: `${pathPrefix}.options.${optKey}`,
-              message: `ChartSpec 2.0 options.${optKey} must be boolean.`,
+              message: `ChartSpec ${version} options.${optKey} must be boolean.`,
             };
           }
           if (
@@ -1673,7 +1679,7 @@ export function validateChartSpecV2Grammar(
     return {
       code: "UNAPPROVED_CHART_KIND",
       path: `${pathPrefix}.node_type`,
-      message: `Unsupported ChartSpec 2.0 node_type "${String(nodeType)}".`,
+      message: `Unsupported ChartSpec ${version} node_type "${String(nodeType)}".`,
     };
   }
 
@@ -1765,11 +1771,12 @@ export function validateChartSpecV2Grammar(
       return {
         code: "UNAPPROVED_INTERACTION",
         path: "interactions",
-        message: "ChartSpec 2.0 interactions must be an array of at most 16 items.",
+        message: "ChartSpec interactions must be an array of at most 16 items.",
       };
     }
     for (let i = 0; i < chartSpec.interactions.length; i += 1) {
       const itFailure = validateChartSpecV2Interaction(
+        version,
         chartSpec.interactions[i],
         `interactions[${i}]`,
       );
@@ -1788,8 +1795,10 @@ export function validateChartSpecV2Grammar(
   return null;
 }
 
+export type RenderableChartSpec = ChartSpecV1 | ChartSpecV2 | ChartSpecV2_1;
+
 export function validateChartSpecGrammar(
-  chartSpec: ChartSpecV1 | ChartSpecV2,
+  chartSpec: RenderableChartSpec,
 ): WidgetRegistryValidationFailure | null {
   if (!isPlainObject(chartSpec)) {
     return {
@@ -1797,12 +1806,12 @@ export function validateChartSpecGrammar(
       message: "ChartSpec must be an object.",
     };
   }
-  const version = (chartSpec as { spec_version?: unknown }).spec_version;
+  const version = chartSpec.spec_version;
   if (version === "1.0") {
-    return validateChartSpecV1Grammar(chartSpec as ChartSpecV1);
+    return validateChartSpecV1Grammar(chartSpec);
   }
-  if (version === "2.0") {
-    return validateChartSpecV2Grammar(chartSpec as ChartSpecV2);
+  if (version === "2.0" || version === "2.1") {
+    return validateChartSpecV2Grammar(chartSpec);
   }
   return {
     state: "compatibility_unavailable",
@@ -1811,7 +1820,7 @@ export function validateChartSpecGrammar(
   };
 }
 
-// ── WidgetSpec 2.0 & 2.1 Validators ─────────────────────────────────────────
+// ── WidgetSpec Validators ─────────────────────────────────────────
 
 export function validateWidgetSpecV2_1AgainstRegistry(
   widget: WidgetSpecV2_1,
@@ -1831,12 +1840,36 @@ export function validateWidgetSpecV2_1AgainstRegistry(
       message: `Unsupported WidgetSpec version "${String(widget.spec_version)}". Supported WidgetSpec versions: ${SUPPORTED_WIDGET_SPEC_VERSIONS.join(", ")}.`,
     };
   }
-  const byteSize = new TextEncoder().encode(JSON.stringify(widget)).length;
+  return validatePinnedWidgetSpec(widget);
+}
+
+// Workspace has its own envelope. Check its original fields before granting any
+// capability, without manufacturing a generated WidgetSpec or changing versions.
+type PinnedWidgetInput = Pick<WidgetSpecV2_2,
+  "widget_type" | "data_source_id" | "registry_version" | "registry_checksum" |
+  "render_mode" | "sensitivity"
+> & {
+  spec_version: "2.1" | "2.2";
+  renderer_adapter?: WidgetSpecV2_1["renderer_adapter"];
+  chart_spec?: RenderableChartSpec;
+  query: unknown;
+  interactions: readonly unknown[];
+  plugin?: Omit<NonNullable<WidgetSpecV2_2["plugin"]>, "config"> & { config?: Record<string, unknown> };
+  dependency_pins: WidgetSpecV2_2["dependency_pins"];
+};
+
+export function validatePinnedWidgetSpec(
+  widget: PinnedWidgetInput,
+  record: unknown = widget,
+): WidgetRegistryValidationResult {
+  const current = widget.spec_version === "2.2";
+  const chartVersion = current ? "2.1" : "2.0";
+  const byteSize = new TextEncoder().encode(JSON.stringify(record)).length;
   if (byteSize > MAX_WIDGET_SPEC_BYTES) {
     return {
       ok: false,
       code: "WIDGET_SIZE_EXCEEDED",
-      message: `WidgetSpec 2.1 serialized size (${byteSize} bytes) exceeds maximum ${MAX_WIDGET_SPEC_BYTES} bytes.`,
+      message: `WidgetSpec ${widget.spec_version} serialized size (${byteSize} bytes) exceeds maximum ${MAX_WIDGET_SPEC_BYTES} bytes.`,
     };
   }
 
@@ -1856,7 +1889,7 @@ export function validateWidgetSpecV2_1AgainstRegistry(
       ok: false,
       code: "SCHEMA_REQUIRED",
       path: "registry_checksum",
-      message: "WidgetSpec 2.1 requires a sha256:<64-hex> registry_checksum.",
+      message: "A sha256:<64-hex> registry_checksum is required.",
     };
   }
   if (widget.registry_checksum !== loaded.checksum) {
@@ -1929,6 +1962,47 @@ export function validateWidgetSpecV2_1AgainstRegistry(
     };
   }
 
+  if (widget.chart_spec !== undefined && widget.chart_spec?.spec_version !== chartVersion) {
+    return {
+      ok: false,
+      code: "CHART_VERSION_MISMATCH",
+      path: "chart_spec.spec_version",
+      message: `WidgetSpec ${widget.spec_version} requires ChartSpec ${chartVersion}.`,
+    };
+  }
+  if (current) {
+    const pins = widget.dependency_pins;
+    const vega = pins.vega;
+    const usesVega = widget.renderer_adapter === "vega_lite";
+    if (usesVega
+      ? !vega || vega.vega_lite !== VEGA_DEPENDENCY_PINS.vega_lite ||
+        vega.vega !== VEGA_DEPENDENCY_PINS.vega ||
+        vega.vega_interpreter !== VEGA_DEPENDENCY_PINS.vega_interpreter ||
+        Object.keys(vega).length !== 3
+      : vega !== undefined) {
+      return { ok: false, code: "PIN_MISMATCH", path: "dependency_pins.vega",
+        message: "Vega pins must match the selected adapter and the locked runtime." };
+    }
+    if (widget.render_mode !== "plugin" && pins.plugin !== undefined) {
+      return { ok: false, code: "PIN_MISMATCH", path: "dependency_pins.plugin",
+        message: "Only plugin widgets may pin a plugin." };
+    }
+    if (!Array.isArray(widget.interactions) || widget.interactions.length > 16) {
+      return { ok: false, code: "UNAPPROVED_INTERACTION", path: "interactions",
+        message: "Widget interactions must be an array of at most 16 items." };
+    }
+    const chart = widget.chart_spec;
+    if (widget.renderer_adapter === "recharts" ||
+      (widget.render_mode === "plugin" && widget.renderer_adapter !== undefined) ||
+      (widget.render_mode === "chart_spec" && !usesVega &&
+        (widget.renderer_adapter === "builtin" || !("allowed_renderer_adapters" in entry) ||
+          !entry.allowed_renderer_adapters.includes("echarts") ||
+          (chart?.spec_version === "2.1" && chart.chart?.node_type !== "leaf")))) {
+      return { ok: false, state: "compatibility_unavailable", code: "ADAPTER_NOT_ALLOWED",
+        path: "renderer_adapter", message: "The pinned entry must permit the selected adapter. Composition requires explicit Vega-Lite." };
+    }
+  }
+
   if (widget.renderer_adapter !== undefined) {
     const allowedAdapters =
       "allowed_renderer_adapters" in entry ? entry.allowed_renderer_adapters : [];
@@ -1962,17 +2036,6 @@ export function validateWidgetSpecV2_1AgainstRegistry(
         message: 'chart_spec is required when render_mode is "chart_spec".',
       };
     }
-    if ((widget.chart_spec as { spec_version?: unknown }).spec_version === "1.0") {
-      return {
-        ok: false,
-        code: "CHART_VERSION_MISMATCH",
-        path: "chart_spec.spec_version",
-        message:
-          'WidgetSpec 2.1 cannot carry ChartSpec 1.0 directly; run previewMigrateChartSpecV1ToV2 first.',
-      };
-    }
-    const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
-    if (chartFailure) return { ok: false, ...chartFailure };
   } else if (widget.render_mode === "plugin") {
     const descriptor = "plugin" in entry ? entry.plugin : undefined;
     if (!descriptor) {
@@ -2051,57 +2114,33 @@ export function validateWidgetSpecV2_1AgainstRegistry(
         message: "dependency_pins.plugin must match plugin pin fields.",
       };
     }
-    if (widget.chart_spec !== undefined) {
-      if (!descriptor.accepts_chart_spec) {
-        return {
-          ok: false,
-          code: "PLUGIN_CHART_SPEC_NOT_DECLARED",
-          path: "chart_spec",
-          message: `Plugin ${widget.widget_type} does not declare accepts_chart_spec=true.`,
-        };
-      }
-      if ((widget.chart_spec as { spec_version?: unknown }).spec_version === "1.0") {
-        return {
-          ok: false,
-          code: "CHART_VERSION_MISMATCH",
-          path: "chart_spec.spec_version",
-          message: "WidgetSpec 2.1 plugin chart_spec must use ChartSpec 2.0.",
-        };
-      }
-      const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
-      if (chartFailure) return { ok: false, ...chartFailure };
-    }
-  } else if (widget.render_mode === "builtin") {
-    if (widget.plugin !== undefined) {
+    if (widget.chart_spec !== undefined && !descriptor.accepts_chart_spec) {
       return {
-        ok: false,
-        code: "RENDERER_MISMATCH",
-        path: "plugin",
-        message: 'plugin is forbidden when render_mode is "builtin".',
+        ok: false, code: "PLUGIN_CHART_SPEC_NOT_DECLARED", path: "chart_spec",
+        message: `Plugin ${widget.widget_type} does not declare accepts_chart_spec=true.`,
       };
     }
-    if (widget.chart_spec !== undefined) {
-      if ((widget.chart_spec as { spec_version?: unknown }).spec_version === "1.0") {
-        return {
-          ok: false,
-          code: "CHART_VERSION_MISMATCH",
-          path: "chart_spec.spec_version",
-          message: "WidgetSpec 2.1 builtin chart_spec must use ChartSpec 2.0.",
-        };
-      }
-      const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
-      if (chartFailure) return { ok: false, ...chartFailure };
-    }
+  } else if (widget.plugin !== undefined) {
+    return {
+      ok: false, code: "RENDERER_MISMATCH", path: "plugin",
+      message: 'plugin is forbidden when render_mode is "builtin".',
+    };
+  }
+  if (widget.chart_spec && widget.chart_spec.spec_version === chartVersion) {
+    const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
+    if (chartFailure) return { ok: false, ...chartFailure };
   }
 
   const allowedInteractions = new Set<string>(entry.allowed_interactions);
   for (let i = 0; i < (widget.interactions ?? []).length; i += 1) {
+    const interaction = widget.interactions[i];
     const itFailure = validateChartSpecV2Interaction(
-      widget.interactions[i],
+      chartVersion,
+      interaction,
       `interactions[${i}]`,
     );
     if (itFailure) return { ok: false, ...itFailure };
-    const kind = widget.interactions[i].kind;
+    const kind = isPlainObject(interaction) ? String(interaction.kind) : "";
     if (!allowedInteractions.has(kind)) {
       return {
         ok: false,
@@ -2121,11 +2160,11 @@ export function validateWidgetSpecV2_1AgainstRegistry(
 }
 
 export function validateWidgetSpecAgainstRegistry(
-  widget: WidgetSpecV2 | WidgetSpecV2_1,
+  widget: WidgetSpecV2 | WidgetSpecV2_1 | WidgetSpecV2_2,
 ): WidgetRegistryValidationResult {
-  const version = (widget as { spec_version?: unknown }).spec_version;
-  if (version === "2.1") {
-    return validateWidgetSpecV2_1AgainstRegistry(widget as WidgetSpecV2_1);
+  const version = widget?.spec_version;
+  if (version === "2.1" || version === "2.2") {
+    return validatePinnedWidgetSpec(widget);
   }
   if (version !== "2.0") {
     return {
@@ -2136,7 +2175,7 @@ export function validateWidgetSpecAgainstRegistry(
     };
   }
 
-  const v2Widget = widget as WidgetSpecV2;
+  const v2Widget = widget;
   const loadedResult = loadWidgetRegistry(v2Widget.registry_version);
   if (!loadedResult.ok) {
     const failure = loadedResult as WidgetRegistryLoadFailure;

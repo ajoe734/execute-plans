@@ -3,6 +3,7 @@ import React, { Suspense } from "react";
 import type {
   ChartSpecV1,
   ChartSpecV2,
+  ChartSpecV2_1,
   WidgetRegistryV2_entry,
   WidgetRegistryV3_entry,
   WidgetRegistryV4_entry,
@@ -22,6 +23,8 @@ import {
   validateChartSpecGrammar,
   WIDGET_REGISTRY_V2_VERSION,
   type AnyWidgetRegistryEntry,
+  type RenderableChartSpec,
+  validateChartSpecV2Grammar,
   type WidgetRendererAdapter,
 } from "./registry";
 import type {
@@ -29,7 +32,6 @@ import type {
   ChartDataRow,
   ChartInteraction,
   ChartSelectionEvent,
-  RenderableChartSpec,
 } from "./adapters/types";
 
 export type { ChartDataRow, ChartInteraction, ChartSelectionEvent, RenderableChartSpec };
@@ -92,7 +94,7 @@ export function validateChartSpecForRendering(spec: RenderableChartSpec): string
   if (grammarFailure) {
     return grammarFailure.message;
   }
-  if (spec.spec_version === "2.0") {
+  if (spec.spec_version !== "1.0") {
     if (
       hasUnsafeRenderableValue(spec.chart) ||
       hasUnsafeRenderableValue(spec.interactions) ||
@@ -146,6 +148,14 @@ export function resolveChartRendererAdapter(params: {
     };
   }
 
+  if (spec.spec_version === "2.1" &&
+      (!widgetType || !registryVersion || !registryChecksum || registryChecksum !== registryChecksum.trim())) {
+    return {
+      ok: false, state: "compatibility_unavailable", code: "PIN_MISMATCH",
+      message: "ChartSpec 2.1 requires a widget type and exact registry version and checksum.",
+    };
+  }
+
   let registryEntry: AnyWidgetRegistryEntry | undefined;
   if (registryVersion) {
     if (typeof registryChecksum === "string" && registryChecksum.trim().length > 0) {
@@ -189,7 +199,21 @@ export function resolveChartRendererAdapter(params: {
     registryEntry = getWidgetRegistryEntry(widgetType, WIDGET_REGISTRY_V2_VERSION);
   }
 
-  const isComposedV2 = spec.spec_version === "2.0" && !isChartSpecV2Leaf(spec.chart);
+  const isComposedV2 = spec.spec_version !== "1.0" && !isChartSpecV2Leaf(spec.chart);
+  if (spec.spec_version === "2.1") {
+    const failure = validateChartSpecV2Grammar(spec, registryEntry);
+    if (failure) return { ...failure, ok: false, state: "compatibility_unavailable" };
+    const selected = rendererAdapter ?? (registryEntry?.renderer === "builtin" ? "builtin" : "echarts");
+    if (!isV2RegistryEntry(registryEntry) || registryEntry.renderer === "plugin" ||
+        !registryEntry.allowed_renderer_adapters.includes(selected) ||
+        (isComposedV2 && selected !== "vega_lite")) {
+      return {
+        ok: false, state: "compatibility_unavailable", code: "ADAPTER_NOT_ALLOWED",
+        message: "ChartSpec 2.1 requires an allowed adapter and explicit Vega-Lite for compositions.",
+      };
+    }
+    return { ok: true, adapter: selected, registryEntry };
+  }
   const requestsVega = rendererAdapter === "vega_lite" || isComposedV2;
 
   if (requestsVega) {
@@ -639,6 +663,7 @@ class ChartAdapterErrorBoundary extends React.Component<
 }
 
 function primaryInteractionForSpec(spec: RenderableChartSpec): ChartInteraction | undefined {
+  if (spec.spec_version === "2.1") return spec.interactions?.[0];
   if (spec.spec_version === "2.0") {
     const primary = spec.interactions?.[0];
     if (!primary) return undefined;
@@ -650,7 +675,8 @@ function primaryInteractionForSpec(spec: RenderableChartSpec): ChartInteraction 
   return spec.click_action;
 }
 
-function projectSingleLeafV2ToRenderSpec(spec: ChartSpecV2): ChartSpecV1 | null {
+// ECharts and builtin take a disposable flat leaf. Never persist this view.
+function projectSingleLeafV2ToRenderSpec(spec: ChartSpecV2 | ChartSpecV2_1): ChartSpecV1 | null {
   if (!isChartSpecV2Leaf(spec.chart)) {
     return null;
   }
@@ -802,7 +828,7 @@ export function ChartSpecRenderer({
   }
 
   const renderSpec =
-    spec.spec_version === "2.0" ? projectSingleLeafV2ToRenderSpec(spec) : spec;
+    spec.spec_version === "1.0" ? spec : projectSingleLeafV2ToRenderSpec(spec);
   if (!renderSpec) {
     return (
       <CompatibilityUnavailableNotice
