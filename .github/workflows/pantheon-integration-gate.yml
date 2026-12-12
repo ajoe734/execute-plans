@@ -1598,6 +1598,59 @@ jobs:
         continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.soft_fail == 'true' }}
         run: node scripts/aggregate-release-gate.mjs
 
+      - name: Stage verified frontend profiles for dev push
+        id: frontend_candidate
+        if: >-
+          ${{
+            github.event_name == 'push' &&
+            github.ref == 'refs/heads/dev' &&
+            steps.aggregate.outcome == 'success' &&
+            steps.candidate.outcome == 'success' &&
+            steps.candidate_final.outcome == 'success' &&
+            steps.release_identity_final.outcome == 'success' &&
+            env.PANTHEON_RELEASE_GATE_SOFT_FAIL != 'true'
+          }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { digestReleaseDist } from "./scripts/release-candidate.mjs";
+
+          // Export only the canonical assets. The pair, candidate metadata and
+          // generated deployment.json belong to the exact-pair dispatch.
+          const output = ".frontend-candidate";
+          fs.mkdirSync(output);
+          const profiles = {};
+          for (const [profile, source, expectedArtifactDigest] of [
+            ["read-only", ".release-candidate/dist", process.env.PANTHEON_EXPECTED_ARTIFACT_DIGEST],
+            ["operator-live", ".release-candidate/operator-live/dist", process.env.PANTHEON_EXPECTED_OPERATOR_LIVE_DIGEST],
+            ["write-proof", ".release-candidate/write-proof/dist", process.env.PANTHEON_EXPECTED_WRITE_PROOF_DIGEST],
+          ]) {
+            if (!expectedArtifactDigest) throw new Error(`Missing verified digest for ${profile}`);
+            const distDir = path.join(output, profile);
+            const { files } = digestReleaseDist({ distDir: source, expectedArtifactDigest });
+            for (const file of files) {
+              const target = path.join(distDir, file.path);
+              fs.mkdirSync(path.dirname(target), { recursive: true });
+              fs.copyFileSync(path.join(source, file.path), target);
+            }
+            const { artifactDigestSha256 } = digestReleaseDist({ distDir, expectedArtifactDigest });
+            profiles[profile] = { artifactDigestSha256 };
+          }
+          fs.writeFileSync(path.join(output, "manifest.json"),
+            JSON.stringify({ frontendSha: process.env.GITHUB_SHA, profiles }, null, 2) + "\n");
+          NODE
+
+      - name: Upload dev push frontend candidate
+        if: steps.frontend_candidate.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pantheon-fe-frontend-candidate-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: .frontend-candidate
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+
       - name: Upload deployable immutable candidate pair
         id: candidate_upload
         if: >-
