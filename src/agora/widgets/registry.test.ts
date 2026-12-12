@@ -14,6 +14,7 @@ import type {
 import {
   makeCanonicalVegaWidgetSpecV2_2,
   makeCanonicalPluginWidgetSpecV2_2,
+  makeCanonicalFactorWidgetSpecV2_2,
 } from "@/agora/library/fixtures/libraryContractFixtures";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
@@ -404,6 +405,26 @@ describe("Agora widget registry", () => {
     expect(validateWidgetSpecAgainstRegistry({
       ...plugin, plugin: { ...plugin.plugin, config: { unknown: true } },
     }).ok).toBe(false);
+  });
+
+  it("requires the Factor rule digest and evaluator identity and respects the existing row budget", () => {
+    const widget = makeCanonicalFactorWidgetSpecV2_2();
+    expect(validateWidgetSpecAgainstRegistry(widget).ok).toBe(true);
+    for (const change of [
+      { rule_digest: "latest" },
+      { rule_digest: undefined },
+      { rule_digest: "sha256:" + "7".repeat(64) },
+      { evaluator_semantics_version: "latest" },
+      { evaluator_semantics_version: undefined },
+    ]) {
+      const query = { ...widget.query, ...change };
+      expect(validateWidgetSpecAgainstRegistry(JSON.parse(JSON.stringify({ ...widget, query })))).toMatchObject({
+        ok: false, code: "PIN_MISMATCH",
+      });
+    }
+    const ordinary = makeCanonicalVegaWidgetSpecV2_2();
+    expect(validateWidgetSpecAgainstRegistry({ ...ordinary, query: { limit: 10001 } }).ok).toBe(false);
+    expect(validateWidgetSpecAgainstRegistry({ ...ordinary, query: { limit: 10000 } }).ok).toBe(true);
   });
 
   it("exports the ChartSpec allowlists without omissions", () => {

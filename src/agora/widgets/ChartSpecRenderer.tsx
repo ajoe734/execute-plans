@@ -149,13 +149,22 @@ export function resolveChartRendererAdapter(params: {
     };
   }
 
-  if (spec.spec_version === "2.1" &&
-      (!widgetType || !registryVersion || typeof registryChecksum !== "string" || !registryChecksum ||
-        registryChecksum !== registryChecksum.trim())) {
-    return {
-      ok: false, state: "compatibility_unavailable", code: "PIN_MISMATCH",
-      message: "ChartSpec 2.1 requires a widget type and exact registry version and checksum.",
-    };
+  if (spec.spec_version === "2.1") {
+    const pinned = getWidgetRegistryEntryForPin(widgetType ?? "", registryVersion, registryChecksum);
+    if (pinned.ok === false) {
+      return { ok: false, state: "compatibility_unavailable", code: pinned.code, message: pinned.message };
+    }
+    if (!pinned.entry) {
+      return {
+        ok: false,
+        state: "compatibility_unavailable",
+        code: "UNKNOWN_WIDGET_TYPE",
+        message: "ChartSpec 2.1 requires a widget type in the pinned registry.",
+      };
+    }
+    const failure = validateChartSpecV2Grammar(spec, pinned.entry);
+    if (failure) return { ...failure, ok: false, state: "compatibility_unavailable" };
+    return resolvePinnedChartAdapter(pinned.entry, spec, rendererAdapter);
   }
 
   let registryEntry: AnyWidgetRegistryEntry | undefined;
@@ -199,12 +208,6 @@ export function resolveChartRendererAdapter(params: {
     }
   } else if (widgetType && (spec.spec_version === "2.0" || rendererAdapter === "vega_lite")) {
     registryEntry = getWidgetRegistryEntry(widgetType, WIDGET_REGISTRY_V2_VERSION);
-  }
-
-  if (spec.spec_version === "2.1") {
-    const failure = validateChartSpecV2Grammar(spec, registryEntry);
-    if (failure) return { ...failure, ok: false, state: "compatibility_unavailable" };
-    return resolvePinnedChartAdapter(registryEntry, spec, rendererAdapter);
   }
 
   const isComposedV2 = spec.spec_version === "2.0" && !isChartSpecV2Leaf(spec.chart);

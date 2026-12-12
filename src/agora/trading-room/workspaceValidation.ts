@@ -1,5 +1,6 @@
 import type {
   TradingRoomWidgetSpec,
+  TradingRoomDependencyPins,
   TradingRoomWorkspace,
   TradingRoomWorkspaceProposal,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
@@ -90,6 +91,23 @@ export function safeWarningText(value: string): string {
     .replace(/direct\s*orders?/giu, "交易執行");
 }
 
+function conflicts(a: unknown, b: unknown): boolean {
+  return a !== undefined && b !== undefined && a !== b;
+}
+
+// Pin records contain only scalar identity fields. Compare without depending on JSON key order.
+function sameDependencyPins(a: TradingRoomDependencyPins, b: TradingRoomDependencyPins): boolean {
+  if (a === b) return true;
+  if (!a || !b || Object.keys(a).length !== Object.keys(b).length) return false;
+  return (["registry", "vega", "plugin"] as const).every((key) => {
+    const left = a[key];
+    const right = b[key];
+    if (left === right) return true;
+    return left && right && Object.keys(left).length === Object.keys(right).length &&
+      Object.entries(left).every(([field, value]) => right[field] === value);
+  });
+}
+
 /**
  * Resolve the record's pinned `(registryVersion, registryChecksum)` BEFORE
  * validating any widget fields. Falls back to `widget_registry.v1` only when
@@ -111,29 +129,30 @@ export function resolveRecordRegistryPin(
         version: resolved.requested_version, message: resolved.message };
     }
     const pins = widget.dependency_pins ?? widget.dependencyPins;
-    const conflicts = <T,>(a: T, b: T) => a !== undefined && b !== undefined && a !== b;
-    const other = widget.dependencyPins;
-    if (conflicts(widget.spec_version, widget.specVersion) ||
-        conflicts(widget.registry_version, widget.registryVersion) ||
-        conflicts(widget.registry_checksum, widget.registryChecksum) ||
-        conflicts(widget.render_mode, widget.renderMode) ||
-        conflicts(widget.renderer_adapter, widget.rendererAdapter) ||
-        pins?.registry?.version !== version || pins.registry.checksum !== checksum ||
-        (other !== undefined && (
-          other?.registry?.version !== version || other.registry.checksum !== checksum ||
-          other.vega?.vega !== pins.vega?.vega ||
-          other.vega?.vega_lite !== pins.vega?.vega_lite ||
-          other.vega?.vega_interpreter !== pins.vega?.vega_interpreter ||
-          other.plugin?.plugin_id !== pins.plugin?.plugin_id ||
-          other.plugin?.plugin_version !== pins.plugin?.plugin_version ||
-          other.plugin?.artifact_digest !== pins.plugin?.artifact_digest ||
-          other.plugin?.host_api_version !== pins.plugin?.host_api_version
-        ))) {
-      return { ok: false, code: "PIN_MISMATCH", version,
-        message: "WidgetSpec 2.2 requires matching versions, adapters and dependency pins." };
+    if (
+      conflicts(widget.spec_version, widget.specVersion) ||
+      conflicts(widget.registry_version, widget.registryVersion) ||
+      conflicts(widget.registry_checksum, widget.registryChecksum) ||
+      conflicts(widget.render_mode, widget.renderMode) ||
+      conflicts(widget.renderer_adapter, widget.rendererAdapter) ||
+      pins?.registry?.version !== version || pins.registry.checksum !== checksum ||
+      (widget.dependency_pins !== undefined && widget.dependencyPins !== undefined &&
+        !sameDependencyPins(widget.dependency_pins, widget.dependencyPins))
+    ) {
+      return {
+        ok: false,
+        code: "PIN_MISMATCH",
+        version,
+        message: "WidgetSpec 2.2 requires matching versions, adapters and dependency pins.",
+      };
     }
-    return { ok: true, version: resolved.version, checksum: resolved.checksum,
-      explicitChecksum: true, entry: resolved.entriesByType.get(widget.widgetType) };
+    return {
+      ok: true,
+      version: resolved.version,
+      checksum: resolved.checksum,
+      explicitChecksum: true,
+      entry: resolved.entriesByType.get(widget.widgetType),
+    };
   }
 
   const directVersion = nonEmptyString(widget.registry_version ?? widget.registryVersion);
@@ -255,6 +274,7 @@ export function validateTradingRoomWidgetSpec(
   if (version !== "2.0") {
     const pins = widget.dependency_pins ?? widget.dependencyPins;
     const legacy = version === "2.1";
+    const inferredMode = hasPlugin ? "plugin" : pin.entry?.renderer ?? "chart_spec";
     const result = validatePinnedWidgetSpec({
       spec_version: version,
       widget_type: widget.widgetType,
@@ -262,19 +282,20 @@ export function validateTradingRoomWidgetSpec(
       query: widget.query,
       registry_version: pin.version,
       registry_checksum: pin.checksum,
-      render_mode: renderMode ?? (legacy ? (hasPlugin ? "plugin" : pin.entry?.renderer ?? "chart_spec") : undefined),
+      render_mode: renderMode ?? (legacy ? inferredMode : undefined),
       renderer_adapter: rendererAdapter,
       chart_spec: chartSpec,
-      plugin: legacy && widget.plugin ? { ...widget.plugin, config: widget.plugin.config ?? {} } : widget.plugin ?? undefined,
-      dependency_pins: {
-        ...pins,
-        registry: { version: pin.version, checksum: pin.checksum },
-      },
+      plugin: legacy && widget.plugin
+        ? { ...widget.plugin, config: widget.plugin.config ?? {} }
+        : widget.plugin ?? undefined,
+      dependency_pins: legacy
+        ? { ...pins, registry: { version: pin.version, checksum: pin.checksum } }
+        : pins,
       interactions: widget.interactions,
       sensitivity: widget.sensitivity,
     }, widget);
-    if (!result.ok) {
-      const failure = result as WidgetRegistryValidationFailure;
+    if (result.ok === false) {
+      const failure = result;
       return {
         ok: false,
         title: entryTitle,
@@ -286,18 +307,12 @@ export function validateTradingRoomWidgetSpec(
         messages: [failure.message],
       };
     }
-    const okResult = result as {
-      ok: true;
-      entry: AnyWidgetRegistryEntry;
-      registry_version: WidgetRegistryVersion;
-      registry_checksum: `sha256:${string}`;
-    };
     return {
       ok: true,
-      title: okResult.entry.display_name,
-      registryVersion: okResult.registry_version,
-      registryChecksum: okResult.registry_checksum,
-      entry: okResult.entry,
+      title: result.entry.display_name,
+      registryVersion: result.registry_version,
+      registryChecksum: result.registry_checksum,
+      entry: result.entry,
       messages: [],
     };
   }

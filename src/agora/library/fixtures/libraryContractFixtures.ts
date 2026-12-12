@@ -72,7 +72,7 @@ export const VEGA_RUNTIME_BUILD_MANIFEST_REF = `vega-lite@${VEGA_DEPENDENCY_PINS
 
 export const FACTOR_MOMENTUM_RULE_REF = "factor_momentum_20d";
 export const FACTOR_MOMENTUM_RULE_VERSION = "1.0.0";
-export const FACTOR_MOMENTUM_RULE_DIGEST = `sha256:${"7".repeat(64)}`;
+export const FACTOR_MOMENTUM_RULE_DIGEST = "7".repeat(64);
 export const FACTOR_DEFAULT_DATASET_REF = "tw_price_daily";
 
 export const CANONICAL_PLUGIN_DATA_SOURCE = "agora.candidate.members" as const;
@@ -468,53 +468,47 @@ export function makeReviewedPluginWidgetSpec(
     config: Record<string, unknown>;
   };
 } {
-  const entry = version === "1.1.0" ? PLUGIN_110 : PLUGIN_100;
-  const registryVersion = options.registryVersion ?? WIDGET_REGISTRY_V4_VERSION;
-  const registryChecksum = checksumForRegistryVersion(registryVersion);
-  const strategyId = options.strategyId ?? "strat-momentum-tw";
-  const pluginPin = {
-    plugin_id: entry.plugin_id,
-    plugin_version: entry.plugin_version,
-    artifact_digest: entry.artifact_digest,
-    host_api_version: entry.host_api_version,
-  };
+  const widget = makeCanonicalPluginWidgetSpecV2_2(version, id, options);
+  if (!widget.plugin || "rule_ref" in widget.query) throw new Error("Expected a reviewed plugin fixture");
   return {
     id,
-    widgetType: entry.widget_type,
-    title: `Candidate Funnel Plugin v${version}`,
-    purpose: "Reviewed D1 candidate funnel visualization",
-    whyIncluded: "Tracks candidate conversion stages via agora.candidate.members",
-    dataSource: CANONICAL_PLUGIN_DATA_SOURCE,
-    specVersion: "2.2",
-    spec_version: "2.2",
-    registryVersion,
-    registry_version: registryVersion,
-    registryChecksum,
-    registry_checksum: registryChecksum,
-    dependencyPins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-      plugin: pluginPin,
+    widgetType: widget.widget_type,
+    title: widget.title,
+    purpose: widget.description,
+    whyIncluded: widget.why_this_widget,
+    dataSource: widget.data_source_id,
+    specVersion: widget.spec_version,
+    spec_version: widget.spec_version,
+    registryVersion: widget.registry_version,
+    registry_version: widget.registry_version,
+    registryChecksum: widget.registry_checksum,
+    registry_checksum: widget.registry_checksum,
+    dependencyPins: widget.dependency_pins,
+    dependency_pins: widget.dependency_pins,
+    query: widget.query,
+    chartSpec: {
+      spec_version: "2.1",
+      chart: {
+        node_type: "leaf",
+        node_id: "candidate_funnel_leaf",
+        kind: "bar",
+        encodings: {
+          x: { field: "status", type: "nominal" },
+          y: { field: "count", type: "quantitative" },
+        },
+        tooltip_fields: ["status", "count"],
+      },
+      interactions: [{ kind: "request_widget_revision" }],
     },
-    dependency_pins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-      plugin: pluginPin,
-    },
-    query: { strategy_id: strategyId, limit: 100 },
-    interactions: [
-      { kind: "filter_workspace", params: { group_id: "desk_sync", fields: ["status"] } },
-      { kind: "request_widget_revision" },
-    ],
+    interactions: widget.interactions,
     placement: { x: 6, y: 0, width: 6, height: 4, minWidth: 2, minHeight: 2, maxWidth: 12, maxHeight: 8 },
     minSize: { width: 2, height: 2 },
     maxSize: { width: 12, height: 8 },
-    sensitivity: "user_private",
+    sensitivity: widget.sensitivity,
     visible: true,
     renderMode: "plugin",
     render_mode: "plugin",
-    plugin: {
-      ...pluginPin,
-      config: {},
-    },
+    plugin: widget.plugin,
   };
 }
 

@@ -119,7 +119,7 @@ export interface TradingRoomWidgetSpec {
     instrument?: string;
     frequency?: string;
   };
-  chartSpec?: TradingRoomChartSpec;
+  chartSpec: TradingRoomChartSpec;
   interactions: TradingRoomWidgetInteraction[];
   placement: WidgetPlacement;
   minSize: WidgetSize;

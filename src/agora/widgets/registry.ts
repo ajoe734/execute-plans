@@ -16,6 +16,7 @@ import type {
   WidgetSpecV2_2,
   interaction as ChartSpecV1Interaction,
 } from "@/lib/bff-v1/agora/types";
+import type { TradingRoomWidgetSpec } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
 import { VEGA_DEPENDENCY_PINS, type ChartAdapterResolution } from "./adapters/types";
@@ -428,6 +429,8 @@ const chartV2FieldEncodingTypes = new Set<string>([
 const chartV2SelectionResolveSet = new Set<string>(["global", "union", "intersect"]);
 const NODE_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 const SHA256_PIN_PATTERN = /^sha256:[a-f0-9]{64}$/;
+// Factor rules use raw hex. Registry and plugin releases use prefixed digests.
+const FACTOR_RULE_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const FORBIDDEN_RAW_KEYS = new Set<string>([
   "$schema",
@@ -1866,17 +1869,18 @@ export function resolvePinnedChartAdapter(
 
 // Workspace has its own envelope. Check its original fields before granting any
 // capability, without manufacturing a generated WidgetSpec or changing versions.
-type PinnedWidgetInput = Pick<WidgetSpecV2_2,
-  "widget_type" | "data_source_id" | "registry_version" | "registry_checksum" |
-  "render_mode" | "sensitivity"
+type PinnedWidgetInput = Pick<
+  WidgetSpecV2_2,
+  "widget_type" | "data_source_id" | "registry_version" | "registry_checksum" | "sensitivity"
 > & {
-  spec_version: "2.1" | "2.2";
+  spec_version: WidgetSpecV2_1["spec_version"] | WidgetSpecV2_2["spec_version"];
+  render_mode?: WidgetSpecV2_2["render_mode"];
   renderer_adapter?: WidgetSpecV2_1["renderer_adapter"];
   chart_spec?: RenderableChartSpec;
-  query: unknown;
-  interactions: readonly { kind: string }[];
-  plugin?: Omit<NonNullable<WidgetSpecV2_2["plugin"]>, "config"> & { config?: Record<string, unknown> };
-  dependency_pins: WidgetSpecV2_2["dependency_pins"];
+  query: WidgetSpecV2_2["query"] | TradingRoomWidgetSpec["query"];
+  interactions: TradingRoomWidgetSpec["interactions"];
+  plugin?: TradingRoomWidgetSpec["plugin"];
+  dependency_pins: TradingRoomWidgetSpec["dependency_pins"];
 };
 
 export function validatePinnedWidgetSpec(
@@ -1988,7 +1992,26 @@ export function validatePinnedWidgetSpec(
   }
 
   if (current) {
+    const query: unknown = widget.query;
+    if (!isPlainObject(query) ||
+        (query.limit !== undefined && (typeof query.limit !== "number" ||
+          !Number.isInteger(query.limit) || query.limit < 1 || query.limit > 10_000))) {
+      return { ok: false, code: "SCHEMA_REQUIRED", path: "query",
+        message: "WidgetSpec 2.2 requires a Data V2 query with a limit of at most 10,000 rows." };
+    }
+    if (widget.data_source_id === "agora.factor.series" &&
+        (typeof query.rule_digest !== "string" || !FACTOR_RULE_DIGEST_PATTERN.test(query.rule_digest) ||
+          query.evaluator_semantics_version !== "factor_rule_eval.v2")) {
+      return { ok: false, code: "PIN_MISMATCH", path: "query",
+        message: "Factor queries require an exact rule digest and evaluator version." };
+    }
     const pins = widget.dependency_pins;
+    if (Object.keys(pins).some((key) => !["registry", "vega", "plugin"].includes(key)) ||
+        Object.keys(pins.registry).length !== 2 ||
+        (pins.plugin !== undefined && (!isPlainObject(pins.plugin) || Object.keys(pins.plugin).length !== 4))) {
+      return { ok: false, code: "PIN_MISMATCH", path: "dependency_pins",
+        message: "Dependency pins must only contain published identity fields." };
+    }
     const vega = pins.vega;
     const usesVega = widget.renderer_adapter === "vega_lite";
     const exactVega = vega && vega.vega_lite === VEGA_DEPENDENCY_PINS.vega_lite &&
