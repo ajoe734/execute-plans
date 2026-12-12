@@ -22,7 +22,7 @@ import {
   RiskBanner,
   TradingRoomWorkspace,
   StrategyWorkspaceView,
-  PaperBookPanel,
+  DeskWorkspaceView,
 } from "./TradingRoomWorkspace";
 
 export { TradingRoomWorkspace };
@@ -632,14 +632,16 @@ export function TradingRoomPage({
     return (
       <div
         data-testid="trading-room-page"
-        style={{ display: "flex", flexWrap: "wrap", height: "100%", minHeight: 0, overflow: "auto", background: "#111417", color: "#f0ece4" }}
+        style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, overflow: "auto", background: "#111417", color: "#f0ece4" }}
       >
-        <TradingRoomDefaultEntry
-          aggregate={aggregate}
-          onOpenWorkshop={handleOpenWorkshop}
-          onStrategySelect={(id) => handleStrategySelect(id)}
-        />
-        <PaperBookPanel positionSummaries={aggregate.position_summaries ?? []} />
+        <div style={{ display: "flex", flex: "0 0 auto", flexDirection: "column" }}>
+          <TradingRoomDefaultEntry
+            aggregate={aggregate}
+            onOpenWorkshop={handleOpenWorkshop}
+            onStrategySelect={(id) => handleStrategySelect(id)}
+          />
+        </div>
+        <DeskWorkspaceView aggregate={aggregate} onOpenWorkshop={handleOpenWorkshop} />
       </div>
     );
   }
@@ -763,13 +765,15 @@ export function TradingRoomPage({
           queueUpdatedAt={queueUpdatedAt}
         />
       ) : (
-        <div style={{ display: "flex", flexWrap: "wrap", flex: 1, minHeight: 0, overflow: "auto" }}>
-          <TradingRoomDefaultEntry
-            aggregate={aggregate}
-            onOpenWorkshop={handleOpenWorkshop}
-            onStrategySelect={(id) => handleStrategySelect(id)}
-          />
-          <PaperBookPanel positionSummaries={aggregate.position_summaries ?? []} />
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "auto" }}>
+          <div style={{ display: "flex", flex: "0 0 auto", flexDirection: "column" }}>
+            <TradingRoomDefaultEntry
+              aggregate={aggregate}
+              onOpenWorkshop={handleOpenWorkshop}
+              onStrategySelect={(id) => handleStrategySelect(id)}
+            />
+          </div>
+          <DeskWorkspaceView aggregate={aggregate} onOpenWorkshop={handleOpenWorkshop} />
         </div>
       )}
 

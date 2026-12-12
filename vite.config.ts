@@ -5,6 +5,8 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import { validatePublicBuildBearerToken } from "./src/config/publicBuildAuth";
 import { validatePublicGcpIdentityConfig } from "./src/config/publicGcpIdentity";
+// @ts-expect-error plain .mjs build script shared with the CLI parity check
+import { pluginManifestVitePlugin } from "./scripts/generate-plugin-manifest.mjs";
 
 const bffProxyTarget =
   process.env.PANTHEON_BFF_BASE_URL ||
@@ -183,6 +185,7 @@ export default defineConfig(({ mode }) => {
       react(),
       mode === "development" && componentTagger(),
       strictLiveBuild && assertStrictLiveFixtureIsolation(),
+      pluginManifestVitePlugin(),
     ].filter(Boolean),
     resolve: {
       alias: strictLiveBuild

@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { CockpitAttentionItem } from "@/lib/v5/management/cockpit";
+import type { CockpitAttentionItem, CockpitSectionMeta } from "@/lib/v5/management/cockpit";
+import { SectionFreshness } from "./TradingCompetition";
 import { ageText } from "@/lib/v5/management/cockpit";
 
 const SEVERITIES = new Set(["critical", "high", "medium", "low"]);
@@ -28,6 +29,10 @@ export interface CockpitAttentionProps {
   stale: CockpitAttentionItem[];
   loading: boolean;
   incomplete: boolean;
+  /** Section surface built_at and latest refresh failure. */
+  sectionMeta?: CockpitSectionMeta;
+  /** meta.read_model.built_at, used when the section has no built_at of its own. */
+  fallbackBuiltAt?: string | null;
 }
 
 const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
@@ -57,7 +62,7 @@ const Row = ({ item, now }: { item: CockpitAttentionItem; now: number }) => {
   );
 };
 
-export const CockpitAttention = ({ active, stale, loading, incomplete }: CockpitAttentionProps) => {
+export const CockpitAttention = ({ active, stale, loading, incomplete, sectionMeta, fallbackBuiltAt }: CockpitAttentionProps) => {
   const { t } = useTranslation();
   const now = Date.now();
   return (
@@ -84,6 +89,7 @@ export const CockpitAttention = ({ active, stale, loading, incomplete }: Cockpit
           )}
         </>
       )}
+      <SectionFreshness testId="attention" meta={sectionMeta} fallbackBuiltAt={fallbackBuiltAt} />
     </Card>
   );
 };

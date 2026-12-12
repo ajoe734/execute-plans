@@ -145,19 +145,12 @@
     overflow: visible !important;
   }
 
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="trading-room-position-surface"],
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="position-action-queue"] {
-    flex: 0 0 auto !important;
-    overflow: visible !important;
-    width: 100% !important;
-  }
-
-  [data-testid="trading-room-workspace-layout"][data-mobile-workspace-pane="decisions"]
-    [data-testid="position-action-queue"] {
-    border-left: 0 !important;
-    border-top: 1px solid #2a2e38;
+  /* Holdings are the position_action_queue widget inside the workspace grid
+     (stacked full-width cards below 900px); keep it from clipping or squeezing. */
+  [data-testid="position-action-queue-widget"],
+  [data-testid="trading-room-desk-workspace"] {
+    max-width: 100%;
+    min-width: 0;
   }
 
   [data-testid="trading-room-workspace-surface"],
@@ -368,5 +361,56 @@
 
   [data-testid="servant-composer-input"] {
     height: 3.5rem;
+  }
+}
+/*
+ * FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209
+ *
+ * Tall desktop viewports keep the shell fixed to one screen (nothing scrolls
+ * the page; each pane owns its scroll). On a short desktop viewport that
+ * leaves the work area too small (a 1280x632 screen left the workshop
+ * conversation 129 px), so the document scrolls instead: the command bar and
+ * tab bar scroll away and the work area is exactly one screen tall minus the
+ * tab bar. Panes keep their own scroll and no pane uses overscroll-contain,
+ * so wheel input chains from a pane to the document at the pane's ends.
+ */
+@media (min-width: 900px) and (max-height: 819px) {
+  .agora-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .agora-shell > .agora-desk-shell {
+    flex: none;
+    overflow: visible;
+  }
+
+  .agora-desk-shell > div:has(> .agora-desk-main) {
+    /* tab bar is 40 px (h-10); main plus tab bar fill one screen */
+    height: calc(100dvh - 40px);
+    flex: none;
+  }
+
+  .agora-desk-main {
+    overscroll-behavior: auto;
+  }
+}
+
+/* The command bar's first row stays on one line from 1280 px up. */
+@media (min-width: 1280px) {
+  .agora-command-row {
+    flex-wrap: nowrap;
+  }
+
+  .agora-command-drawers,
+  .agora-command-drawers > div {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+  }
+
+  .agora-command-drawers button {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
   }
 }

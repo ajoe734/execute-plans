@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import type { CockpitTodayItem } from "@/lib/v5/management/cockpit";
+import { SectionFreshness } from "./TradingCompetition";
+import type { CockpitSectionMeta, CockpitTodayItem } from "@/lib/v5/management/cockpit";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
 import { fmtTaipei } from "@/lib/v5/management/cockpit";
 
@@ -117,9 +118,13 @@ export interface CockpitTodayProps {
   loading: boolean;
   /** Names the section when the backend did not finish it. */
   incomplete: boolean;
+  /** Section surface built_at and latest refresh failure. */
+  sectionMeta?: CockpitSectionMeta;
+  /** meta.read_model.built_at, used when the section has no built_at of its own. */
+  fallbackBuiltAt?: string | null;
 }
 
-export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) => {
+export const CockpitToday = ({ items, loading, incomplete, sectionMeta, fallbackBuiltAt }: CockpitTodayProps) => {
   const { t } = useTranslation();
   const location = useLocation();
   return (
@@ -155,6 +160,7 @@ export const CockpitToday = ({ items, loading, incomplete }: CockpitTodayProps) 
           })}
         </ul>
       )}
+      <SectionFreshness testId="today" meta={sectionMeta} fallbackBuiltAt={fallbackBuiltAt} />
     </Card>
   );
 };

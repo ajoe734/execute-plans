@@ -26,7 +26,7 @@ import {
   composeCockpit, defaultCockpitSeed, type CockpitModel,
   type CockpitTradingSections, type CockpitTodayItem, type CockpitAttentionItem,
   type CockpitCycleStatus, type CompetitionRow, type TradingCapital,
-  type TradingCapitalValue, type CockpitDataSourceSummary,
+  type TradingCapitalValue, type CockpitDataSourceSummary, type CockpitSectionMetas, type CockpitSectionName, type CockpitReadModel,
 } from "@/lib/v5/management/cockpit";
 import {
   defaultPulseRankings,
@@ -3510,6 +3510,14 @@ export interface ManagementCockpitSnapshot {
   cards: Array<{ id: string; label: string; status: string; summary: string | null }>;
   /** BFF-COCKPIT-TRADING-OVERVIEW sections; absent on an older backend. */
   trading?: CockpitTradingSections;
+  /** "overview" when the BFF answered with the overview view markers; "full" for the default cockpit read. */
+  view?: "overview" | "full";
+  /** Capital block of the overview view; absent on the full read and when an overview omitted the block. */
+  capital?: TradingCapital;
+  /** Per-section built_at and latest refresh error of the overview read model. */
+  sections?: CockpitSectionMetas;
+  /** meta.read_model of the overview; absent on the full read and on an older BFF. */
+  readModel?: CockpitReadModel;
 }
 
 const CYCLE_STATUSES = new Set(["completed", "running", "failed", "unobserved", "unavailable"]);
@@ -3529,6 +3537,19 @@ function adaptCockpitAttentionItem(raw: unknown): CockpitAttentionItem | null {
     staleReason: nullableString(raw.stale_reason),
     href: nullableString(raw.href),
   };
+}
+
+/** Reason code for an unranked trader, read only from performance_context in the agreed order; never guessed. */
+function unrankedReasonCode(raw: unknown): string {
+  const ctx = isObject(raw) ? raw : {};
+  const valuation = nullableString(ctx.valuation_status);
+  const failure = nullableString(ctx.valuation_failure_reason);
+  if (failure && valuation !== "last_valued_sample") return failure;
+  const source = nullableString(ctx.source_status);
+  if (source === "unavailable" || source === "stale") return `source_${source}`;
+  if (valuation === "unavailable" || valuation === "stale" || valuation === "binding_mismatch") return `valuation_${valuation}`;
+  const reasons = isObject(ctx.metric_reasons) ? ctx.metric_reasons : {};
+  return nullableString(reasons.pnl_comparison) ?? "no_reason_given";
 }
 
 function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: unknown): CockpitTradingSections {
@@ -3574,25 +3595,36 @@ function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: un
     (st) => st === "unavailable" || st === "error" || st === "incomplete",
   );
   const pulse = isObject(data.trading_pulse) ? data.trading_pulse : null;
-  // Rows keep the backend order and rank; rows the backend did not rank are skipped, never re-ranked here.
+  // Rows keep the backend order; ranked rows come first, then unranked ones with the backend's reason. The page never ranks.
   const competition = pulse && Array.isArray(pulse.rankings) && !incomplete.includes("trading_pulse")
-    ? pulse.rankings.filter(isObject).flatMap((r): CompetitionRow[] => {
-        const personaId = asString(r.persona_id);
-        const rank = asNullableNumber(r.rank);
-        if (!personaId || rank === null || r.ranking_eligible === false) return [];
-        const links = isObject(r.links) ? r.links : {};
-        return [{
-          personaId,
-          personaName: asString(r.persona_name, personaId),
-          rank,
-          returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
-          pnl: asNullableNumber(r.pnl),
-          fillCount: asNullableNumber(r.fill_count),
-          currency: nullableString(r.currency),
-          asOf: nullableString(r.as_of),
-          href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
-        }];
-      })
+    ? (() => {
+        const ranked: CompetitionRow[] = [];
+        const unranked: CompetitionRow[] = [];
+        for (const r of pulse.rankings.filter(isObject)) {
+          const personaId = asString(r.persona_id);
+          if (!personaId) continue;
+          const rank = asNullableNumber(r.rank);
+          const isRanked = rank !== null && r.ranking_eligible !== false;
+          // Unranked rows must name their runtime and binding; this keeps retired probe rows off the card.
+          if (!isRanked && !(asString(r.runtime_id) && asString(r.runtime_binding_id))) continue;
+          const links = isObject(r.links) ? r.links : {};
+          const row: CompetitionRow = {
+            personaId,
+            personaName: asString(r.persona_name, personaId),
+            rank: isRanked ? rank : null,
+            returnFraction: asNullableNumber(r.return ?? r.return_on_capital),
+            pnl: asNullableNumber(r.pnl),
+            fillCount: asNullableNumber(r.fill_count),
+            currency: nullableString(r.currency),
+            asOf: nullableString(r.as_of),
+            lastFillAt: nullableString(r.last_fill_at),
+            href: asString(links.manageHref) || buildLinkSet({ primary: { kind: "persona", id: personaId } }).manageHref,
+          };
+          if (isRanked) ranked.push(row);
+          else unranked.push({ ...row, unrankedReason: unrankedReasonCode(r.performance_context) });
+        }
+        return [...ranked, ...unranked];
+      })()
     : null;
   return {
     competition,
@@ -3613,24 +3645,98 @@ function adaptCockpitTradingSections(data: Record<string, unknown>, topMeta?: un
   };
 }
 
+type ViewMarkerState = "marked" | "unmarked" | "inconsistent";
+
+/**
+ * BFF-CONTROL-ROOM-SLIM-VIEWS-20261204 markers: a view is served only when data.view and meta.view both
+ * name it. Neither present is an older BFF that ignored the query; anything else is a malformed answer.
+ */
+function readViewMarker(raw: unknown, view: string): ViewMarkerState {
+  const data = unwrap(raw);
+  const dataView = isObject(data) ? nullableString(data.view) : null;
+  const metaView = isObject(raw) && isObject(raw.meta) ? nullableString(raw.meta.view) : null;
+  if (dataView === null && metaView === null) return "unmarked";
+  return dataView === view && metaView === view ? "marked" : "inconsistent";
+}
+
+function adaptOverviewCapital(data: Record<string, unknown>, meta: Record<string, unknown>): TradingCapital | null {
+  if (!isObject(data.portfolio_book_summary)) return null;
+  const capital = adaptTradingCapital({ data: data.portfolio_book_summary });
+  if (!capital) return null;
+  const surfaces = isObject(meta.surfaces) ? meta.surfaces : {};
+  const surface = isObject(surfaces.capital_snapshot) ? surfaces.capital_snapshot : {};
+  const reasons = isObject(data.portfolio_book_summary.unavailable_reasons) ? data.portfolio_book_summary.unavailable_reasons : {};
+  const reason = nullableString(reasons.capital_snapshot) ?? nullableString(surface.reason);
+  const status = asString(surface.status);
+  const failed = reason !== null || status === "unavailable" || status === "error";
+  return failed ? { ...capital, unavailableReason: reason ?? "unavailable" } : capital;
+}
+
+const SECTION_SURFACES: Record<CockpitSectionName, { dataKey: string; surfaceKeys: string[] }> = {
+  trading_pulse: { dataKey: "trading_pulse", surfaceKeys: ["management_trading_pulse", "trading_pulse"] },
+  today: { dataKey: "today", surfaceKeys: ["today"] },
+  attention: { dataKey: "attention", surfaceKeys: ["attention"] },
+  capital_snapshot: { dataKey: "portfolio_book_summary", surfaceKeys: ["capital_snapshot"] },
+};
+
+/** Each overview section's surface built_at and last_refresh_error (meta.surfaces, then the section's own meta). */
+function adaptCockpitSectionMetas(data: Record<string, unknown>, meta: Record<string, unknown>): CockpitSectionMetas | undefined {
+  const out: CockpitSectionMetas = {};
+  for (const name of Object.keys(SECTION_SURFACES) as CockpitSectionName[]) {
+    const { dataKey, surfaceKeys } = SECTION_SURFACES[name];
+    const section = isObject(data[dataKey]) ? data[dataKey] : {};
+    const sectionMeta = isObject(section.meta) ? section.meta : {};
+    let builtAt: string | null = null;
+    let refreshError: { at: string | null; reason: string } | null = null;
+    for (const surfaces of [meta.surfaces, sectionMeta.surfaces].filter(isObject)) {
+      for (const key of surfaceKeys) {
+        const surface = isObject(surfaces[key]) ? surfaces[key] : {};
+        if (builtAt === null) builtAt = nullableString(surface.built_at);
+        if (refreshError === null && isObject(surface.last_refresh_error)) {
+          refreshError = {
+            at: nullableString(surface.last_refresh_error.at),
+            reason: asString(surface.last_refresh_error.reason, "section_error"),
+          };
+        }
+      }
+    }
+    if (builtAt !== null || refreshError !== null) out[name] = { builtAt, refreshError };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function adaptCockpitReadModel(meta: Record<string, unknown>): CockpitReadModel | undefined {
+  if (!isObject(meta.read_model)) return undefined;
+  return { builtAt: nullableString(meta.read_model.built_at), status: asString(meta.read_model.status, "current") };
+}
+
 export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | null {
   const data = unwrap(raw);
-  if (!isObject(data) || data.id !== "management-cockpit" ||
+  const marker = readViewMarker(raw, "overview");
+  if (marker === "inconsistent" || !isObject(data)) return null;
+  const overview = marker === "marked";
+  // The overview does not compute operator_home; the full read keeps its required shapes.
+  if (!overview && (data.id !== "management-cockpit" ||
       !isObject(data.runtime_health) || !isObject(data.operator_home) ||
-      !Array.isArray(data.operator_home.cards)) return null;
+      !Array.isArray(data.operator_home.cards))) return null;
   const meta = isObject(raw) && isObject(raw.meta) ? raw.meta : {};
   const surfaces = isObject(meta.surfaces) ? meta.surfaces : {};
   const cockpit = isObject(surfaces.management_cockpit) ? surfaces.management_cockpit : {};
+  const health = isObject(data.runtime_health) ? data.runtime_health : {};
+  const cards = isObject(data.operator_home) && Array.isArray(data.operator_home.cards) ? data.operator_home.cards : [];
+  const capital = overview ? adaptOverviewCapital(data, meta) : null;
+  const sections = overview ? adaptCockpitSectionMetas(data, meta) : undefined;
+  const readModel = overview ? adaptCockpitReadModel(meta) : undefined;
   return {
     snapshotAt: nullableString(data.snapshot_at),
     status: asString(cockpit.status, "unknown"),
     message: nullableString(cockpit.message),
     health: {
-      status: asString(data.runtime_health.overall_status, "unknown"),
-      headline: nullableString(data.runtime_health.headline),
-      message: nullableString(data.runtime_health.message),
+      status: asString(health.overall_status, "unknown"),
+      headline: nullableString(health.headline),
+      message: nullableString(health.message),
     },
-    cards: data.operator_home.cards.filter(isObject)
+    cards: cards.filter(isObject)
       .filter((card) => typeof card.card_id === "string" && card.card_id.length > 0 &&
         typeof card.label === "string" && card.label.length > 0)
       .map((card) => ({
@@ -3638,6 +3744,10 @@ export function adaptCockpitSnapshot(raw: unknown): ManagementCockpitSnapshot | 
         status: asString(card.status, "unknown"), summary: nullableString(card.summary),
       })),
     trading: adaptCockpitTradingSections(data, meta),
+    view: overview ? "overview" : "full",
+    ...(capital ? { capital } : {}),
+    ...(sections ? { sections } : {}),
+    ...(readModel ? { readModel } : {}),
   };
 }
 
@@ -3656,6 +3766,7 @@ export function adaptTradingCompetitionRows(raw: unknown): CompetitionRow[] | nu
       fillCount: asNullableNumber(r.fill_count),
       currency: nullableString(r.currency),
       asOf: nullableString(r.as_of),
+      lastFillAt: nullableString(r.last_fill_at),
       href: row.links.manageHref,
     };
   });
@@ -3681,6 +3792,7 @@ export function adaptTradingCapital(raw: unknown): TradingCapital | null {
     totalPnl: val(data.total_pnl ?? data.totalPnl, "total_pnl"),
     currency: nullableString(data.currency),
     asOf: nullableString(data.as_of),
+    lastFillAt: nullableString(data.last_fill_at),
     personas: lines.map((l) => ({
       personaId: asString(l.persona_id),
       personaName: nullableString(l.persona_name),
@@ -7152,6 +7264,33 @@ export function adaptQuarterlyRankingFormula(raw: unknown): QuarterlyRankingForm
   } as unknown as QuarterlyRankingFormula;
 }
 
+/** FE-CONTROL-ROOM-SLIM-VIEWS-20261204: quarterly countdown read; `full` is the older-BFF answer (default rows). */
+export type QuarterlyCountdownRead =
+  | { view: "countdown"; quarter: string | null; formulaVersion: string | null; eligibleCount: number; disqualifiedCount: number; totalCount: number | null }
+  | { view: "full"; rows: QuarterlyRankingRow[] };
+
+export function adaptQuarterlyCountdownRead(raw: unknown): QuarterlyCountdownRead | null {
+  const marker = readViewMarker(raw, "countdown");
+  if (marker === "inconsistent") return null;
+  if (marker === "unmarked") {
+    const rows = adaptQuarterlyRankingRows(raw);
+    return rows ? { view: "full", rows } : null;
+  }
+  const data = unwrap(raw);
+  if (!isObject(data)) return null;
+  const eligible = asNullableNumber(data.eligible_count);
+  const disqualified = asNullableNumber(data.disqualified_count);
+  if (eligible === null || disqualified === null) return null;
+  return {
+    view: "countdown",
+    quarter: nullableString(data.quarter),
+    formulaVersion: nullableString(data.formula_version),
+    eligibleCount: eligible,
+    disqualifiedCount: disqualified,
+    totalCount: asNullableNumber(data.total_count),
+  };
+}
+
 export function adaptQuarterlyRankingRows(raw: unknown): QuarterlyRankingRow[] | null {
   const items = adaptArrayPassthrough<Record<string, unknown>>(raw);
   if (!items) return null;
@@ -8205,6 +8344,9 @@ export const mgmt = {
       mgmtRead("mgmt.cockpit", { method: "GET", path: paths.mgmtCockpit() }, seedFn, adaptCockpit),
     getLiveOnly: (opts?: { signal?: AbortSignal }): Promise<ManagementCockpitSnapshot | undefined> =>
       liveOnlyRead<ManagementCockpitSnapshot>({ method: "GET", path: paths.mgmtCockpit(), signal: opts?.signal }, adaptCockpitSnapshot),
+    /** Control room read: overview view; an older BFF ignores the query and its full answer is adapted as `view: "full"`. */
+    overviewLiveOnly: (opts?: { signal?: AbortSignal }): Promise<ManagementCockpitSnapshot | undefined> =>
+      liveOnlyRead<ManagementCockpitSnapshot>({ method: "GET", path: paths.mgmtCockpitOverview(), signal: opts?.signal }, adaptCockpitSnapshot),
   },
 
   humanInbox: {
@@ -8707,6 +8849,12 @@ export const mgmt = {
   },
 
   quarterlyRanking: {
+    /** Control room read: countdown view; an older BFF ignores the query and its default rows come back as `view: "full"`. */
+    countdownLiveOnly: (opts?: { signal?: AbortSignal }): Promise<QuarterlyCountdownRead | undefined> =>
+      liveOnlyRead<QuarterlyCountdownRead>(
+        { method: "GET", path: paths.mgmtQuarterlyRankingCountdown(), signal: opts?.signal },
+        adaptQuarterlyCountdownRead,
+      ),
     listLiveOnly: (
       quarter?: string,
       filters?: { pageSize?: number; persona?: string },

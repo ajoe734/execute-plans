@@ -1,0 +1,67 @@
+{
+  "schema_version": "pantheon.frontend-task-evidence.v1",
+  "task_id": "FE-AGORA-HOLDINGS-WIDGET-20261209",
+  "taskId": "FE-AGORA-HOLDINGS-WIDGET-20261209",
+  "title": "Agora position actions as a movable and hideable workspace widget",
+  "register_class": "WP4.4",
+  "owner": "Claude",
+  "reviewer": "Antigravity2",
+  "target_repo": "ajoe734/execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-AGORA-HOLDINGS-WIDGET-20261209",
+  "base_commit": "a3a7e322b88cc057f710a639b54c3bccc7f8c4da",
+  "status": "ready_for_review",
+  "timestamp": "2026-12-10T06:10:00Z",
+  "summary": "持倉動作 is now the registry widget position_action_queue rendered natively in WorkspaceGridEditor (same pattern as DecisionQueueWidget). The fixed 280px rails (trading-room-position-surface and the PaperBookPanel beside trading-room-default-entry) are removed. With zero strategies the trading room shows trading-room-default-entry plus the caller's desk workspace grid read from GET /bff/agora/trading-room/workspaces/lookup without strategy_id; the layout drawer reads the same desk workspace. Move/resize/hide/restore use the existing layout PATCH with If-Match.",
+  "modified_surfaces": [
+    "src/agora/widgets/PositionActionQueueWidget.tsx (new: PaperBookPanel/PositionActionQueue moved here unchanged except the fixed 280px width and left border removed; PositionActionQueueWidget + isPositionActionQueueWidget)",
+    "src/agora/widgets/PositionActionQueueWidget.test.tsx (new)",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx (native renderer branch, no data-resolver query for the type, positionSummaries prop, desk workspace title via existing key agora.tradingRoom.mobile.tradingRoom; hides version chip and switch-strategy button for the desk workspace)",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.tsx (rail removed; PaperBookPanel/PositionActionQueue re-exported; new DeskWorkspaceView)",
+    "src/agora/pages/trading-room/TradingRoomPage.tsx (both no-strategy branches show default entry + DeskWorkspaceView)",
+    "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+    "src/agora/drawers/GlobalDrawers.tsx (no strategy: desk workspace lookup instead of null workspace)",
+    "src/agora/drawers/GlobalDrawers.test.tsx",
+    "src/lib/bff-v1/agora/tradingRoom.ts (getTradingRoomDeskWorkspaceWithMeta: GET workspaces/lookup without strategy_id; returns data + ETag)",
+    "src/lib/bff-v1/agora/tradingRoom.test.ts",
+    "src/agora/responsive.css (dead rail selectors replaced by widget containment)",
+    "e2e/agora-servant-core-hosted.spec.ts, e2e/agora-narrow-responsive-hosted.spec.ts (selectors moved to the widget)"
+  ],
+  "not_changed": [
+    "No BFF code (BFF-AGORA-DESK-WORKSPACE-HOLDINGS-20261209 is merged on dev, PR #8707).",
+    "src/lib/bff-v1/agora/types.ts not regenerated; no new holdings client: the widget still reads getTradingRoomPaperBook.",
+    "No widget registry file, problem register or workflow file.",
+    "paper-book-ensure is never invoked by any new code path or test; no VM/SSH access.",
+    "No locale catalog files: the desk loading/error/title text reuses existing keys agora.tradingRoom.page.loading, page.loadFailed and mobile.tradingRoom, so src/agora/i18n.guard.test.ts passes without new keys (locale files are outside the artifact contract)."
+  ],
+  "runtime_budget": {
+    "recurring_jobs_added": 0,
+    "persistent_writers_added": 0,
+    "bff_calls_per_page_load": "no strategy: +1 GET workspaces/lookup (desk, read-only, no write) plus the existing GET paper-book (one read by the widget). With a strategy: unchanged (existing strategy workspace read plus one paper-book read by the widget).",
+    "layout_writes": "only on explicit trader edits (PATCH layout with If-Match and Idempotency-Key); the first PATCH persists the desk workspace on the BFF.",
+    "layout_drawer": "one desk lookup when it opens with no strategies; no polling."
+  },
+  "data_shapes": "Tests use the real shapes: the desk workspace is the exact output of the merged BFF _build_default_desk_workspace (id trw_desk_<16 hex>, strategyId __desk__, strategyVersion desk-v1, view desk_overview, widget desk_position_action_queue with chartSpec table, sensitivity broker_sensitive, placement 12x6; chartSpec built by build_chart_spec_v1 / build_placement from the merged BFF). Paper-book rows use the recorded readback shape (position_id pos-2330 / 2330.TW long 1000, fill fill-2330-01).",
+  "acceptance_coverage": {
+    "1": "PositionActionQueueWidget.test.tsx (notices, paper-book-positions-list, paper-book-fills-list, first-use, read error); WorkspaceGridEditor.test.tsx native render + validateTradingRoomWidgetSpec ok; old PaperBookPanel/PositionActionQueue tests in TradingRoomWorkspace.test.tsx pass unchanged.",
+    "2": "TradingRoomPage.test.tsx asserts trading-room-position-surface is absent and exactly one paper-book-panel; rails deleted from TradingRoomWorkspace.tsx and TradingRoomPage.tsx.",
+    "3": "TradingRoomPage.test.tsx: zero strategies shows trading-room-default-entry + desk widget, lookup called once, strategy lookup not called; strategy page shows the widget the BFF returns.",
+    "4": "WorkspaceGridEditor.test.tsx hide/restore ops and If-Match; TradingRoomPage.test.tsx desk drag+resize ops (move_widget/resize_widget) saved with the lookup ETag and Idempotency-Key, remove_widget then restore from the hidden list, reload reads the persisted workspace.",
+    "5": "GlobalDrawers.test.tsx: with no strategy the drawer lists 部位動作隊列 from the desk lookup and its edit-mode button toggles the desk grid toolbar on and off.",
+    "6": "Stacked-card test below 900px keeps the widget reachable; e2e specs updated (servant-core recorded fixture gains the recorded widget and asserts inside the widget; narrow spec asserts the widget is reachable at every width and the rail is absent). Hosted/e2e runs are the operator acceptance task.",
+    "7": "git diff shows no new holdings client and no types.ts change.",
+    "8": "runtime_budget above.",
+    "9": "Not run here: hosted acceptance is the later operator task (admintest read-only probe, one move and restore, paper-book-ensure never pressed). Chain status: merged or deployed only.",
+    "10": "No test deleted. Changed existing assertions: (a) GlobalDrawers.test.tsx zero-strategy case: the three disabled reasons changed from 'go to the workshop' to the loaded-but-empty desk workspace reasons because a workspace now exists (setup mocks a desk workspace with no views, so the disabled-with-reason behaviour is still proven); the second drawer case only adds the same desk mock to keep its no-widget premise. (b) TradingRoomPage.test.tsx 'shows position action queue panel' now proves the queue through the widget in the strategy grid (the rail it asserted no longer exists) and asserts the rail is gone."
+  },
+  "validation": {
+    "typecheck_app": "tsc -p tsconfig.app.json --noEmit: exit 0",
+    "typecheck_agora": "tsc -p tsconfig.agora.json --noEmit: exit 0",
+    "vitest_src_agora_and_bff_v1_agora": "59 files, 997 tests passed (final head)",
+    "vitest_src_test_bff_v1_platform_i18n": "120 files, 1683 tests passed (run before the locale-key removal; the removal only changed three UI strings and the i18n guard in the agora run passes)",
+    "eslint": "0 errors on changed sources and both e2e specs",
+    "playwright_list": "both e2e specs parse and list (6 tests); not executed (hosted/fixture server run belongs to acceptance)"
+  },
+  "review_request": "Independent review of the widget renderer, desk view, drawer change, and the justified assertion changes in acceptance 10."
+}

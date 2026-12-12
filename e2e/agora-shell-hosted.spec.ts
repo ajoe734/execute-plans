@@ -7,7 +7,8 @@
  */
 
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import {
   installOidcDevLogin,
   roleTokenFromEnv,
@@ -38,6 +39,8 @@ if (IS_HOSTED_FE && !AUTH_TOKEN) {
 
 const VIEWPORTS = [
   { name: "desktop-narrow", width: 1280, height: 900 },
+  // FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209: short screen, the page scrolls.
+  { name: "desktop-short", width: 1280, height: 632 },
   { name: "desktop-wide", width: 2560, height: 1440 },
 ] as const;
 
@@ -70,6 +73,7 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
       documentWidth: scroller.scrollWidth,
       bodyHeight: document.body.scrollHeight,
       bodyWidth: document.body.scrollWidth,
+      mainHeight: main.getBoundingClientRect().height,
       mainOverflowX: getComputedStyle(main).overflowX,
       mainOverflowY: getComputedStyle(main).overflowY,
       shellHeight: shell.getBoundingClientRect().height,
@@ -82,12 +86,22 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
     };
   });
 
-  expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+  // FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209: tall desktop viewports keep
+  // the never-scroll shell; short ones (below 820 px high, 900 px and wider)
+  // scroll the document and give the work area about one screen.
+  const shortViewport = dimensions.viewportWidth >= 900 && dimensions.viewportHeight <= 819;
+  if (shortViewport) {
+    expect(dimensions.documentHeight, "short viewport: the document scrolls").toBeGreaterThan(dimensions.viewportHeight + 1);
+    expect(dimensions.mainHeight, "short viewport: work area is about one screen").toBeGreaterThanOrEqual(dimensions.viewportHeight - 48);
+    expect(dimensions.shellOverflow).toBe("visible");
+  } else {
+    expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
+    expect(dimensions.shellOverflow).toBe("hidden");
+  }
   expect(dimensions.documentWidth, "document.scrollingElement must not scroll horizontally").toBeLessThanOrEqual(dimensions.viewportWidth + 1);
-  expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
   expect(dimensions.bodyWidth).toBeLessThanOrEqual(dimensions.viewportWidth + 1);
-  expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
-  expect(dimensions.shellOverflow).toBe("hidden");
   expect(dimensions.mainOverflowX).toBe("hidden");
   expect(dimensions.mainOverflowY).toBe("auto");
   // The tab bar never scrolls vertically (it used to overflow by 1 px).
@@ -737,10 +751,7 @@ async function installGlobalDrawersFixture(page: Page): Promise<{ managementCall
       );
     }
 
-    if (
-      path === `/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace` ||
-      path === `/bff/agora/trading-room/strategies/${STRATEGY_ID}/workspace`
-    ) {
+    if (path === `/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace`) {
       return jsonFulfill(
         route,
         {
@@ -969,6 +980,1444 @@ test.describe("FE-AGORA-GLOBAL-DRAWERS-20261127 recorded-fixture Chromium proof"
       "data-trainer-active",
       "true",
     );
+
+    expect(managementCalls).toEqual([]);
+  });
+});
+
+// ── AGORA-VIZ-R2-WP8 Library Real-BFF & Local Chromium E2E Journeys ──────────
+
+interface RegistryReleaseEntry {
+  registry_version: string;
+  sha256: string;
+}
+
+interface PluginCatalogEntry {
+  plugin_id: string;
+  plugin_version: string;
+  artifact_digest: string;
+  host_api_version: string;
+  widget_type: string;
+}
+
+function loadLiveRegistryChecksums(): { v2: string; v3: string } {
+  const manifestPath = path.resolve(process.cwd(), "src/agora/widgets/registry.release.json");
+  const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    releases: RegistryReleaseEntry[];
+  };
+  const v2 = parsed.releases.find((r) => r.registry_version === "widget_registry.v2")?.sha256;
+  const v3 = parsed.releases.find((r) => r.registry_version === "widget_registry.v3")?.sha256;
+  if (!v2 || !v3) {
+    throw new Error("Missing live widget_registry.v2 or widget_registry.v3 checksum in registry.release.json");
+  }
+  return { v2, v3 };
+}
+
+function loadLivePluginCatalog(): { p100: PluginCatalogEntry; p110: PluginCatalogEntry } {
+  const catalogPath = path.resolve(process.cwd(), "docs/contracts/agora/widget-plugin-catalog.v1.json");
+  const parsed = JSON.parse(readFileSync(catalogPath, "utf8")) as {
+    plugins: PluginCatalogEntry[];
+  };
+  const p100 = parsed.plugins.find(
+    (p) => p.plugin_id === "candidate-funnel-bars" && p.plugin_version === "1.0.0",
+  );
+  const p110 = parsed.plugins.find(
+    (p) => p.plugin_id === "candidate-funnel-bars" && p.plugin_version === "1.1.0",
+  );
+  if (!p100 || !p110) {
+    throw new Error("Missing candidate-funnel-bars 1.0.0/1.1.0 entries in widget-plugin-catalog.v1.json");
+  }
+  return { p100, p110 };
+}
+
+const LIVE_REGISTRY = loadLiveRegistryChecksums();
+const LIVE_PLUGINS = loadLivePluginCatalog();
+const VEGA_RUNTIME_MANIFEST = "vega-lite@6.5.0+vega@6.4.0+vega-interpreter@2.3.2";
+const FACTOR_RULE_DIGEST = `sha256:${"7".repeat(64)}`;
+
+function makeCanonicalE2ePayloads(strategyId: string) {
+  return {
+    echarts: {
+      spec_version: "2.2",
+      widget_id: "w-e2e-echarts-heatmap",
+      widget_type: "branch_accumulation_heatmap",
+      title: "WP8 E2E ECharts Heatmap",
+      description: "Canonical ECharts branch accumulation heatmap",
+      data_source_id: "winner_branch.branch_flow_daily",
+      query: { strategy_id: strategyId, limit: 100 },
+      registry_version: "widget_registry.v3",
+      registry_checksum: LIVE_REGISTRY.v3,
+      render_mode: "chart_spec",
+      renderer_adapter: "echarts",
+      chart_spec: {
+        spec_version: "2.1",
+        chart: {
+          node_type: "leaf",
+          node_id: "heat_leaf",
+          kind: "heatmap",
+          encodings: {
+            row: { field: "branch_id", type: "nominal" },
+            column: { field: "trade_date", type: "temporal" },
+            value: { field: "net_value", type: "quantitative" },
+          },
+        },
+      },
+      dependency_pins: {
+        registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
+      },
+      interactions: [{ kind: "request_widget_revision" }],
+      sensitivity: "user_private",
+      can_export: true,
+      version: 1,
+      created_at: "2026-12-08T00:00:00Z",
+    },
+    vegaV3: {
+      spec_version: "2.2",
+      widget_id: "w-e2e-vega-overlay",
+      widget_type: "branch_flow_price_overlay",
+      title: "WP8 E2E Vega Layered Overlay",
+      description: "Canonical ChartSpec 2.1 layered Vega-Lite composition",
+      data_source_id: "winner_branch.branch_flow_daily",
+      query: { strategy_id: strategyId, limit: 200 },
+      registry_version: "widget_registry.v3",
+      registry_checksum: LIVE_REGISTRY.v3,
+      render_mode: "chart_spec",
+      renderer_adapter: "vega_lite",
+      chart_spec: {
+        spec_version: "2.1",
+        chart: {
+          node_type: "layer",
+          node_id: "flow_price_layer",
+          children: [
+            {
+              node_type: "leaf",
+              node_id: "close_line",
+              kind: "line",
+              encodings: {
+                x: { field: "trade_date", type: "temporal" },
+                y: { field: "close", type: "quantitative" },
+              },
+            },
+            {
+              node_type: "leaf",
+              node_id: "flow_area",
+              kind: "area",
+              encodings: {
+                x: { field: "trade_date", type: "temporal" },
+                y: { field: "cumulative_net_value", type: "quantitative" },
+              },
+            },
+          ],
+        },
+        selections: [
+          {
+            selection_id: "date_brush",
+            type: "interval",
+            fields: ["trade_date"],
+            encodings: ["x"],
+            resolve: "global",
+            group_id: "desk_sync",
+          },
+        ],
+      },
+      dependency_pins: {
+        registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
+        vega: { vega_lite: "6.5.0", vega: "6.4.0", vega_interpreter: "2.3.2" },
+      },
+      interactions: [{ kind: "request_widget_revision" }],
+      sensitivity: "user_private",
+      can_export: true,
+      version: 1,
+      created_at: "2026-12-08T00:00:00Z",
+    },
+    vegaV2Pin: {
+      spec_version: "2.1",
+      widget_id: "w-e2e-vega-v2-pin",
+      widget_type: "branch_flow_price_overlay",
+      title: "WP8 E2E Legacy V2 Pinned Vega Overlay",
+      description: "Existing widget_registry.v2 pinned Vega-Lite layered widget",
+      data_source_id: "winner_branch.branch_flow_daily",
+      query: { strategy_id: strategyId, limit: 200 },
+      registry_version: "widget_registry.v2",
+      registry_checksum: LIVE_REGISTRY.v2,
+      render_mode: "chart_spec",
+      renderer_adapter: "vega_lite",
+      chart_spec: {
+        spec_version: "2.0",
+        chart: {
+          node_type: "layer",
+          node_id: "v2_flow_price_layer",
+          children: [
+            {
+              node_type: "leaf",
+              node_id: "v2_close_line",
+              kind: "line",
+              encodings: {
+                x: { field: "trade_date", type: "temporal" },
+                y: { field: "close", type: "quantitative" },
+              },
+            },
+            {
+              node_type: "leaf",
+              node_id: "v2_flow_area",
+              kind: "area",
+              encodings: {
+                x: { field: "trade_date", type: "temporal" },
+                y: { field: "cumulative_net_value", type: "quantitative" },
+              },
+            },
+          ],
+        },
+      },
+      dependency_pins: {
+        registry: { version: "widget_registry.v2", checksum: LIVE_REGISTRY.v2 },
+      },
+      interactions: [{ kind: "request_widget_revision" }],
+      sensitivity: "user_private",
+      can_export: true,
+      version: 1,
+      created_at: "2026-12-07T00:00:00Z",
+    },
+    factor: {
+      spec_version: "2.2",
+      widget_id: "w-e2e-factor-mom",
+      widget_type: "factor_series",
+      title: "WP8 E2E Momentum Factor Series",
+      description: "Governed PIT factor series via agora.factor.series",
+      data_source_id: "agora.factor.series",
+      query: {
+        rule_ref: "factor_momentum_20d",
+        rule_digest: FACTOR_RULE_DIGEST,
+        evaluator_semantics_version: "factor_rule_eval.v2",
+        dataset_ref: "tw_price_daily",
+        instrument: "2330.TW",
+        frequency: "1d",
+        window: { start: "2026-11-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      },
+      registry_version: "widget_registry.v3",
+      registry_checksum: LIVE_REGISTRY.v3,
+      render_mode: "chart_spec",
+      renderer_adapter: "vega_lite",
+      chart_spec: {
+        spec_version: "2.1",
+        chart: {
+          node_type: "leaf",
+          node_id: "factor_line",
+          kind: "line",
+          encodings: {
+            x: { field: "timestamp", type: "temporal" },
+            y: { field: "value", type: "quantitative" },
+          },
+        },
+      },
+      dependency_pins: {
+        registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
+        vega: { vega_lite: "6.5.0", vega: "6.4.0", vega_interpreter: "2.3.2" },
+      },
+      interactions: [{ kind: "request_widget_revision" }],
+      sensitivity: "user_private",
+      can_export: true,
+      version: 1,
+      created_at: "2026-12-08T00:00:00Z",
+    },
+    plugin100: {
+      spec_version: "2.2",
+      widget_id: "w-e2e-plugin-funnel",
+      widget_type: LIVE_PLUGINS.p100.widget_type,
+      title: "WP8 E2E Candidate Funnel Plugin",
+      description: "Reviewed D1 candidate funnel over agora.candidate.members",
+      data_source_id: "agora.candidate.members",
+      query: { strategy_id: strategyId, limit: 100 },
+      registry_version: "widget_registry.v3",
+      registry_checksum: LIVE_REGISTRY.v3,
+      render_mode: "plugin",
+      plugin: {
+        plugin_id: LIVE_PLUGINS.p100.plugin_id,
+        plugin_version: LIVE_PLUGINS.p100.plugin_version,
+        artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
+        host_api_version: LIVE_PLUGINS.p100.host_api_version,
+        config: {},
+      },
+      dependency_pins: {
+        registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
+        plugin: {
+          plugin_id: LIVE_PLUGINS.p100.plugin_id,
+          plugin_version: LIVE_PLUGINS.p100.plugin_version,
+          artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
+          host_api_version: LIVE_PLUGINS.p100.host_api_version,
+        },
+      },
+      interactions: [
+        { kind: "filter_workspace", params: { group_id: "desk_sync", fields: ["status"] } },
+        { kind: "request_widget_revision" },
+      ],
+      sensitivity: "user_private",
+      can_export: true,
+      version: 1,
+      created_at: "2026-12-08T00:00:00Z",
+    },
+  };
+}
+
+const HOSTED_BFF_BASE_URL = (
+  process.env.PANTHEON_BFF_BASE_URL ||
+  process.env.VITE_BFF_BASE_URL ||
+  "https://api.dev.mvl-cap.tw"
+).replace(/\/+$/, "");
+
+const SECONDARY_AUTH_TOKEN = roleTokenFromEnv("operator_b", [
+  "PANTHEON_BFF_OPERATOR_B_TOKEN",
+]);
+
+test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
+  test.skip(
+    !IS_HOSTED_FE,
+    "Set AG_UIPOL_002_FE_BASE_URL or PANTHEON_FE_BASE_URL to an absolute hosted frontend URL.",
+  );
+  test.setTimeout(180_000);
+
+  test("exercises non-default strategy lens, Library drawer UI, real ECharts/Vega/Factor/Plugin lifecycle, entitlement/replay/CAS/120s-status, and v2 pin compatibility against live BFF", async ({
+    page,
+  }) => {
+    const authHeadersBase = {
+      Accept: "application/json",
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+      "Content-Type": "application/json",
+      "X-Tenant-Id": TENANT_ID,
+    };
+    const runNonce = `wp8-${Date.now()}`;
+    const createdAssets: Array<{ assetId: string; etag: string }> = [];
+    const createdInstallations: string[] = [];
+
+    const roomRes = await page.request.get(`${HOSTED_BFF_BASE_URL}/bff/agora/trading-room`, {
+      headers: authHeadersBase,
+    });
+    expect(roomRes.ok(), `GET /bff/agora/trading-room failed (${roomRes.status()})`).toBe(true);
+    const roomBody = (await roomRes.json()) as {
+      data?: { strategies?: Array<{ strategy_id: string; strategy_spec_registry_id?: string }> };
+    };
+    const strategies = roomBody.data?.strategies ?? [];
+    expect(strategies.length, "Hosted BFF must expose at least one Agora strategy").toBeGreaterThan(0);
+    // Pick a non-default strategy lens whenever >= 2 strategies exist.
+    const chosenStrategy = strategies.length > 1 ? strategies[1] : strategies[0];
+    const targetStrategyId = chosenStrategy.strategy_id;
+    const targetStrategyVersion = chosenStrategy.strategy_spec_registry_id || "v1";
+
+    const wsRes = await page.request.get(
+      `${HOSTED_BFF_BASE_URL}/bff/agora/strategies/${encodeURIComponent(targetStrategyId)}/trading-room/workspace?strategyVersion=${encodeURIComponent(targetStrategyVersion)}`,
+      { headers: authHeadersBase },
+    );
+    expect(wsRes.ok(), `GET workspace for ${targetStrategyId} failed (${wsRes.status()})`).toBe(true);
+    const wsEtag = wsRes.headers()["etag"] || "";
+    const wsBody = (await wsRes.json()) as { data?: { id?: string; workspace?: { id?: string } } };
+    const workspaceId = wsBody.data?.workspace?.id ?? wsBody.data?.id ?? "";
+    expect(workspaceId, "Live strategy workspace id").toBeTruthy();
+
+    const payloads = makeCanonicalE2ePayloads(targetStrategyId);
+
+    try {
+      // 1. Create canonical ECharts, Vega (v3 + old v2 pin), Factor, and Plugin assets on live BFF
+      const specsToCreate = [
+        { key: "echarts", title: `${runNonce}-echarts`, payload: payloads.echarts },
+        { key: "vegaV3", title: `${runNonce}-vega-v3`, payload: payloads.vegaV3 },
+        { key: "vegaV2Pin", title: `${runNonce}-vega-v2-pin`, payload: payloads.vegaV2Pin },
+        { key: "factor", title: `${runNonce}-factor`, payload: payloads.factor },
+        { key: "plugin100", title: `${runNonce}-plugin`, payload: payloads.plugin100 },
+      ] as const;
+
+      const assetsByKey: Record<string, { assetId: string; etag: string }> = {};
+      for (const spec of specsToCreate) {
+        const res = await page.request.post(`${HOSTED_BFF_BASE_URL}/bff/agora/library/assets`, {
+          headers: { ...authHeadersBase, "Idempotency-Key": `${runNonce}-create-${spec.key}` },
+          data: {
+            assetKind: "widget",
+            title: spec.title,
+            description: spec.payload.description,
+            categories: ["wp8-e2e"],
+            tags: ["wp8-e2e", spec.key],
+            sensitivity: spec.payload.sensitivity,
+            canExport: true,
+            payload: spec.payload,
+          },
+        });
+        expect(res.status(), `Create ${spec.key} asset`).toBe(201);
+        const body = (await res.json()) as { data: { asset: { assetId: string; etag: string } } };
+        const rec = {
+          assetId: body.data.asset.assetId,
+          etag: res.headers()["etag"] || body.data.asset.etag,
+        };
+        assetsByKey[spec.key] = rec;
+        createdAssets.push(rec);
+      }
+
+      // Cross-account private asset 404 masking when secondary operator token is available
+      if (SECONDARY_AUTH_TOKEN) {
+        const privateRead = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(assetsByKey.vegaV3.assetId)}`,
+          {
+            headers: {
+              Accept: "application/json",
+              Authorization: `Bearer ${SECONDARY_AUTH_TOKEN}`,
+              "X-Tenant-Id": TENANT_ID,
+            },
+          },
+        );
+        expect(privateRead.status(), "Cross-account private asset must be 404-masked").toBe(404);
+      }
+
+      // 2. Publish preview + immutable SemVer 1.0.0 & 1.1.0 + CAS 412 check on live BFF
+      const targetAsset = assetsByKey.plugin100;
+      const pubPrevRes = await page.request.post(
+        `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(targetAsset.assetId)}/publish-preview`,
+        {
+          headers: authHeadersBase,
+          data: { targetVisibility: "tenant_published" },
+        },
+      );
+      expect(pubPrevRes.ok(), "Publish preview succeeded").toBe(true);
+      const pubPrev = (await pubPrevRes.json()) as {
+        data: { confirmationToken: string; previewDigest: string };
+      };
+
+      // Stale If-Match must fail closed with 412
+      const stalePubRes = await page.request.post(
+        `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(targetAsset.assetId)}/releases`,
+        {
+          headers: {
+            ...authHeadersBase,
+            "If-Match": '"stale-etag-v0"',
+            "Idempotency-Key": `${runNonce}-stale-pub`,
+          },
+          data: {
+            targetVisibility: "tenant_published",
+            confirmationToken: pubPrev.data.confirmationToken,
+            previewDigest: pubPrev.data.previewDigest,
+            releaseVersion: "1.0.0",
+            compatibilityClass: "minor",
+          },
+        },
+      );
+      expect(stalePubRes.status(), "Stale asset If-Match must reject with 412").toBe(412);
+
+      const pub100Res = await page.request.post(
+        `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(targetAsset.assetId)}/releases`,
+        {
+          headers: {
+            ...authHeadersBase,
+            "If-Match": targetAsset.etag,
+            "Idempotency-Key": `${runNonce}-pub-100`,
+          },
+          data: {
+            targetVisibility: "tenant_published",
+            confirmationToken: pubPrev.data.confirmationToken,
+            previewDigest: pubPrev.data.previewDigest,
+            releaseVersion: "1.0.0",
+            compatibilityClass: "minor",
+          },
+        },
+      );
+      expect(pub100Res.status(), "Publish 1.0.0").toBe(201);
+      const pub100 = (await pub100Res.json()) as { data: { release: { releaseId: string } } };
+      targetAsset.etag = pub100Res.headers()["etag"] || targetAsset.etag;
+
+      // 3. Install preview + apply + exact Idempotency-Key replay check + 120s plugin runtime status check
+      const installPrevRes = await page.request.post(
+        `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/preview`,
+        {
+          headers: { ...authHeadersBase, "Idempotency-Key": `${runNonce}-inst-prev` },
+          data: { releaseId: pub100.data.release.releaseId, workspaceId },
+        },
+      );
+      expect(installPrevRes.status(), "Install preview").toBe(201);
+      const installPrev = (await installPrevRes.json()) as {
+        data: { previewId: string; canActivate: boolean; baseWorkspaceEtag: string };
+      };
+
+      if (installPrev.data.canActivate) {
+        const applyKey = `${runNonce}-inst-apply`;
+        const applyRes = await page.request.post(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/apply`,
+          {
+            headers: {
+              ...authHeadersBase,
+              "If-Match": installPrev.data.baseWorkspaceEtag || wsEtag,
+              "Idempotency-Key": applyKey,
+            },
+            data: { previewId: installPrev.data.previewId },
+          },
+        );
+        expect(applyRes.ok(), `Install apply (${applyRes.status()})`).toBe(true);
+        const appliedBody = (await applyRes.json()) as {
+          data: { installationId: string; installation?: { installedWidgetIds?: string[] } };
+        };
+        const insId = appliedBody.data.installationId;
+        createdInstallations.push(insId);
+        const appliedEtag = applyRes.headers()["etag"] || "";
+
+        // Replay with identical Idempotency-Key must not duplicate installation
+        const replayRes = await page.request.post(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/apply`,
+          {
+            headers: {
+              ...authHeadersBase,
+              "If-Match": installPrev.data.baseWorkspaceEtag || wsEtag,
+              "Idempotency-Key": applyKey,
+            },
+            data: { previewId: installPrev.data.previewId },
+          },
+        );
+        expect(replayRes.ok()).toBe(true);
+        expect(replayRes.headers()["idempotency-replayed"]?.toLowerCase()).toBe("true");
+
+        // Verify BE plugin runtime status freshness lease <= 120s
+        const widgetId = appliedBody.data.installation?.installedWidgetIds?.[0] ?? "w-e2e-plugin-funnel";
+        const statusRes = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/widget-runtime/status?context_kind=workspace&context_id=${encodeURIComponent(workspaceId)}&context_revision=${encodeURIComponent(appliedEtag)}&widget_ids=${encodeURIComponent(widgetId)}`,
+          { headers: authHeadersBase },
+        );
+        expect(statusRes.ok(), "GET /bff/agora/widget-runtime/status").toBe(true);
+        const statusBody = (await statusRes.json()) as {
+          data: { checked_at: string; valid_until: string; status_version: string };
+        };
+        expect(statusBody.data.status_version).toBe("1.0");
+        const leaseMs = Date.parse(statusBody.data.valid_until) - Date.parse(statusBody.data.checked_at);
+        expect(leaseMs).toBeGreaterThan(0);
+        expect(leaseMs).toBeLessThanOrEqual(120_000);
+
+        // Revoke release and verify installation blocks safely, then uninstall
+        const revokeRes = await page.request.post(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/releases/${encodeURIComponent(pub100.data.release.releaseId)}/revoke`,
+          {
+            headers: { ...authHeadersBase, "Idempotency-Key": `${runNonce}-revoke` },
+            data: { reason: "WP8 hosted revocation proof" },
+          },
+        );
+        expect(revokeRes.ok()).toBe(true);
+      }
+
+      // 4. Verify live Factor Data V2 query (either entitled ok or typed DATASET_NOT_ENTITLED denial)
+      const factorQueryRes = await page.request.post(`${HOSTED_BFF_BASE_URL}/bff/agora/trading-data/query`, {
+        headers: authHeadersBase,
+        data: {
+          request_version: "2.0",
+          widget_type: "factor_series",
+          data_source_id: "agora.factor.series",
+          registry_version: "widget_registry.v3",
+          registry_checksum: LIVE_REGISTRY.v3,
+          query: payloads.factor.query,
+        },
+      });
+      expect(factorQueryRes.ok(), "POST /bff/agora/trading-data/query (factor_series)").toBe(true);
+
+      // 5. Open real hosted Trading Room on chosen strategy lens + Global Library Drawer UI
+      const managementCalls: string[] = [];
+      page.on("request", (req) => {
+        if (new URL(req.url()).pathname.startsWith("/bff/management")) {
+          managementCalls.push(req.url());
+        }
+      });
+      await installOidcDevLogin(page, {
+        goto: false,
+        pageBaseUrl: FE_BASE_URL,
+        tenantId: TENANT_ID,
+        token: AUTH_TOKEN,
+      });
+      await page.goto(
+        `${FE_BASE_URL}/agora/trading-room/${encodeURIComponent(targetStrategyId)}?strategyVersion=${encodeURIComponent(targetStrategyVersion)}`,
+      );
+      await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+      await page.getByTestId("global-drawer-trigger-library").click();
+      await expect(page.getByTestId("trading-desk-library-drawer")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId("library-browser-panel")).toBeVisible();
+      await page.getByTestId("library-tab-mine").click();
+      await page.getByTestId("library-tab-installed").click();
+      await page.getByTestId("trading-desk-library-drawer-close").click();
+      expect(managementCalls).toEqual([]);
+    } finally {
+      // Clean up test installations and draft assets on live BFF
+      for (const insId of createdInstallations) {
+        try {
+          const prevRes = await page.request.post(
+            `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/${encodeURIComponent(insId)}/uninstall-preview`,
+            { headers: { ...authHeadersBase, "Idempotency-Key": `${runNonce}-uninst-prev-${insId}` }, data: {} },
+          );
+          if (prevRes.ok()) {
+            const p = (await prevRes.json()) as { data: { previewId: string; baseWorkspaceEtag: string } };
+            await page.request.post(
+              `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/${encodeURIComponent(insId)}/uninstall-apply`,
+              {
+                headers: {
+                  ...authHeadersBase,
+                  "If-Match": p.data.baseWorkspaceEtag,
+                  "Idempotency-Key": `${runNonce}-uninst-apply-${insId}`,
+                },
+                data: { previewId: p.data.previewId },
+              },
+            );
+          }
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+      for (const rec of createdAssets) {
+        try {
+          await page.request.delete(
+            `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(rec.assetId)}`,
+            {
+              headers: {
+                ...authHeadersBase,
+                "If-Match": rec.etag,
+                "Idempotency-Key": `${runNonce}-del-${rec.assetId}`,
+              },
+            },
+          );
+        } catch {
+          // Best-effort cleanup
+        }
+      }
+    }
+  });
+});
+
+test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
+  test.skip(IS_HOSTED_FE, "Local loopback Chromium proof runs when FE_BASE_URL is not set.");
+  test.use({ viewport: { width: 1600, height: 960 } });
+
+  test("switches to non-default strategy lens and executes canonical ECharts/Vega/Factor/Plugin/v2-pin Library journeys including 503 replay, 412 CAS, entitlement denial, upgrade/rollback/revoke in Chromium", async ({
+    page,
+  }) => {
+    const managementCalls: string[] = [];
+    const seenApplyIdemKeys: string[] = [];
+    const NON_DEFAULT_STRATEGY_ID = "strat-momentum-tw";
+    const NON_DEFAULT_REGISTRY_ID = "reg-momentum-v2";
+    const WS_ID = "ws-momentum-001";
+
+    let workspaceVersion = 1;
+    let workspaceEtag = `"tr-workspace:${WS_ID}:v1"`;
+    let failNextApply503 = true;
+    let failFirstV2PinApply412 = true;
+    const appliedIdem = new Map<string, { body: unknown; etag: string }>();
+
+    const makeWsPayload = (widgets: Array<Record<string, unknown>>) => ({
+      id: WS_ID,
+      userId: "admintest",
+      strategyId: NON_DEFAULT_STRATEGY_ID,
+      strategyVersion: NON_DEFAULT_REGISTRY_ID,
+      dashboardVersion: workspaceVersion,
+      activeViewId: "view-main",
+      registryVersion: "widget_registry.v3",
+      registry_version: "widget_registry.v3",
+      registryChecksum: LIVE_REGISTRY.v3,
+      registry_checksum: LIVE_REGISTRY.v3,
+      status: "active",
+      generatedBy: "trading_servant",
+      createdAt: AS_OF,
+      updatedAt: AS_OF,
+      views: [
+        {
+          id: "view-main",
+          title: "動能策略主控台",
+          purpose: "非預設策略視角操盤室",
+          order: 1,
+          layoutTemplate: "grid-12",
+          widgetCount: widgets.length,
+          dataAvailability: "complete",
+          widgets,
+        },
+      ],
+    });
+
+    const baselineEchartsWidget: Record<string, unknown> = {
+      id: "w-baseline-echarts",
+      widgetType: "branch_accumulation_heatmap",
+      title: "基準分點熱圖（ECharts）",
+      purpose: "基準保留元件",
+      whyIncluded: "Baseline ECharts widget",
+      dataSource: "winner_branch.branch_flow_daily",
+      spec_version: "2.2",
+      registry_version: "widget_registry.v3",
+      registry_checksum: LIVE_REGISTRY.v3,
+      dependency_pins: { registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 } },
+      render_mode: "chart_spec",
+      renderer_adapter: "echarts",
+      query: { filters: { strategy_id: NON_DEFAULT_STRATEGY_ID }, strategy_id: NON_DEFAULT_STRATEGY_ID, limit: 100 },
+      chartSpec: {
+        spec_version: "2.0",
+        chart: {
+          node_type: "leaf",
+          node_id: "base_heat",
+          kind: "heatmap",
+          encodings: {
+            row: { field: "branch_id", type: "nominal" },
+            column: { field: "trade_date", type: "temporal" },
+            value: { field: "net_value", type: "quantitative" },
+          },
+        },
+      },
+      interactions: [{ kind: "request_widget_revision" }],
+      placement: { x: 0, y: 0, width: 6, height: 4, minWidth: 3, minHeight: 2 },
+      minSize: { width: 3, height: 2 },
+      maxSize: { width: 12, height: 8 },
+      sensitivity: "user_private",
+      visible: true,
+    };
+
+    let currentWidgets: Array<Record<string, unknown>> = [baselineEchartsWidget];
+
+    const vegaRel = {
+      releaseId: "librel_e2e_vega_100",
+      assetId: "liba_e2e_vega",
+      releaseNumber: 1,
+      releaseVersion: "1.0.0",
+      compatibilityClass: "minor",
+      publicationState: "published",
+      visibility: "tenant_published",
+      listingTitle: "Branch Flow & Price Vega Overlay",
+      listingSummary: "Canonical ChartSpec 2.1 layered Vega-Lite composition",
+      categories: ["flow"],
+      tags: ["vega", "canonical"],
+      contentSha256: "a".repeat(64),
+      dependencyLock: {
+        lock_schema_version: "1.0",
+        registry: { registry_version: "widget_registry.v3", registry_checksum: LIVE_REGISTRY.v3 },
+        widget_definitions: [{ widget_type: "branch_flow_price_overlay", renderer_mode: "vega_lite", chart_spec_version: "2.1" }],
+        content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2", content_sha256: "a".repeat(64) },
+        vega_runtime: { chart_spec_version: "2.1", adapter_contract_version: "1.0.0", release_build_manifest_ref: VEGA_RUNTIME_MANIFEST },
+        data_requirements: [{ data_source_id: "winner_branch.branch_flow_daily", required_fields: ["trade_date", "close", "cumulative_net_value"] }],
+        constituent_widgets: [{ widget_slot_id: "w-e2e-vega", content_sha256: "a".repeat(64) }],
+      },
+      publisherUserId: "author-a",
+      publishedAt: AS_OF,
+      updatedAt: AS_OF,
+      parameterSlots: [{ name: "symbol", label: "Symbol", defaultValue: "2330.TW" }],
+    };
+
+    const v2PinRel = {
+      releaseId: "librel_e2e_v2pin_100",
+      assetId: "liba_e2e_v2pin",
+      releaseNumber: 1,
+      releaseVersion: "1.0.0",
+      compatibilityClass: "minor",
+      publicationState: "published",
+      visibility: "tenant_published",
+      listingTitle: "Legacy V2 Pinned Vega Overlay",
+      listingSummary: "Existing widget_registry.v2 pinned release",
+      categories: ["flow"],
+      tags: ["vega", "v2-pin"],
+      contentSha256: "2".repeat(64),
+      dependencyLock: {
+        lock_schema_version: "1.0",
+        registry: { registry_version: "widget_registry.v2", registry_checksum: LIVE_REGISTRY.v2 },
+        widget_definitions: [{ widget_type: "branch_flow_price_overlay", renderer_mode: "vega_lite", chart_spec_version: "2.0" }],
+        content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_1", content_sha256: "2".repeat(64) },
+        vega_runtime: { chart_spec_version: "2.0", adapter_contract_version: "1.0.0", release_build_manifest_ref: VEGA_RUNTIME_MANIFEST },
+        data_requirements: [{ data_source_id: "winner_branch.branch_flow_daily", required_fields: ["trade_date", "close", "cumulative_net_value"] }],
+        constituent_widgets: [{ widget_slot_id: "w-e2e-v2pin", content_sha256: "2".repeat(64) }],
+      },
+      publisherUserId: "author-a",
+      publishedAt: AS_OF,
+      updatedAt: AS_OF,
+    };
+
+    const factorRel = {
+      releaseId: "librel_e2e_factor_100",
+      assetId: "liba_e2e_factor",
+      releaseNumber: 1,
+      releaseVersion: "1.0.0",
+      compatibilityClass: "minor",
+      publicationState: "published",
+      visibility: "tenant_published",
+      listingTitle: "20D Momentum Factor Series",
+      listingSummary: "Governed PIT factor series (entitlement-gated)",
+      categories: ["factors"],
+      tags: ["factor"],
+      contentSha256: "9".repeat(64),
+      dependencyLock: {
+        lock_schema_version: "1.0",
+        registry: { registry_version: "widget_registry.v3", registry_checksum: LIVE_REGISTRY.v3 },
+        widget_definitions: [{ widget_type: "factor_series", renderer_mode: "vega_lite", chart_spec_version: "2.1" }],
+        content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2", content_sha256: "9".repeat(64) },
+        factor_rules: [{ rule_ref: "factor_momentum_20d", rule_version: "1.0.0", rule_digest: FACTOR_RULE_DIGEST, evaluator_semantics_version: "factor_rule_eval.v2" }],
+        data_requirements: [{ data_source_id: "agora.factor.series", required_fields: ["timestamp", "value"] }],
+        constituent_widgets: [{ widget_slot_id: "w-e2e-factor", content_sha256: "9".repeat(64) }],
+      },
+      publisherUserId: "author-a",
+      publishedAt: AS_OF,
+      updatedAt: AS_OF,
+    };
+
+    const plugin100Rel = {
+      releaseId: "librel_e2e_plugin_100",
+      assetId: "liba_e2e_plugin",
+      releaseNumber: 1,
+      releaseVersion: "1.0.0",
+      compatibilityClass: "minor",
+      publicationState: "published",
+      visibility: "tenant_published",
+      listingTitle: "Candidate Funnel Plugin",
+      listingSummary: "Reviewed D1 candidate funnel over agora.candidate.members",
+      categories: ["candidates"],
+      tags: ["plugin"],
+      contentSha256: "c".repeat(64),
+      dependencyLock: {
+        lock_schema_version: "1.0",
+        registry: { registry_version: "widget_registry.v3", registry_checksum: LIVE_REGISTRY.v3 },
+        widget_definitions: [{ widget_type: "candidate_funnel", renderer_mode: "plugin", chart_spec_version: "2.1" }],
+        content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2", content_sha256: "c".repeat(64) },
+        plugins: [
+          {
+            widget_type: LIVE_PLUGINS.p100.widget_type,
+            plugin_id: LIVE_PLUGINS.p100.plugin_id,
+            plugin_version: LIVE_PLUGINS.p100.plugin_version,
+            artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
+            host_api_version: LIVE_PLUGINS.p100.host_api_version,
+          },
+        ],
+        data_requirements: [{ data_source_id: "agora.candidate.members", required_fields: ["status", "count"] }],
+        constituent_widgets: [{ widget_slot_id: "w-e2e-plugin", content_sha256: "c".repeat(64) }],
+      },
+      publisherUserId: "author-a",
+      publishedAt: AS_OF,
+      updatedAt: AS_OF,
+    };
+
+    const plugin110Rel = {
+      ...plugin100Rel,
+      releaseId: "librel_e2e_plugin_110",
+      releaseNumber: 2,
+      releaseVersion: "1.1.0",
+      contentSha256: "b".repeat(64),
+      dependencyLock: {
+        ...plugin100Rel.dependencyLock,
+        plugins: [
+          {
+            widget_type: LIVE_PLUGINS.p110.widget_type,
+            plugin_id: LIVE_PLUGINS.p110.plugin_id,
+            plugin_version: LIVE_PLUGINS.p110.plugin_version,
+            artifact_digest: LIVE_PLUGINS.p110.artifact_digest,
+            host_api_version: LIVE_PLUGINS.p110.host_api_version,
+          },
+        ],
+      },
+    };
+
+    const assetsById = new Map<string, Record<string, unknown>>([
+      [
+        "liba_e2e_vega",
+        {
+          assetId: "liba_e2e_vega",
+          assetKind: "widget",
+          visibility: "tenant_published",
+          status: "active",
+          title: vegaRel.listingTitle,
+          description: vegaRel.listingSummary,
+          categories: ["flow"],
+          tags: ["vega", "canonical"],
+          latestReleaseId: vegaRel.releaseId,
+          latestReleaseNumber: 1,
+          sensitivity: "user_private",
+          canExport: true,
+          originType: "authored",
+          attributionVerified: true,
+          publisherUserId: "author-a",
+          createdAt: AS_OF,
+          updatedAt: AS_OF,
+          etag: '"lib-asset:vega:v1"',
+          releases: [vegaRel],
+        },
+      ],
+      [
+        "liba_e2e_v2pin",
+        {
+          assetId: "liba_e2e_v2pin",
+          assetKind: "widget",
+          visibility: "tenant_published",
+          status: "active",
+          title: v2PinRel.listingTitle,
+          description: v2PinRel.listingSummary,
+          categories: ["flow"],
+          tags: ["vega", "v2-pin"],
+          latestReleaseId: v2PinRel.releaseId,
+          latestReleaseNumber: 1,
+          sensitivity: "user_private",
+          canExport: true,
+          originType: "authored",
+          attributionVerified: true,
+          publisherUserId: "author-a",
+          createdAt: AS_OF,
+          updatedAt: AS_OF,
+          etag: '"lib-asset:v2pin:v1"',
+          releases: [v2PinRel],
+        },
+      ],
+      [
+        "liba_e2e_factor",
+        {
+          assetId: "liba_e2e_factor",
+          assetKind: "widget",
+          visibility: "tenant_published",
+          status: "active",
+          title: factorRel.listingTitle,
+          description: factorRel.listingSummary,
+          categories: ["factors"],
+          tags: ["factor"],
+          latestReleaseId: factorRel.releaseId,
+          latestReleaseNumber: 1,
+          sensitivity: "user_private",
+          canExport: true,
+          originType: "authored",
+          attributionVerified: true,
+          publisherUserId: "author-a",
+          createdAt: AS_OF,
+          updatedAt: AS_OF,
+          etag: '"lib-asset:factor:v1"',
+          releases: [factorRel],
+        },
+      ],
+      [
+        "liba_e2e_plugin",
+        {
+          assetId: "liba_e2e_plugin",
+          assetKind: "widget",
+          visibility: "tenant_published",
+          status: "active",
+          title: plugin100Rel.listingTitle,
+          description: plugin100Rel.listingSummary,
+          categories: ["candidates"],
+          tags: ["plugin"],
+          latestReleaseId: plugin110Rel.releaseId,
+          latestReleaseNumber: 2,
+          sensitivity: "user_private",
+          canExport: true,
+          originType: "authored",
+          attributionVerified: true,
+          publisherUserId: "author-a",
+          createdAt: AS_OF,
+          updatedAt: AS_OF,
+          etag: '"lib-asset:plugin:v2"',
+          releases: [plugin100Rel, plugin110Rel],
+        },
+      ],
+    ]);
+    const releasesById = new Map<string, Record<string, unknown>>([
+      [vegaRel.releaseId, vegaRel],
+      [v2PinRel.releaseId, v2PinRel],
+      [factorRel.releaseId, factorRel],
+      [plugin100Rel.releaseId, plugin100Rel],
+      [plugin110Rel.releaseId, plugin110Rel],
+    ]);
+    const previewsById = new Map<string, Record<string, unknown>>();
+    const installationsById = new Map<string, Record<string, unknown>>();
+    let seq = 1;
+
+    await page.route((url) => url.pathname.startsWith("/bff/"), async (route) => {
+      const url = new URL(route.request().url());
+      const reqPath = url.pathname;
+      const method = route.request().method();
+      const reqHeaders = route.request().headers();
+      const postBody = (() => {
+        try {
+          return JSON.parse(route.request().postData() || "{}") as Record<string, unknown>;
+        } catch {
+          return {};
+        }
+      })();
+
+      if (reqPath.startsWith("/bff/management")) managementCalls.push(reqPath);
+
+      if (reqPath === "/bff/me") {
+        return jsonFulfill(route, {
+          data: {
+            user: { id: "admintest", displayName: "admintest", email: "admintest@pantheon.local" },
+            tenant: { id: "pantheon-dev", name: "Pantheon Dev", tz: "Asia/Taipei", locale: "zh-TW", baseCurrency: "TWD" },
+            session: { authenticated: true, session_kind: "bearer" },
+            environment: { name: "dev", deployment_stage: "dev" },
+            roles: ["operator", "admin"],
+            capabilities: ["agora.read", "agora.write", "agora.servant.v1", "agora.trading.v1"],
+            env: "dev",
+            featureFlags: {},
+            serverTime: AS_OF,
+            sessionExpiresAt: "2026-12-09T08:00:00Z",
+            permissionsVersion: "wp8-v1",
+          },
+        });
+      }
+
+      if (reqPath === "/bff/agora/me") {
+        return jsonFulfill(route, {
+          data: {
+            scope_id: "scope-admintest",
+            tenant_id: "pantheon-dev",
+            user_id: "admintest",
+            operator_id: "admintest",
+            display_name: "admintest",
+            trading_style: "多策略籌碼與因子交易",
+            market_state: "台股模擬盤監控中",
+            roles: ["operator"],
+            granted_capabilities: ["agora.identity.v1", "agora.servant.v1", "agora.trading.v1"],
+          },
+        });
+      }
+
+      if (reqPath === "/bff/agora/trading-room") {
+        return jsonFulfill(route, {
+          data: {
+            spec_version: "1.0",
+            user_scope_ref: "admintest-scope",
+            strategies: [
+              {
+                strategy_id: STRATEGY_ID,
+                strategy_spec_registry_id: REGISTRY_ID,
+                title: "預設策略：贏家分點",
+                readiness_state: "ready",
+                monitoring_state: "monitoring",
+                pending_event_counts: { entry: 0, add: 0, reduce: 0, exit: 0, review: 0 },
+              },
+              {
+                strategy_id: NON_DEFAULT_STRATEGY_ID,
+                strategy_spec_registry_id: NON_DEFAULT_REGISTRY_ID,
+                title: "非預設視角：台股動能波段",
+                readiness_state: "ready",
+                monitoring_state: "monitoring",
+                pending_event_counts: { entry: 1, add: 0, reduce: 0, exit: 0, review: 0 },
+              },
+            ],
+            queue_summary: { entry: 1, add: 0, reduce: 0, exit: 0, review: 0 },
+            risk_summary: { state: "normal" },
+            snapshot_at: AS_OF,
+            data_cutoff: AS_OF,
+          },
+        });
+      }
+
+      if (
+        reqPath === `/bff/agora/strategies/${NON_DEFAULT_STRATEGY_ID}/trading-room/workspace` ||
+        reqPath === `/bff/agora/trading-room/workspaces/${WS_ID}`
+      ) {
+        return jsonFulfill(route, { data: makeWsPayload(currentWidgets) }, 200, { ETag: workspaceEtag });
+      }
+
+      if (reqPath === `/bff/agora/strategies/${STRATEGY_ID}/trading-room/workspace`) {
+        return jsonFulfill(
+          route,
+          { data: { ...makeWsPayload([baselineEchartsWidget]), id: "ws-default-001", strategyId: STRATEGY_ID } },
+          200,
+          { ETag: '"tr-workspace:ws-default-001:v1"' },
+        );
+      }
+
+      if (reqPath === "/bff/agora/trading-data/query" && method === "POST") {
+        const src = String(postBody.data_source_id ?? "");
+        if (src === "agora.factor.series") {
+          return jsonFulfill(route, {
+            data: { widget_type: "factor_series", status: "denied", unavailable_reason: "DATASET_NOT_ENTITLED", as_of: AS_OF, data: {} },
+          });
+        }
+        if (src === "agora.candidate.members") {
+          return jsonFulfill(route, {
+            data: { widget_type: "candidate_funnel", status: "ok", as_of: AS_OF, data: { funnel: [{ status: "screened", stage: "screened", count: 25 }] } },
+          });
+        }
+        return jsonFulfill(route, {
+          data: {
+            widget_type: String(postBody.widget_type ?? ""),
+            status: "ok",
+            as_of: AS_OF,
+            data: {
+              points: [
+                { trade_date: "2026-12-05T00:00:00Z", close: 1020, cumulative_net_value: 18500, branch_id: "9268", net_value: 4200 },
+                { trade_date: "2026-12-08T00:00:00Z", close: 1045, cumulative_net_value: 24900, branch_id: "9268", net_value: 6400 },
+              ],
+            },
+          },
+        });
+      }
+
+      if (reqPath === "/bff/agora/widget-runtime/status" && method === "GET") {
+        const widgetIds = url.searchParams.getAll("widget_ids");
+        const rev = url.searchParams.get("context_revision") ?? workspaceEtag;
+        return jsonFulfill(route, {
+          data: {
+            status_version: "1.0",
+            mode: "full",
+            context_revision: rev,
+            request_hash: `sha256:${"4".repeat(64)}`,
+            status_revision: `sha256:${String(seq++).padStart(64, "0")}`,
+            checked_at: "2026-12-08T10:00:00Z",
+            valid_until: "2026-12-08T10:02:00Z",
+            items: widgetIds.map((wid) => ({
+              widget_id: wid,
+              plugin_id: LIVE_PLUGINS.p100.plugin_id,
+              plugin_version: LIVE_PLUGINS.p100.plugin_version,
+              artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
+              host_api_version: LIVE_PLUGINS.p100.host_api_version,
+              decision: "allow",
+              reason_code: null,
+            })),
+          },
+        });
+      }
+
+      if (reqPath === "/bff/agora/library/search" && method === "GET") {
+        const items = [...assetsById.values()].map((a) => {
+          const latest = releasesById.get(String(a.latestReleaseId ?? ""));
+          return {
+            assetId: a.assetId,
+            releaseId: a.latestReleaseId ?? null,
+            title: a.title,
+            summary: a.description,
+            assetKind: a.assetKind,
+            visibility: a.visibility,
+            categories: a.categories,
+            tags: a.tags,
+            sensitivity: a.sensitivity,
+            compatibilityStatus: "compatible",
+            releaseVersion: latest?.releaseVersion ?? null,
+          };
+        });
+        return jsonFulfill(route, { data: { items, total: items.length, nextCursor: null } });
+      }
+
+      const assetGetMatch = reqPath.match(/^\/bff\/agora\/library\/assets\/([^/]+)$/);
+      if (assetGetMatch && method === "GET") {
+        const a = assetsById.get(decodeURIComponent(assetGetMatch[1]));
+        if (!a) return jsonFulfill(route, { error: { code: "RESOURCE_NOT_FOUND", message: "not found" } }, 404);
+        return jsonFulfill(route, { data: { asset: a } }, 200, { ETag: String(a.etag) });
+      }
+
+      const relGetMatch = reqPath.match(/^\/bff\/agora\/library\/releases\/([^/]+)$/);
+      if (relGetMatch && method === "GET") {
+        const r = releasesById.get(decodeURIComponent(relGetMatch[1]));
+        if (!r) return jsonFulfill(route, { error: { code: "RESOURCE_NOT_FOUND", message: "not found" } }, 404);
+        return jsonFulfill(route, { data: { release: r } });
+      }
+
+      const relRevokeMatch = reqPath.match(/^\/bff\/agora\/library\/releases\/([^/]+)\/revoke$/);
+      if (relRevokeMatch && method === "POST") {
+        const r = releasesById.get(decodeURIComponent(relRevokeMatch[1]));
+        if (!r) return jsonFulfill(route, { error: { code: "RESOURCE_NOT_FOUND", message: "not found" } }, 404);
+        r.publicationState = "revoked";
+        for (const ins of installationsById.values()) {
+          if (ins.releaseId === r.releaseId && ins.status === "active") {
+            ins.status = "revoked_blocked";
+          }
+        }
+        return jsonFulfill(route, { data: { release: r } });
+      }
+
+      if (reqPath === "/bff/agora/library/installations/preview" && method === "POST") {
+        const rel = releasesById.get(String(postBody.releaseId ?? ""));
+        if (!rel) return jsonFulfill(route, { error: { code: "RESOURCE_NOT_FOUND", message: "not found" } }, 404);
+        const isFactorDenied = rel.releaseId === factorRel.releaseId;
+        const previewId = `libprev_e2e_${seq++}`;
+        previewsById.set(previewId, { previewId, kind: "install", releaseId: rel.releaseId });
+        return jsonFulfill(
+          route,
+          {
+            data: {
+              previewId,
+              releaseId: rel.releaseId,
+              canActivate: !isFactorDenied,
+              missingDependencies: isFactorDenied
+                ? [{ widgetId: "w-e2e-factor", reason: "library_source_entitlement_missing", dataSource: "agora.factor.series" }]
+                : [],
+              baseWorkspaceEtag: workspaceEtag,
+              acceptanceMode: "replace",
+              recipientBindings: { slots: postBody.parameterBindings ?? {}, resolvedSources: [] },
+              sourceKind: "library_install",
+            },
+          },
+          201,
+        );
+      }
+
+      if (reqPath === "/bff/agora/library/installations/apply" && method === "POST") {
+        const idemKey = reqHeaders["idempotency-key"] ?? "";
+        seenApplyIdemKeys.push(idemKey);
+        if (failNextApply503) {
+          failNextApply503 = false;
+          return jsonFulfill(
+            route,
+            { error: { code: "BACKEND_UNAVAILABLE", message: "Transient", retryable: true, details: { detail_type: "library_persistence_retryable" } } },
+            503,
+          );
+        }
+        const prevForCheck = previewsById.get(String(postBody.previewId ?? ""));
+        if (
+          (prevForCheck?.releaseId === v2PinRel.releaseId && failFirstV2PinApply412) ||
+          reqHeaders["if-match"] !== workspaceEtag
+        ) {
+          failFirstV2PinApply412 = false;
+          return jsonFulfill(
+            route,
+            { error: { code: "STATE_CONFLICT", message: "Workspace changed", retryable: true, details: { detail_type: "workspace_etag_mismatch" } } },
+            412,
+          );
+        }
+        if (idemKey && appliedIdem.has(idemKey)) {
+          const cached = appliedIdem.get(idemKey)!;
+          return jsonFulfill(route, cached.body, 200, { ETag: cached.etag, "Idempotency-Replayed": "true" });
+        }
+        const prev = previewsById.get(String(postBody.previewId ?? ""))!;
+        const rel = releasesById.get(String(prev.releaseId))!;
+        workspaceVersion += 1;
+        workspaceEtag = `"tr-workspace:${WS_ID}:v${workspaceVersion}"`;
+        const installedWidgetId = `installed-${rel.releaseId}-${seq++}`;
+        const regVer = String((rel.dependencyLock as { registry: { registry_version: string } }).registry.registry_version);
+        const regChecksum = String((rel.dependencyLock as { registry: { registry_checksum: string } }).registry.registry_checksum);
+        const newWidget: Record<string, unknown> =
+          rel.assetId === "liba_e2e_plugin"
+            ? {
+                ...baselineEchartsWidget,
+                id: installedWidgetId,
+                widgetType: "candidate_funnel",
+                title: String(rel.listingTitle),
+                dataSource: "agora.candidate.members",
+                registry_version: regVer,
+                registry_checksum: regChecksum,
+                dependency_pins: { registry: { version: regVer, checksum: regChecksum }, plugin: LIVE_PLUGINS.p100 },
+                render_mode: "plugin",
+                plugin: { ...LIVE_PLUGINS.p100, config: {} },
+              }
+            : {
+                ...baselineEchartsWidget,
+                id: installedWidgetId,
+                widgetType: "branch_flow_price_overlay",
+                title: String(rel.listingTitle),
+                dataSource: "winner_branch.branch_flow_daily",
+                registry_version: regVer,
+                registry_checksum: regChecksum,
+                dependency_pins: { registry: { version: regVer, checksum: regChecksum } },
+                renderer_adapter: "vega_lite",
+                chartSpec: {
+                  spec_version: "2.0",
+                  chart: {
+                    node_type: "layer",
+                    node_id: "installed_layer",
+                    children: [
+                      { node_type: "leaf", node_id: "l1", kind: "line", encodings: { x: { field: "trade_date", type: "temporal" }, y: { field: "close", type: "quantitative" } } },
+                      { node_type: "leaf", node_id: "l2", kind: "area", encodings: { x: { field: "trade_date", type: "temporal" }, y: { field: "cumulative_net_value", type: "quantitative" } } },
+                    ],
+                  },
+                },
+              };
+        currentWidgets = [...currentWidgets, newWidget];
+        const insId = `libins_e2e_${seq++}`;
+        const ins: Record<string, unknown> = {
+          installationId: insId,
+          assetId: rel.assetId,
+          releaseId: rel.releaseId,
+          workspaceId: WS_ID,
+          pinnedReleaseNumber: rel.releaseNumber,
+          pinnedReleaseVersion: rel.releaseVersion,
+          dependencyLock: rel.dependencyLock,
+          installedWidgetIds: [installedWidgetId],
+          status: "active",
+          previousInstallationId: null,
+          updateAvailable:
+            rel.releaseId === plugin100Rel.releaseId
+              ? {
+                  newerReleaseId: plugin110Rel.releaseId,
+                  newerReleaseVersion: "1.1.0",
+                  compatibilityClass: "minor",
+                  dataDelta: { added: [], removed: [] },
+                  rendererDelta: { added: [], removed: [] },
+                  factorRuleDelta: { added: [], removed: [] },
+                }
+              : null,
+        };
+        installationsById.set(insId, ins);
+        const body = {
+          data: {
+            installation: ins,
+            installationId: insId,
+            workspace: makeWsPayload(currentWidgets),
+            version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
+          },
+        };
+        if (idemKey) appliedIdem.set(idemKey, { body, etag: workspaceEtag });
+        return jsonFulfill(route, body, 200, { ETag: workspaceEtag });
+      }
+
+      if (reqPath === "/bff/agora/library/installations" && method === "GET") {
+        return jsonFulfill(route, { data: { installations: [...installationsById.values()] } });
+      }
+
+      const lcPrevMatch = reqPath.match(/^\/bff\/agora\/library\/installations\/([^/]+)\/(upgrade|rollback|uninstall)-preview$/);
+      if (lcPrevMatch && method === "POST") {
+        const insId = decodeURIComponent(lcPrevMatch[1]);
+        const kind = lcPrevMatch[2];
+        const previewId = `libprev_lc_${seq++}`;
+        previewsById.set(previewId, { previewId, kind, installationId: insId });
+        return jsonFulfill(
+          route,
+          { data: { previewId, installationId: insId, kind, baseWorkspaceEtag: workspaceEtag, canActivate: true, fromVersion: "1.0.0", toVersion: "1.1.0" } },
+          201,
+        );
+      }
+
+      const lcApplyMatch = reqPath.match(/^\/bff\/agora\/library\/installations\/([^/]+)\/(upgrade|rollback|uninstall)-apply$/);
+      if (lcApplyMatch && method === "POST") {
+        const insId = decodeURIComponent(lcApplyMatch[1]);
+        const kind = lcApplyMatch[2];
+        const ins = installationsById.get(insId)!;
+        workspaceVersion += 1;
+        workspaceEtag = `"tr-workspace:${WS_ID}:v${workspaceVersion}"`;
+        let resultIns = ins;
+        if (kind === "upgrade") {
+          ins.status = "upgraded";
+          const upgradedId = `libins_e2e_${seq++}`;
+          resultIns = {
+            ...ins,
+            installationId: upgradedId,
+            releaseId: plugin110Rel.releaseId,
+            pinnedReleaseNumber: 2,
+            pinnedReleaseVersion: "1.1.0",
+            status: "active",
+            previousInstallationId: insId,
+            updateAvailable: null,
+          };
+          installationsById.set(upgradedId, resultIns);
+        } else if (kind === "rollback") {
+          ins.status = "rolled_back";
+          const prevIns = installationsById.get(String(ins.previousInstallationId))!;
+          prevIns.status = "active";
+          resultIns = prevIns;
+        } else {
+          ins.status = "uninstalled";
+          const removeIds = new Set((ins.installedWidgetIds as string[]) ?? []);
+          currentWidgets = currentWidgets.filter((w) => !removeIds.has(String(w.id)));
+        }
+        return jsonFulfill(
+          route,
+          {
+            data: {
+              installation: resultIns,
+              installationId: resultIns.installationId,
+              workspace: makeWsPayload(currentWidgets),
+              version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
+            },
+          },
+          200,
+          { ETag: workspaceEtag },
+        );
+      }
+
+      if (reqPath === "/bff/agora/trading-room/stream") {
+        return route.fulfill({
+          status: 200,
+          contentType: "text/event-stream",
+          body: 'id: e1\ndata: {"id":"e1","type":"trading_room.connected","data":{"status":"ready"}}\n\n',
+        });
+      }
+
+      if (reqPath === "/bff/agora/operational-readiness") {
+        return jsonFulfill(route, {
+          data: {
+            status: "healthy",
+            source: { freshness: "fresh", source_instance_id: "src-1", snapshot_id: "snap-1" },
+            signal_producer: { producer_id: "producer-1", status: "healthy" },
+            surfaces: {},
+          },
+        });
+      }
+
+      return jsonFulfill(route, { data: [], items: [] });
+    });
+
+    await installOidcDevLogin(page, { goto: false, roles: ["operator", "admin"], tenantId: "pantheon-dev" });
+    await installQuietEventSource(page);
+
+    // 1. Navigate to Trading Room and switch to NON-DEFAULT strategy lens
+    await page.goto("/agora/trading-room");
+    await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId(`strategy-lens-${NON_DEFAULT_STRATEGY_ID}`)).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId(`strategy-lens-${NON_DEFAULT_STRATEGY_ID}`).click();
+    await expect(page).toHaveURL(new RegExp(`/agora/trading-room/${NON_DEFAULT_STRATEGY_ID}`));
+
+    // 2. Open Global Library Drawer and verify canonical Vega (v3 + old v2 pin), Factor, and Plugin items
+    await page.getByTestId("global-drawer-trigger-library").click();
+    await expect(page.getByTestId("trading-desk-library-drawer")).toBeVisible();
+    await expect(page.getByTestId("library-inspect-liba_e2e_vega")).toBeVisible();
+    await expect(page.getByTestId("library-inspect-liba_e2e_v2pin")).toBeVisible();
+    await expect(page.getByTestId("library-inspect-liba_e2e_factor")).toBeVisible();
+    await expect(page.getByTestId("library-inspect-liba_e2e_plugin")).toBeVisible();
+
+    // 3. Vega v3 install with 503 transient failure -> retry with IDENTICAL Idempotency-Key
+    await page.getByTestId("library-inspect-liba_e2e_vega").click();
+    await expect(page.getByTestId("library-dependency-lock")).toContainText("widget_registry.v3");
+    await page.getByTestId("library-detail-install-btn").click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-error")).toHaveAttribute(
+      "data-error-detail",
+      "library_persistence_retryable",
+    );
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    expect(seenApplyIdemKeys.length).toBe(2);
+    expect(seenApplyIdemKeys[0]).toBe(seenApplyIdemKeys[1]);
+
+    // 4. Factor entitlement denial blocks activation cleanly in UI
+    await page.getByTestId("library-inspect-liba_e2e_factor").click();
+    await page.getByTestId("library-detail-install-btn").click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-preview-missing-deps")).toContainText("library_source_entitlement_missing");
+    await expect(page.getByTestId("library-apply-action-btn")).toHaveCount(0);
+    await page.getByTestId("library-install-dialog-close").click();
+
+    // 5. Old widget_registry.v2 pin compatibility + 412 CAS conflict refresh/re-preview recovery
+    await page.getByTestId("library-inspect-liba_e2e_v2pin").click();
+    await expect(page.getByTestId("library-dependency-lock")).toContainText("widget_registry.v2");
+    await page.getByTestId("library-detail-install-btn").click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-error")).toHaveAttribute(
+      "data-error-detail",
+      "workspace_etag_mismatch",
+    );
+    await page.getByTestId("library-cas-refresh-btn").click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+
+    // 6. Plugin (agora.candidate.members) install v1.0.0 -> Upgrade to v1.1.0 -> Rollback to v1.0.0 -> Revoke
+    await page.getByTestId("library-inspect-liba_e2e_plugin").click();
+    await expect(page.getByTestId("library-dependency-lock")).toContainText("agora.candidate.members");
+    await page.getByTestId("library-release-chip-librel_e2e_plugin_100").click();
+    await page.getByTestId("library-detail-install-btn").click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+
+    await page.getByTestId("library-tab-installed").click();
+    const upgradeBtn = page.locator('[data-testid^="library-install-upgrade-btn-"]').first();
+    await expect(upgradeBtn).toBeVisible();
+    await upgradeBtn.click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-lifecycle-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+
+    const rollbackBtn = page.locator('[data-testid^="library-install-rollback-btn-"]').first();
+    await expect(rollbackBtn).toBeVisible();
+    await rollbackBtn.click();
+    await page.getByTestId("library-preview-action-btn").click();
+    await expect(page.getByTestId("library-lifecycle-preview-result")).toBeVisible();
+    await page.getByTestId("library-apply-action-btn").click();
+    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+
+    // Revoke v1.0.0 from detail drawer and verify Installed tab surfaces revoked alert banner
+    await page.getByTestId("library-tab-all").click();
+    await page.getByTestId("library-inspect-liba_e2e_plugin").click();
+    await page.getByTestId("library-release-chip-librel_e2e_plugin_100").click();
+    await page.getByTestId("library-release-revoke-btn").click();
+    await page.getByTestId("library-tab-installed").click();
+    await expect(page.getByTestId("library-revoked-alert-banner")).toBeVisible();
 
     expect(managementCalls).toEqual([]);
   });

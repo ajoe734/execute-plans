@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TFunction } from "i18next";
 
-import { agoraCopy } from "./i18n";
+import { agoraCopy, LIBRARY_COPY } from "./i18n";
+import i18n from "@/i18n";
 import en from "@/i18n/locales/en-US";
 import zh from "@/i18n/locales/zh-TW";
 
@@ -27,6 +28,7 @@ const tradingRoomAndPerformanceSources = {
       "./pages/strategy-workshop/**/*.tsx",
       "./widgets/**/*.tsx",
       "./components/*.tsx",
+      "./library/**/*.tsx",
       "!./**/*.test.tsx",
     ],
     { eager: true, import: "default", query: "?raw" },
@@ -52,6 +54,18 @@ export function staticAgoraKeys(source: string): string[] {
     keys.add(match[1]);
   }
   return [...keys];
+}
+
+export function staticLibraryCopyKeys(source: string): string[] {
+  const keys = new Set<string>();
+  for (const match of source.matchAll(/\blibraryCopy\(\s*[^,]+,\s*["']([A-Za-z0-9_]+)["']/g)) {
+    keys.add(match[1]);
+  }
+  return [...keys];
+}
+
+function interpolationTokens(template: string): string[] {
+  return [...new Set([...template.matchAll(/\{\{([A-Za-z0-9_]+)\}\}/g)].map((m) => m[1]))].sort();
 }
 
 const forbiddenAuditLiterals = [
@@ -150,6 +164,11 @@ describe("Agora locale policy", () => {
         "./pages/strategy-performance/StrategyPerformancePage.tsx",
         "./components/TradeDecisionCard.tsx",
         "./components/CandidateReviewDrawer.tsx",
+        "./library/LibraryBrowserPanel.tsx",
+        "./library/LibraryAssetDetailDrawer.tsx",
+        "./library/LibrarySavePublishDialog.tsx",
+        "./library/LibraryInstallBindingDialog.tsx",
+        "./library/LibraryImportExportDialog.tsx",
       ]),
     );
     const missing: string[] = [];
@@ -196,6 +215,55 @@ describe("Agora locale policy", () => {
       expect(hasTranslation(zh, `agora.tradingRoom.editor.${key}`)).toBe(true);
       expect(hasTranslation(en, `agora.tradingRoom.editor.${key}`)).toBe(true);
     }
+  });
+
+  it("scans src/agora/library/ static keys and enforces zh-TW/en-US parity across LIBRARY_COPY", () => {
+    const enKeys = Object.keys(LIBRARY_COPY.en).sort();
+    const zhKeys = Object.keys(LIBRARY_COPY.zh).sort();
+    expect(zhKeys).toEqual(enKeys);
+    expect(enKeys.length).toBeGreaterThan(100);
+
+    for (const key of enKeys) {
+      const enVal = LIBRARY_COPY.en[key as keyof typeof LIBRARY_COPY.en];
+      const zhVal = LIBRARY_COPY.zh[key as keyof typeof LIBRARY_COPY.zh];
+      expect(enVal.trim().length, `LIBRARY_COPY.en.${key} must be non-empty`).toBeGreaterThan(0);
+      expect(zhVal.trim().length, `LIBRARY_COPY.zh.${key} must be non-empty`).toBeGreaterThan(0);
+      expect(
+        interpolationTokens(zhVal),
+        `Interpolation variables for LIBRARY_COPY.${key} must match between zh-TW and en-US`,
+      ).toEqual(interpolationTokens(enVal));
+      expect(
+        i18n.exists(`agora.library.${key}`, { lng: "en-US" }),
+        `en-US bundle missing agora.library.${key}`,
+      ).toBe(true);
+      expect(
+        i18n.exists(`agora.library.${key}`, { lng: "zh-TW" }),
+        `zh-TW bundle missing agora.library.${key}`,
+      ).toBe(true);
+    }
+
+    const librarySources = Object.entries(tradingRoomAndPerformanceSources).filter(([path]) =>
+      path.startsWith("./library/"),
+    );
+    expect(librarySources.map(([path]) => path).sort()).toEqual([
+      "./library/LibraryAssetDetailDrawer.tsx",
+      "./library/LibraryBrowserPanel.tsx",
+      "./library/LibraryImportExportDialog.tsx",
+      "./library/LibraryInstallBindingDialog.tsx",
+      "./library/LibrarySavePublishDialog.tsx",
+    ]);
+
+    const missingLibraryKeys: string[] = [];
+    let checkedLibraryCalls = 0;
+    for (const [path, source] of Object.entries(tradingRoomAndPerformanceSources)) {
+      for (const key of staticLibraryCopyKeys(source)) {
+        checkedLibraryCalls += 1;
+        if (!(key in LIBRARY_COPY.en)) missingLibraryKeys.push(`${path}: en-US libraryCopy(${key})`);
+        if (!(key in LIBRARY_COPY.zh)) missingLibraryKeys.push(`${path}: zh-TW libraryCopy(${key})`);
+      }
+    }
+    expect(checkedLibraryCalls).toBeGreaterThan(120);
+    expect(missingLibraryKeys).toEqual([]);
   });
 
   it("rejects the mixed-language literals found by the hosted audit", () => {
