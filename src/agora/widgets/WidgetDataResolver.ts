@@ -169,15 +169,21 @@ export function buildWidgetQueryParams(
 ): Record<string, unknown> {
   const isFactor =
     dataSourceId === "agora.factor.series" || req.widgetType === "factor_series";
-  const rawParams = req.params ?? {};
+  const rawParams = req.params === undefined ? {} : req.params;
   if (!isRow(rawParams)) throw new InvalidWidgetQueryError("params must be an object");
-  const raw: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rawParams)) {
-    if (v !== undefined) raw[k] = v;
-  }
   const allowed = isFactor ? FACTOR_QUERY_KEY_SET : ORDINARY_QUERY_KEYS;
-  for (const key of Object.keys(raw)) {
-    if (!allowed.has(key)) throw new InvalidWidgetQueryError(`unsupported query field ${key}`);
+  // Validate the original own keys (incl. JSON-parsed "__proto__") before copying anything.
+  for (const key of Object.keys(rawParams)) {
+    if (rawParams[key] !== undefined && !allowed.has(key)) {
+      throw new InvalidWidgetQueryError(`unsupported query field ${key}`);
+    }
+  }
+  const raw: Record<string, unknown> = {};
+  for (const key of Object.keys(rawParams)) {
+    if (rawParams[key] !== undefined) raw[key] = rawParams[key];
+  }
+  if (req.cutoff != null && !isNonBlankString(req.cutoff)) {
+    throw new InvalidWidgetQueryError("cutoff must be a non-blank string");
   }
 
   if (isFactor) {
@@ -196,7 +202,10 @@ export function buildWidgetQueryParams(
       throw new InvalidWidgetQueryError("strategy_id must be a non-blank string");
     }
     query.strategy_id = raw.strategy_id;
-  } else if (isNonBlankString(req.strategyId)) {
+  } else if (req.strategyId != null) {
+    if (!isNonBlankString(req.strategyId)) {
+      throw new InvalidWidgetQueryError("strategyId must be a non-blank string");
+    }
     query.strategy_id = req.strategyId;
   }
   if (raw.limit !== undefined) {

@@ -104,7 +104,7 @@ describe("WidgetDataResolver", () => {
     const q = ok({ widget_type: "factor_series", source: "agora.factor.series" });
     const resolver = new WidgetDataResolver(q);
     const factorReq = { widgetType: "factor_series", dataSource: "agora.factor.series", cutoff: req.cutoff };
-    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d" };
+    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: "20d" };
     await resolver.resolve(scopeV3, { ...factorReq, params: base });
     expect(q).toHaveBeenCalledTimes(1);
     expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0].query.evaluator_semantics_version).toBe(
@@ -123,6 +123,38 @@ describe("WidgetDataResolver", () => {
       expect(await resolver.resolve(scopeV3, r)).toMatchObject({ state: "unavailable", reason: "INVALID_REQUEST" });
     }
     expect(q).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects own __proto__ field, null params, blank strategyId and empty cutoff without aliasing primed entries", async () => {
+    const q = ok({ widget_type: "factor_series", source: "agora.factor.series" });
+    const resolver = new WidgetDataResolver(q);
+    const factorReq = { widgetType: "factor_series", dataSource: "agora.factor.series", cutoff: req.cutoff };
+    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: "20d" };
+    await resolver.resolve(scopeV3, { ...factorReq, params: base });
+    expect(resolver.peek(scopeV3, { ...factorReq, params: base })).toBeDefined();
+    const withProto = JSON.parse(`{"rule_ref":"r1","rule_digest":"sha256:d","dataset_ref":"ds","instrument":"2330.TW","frequency":"1d","window":"20d","__proto__":{"x":1}}`);
+    expect(Object.keys(withProto)).toContain("__proto__");
+    const badFactor = { ...factorReq, params: withProto };
+    expect(resolver.peek(scopeV3, badFactor)).toBeUndefined();
+    expect(await resolver.resolve(scopeV3, badFactor)).toMatchObject({ state: "unavailable", reason: "INVALID_REQUEST" });
+    expect(q).toHaveBeenCalledTimes(1);
+
+    const q2 = ok();
+    const r2 = new WidgetDataResolver(q2);
+    await r2.resolve(scope, req);
+    expect(r2.peek(scope, req)).toBeDefined();
+    const badReqs = [
+      { ...req, params: null as unknown as Record<string, unknown> },
+      { ...req, strategyId: "" },
+      { ...req, strategyId: "  " },
+      { ...req, cutoff: "" },
+      { ...req, cutoff: "  " },
+    ];
+    for (const r of badReqs) {
+      expect(r2.peek(scope, r)).toBeUndefined();
+      expect(await r2.resolve(scope, r)).toMatchObject({ state: "unavailable", reason: "INVALID_REQUEST" });
+    }
+    expect(q2).toHaveBeenCalledTimes(1);
   });
 
   it("preserves explicit cutoff and omitted defaults for valid ordinary requests (query identity)", async () => {
