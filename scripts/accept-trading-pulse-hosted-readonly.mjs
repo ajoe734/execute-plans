@@ -1050,13 +1050,17 @@ export async function browserRead(page, endpoint) {
   }, { endpoint, base: BFF, timeout: TIMEOUT });
 }
 
+function isObservedGet(u, method) {
+  return u.origin === BFF && method === "GET" &&
+    /^\/bff\/(?:management\/trading-pulse(?:\/|$)|(?:management\/)?personas\/[^/]+$|management\/trade-journeys\/)/.test(u.pathname);
+}
+
 // Shell SSE responses stay open until context close. Only relevant finite JSON
 // bodies are evidence; never await an event stream before closing the context.
 export async function readObservedJson(response, timeout = TIMEOUT) {
   const u = new URL(response.url());
-  if (u.origin !== BFF || response.request().method() !== "GET" ||
-    !/application\/(?:[\w.+-]+\+)?json\b/i.test(response.headers()["content-type"] || "") ||
-    !/^\/bff\/(?:management\/trading-pulse(?:\/|$)|(?:management\/)?personas\/[^/]+$|management\/trade-journeys\/)/.test(u.pathname)) return null;
+  if (!isObservedGet(u, response.request().method()) ||
+    !/application\/(?:[\w.+-]+\+)?json\b/i.test(response.headers()["content-type"] || "")) return null;
   let timer;
   try {
     const body = await Promise.race([response.json(), new Promise((_, reject) => {
@@ -1066,36 +1070,115 @@ export async function readObservedJson(response, timeout = TIMEOUT) {
   } finally { clearTimeout(timer); }
 }
 
-export async function enterPulseViaScreen(page, locale) {
+// One observer per page. Count from request dispatch (even before headers)
+// through JSON completion. Keep response order independent of decode order.
+export function observePulseReads(page, onError, timeout = TIMEOUT) {
+  const pending = new Set(), observed = [];
+  let wake, expired = false;
+  const onRequest = (req) => {
+    if (isObservedGet(new URL(req.url()), req.method())) pending.add(req);
+  };
+  const finish = (req) => {
+    pending.delete(req);
+    wake?.();
+  };
+  const onFailed = (req) => {
+    if (!pending.has(req)) return;
+    onError("request failed before body capture");
+    finish(req);
+  };
+  const onResponse = (res) => {
+    const req = res.request();
+    if (!pending.has(req)) return;
+    const record = { path: new URL(res.url()).pathname, status: res.status() };
+    observed.push(record);
+    readObservedJson(res, timeout).then((capture) => {
+      if (capture) Object.assign(record, capture);
+    }).catch((e) => {
+      // A JSON parser error may quote part of the response.
+      onError(e instanceof SyntaxError ? "malformed JSON" : e.message);
+    }).finally(() => finish(req));
+  };
+  page.on("request", onRequest);
+  page.on("requestfailed", onFailed);
+  page.on("response", onResponse);
+
+  // A single deadline covers all arrivals, including requests started while
+  // an earlier body is being decoded. Only the sequential runner waits here.
+  async function drain(required = [], reset = false) {
+    if (expired) throw new Error("response drain deadline exhausted");
+    const deadline = performance.now() + timeout;
+    let timer;
+    try {
+      for (;;) {
+        const matches = required.map((paths) => observed.findLast((o) => paths.includes(o.path)));
+        const missing = matches.includes(undefined);
+        if (performance.now() >= deadline) {
+          expired = true;
+          throw new Error(missing ? "required GET missing at response drain deadline" : "response drain deadline exhausted");
+        }
+        if (!pending.size && !missing) {
+          for (const match of matches) {
+            assert.equal(match.status, 200, "required GET HTTP 200");
+            assert.ok(match.body && typeof match.body === "object" && !Array.isArray(match.body), "required GET missing JSON object");
+          }
+          if (reset) observed.length = 0;
+          return matches;
+        }
+        await new Promise((resolve) => {
+          wake = resolve;
+          timer = setTimeout(resolve, deadline - performance.now());
+        });
+        clearTimeout(timer);
+      }
+    } finally { wake = undefined; clearTimeout(timer); }
+  }
+  return {
+    drain,
+    nextView: () => drain([], true),
+    async close() {
+      try { if (!expired) await drain(); }
+      finally {
+        page.off("request", onRequest);
+        page.off("requestfailed", onFailed);
+        page.off("response", onResponse);
+      }
+    },
+  };
+}
+
+export async function enterPulseViaScreen(page, locale, beforeNavigate) {
   const nav = page.locator(`a[href="${PULSE}"]:visible`).first();
-  if (await nav.isVisible()) { await nav.click(); return "sidebar"; }
+  if (await nav.isVisible()) { await beforeNavigate?.(); await nav.click(); return "sidebar"; }
   // The maintained shell hides its sidebar below lg and provides Ctrl/Cmd+K.
   await page.keyboard.press("ControlOrMeta+k");
   const dialog = page.getByRole("dialog");
   const name = locale === "zh-TW" ? "交易脈動" : "Trading Pulse";
   await dialog.getByRole("combobox").fill(name);
+  await beforeNavigate?.();
   await dialog.getByRole("option", { name, exact: true }).click();
   return "command_palette";
 }
 
-export async function keyboardActivate(page, locator) {
+export async function keyboardActivate(page, locator, beforeNavigate) {
   await locator.scrollIntoViewIfNeeded();
   // Start at the document boundary and actually traverse the tab order.
   await page.evaluate(() => { document.activeElement?.blur(); document.body.setAttribute("tabindex", "-1"); document.body.focus(); document.body.removeAttribute("tabindex"); });
   for (let i = 0; i < 250; i++) {
     await page.keyboard.press("Tab");
     if (await locator.evaluate((e) => e === document.activeElement)) {
+      await beforeNavigate?.();
       await page.keyboard.press("Enter"); return;
     }
   }
   throw new Error("primary link not reachable by keyboard Tab");
 }
 
-export async function returnViaScreen(page, targetPath) {
+export async function returnViaScreen(page, targetPath, beforeNavigate) {
   const links = page.locator("a");
   for (let i = 0; i < await links.count(); i++) {
     const link = links.nth(i), u = safeTarget(await link.getAttribute("href"));
-    if (u?.pathname === targetPath && await link.isVisible()) { await link.click(); return; }
+    if (u?.pathname === targetPath && await link.isVisible()) { await beforeNavigate?.(); await link.click(); return; }
   }
   throw new Error("missing on-screen return to origin");
 }

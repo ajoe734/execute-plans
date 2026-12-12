@@ -933,7 +933,7 @@ export async function run(input, deps = {}) {
 
 /** Trading Pulse viewer mode; all browser launch/session orchestration stays in this runner. */
 export async function runTradingPulse(input, outDir, { baseline = false, chromium: providedChromium, fetchImpl = globalThis.fetch } = {}) {
-  const { FE, BFF, PULSE, digest, validateInput: validatePulseInput, browserRead, readObservedJson,
+  const { FE, BFF, PULSE, digest, validateInput: validatePulseInput, browserRead, observePulseReads,
     enterPulseViaScreen, snapshotPage, assessOverview, reconcileWireReads, keyboardActivate,
     assessPersona, assessJourney, assessJourneyReads, journeyHeadingPattern, returnViaScreen, safeTarget, writeEvidence } =
     pulseHelpers;
@@ -978,7 +978,9 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
       const run = { locale, width, checks: [], failures: [], reads: [] }; report.runs.push(run);
       const context = await browser.newContext({ locale, viewport: { width, height: 1000 }, serviceWorkers: "block" });
       const page = await context.newPage(); page.setDefaultTimeout(TIMEOUT);
-      const observed = [], pending = new Set(); let authenticated = false, closing = false;
+      let authenticated = false;
+      const overviewPath = "/bff/management/trading-pulse";
+      const rankingsPath = overviewPath + "/rankings";
       const check = async (name, work) => {
         try { await work(); run.checks.push(name); } catch (e) { run.failures.push(`${name}: ${redact(e.message)}`); }
       };
@@ -991,15 +993,13 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
         if (u.origin !== BFF || !u.pathname.startsWith("/bff/")) return;
         run.reads.push({ path: u.pathname, method: res.request().method(), status: res.status() });
         if (authenticated && res.status() >= 400) run.failures.push(`authenticated_http_${res.status()}: ${u.pathname}`);
-        // Checks are complete once closing; keep status checks but skip body capture racing context close.
-        if (closing) return;
-        const task = readObservedJson(res).then((capture) => { if (capture) observed.push({ ...capture, status: res.status() }); })
-          .catch((e) => run.failures.push(`response_body: ${redact(e.message)}`)).finally(() => pending.delete(task));
-        pending.add(task);
       });
+      const reads = observePulseReads(page, (message) => run.failures.push(`response_body: ${redact(message)}`), TIMEOUT);
       try {
         await page.goto(FE + "/management/persona-fleet?data=regular", { waitUntil: "domcontentloaded" });
         const step = await guardedLogin(page, input.profile, { api: BFF, timeout: TIMEOUT });
+        step.login.catch(() => {}); // The drain or click may fail before we await the login.
+        await reads.nextView();
         await step.click();
         assert.equal((await step.login).status(), 200, "GUI login");
         authenticated = true;
@@ -1008,16 +1008,10 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
         assert.equal(me.tenant_id ?? me.tenant?.id ?? me.user?.tenant_id, input.expected.tenant_id, "same tenant");
         assert.ok(roles.includes("viewer") && !roles.some((r) => ["admin", "operator"].includes(r)), "viewer-only server identity");
         await page.getByRole("heading", { name: /Persona|人格/ }).first().waitFor();
-        const overviewResponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/management/trading-pulse" && r.request().method() === "GET");
-        const rankingsResponse = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/trading-pulse/rankings") && r.request().method() === "GET", { timeout: 5000 }).catch(() => null);
-        // Attach rejection handling immediately if UI navigation itself fails.
-        overviewResponse.catch(() => {});
-        run.entry = await enterPulseViaScreen(page, locale);
-        assert.equal((await overviewResponse).status(), 200, "browser overview");
+        run.entry = await enterPulseViaScreen(page, locale, reads.nextView);
         await page.getByRole("heading", { name: locale === "zh-TW" ? "交易脈動" : "Trading Pulse", exact: true }).waitFor();
         await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
-        await rankingsResponse;
-        await Promise.all([...pending]);
+        const [overview, rankings] = await reads.drain([[overviewPath], [rankingsPath]]);
         let snapshot = await snapshotPage(page, sources);
         run.overview_digest = digest(snapshot); // no raw business/identity text retained
         if (baseline) {
@@ -1035,16 +1029,14 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
           if (run.layout.some((x) => x.entries.some((a) => !a.viewport_x))) run.failures.push("primary_entry_requires_horizontal_scroll");
         } else {
           let overviewFailures = assessOverview(sources, snapshot, locale);
-          const initialOverview = observed.findLast((o) => o.path === "/bff/management/trading-pulse" && o.status === 200)?.body ?? null;
-          const initialRankings = observed.findLast((o) => o.path === "/bff/management/trading-pulse/rankings" && o.status === 200)?.body ?? null;
           let wire = null, wireError = null;
           try {
             wire = await reconcileWireReads({
               sources,
-              initialOverview,
-              initialRankings,
-              readOverview: () => browserRead(page, "/bff/management/trading-pulse"),
-              readRankings: () => browserRead(page, "/bff/management/trading-pulse/rankings"),
+              initialOverview: overview.body,
+              initialRankings: rankings.body,
+              readOverview: () => browserRead(page, overviewPath),
+              readRankings: () => browserRead(page, rankingsPath),
             });
             run.reconciliation = {
               wire_attempts: wire.attempts,
@@ -1055,12 +1047,13 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
           } catch (e) { wireError = e; }
           if (overviewFailures.length > 0 && wire?.reconciled) {
             // Only re-capture UI when a demonstrated source update reconciled the wire.
-            const reloadOverview = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/management/trading-pulse" && r.request().method() === "GET").catch(() => null);
+            // The in-page reconciliation fetches can resolve before Playwright
+            // has copied their bodies out of the document being replaced.
+            await reads.nextView();
             await page.reload({ waitUntil: "domcontentloaded" });
-            await reloadOverview;
             await page.getByRole("heading", { name: locale === "zh-TW" ? "交易脈動" : "Trading Pulse", exact: true }).waitFor();
             await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
-            await Promise.all([...pending]);
+            await reads.drain([[overviewPath], [rankingsPath]]);
             snapshot = await snapshotPage(page, sources);
             run.overview_digest = digest(snapshot);
             overviewFailures = assessOverview(sources, snapshot, locale);
@@ -1094,33 +1087,20 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
           const target = row?.links.find((l) => safeTarget(l.href)?.pathname.includes("/personas/"));
           assert.ok(target, "missing named Persona detail entry");
           const personaPaths = [`/bff/personas/${encodeURIComponent(source.persona_id)}`, `/bff/management/personas/${encodeURIComponent(source.persona_id)}`];
-          const personaResponse = page.waitForResponse((r) => personaPaths.includes(new URL(r.url()).pathname) && r.request().method() === "GET");
-          personaResponse.catch(() => {});
-          observed.length = 0;
-          await keyboardActivate(page, page.locator(`a[href=${JSON.stringify(target.href)}]`).first());
+          await keyboardActivate(page, page.locator(`a[href=${JSON.stringify(target.href)}]`).first(), reads.nextView);
           await page.waitForURL((u) => u.pathname === safeTarget(target.href)?.pathname);
-          assert.equal((await personaResponse).status(), 200, "detail Persona entity GET");
           await page.getByText(source.persona_name, { exact: false }).first().waitFor();
-          await Promise.all([...pending]);
-          const capture = observed.findLast((o) => personaPaths.includes(o.path));
-          assert.ok(capture, "detail has actual Persona read");
+          const [capture] = await reads.drain([personaPaths]);
           assert.deepEqual(assessPersona(source, input.expected.tenant_id, capture.body, await page.locator("main").innerText()), []);
-          await returnViaScreen(page, PULSE);
+          await returnViaScreen(page, PULSE, reads.nextView);
           await page.getByRole("heading", { name: snapshot.heading, exact: true }).waitFor();
         });
         // Keep history isolated from current metrics. Traverse only UI links;
         // a public unfiltered journey list cannot satisfy this check.
         await check("historical_rejection_roundtrip", async () => {
           const h = input.history; assert.ok(h, "missing_historical_event_witness");
-          if (!new URL(page.url()).pathname.startsWith(PULSE)) await returnViaScreen(page, PULSE);
-          const observedStart = observed.length;
+          if (!new URL(page.url()).pathname.startsWith(PULSE)) await returnViaScreen(page, PULSE, reads.nextView);
           const journeyPath = `/bff/management/trade-journeys/${h.journey_id}`;
-          const reads = ["", "/timeline"].map((suffix) => page.waitForResponse((res) => {
-            const u = new URL(res.url());
-            return u.origin === BFF && u.pathname === journeyPath + suffix && res.request().method() === "GET";
-          }, { timeout: TIMEOUT }));
-          // Attach rejection handling immediately while the operator follows UI links.
-          const responses = Promise.all(reads); responses.catch(() => {});
           const hrefs = page.locator("a"); let entry;
           for (let i = 0; i < await hrefs.count(); i++) {
             const link = hrefs.nth(i), u = safeTarget(await link.getAttribute("href"));
@@ -1129,30 +1109,33 @@ export async function runTradingPulse(input, outDir, { baseline = false, chromiu
           }
           assert.ok(entry, "missing source-grounded rejected-journey or scoped Persona journey entry");
           assert.ok((await entry.innerText()).trim() || (await entry.getAttribute("aria-label"))?.trim(), "journey entry must be named");
+          await reads.nextView();
           await entry.click();
           if (new URL(page.url()).pathname === "/management/trade-journeys") {
             const search = page.getByRole("textbox", { name: /搜尋|search/i }).first();
             await search.fill(h.event_id);
-            const target = page.locator(`a[href*="${h.journey_id}"]`).first(); await target.waitFor(); await target.click();
+            const target = page.locator(`a[href*="${h.journey_id}"]`).first();
+            await target.waitFor();
+            await reads.nextView();
+            await target.click();
           }
           const heading = page.getByRole("heading", { level: 1, name: journeyHeadingPattern(h) });
           await heading.waitFor({ state: "visible", timeout: TIMEOUT });
           assert.equal(new URL(page.url()).pathname, `/management/trade-journeys/${h.journey_id}`);
-          for (const res of await responses) assert.equal(res.status(), 200, "exact journey detail/timeline HTTP 200");
-          await Promise.all([...pending]);
-          const fresh = observed.slice(observedStart);
-          const capture = fresh.findLast((o) => o.path === journeyPath);
-          const timeline = fresh.findLast((o) => o.path === journeyPath + "/timeline");
+          const [capture, timeline] = await reads.drain([[journeyPath], [journeyPath + "/timeline"]]);
           assert.deepEqual(assessJourneyReads(h, capture, timeline), []);
           const detail = { ...unwrap(capture.body), timeline: unwrap(timeline?.body)?.items ?? unwrap(timeline?.body)?.events ?? [] };
           assert.deepEqual(assessJourney(h, detail, await page.locator("main").innerText(), locale, await heading.innerText()), []);
-          await returnViaScreen(page, PULSE);
+          await returnViaScreen(page, PULSE, reads.nextView);
           await page.getByRole("heading", { name: snapshot.heading, exact: true }).waitFor();
         });
-        await Promise.all([...pending]);
-        assert.ok(run.reads.some((r) => r.path.endsWith("/trading-pulse/rankings") && r.status === 200), "actual rankings browser read missing");
+        await reads.drain();
+        assert.ok(run.reads.some((r) => r.path === rankingsPath && r.method === "GET" && r.status === 200), "actual rankings browser read missing");
       } catch (e) { run.failures.push(redact(e.message)); }
-      finally { closing = true; while (pending.size) await Promise.all([...pending]); await context.close(); }
+      finally {
+        try { await reads.close(); } catch (e) { run.failures.push(redact(e.message)); }
+        await context.close();
+      }
     }
     report.pair_after = await pair();
     assert.ok(eq(report.pair_before, report.pair_after), "deployment pair changed during proof");
