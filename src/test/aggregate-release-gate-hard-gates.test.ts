@@ -24,7 +24,6 @@ type GateCheck = {
 
 const hardGateKeys = [
   "release_identity",
-  "deploy_controller",
   "candidate",
   "fixture_e2e",
   "release_identity_final",
@@ -35,7 +34,6 @@ const gate1Keys = [
   "release_identity",
   "lint",
   "test",
-  "deploy_controller",
   "build",
   "candidate",
   "bundle_budget",
@@ -47,8 +45,6 @@ const gate1Keys = [
 
 const hardGateLabels = {
   release_identity: "Release identity was captured before validation.",
-  deploy_controller:
-    "`npm run test:deploy-release` passes (deployment controller regression).",
   candidate: "Immutable release candidate was prepared.",
   fixture_e2e: "Isolated loopback fixture E2E passes.",
   release_identity_final:

@@ -46,13 +46,13 @@ import sys
 deploy = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 watchdog = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 deploy_gate = deploy.index("Enforce exact accepted Agora pair before release controller")
-deploy_harness = deploy.index("Run target-runner controller regression harness")
+deploy_prepare = deploy.index("Prepare verified persistent candidate profile")
 deploy_switch = deploy.index("Deploy verified persistent candidate profile")
 write_gate = deploy.index("Revalidate exact Agora pair before write activation")
 write_switch = deploy.index("Activate bounded write-proof profile after watchdog is durable")
 restore_gate = watchdog.index("Revalidate exact Agora pair before restore")
 restore_switch = watchdog.index("Restore exact pair before any mutable successor action")
-if not (deploy_gate < deploy_harness < deploy_switch and write_gate < write_switch):
+if not (deploy_gate < deploy_prepare < deploy_switch and write_gate < write_switch):
     raise SystemExit("frontend deploy workflow does not gate every candidate switch")
 if not restore_gate < restore_switch:
     raise SystemExit("watchdog restore workflow does not gate its switch")

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const root = process.cwd();
 const deployScriptPath = resolve(root, "scripts/deploy-dev-vm.sh");
@@ -320,6 +321,40 @@ describe("Pantheon dev frontend deploy safety boundary", () => {
     expect(deployScript).toContain(
       "post-switch manifest, BFF, and browser/auth probe",
     );
+  });
+
+  it("keeps the dev push export separate from admitted dispatch uploads", () => {
+    const workflow = parse(integrationWorkflow);
+    expect(workflow.on.push.branches).toEqual(["dev", "main", "master"]);
+    const steps = workflow.jobs["integration-gate"].steps;
+    const stage = steps.find((s: { id?: string }) => s.id === "frontend_candidate");
+    const dispatch = steps.find((s: { id?: string }) => s.id === "candidate_upload");
+    const verified = [
+      "steps.aggregate.outcome == 'success'",
+      "steps.candidate.outcome == 'success'",
+      "steps.candidate_final.outcome == 'success'",
+      "steps.release_identity_final.outcome == 'success'",
+      "env.PANTHEON_RELEASE_GATE_SOFT_FAIL != 'true'",
+    ];
+    expect(stage.if.replace(/\s+/gu, " ")).toBe([
+      "${{ github.event_name == 'push'", "github.ref == 'refs/heads/dev'", ...verified,
+    ].join(" && ") + " }}");
+    expect(dispatch.if.replace(/\s+/gu, " ")).toBe([
+      "${{ github.event_name == 'workflow_dispatch'", "inputs.release_candidate_id != ''",
+      "steps.release_admission.outcome == 'success'", ...verified,
+    ].join(" && ") + " }}");
+    const uploads = steps.filter((s: { with?: { path?: string } }) => s.with?.path === ".frontend-candidate");
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({
+      if: "steps.frontend_candidate.outcome == 'success'",
+      uses: "actions/upload-artifact@v4",
+      with: {
+        name: "pantheon-fe-frontend-candidate-${{ github.sha }}-attempt-${{ github.run_attempt }}",
+        "if-no-files-found": "error",
+        "include-hidden-files": true,
+        "retention-days": 14,
+      },
+    });
   });
 
   it("deploys only the immutable artifact from one exact controller gate", () => {
