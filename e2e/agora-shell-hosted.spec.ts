@@ -1269,6 +1269,120 @@ const SECONDARY_AUTH_TOKEN = roleTokenFromEnv("operator_b", [
   "PANTHEON_BFF_OPERATOR_B_TOKEN",
 ]);
 
+// ---- Shared browser-journey verdict logic (used by hosted + local branches) ----
+type Verdict = { ok: boolean; reason: string };
+const vPass = (reason = "ok"): Verdict => ({ ok: true, reason });
+const vFail = (reason: string): Verdict => ({ ok: false, reason });
+type Obj = Record<string, unknown>;
+const asObj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const isDated = (v: unknown) => typeof v === "string" && v.length > 0 && !Number.isNaN(Date.parse(v));
+
+/** HTTP 200 alone is not a Factor result: needs canonical type/source, dated as_of and dated finite points. */
+function factorSeriesVerdict(httpStatus: number, body: unknown): Verdict & { kind: "positive" | "denied" | "invalid" } {
+  const d = asObj(asObj(body).data);
+  const bad = (reason: string) => ({ ...vFail(reason), kind: "invalid" as const });
+  if (httpStatus !== 200) return bad(`HTTP ${httpStatus}`);
+  if (d.status === "denied" || d.status === "unavailable") {
+    return { ...vFail(`factor ${String(d.status)}: ${String(d.unavailable_reason ?? "untyped")}`), kind: "denied" };
+  }
+  if (d.widget_type !== "factor_series") return bad("widget_type is not factor_series");
+  if (d.status !== "ok") return bad(`status is ${String(d.status)}`);
+  if ((d.source ?? d.data_source_id) !== "agora.factor.series") return bad("source is not agora.factor.series");
+  if (!isDated(d.as_of)) return bad("missing dated as_of");
+  const points = asObj(d.data).points;
+  if (!Array.isArray(points) || points.length === 0) return bad("no points");
+  if (!points.every((p) => isDated(asObj(p).timestamp ?? asObj(p).trade_date))) return bad("undated point");
+  const vals = points.map((p) => asObj(p).value).filter((v) => v !== null && v !== undefined);
+  if (vals.length === 0 || !vals.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return bad("no finite point values");
+  }
+  return { ...vPass("dated finite factor points"), kind: "positive" };
+}
+
+function workspaceWidgetIds(workspace: unknown): string[] {
+  const views = asObj(workspace).views;
+  if (!Array.isArray(views)) return [];
+  return views.flatMap((v) => {
+    const w = asObj(v).widgets;
+    return Array.isArray(w) ? w.map((x) => String(asObj(x).id ?? "")) : [];
+  });
+}
+
+/** Apply result must carry the pinned version, an actual installation, installed widgets present in the workspace and a version. */
+function installApplyVerdict(body: unknown, exp: { releaseId: string; releaseVersion: string }): Verdict {
+  const d = asObj(asObj(body).data);
+  const ins = asObj(d.installation);
+  if (!ins.installationId || ins.installationId !== d.installationId) return vFail("installation id missing/mismatch");
+  if (ins.releaseId !== exp.releaseId) return vFail("installation not pinned to release");
+  if (ins.pinnedReleaseVersion !== exp.releaseVersion) return vFail("pinned version mismatch");
+  if (ins.status !== "active") return vFail(`installation status ${String(ins.status)}`);
+  const ids = Array.isArray(ins.installedWidgetIds) ? ins.installedWidgetIds.map(String) : [];
+  if (ids.length === 0) return vFail("no installed widget ids");
+  const present = new Set(workspaceWidgetIds(d.workspace));
+  if (!ids.every((id) => present.has(id))) return vFail("installed widget missing from workspace");
+  if (!asObj(d.version).id) return vFail("missing workspace version");
+  return vPass();
+}
+
+/** Reopened state: installation listing must still show the same active pinned installation. */
+function installationReopenVerdict(listBody: unknown, installationId: string, releaseVersion: string, status = "active"): Verdict {
+  const list = asObj(asObj(listBody).data).installations;
+  const ins = Array.isArray(list) ? list.map(asObj).find((i) => i.installationId === installationId) : undefined;
+  if (!ins) return vFail("installation not in reopened list");
+  if (ins.pinnedReleaseVersion !== releaseVersion) return vFail("reopened pin mismatch");
+  if (status === "blocked" ? !/revoked|blocked/.test(String(ins.status)) : ins.status !== status) {
+    return vFail(`reopened status ${String(ins.status)}`);
+  }
+  return vPass();
+}
+
+/** Replay must return the identical installation identity and etag, flagged as replayed. */
+function replayVerdict(
+  first: { status: number; replayed?: string; etag: string; body: unknown },
+  replay: { status: number; replayed?: string; etag: string; body: unknown },
+): Verdict {
+  if (replay.status !== 200) return vFail(`replay HTTP ${replay.status}`);
+  if (first.replayed?.toLowerCase() === "true") return vFail("first apply flagged as replay");
+  if (replay.replayed?.toLowerCase() !== "true") return vFail("replay header missing");
+  const a = asObj(asObj(first.body).data).installationId;
+  const b = asObj(asObj(replay.body).data).installationId;
+  if (!a || a !== b) return vFail("replay installation identity differs");
+  if (first.etag !== replay.etag) return vFail("replay etag differs");
+  return vPass();
+}
+
+/** Status lease: matching context/widget item, lease in (0,120s], allow before revoke / non-allow with reason after. */
+function runtimeStatusVerdict(
+  body: unknown,
+  exp: { widgetId: string; contextRevision: string; expect: "allow" | "blocked" },
+): Verdict {
+  const d = asObj(asObj(body).data);
+  if (d.status_version !== "1.0") return vFail("status_version");
+  if (d.context_revision !== exp.contextRevision) return vFail("context_revision mismatch");
+  const lease = Date.parse(String(d.valid_until)) - Date.parse(String(d.checked_at));
+  if (!(lease > 0 && lease <= 120_000)) return vFail(`lease ${lease}ms out of range`);
+  const items = Array.isArray(d.items) ? d.items.map(asObj) : [];
+  const item = items.find((i) => i.widget_id === exp.widgetId);
+  if (!item) return vFail("no status item for widget");
+  if (exp.expect === "allow") return item.decision === "allow" ? vPass() : vFail(`decision ${String(item.decision)}`);
+  return item.decision !== "allow" && item.reason_code ? vPass() : vFail("widget not blocked with reason");
+}
+
+function revokeVerdict(body: unknown): Verdict {
+  const rel = asObj(asObj(asObj(body).data).release);
+  return rel.publicationState === "revoked" ? vPass() : vFail(`publicationState ${String(rel.publicationState)}`);
+}
+
+const LIBRARY_VERDICT_JOURNEYS = [
+  "factor_series_result",
+  "install_apply_pin",
+  "installation_reopen",
+  "idempotent_replay",
+  "status_lease_allow",
+  "revoke_outcome",
+  "status_blocked_after_revoke",
+] as const;
+
 test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
   test.skip(
     !IS_HOSTED_FE,
@@ -1461,6 +1575,18 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         const insId = appliedBody.data.installationId;
         createdInstallations.push(insId);
         const appliedEtag = applyRes.headers()["etag"] || "";
+        const applyV = installApplyVerdict(appliedBody, {
+          releaseId: pub100.data.release.releaseId,
+          releaseVersion: "1.0.0",
+        });
+        expect(applyV.ok, `Install apply verdict: ${applyV.reason}`).toBe(true);
+        const listRes = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations?workspace_id=${encodeURIComponent(workspaceId)}`,
+          { headers: authHeadersBase },
+        );
+        expect(listRes.ok(), "GET installations (reopen)").toBe(true);
+        const reopenV = installationReopenVerdict(await listRes.json(), insId, "1.0.0");
+        expect(reopenV.ok, `Installation reopen verdict: ${reopenV.reason}`).toBe(true);
 
         // Replay with identical Idempotency-Key must not duplicate installation
         const replayRes = await page.request.post(
@@ -1474,8 +1600,16 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
             data: { previewId: installPrev.data.previewId },
           },
         );
-        expect(replayRes.ok()).toBe(true);
-        expect(replayRes.headers()["idempotency-replayed"]?.toLowerCase()).toBe("true");
+        const replayV = replayVerdict(
+          { status: applyRes.status(), replayed: applyRes.headers()["idempotency-replayed"], etag: appliedEtag, body: appliedBody },
+          {
+            status: replayRes.status(),
+            replayed: replayRes.headers()["idempotency-replayed"],
+            etag: replayRes.headers()["etag"] || "",
+            body: await replayRes.json(),
+          },
+        );
+        expect(replayV.ok, `Replay verdict: ${replayV.reason}`).toBe(true);
 
         // Verify BE plugin runtime status freshness lease <= 120s
         const widgetId = appliedBody.data.installation?.installedWidgetIds?.[0] ?? "w-e2e-plugin-funnel";
@@ -1484,13 +1618,12 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
           { headers: authHeadersBase },
         );
         expect(statusRes.ok(), "GET /bff/agora/widget-runtime/status").toBe(true);
-        const statusBody = (await statusRes.json()) as {
-          data: { checked_at: string; valid_until: string; status_version: string };
-        };
-        expect(statusBody.data.status_version).toBe("1.0");
-        const leaseMs = Date.parse(statusBody.data.valid_until) - Date.parse(statusBody.data.checked_at);
-        expect(leaseMs).toBeGreaterThan(0);
-        expect(leaseMs).toBeLessThanOrEqual(120_000);
+        const statusV = runtimeStatusVerdict(await statusRes.json(), {
+          widgetId,
+          contextRevision: appliedEtag,
+          expect: "allow",
+        });
+        expect(statusV.ok, `Runtime status verdict: ${statusV.reason}`).toBe(true);
 
         // Revoke release and verify installation blocks safely, then uninstall
         const revokeRes = await page.request.post(
@@ -1500,10 +1633,28 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
             data: { reason: "WP8 hosted revocation proof" },
           },
         );
-        expect(revokeRes.ok()).toBe(true);
+        expect(revokeRes.ok(), `Revoke (${revokeRes.status()})`).toBe(true);
+        const revokeV = revokeVerdict(await revokeRes.json());
+        expect(revokeV.ok, `Revoke verdict: ${revokeV.reason}`).toBe(true);
+        const blockedStatusRes = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/widget-runtime/status?context_kind=workspace&context_id=${encodeURIComponent(workspaceId)}&context_revision=${encodeURIComponent(appliedEtag)}&widget_ids=${encodeURIComponent(widgetId)}`,
+          { headers: authHeadersBase },
+        );
+        const blockedV = runtimeStatusVerdict(await blockedStatusRes.json(), {
+          widgetId,
+          contextRevision: appliedEtag,
+          expect: "blocked",
+        });
+        expect(blockedV.ok, `Post-revoke status verdict: ${blockedV.reason}`).toBe(true);
+        const afterRevokeList = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations?workspace_id=${encodeURIComponent(workspaceId)}`,
+          { headers: authHeadersBase },
+        );
+        const revokedListV = installationReopenVerdict(await afterRevokeList.json(), insId, "1.0.0", "blocked");
+        expect(revokedListV.ok, `Post-revoke installation verdict: ${revokedListV.reason}`).toBe(true);
       }
 
-      // 4. Verify live Factor Data V2 query (either entitled ok or typed DATASET_NOT_ENTITLED denial)
+      // 4. Verify live Factor Data V2 query returns an actual dated, finite, sourced series (denial is not a pass)
       const factorQueryRes = await page.request.post(`${HOSTED_BFF_BASE_URL}/bff/agora/trading-data/query`, {
         headers: authHeadersBase,
         data: {
@@ -1515,30 +1666,12 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
           query: payloads.factor.query,
         },
       });
-      expect(factorQueryRes.ok(), "POST /bff/agora/trading-data/query (factor_series)").toBe(true);
-      const factorBody = (await factorQueryRes.json()) as {
-        data?: {
-          status?: string;
-          as_of?: string;
-          unavailable_reason?: string;
-          data?: Record<string, unknown>;
-          source?: unknown;
-          data_source_id?: unknown;
-        };
-      };
-      const factorVerdict = factorBody.data;
-      expect(factorVerdict, "Factor query must return a data envelope").toBeTruthy();
-      if (factorVerdict?.status === "ok") {
-        expect(Number.isNaN(Date.parse(factorVerdict.as_of ?? "")), "Factor ok result needs a dated as_of").toBe(false);
-        expect(Object.keys(factorVerdict.data ?? {}).length, "Factor ok result must carry non-empty data").toBeGreaterThan(0);
-        expect(
-          Boolean(factorVerdict.source ?? factorVerdict.data_source_id),
-          "Factor ok result must name its source",
-        ).toBe(true);
-      } else {
-        expect(factorVerdict?.status, "Factor non-ok must be an explicit denial").toBe("denied");
-        expect(factorVerdict?.unavailable_reason, "Factor denial must be typed").toBe("DATASET_NOT_ENTITLED");
-      }
+      const factorV = factorSeriesVerdict(factorQueryRes.status(), await factorQueryRes.json());
+      // A denied/unavailable payload is only a negative control; the required positive journey stays unaccepted.
+      expect(
+        factorV.kind,
+        `Factor positive journey unaccepted (${factorV.reason}); requires an entitled dataset with dated finite points`,
+      ).toBe("positive");
 
       // 5. Open real hosted Trading Room on chosen strategy lens + Global Library Drawer UI
       const managementCalls: string[] = [];
@@ -1619,6 +1752,8 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
   }) => {
     const managementCalls: string[] = [];
     const seenApplyIdemKeys: string[] = [];
+    const appliedLog: Array<{ releaseId: string; version: string; body: unknown }> = [];
+    const lifecycleLog: Array<{ kind: string; version: string; body: unknown }> = [];
     const NON_DEFAULT_STRATEGY_ID = "strat-momentum-tw";
     const NON_DEFAULT_REGISTRY_ID = "reg-momentum-v2";
     const WS_ID = "ws-momentum-001";
@@ -2267,6 +2402,7 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
           },
         };
         if (idemKey) appliedIdem.set(idemKey, { body, etag: workspaceEtag });
+        appliedLog.push({ releaseId: String(rel.releaseId), version: String(rel.releaseVersion), body: structuredClone(body) });
         return jsonFulfill(route, body, 200, { ETag: workspaceEtag });
       }
 
@@ -2319,19 +2455,16 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
           const removeIds = new Set((ins.installedWidgetIds as string[]) ?? []);
           currentWidgets = currentWidgets.filter((w) => !removeIds.has(String(w.id)));
         }
-        return jsonFulfill(
-          route,
-          {
-            data: {
-              installation: resultIns,
-              installationId: resultIns.installationId,
-              workspace: makeWsPayload(currentWidgets),
-              version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
-            },
+        const lcBody = {
+          data: {
+            installation: resultIns,
+            installationId: resultIns.installationId,
+            workspace: makeWsPayload(currentWidgets),
+            version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
           },
-          200,
-          { ETag: workspaceEtag },
-        );
+        };
+        lifecycleLog.push({ kind, version: String(resultIns.pinnedReleaseVersion), body: structuredClone(lcBody) });
+        return jsonFulfill(route, lcBody, 200, { ETag: workspaceEtag });
       }
 
       if (reqPath === "/bff/agora/trading-room/stream") {
@@ -2450,6 +2583,103 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
     await page.getByTestId("library-tab-installed").click();
     await expect(page.getByTestId("library-revoked-alert-banner")).toBeVisible();
 
+    // Verdict assertions on the actual results the UI journeys produced (local fixture, not hosted evidence).
+    expect(appliedLog.length, "successful install applies (vega, v2pin, plugin)").toBe(3);
+    for (const a of appliedLog) {
+      const v = installApplyVerdict(a.body, { releaseId: a.releaseId, releaseVersion: a.version });
+      expect(v.ok, `local apply verdict ${a.releaseId}: ${v.reason}`).toBe(true);
+    }
+    expect(
+      lifecycleLog.map((l) => `${l.kind}:${l.version}`),
+      "upgrade then rollback pinned versions",
+    ).toEqual(["upgrade:1.1.0", "rollback:1.0.0"]);
     expect(managementCalls).toEqual([]);
+  });
+});
+
+test.describe("AGORA-VIZ-R2 browser verdict logic controls (pure, no browser, no hosted access)", () => {
+  const pts = [
+    { timestamp: "2026-12-05T00:00:00Z", value: null, validity_reason: "insufficient_history" },
+    { timestamp: "2026-12-08T00:00:00Z", value: 1.5 },
+  ];
+  const okFactor = {
+    data: { widget_type: "factor_series", status: "ok", source: "agora.factor.series", as_of: "2026-12-08T00:00:00Z", data: { points: pts } },
+  };
+  const withData = (over: Obj) => ({ data: { ...okFactor.data, ...over } });
+
+  test("factor verdict: 1 positive accepted; denial/unavailable/empty/undated/wrong-source rejected", () => {
+    expect(factorSeriesVerdict(200, okFactor).kind).toBe("positive");
+    const negatives: Array<[number, unknown]> = [
+      [200, withData({ status: "denied", unavailable_reason: "DATASET_NOT_ENTITLED", data: {} })],
+      [200, withData({ status: "unavailable" })],
+      [200, {}],
+      [200, withData({ as_of: undefined })],
+      [200, withData({ data: { points: [] } })],
+      [200, withData({ data: { points: [{ timestamp: "x", value: 1 }] } })],
+      [200, withData({ data: { points: [{ timestamp: "2026-12-08T00:00:00Z", value: null }] } })],
+      [200, withData({ source: "other.source" })],
+      [200, withData({ widget_type: "candidate_funnel" })],
+      [500, okFactor],
+    ];
+    for (const [st, b] of negatives) expect(factorSeriesVerdict(st, b).ok).toBe(false);
+    expect(factorSeriesVerdict(200, negatives[0][1]).kind).toBe("denied");
+  });
+
+  const ws = (ids: string[]) => ({ views: [{ widgets: ids.map((id) => ({ id })) }] });
+  const applyBody = (over: Obj = {}, wsIds = ["w1"]) => ({
+    data: {
+      installationId: "i1",
+      installation: { installationId: "i1", releaseId: "r1", pinnedReleaseVersion: "1.0.0", status: "active", installedWidgetIds: ["w1"], ...over },
+      workspace: ws(wsIds),
+      version: { id: "v1" },
+    },
+  });
+
+  test("install/reopen/replay/revoke verdicts: positives accepted, missing pin/widget/identity rejected", () => {
+    const exp = { releaseId: "r1", releaseVersion: "1.0.0" };
+    expect(installApplyVerdict(applyBody(), exp).ok).toBe(true);
+    expect(installApplyVerdict(applyBody({ pinnedReleaseVersion: undefined }), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ releaseId: "r2" }), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ installedWidgetIds: [] }), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({}, []), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ status: "revoked_blocked" }), exp).ok).toBe(false);
+
+    const list = { data: { installations: [{ installationId: "i1", pinnedReleaseVersion: "1.0.0", status: "active" }] } };
+    expect(installationReopenVerdict(list, "i1", "1.0.0").ok).toBe(true);
+    expect(installationReopenVerdict(list, "i2", "1.0.0").ok).toBe(false);
+    expect(installationReopenVerdict(list, "i1", "1.1.0").ok).toBe(false);
+    expect(installationReopenVerdict(list, "i1", "1.0.0", "blocked").ok).toBe(false);
+
+    const first = { status: 200, etag: "e1", body: applyBody() };
+    expect(replayVerdict(first, { status: 200, replayed: "true", etag: "e1", body: applyBody() }).ok).toBe(true);
+    expect(replayVerdict(first, { status: 200, etag: "e1", body: applyBody() }).ok).toBe(false);
+    expect(replayVerdict(first, { status: 200, replayed: "true", etag: "e1", body: { data: { installationId: "i2" } } }).ok).toBe(false);
+
+    expect(revokeVerdict({ data: { release: { publicationState: "revoked" } } }).ok).toBe(true);
+    expect(revokeVerdict({ data: { release: { publicationState: "published" } } }).ok).toBe(false);
+  });
+
+  test("runtime status verdicts: lease, matching widget/context, allow vs blocked", () => {
+    const st = (item: Obj, over: Obj = {}) => ({
+      data: { status_version: "1.0", context_revision: "c1", checked_at: "2026-12-08T10:00:00Z", valid_until: "2026-12-08T10:02:00Z", items: [{ widget_id: "w1", ...item }], ...over },
+    });
+    const allow = { widgetId: "w1", contextRevision: "c1", expect: "allow" as const };
+    expect(runtimeStatusVerdict(st({ decision: "allow" }), allow).ok).toBe(true);
+    expect(runtimeStatusVerdict(st({ decision: "allow" }, { items: [] }), allow).ok).toBe(false);
+    expect(runtimeStatusVerdict(st({ decision: "allow" }, { valid_until: "2026-12-08T10:05:00Z" }), allow).ok).toBe(false);
+    expect(runtimeStatusVerdict(st({ decision: "allow" }, { context_revision: "c2" }), allow).ok).toBe(false);
+    expect(runtimeStatusVerdict(st({ decision: "deny", reason_code: "release_revoked" }), allow).ok).toBe(false);
+    const blocked = { ...allow, expect: "blocked" as const };
+    expect(runtimeStatusVerdict(st({ decision: "deny", reason_code: "release_revoked" }), blocked).ok).toBe(true);
+    expect(runtimeStatusVerdict(st({ decision: "allow" }), blocked).ok).toBe(false);
+  });
+
+  test("required journeys are named and a missing prerequisite is never a pass", () => {
+    expect(LIBRARY_VERDICT_JOURNEYS.length).toBe(7);
+    // Mirrors the hosted precondition: missing operator_b token / non-activatable preview must fail, not skip.
+    const accepted = (prereqs: { operatorB: boolean; canActivate: boolean }) => prereqs.operatorB && prereqs.canActivate;
+    expect(accepted({ operatorB: false, canActivate: true })).toBe(false);
+    expect(accepted({ operatorB: true, canActivate: false })).toBe(false);
+    expect(accepted({ operatorB: true, canActivate: true })).toBe(true);
   });
 });

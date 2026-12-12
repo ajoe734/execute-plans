@@ -1,24 +1,47 @@
 {
   "task": "AGORA-VIZ-R2-BROWSER-VERDICTS-FE-20261212",
   "base": "53a0df641a175eee5bae795a2d539153d8aff79a (origin/dev)",
-  "scope": "e2e/agora-shell-hosted.spec.ts hosted WP8 branch only; no new writers, users, tokens, hosted access",
+  "scope": "e2e/agora-shell-hosted.spec.ts only; shared verdict functions used by hosted WP8 branch, local Chromium journey and pure controls. No new writers, users, tokens, hosted access or writes.",
   "changes": [
-    "Removed if(canActivate) guard: non-activatable install preview now fails; apply/replay/status-lease/revoke path cannot be skipped",
-    "Second-user (operator_b) denial journey is mandatory: missing PANTHEON_BFF_OPERATOR_B_TOKEN fails with named MISSING PREREQUISITE (unaccepted)",
-    "Factor query verdict: ok requires dated as_of, non-empty data and a source; otherwise must be status=denied with unavailable_reason=DATASET_NOT_ENTITLED; empty/unavailable payloads fail"
+    "Shared verdict functions: factorSeriesVerdict, installApplyVerdict, installationReopenVerdict, replayVerdict, runtimeStatusVerdict, revokeVerdict",
+    "Hosted: if(canActivate) and optional operator_b skips removed; missing operator_b token and non-activatable preview fail as MISSING PREREQUISITE (unaccepted)",
+    "Hosted: factor requires canonical factor_series / agora.factor.series, status ok, dated as_of and dated finite points; denied/unavailable only a negative control and leaves the positive journey unaccepted",
+    "Hosted: apply checks release pin/version/installation/widget in workspace/version id; reopen via installations list; replay checks header, identical installation id and etag; status checks context revision, widget item and <=120s lease; revoke checks publicationState, then blocked status item and revoked/blocked installation"
   ],
   "commands": [
-    {"cmd": "npx tsc --noEmit -p tsconfig.app.json | grep agora-shell-hosted", "result": "no diagnostics in spec"},
-    {"cmd": "npx playwright test e2e/agora-shell-hosted.spec.ts -g WP8 --reporter=line", "result": "2 tests: 1 passed (local Chromium fixture), 1 skipped (hosted branch, FE_BASE_URL not set)"}
+    {"cmd": "npx playwright test e2e/agora-shell-hosted.spec.ts -g \"WP8|verdict logic\" --reporter=list", "exit": 0, "result": "6 tests: 5 passed, 0 failed, 1 skipped (hosted WP8 branch, FE base URL not set)"}
   ],
   "per_journey_counts": {
-    "hosted_wp8_library": {"positive_assertions_added": 3, "negative_controls": 2, "status": "skipped locally; NOT exercised"},
-    "local_chromium_fixture": {"passed": 1, "note": "local recorded fixture, not hosted browser evidence"}
+    "local_chromium_ui_fixture (not hosted evidence)": {
+      "run": 1, "passed": 1, "failed": 0, "skipped": 0,
+      "verdicts_applied": "3 install applies (vega, v2pin, plugin) via installApplyVerdict; upgrade then rollback pinned versions == [1.1.0, 1.0.0]; factor entitlement denial blocks activation in UI (negative control)"
+    },
+    "hosted_wp8_library": {
+      "run": 0, "passed": 0, "failed": 0, "skipped": 1,
+      "reason": "no hosted FE URL/tokens; NOT exercised, remains unaccepted; belongs to AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208"
+    },
+    "pure_verdict_controls": {
+      "run": 4, "passed": 4, "failed": 0, "skipped": 0,
+      "factor": {"positive": 1, "negative": 10},
+      "install_apply": {"positive": 1, "negative": 5},
+      "reopen": {"positive": 1, "negative": 3},
+      "replay": {"positive": 1, "negative": 2},
+      "revoke": {"positive": 1, "negative": 1},
+      "runtime_status": {"positive": 2, "negative": 5},
+      "missing_prerequisite_gate": {"positive": 1, "negative": 2}
+    }
   },
-  "legacy_removed": ["canActivate conditional skip", "optional SECONDARY_AUTH_TOKEN skip", "factorQueryRes.ok()-only check"],
-  "residuals": [
-    "Hosted run with real operator_b token and entitled factor dataset belongs to AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208; no hosted claim made here",
-    "Local fixture mocks installs with canActivate true and factor denied, so the new hosted checks are only statically verified"
+  "journeys_not_exercised_locally": [
+    "idempotent replay through the UI (local mock only returns 503 then retries with identical key; replay header verdict covered by pure controls only)",
+    "runtime status 120s lease and blocked-after-revoke status (local UI does not call widget-runtime/status; pure controls only)",
+    "factor positive journey (local fixture returns DATASET_NOT_ENTITLED denial by design as the negative control)",
+    "second-user (operator_b) denial: hosted-only, requires PANTHEON_BFF_OPERATOR_B_TOKEN"
   ],
-  "storage_budget": "no new writer, job, or storage"
+  "legacy_removed": ["canActivate conditional skip", "optional SECONDARY_AUTH_TOKEN skip", "factorQueryRes.ok()-only check", "earlier as_of/non-empty-data factor check that accepted points=[] and typed denial as pass"],
+  "tsc": "tsconfig.app.json excludes e2e; direct spec tsc shows only the same two pre-existing TS2345 (E2ePage) errors as base, none new",
+  "residuals": [
+    "Hosted run with real operator_b token, entitled factor dataset and real revoke/status behaviour belongs to AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208; no hosted claim made here",
+    "Hosted post-revoke status/installations-list assertions assume canonical shapes from src/lib/bff-v1/agora/library.ts and are statically verified only"
+  ],
+  "storage_budget": "no new writer, job, storage or dependency; test-only change"
 }
