@@ -4,8 +4,8 @@
   "reviewer": "Claude2",
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
-  "base_sha": "f0dfac8490b8afe58564363a5fd567db3732c93c",
-  "source_commit": "67bb3149532f5c93564cd54fb9918c52dca286e8",
+  "base_sha": "9f7eac713a98de002348f7ba4a9fb40c0290023e",
+  "source_commit": "e5f9b9ebd541a2a1cc53346b672174282b7a64cc",
   "scope": "RC1 WP1.6 step 4a. Dev push exports verified frontend assets. Root still dispatches the existing paired gate and deployment.",
   "candidate": {
     "name": "pantheon-fe-frontend-candidate-<github.sha>-attempt-<github.run_attempt>",
@@ -119,6 +119,14 @@
       "exit": 0
     },
     {
+      "command": "npm run test:deploy-release",
+      "exit": 0,
+      "symlink_tests_passed": 7,
+      "manifest_tests_passed": 5,
+      "vm_scenarios_passed": 75,
+      "result": "All 13 deploy tooling inputs remain byte-identical after merging dev PR #1230. The deploy tooling step also passed on push 49002255457 and PR run 49002259330 at 1ce3f61fec1b3fc6595b80b33f957c8231ccf82c before that base refresh."
+    },
+    {
       "check": "Executed the workflow assertions from scripts/test-deploy-dev-vm.sh against the real files and four temporary copies with reordered steps.",
       "exit": 0,
       "result": "The real workflows passed. The harness rejected each inversion of Agora compatibility and prepare, prepare and deploy, write revalidation and activation, and watchdog revalidation and restore."
@@ -126,7 +134,7 @@
   ],
   "delivery": {
     "pr": "https://github.com/ajoe734/execute-plans/pull/1234",
-    "regression_proof": "On both push and pull_request, see Branch CI Gate > Component merge gate > Deploy tooling regression tests for npm run test:deploy-release at the reviewed head. The VM harness itself is a matched path.",
+    "regression_proof": "The PR diff from dev includes the VM harness. Check Branch CI Gate > Component merge gate > Deploy tooling regression tests on the reviewed PR head. A push containing only a dev sync and evidence changes skips this step.",
     "pr_head": "Branch CI covers the task push and PR. The unchanged integration gate push trigger covers dev, main and master only.",
     "merged": false,
     "deployed": false,
