@@ -3,9 +3,12 @@
   "task_id": "RC6-TRADING-PULSE-PNL-SCOPE-READONLY-20261212",
   "owner": "Codex",
   "reviewer": "Claude2",
-  "stage": "investigation_blocked_before_source_repair",
-  "root_cause": "unproven; raw independent ledger and wire values are not present in retained QA evidence",
-  "original_contract_prs": [1163, 1160],
+  "stage": "investigation_blocked_for_same_task_artifact_contract_revision",
+  "root_cause": "Pre-FE semantic divergence: independent caller requires top-level raw PnL/scope, while served BFF can recover a last valued ledger observation. Receipt proves the boundary, not which external producer should change; no supported FE/verifier correction is established.",
+  "original_contract_prs": [
+    1163,
+    1160
+  ],
   "follow_up_of": [
     "FE-TRADING-PULSE-LEDGER-SCOPE-20261202",
     "FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201",
@@ -39,15 +42,46 @@
       "stable_before_after": true
     },
     "contexts": [
-      {"locale": "zh-TW", "width": 1440, "entry": "sidebar", "wire_attempts": 3, "stopped_reason": "source_unchanged"},
-      {"locale": "zh-TW", "width": 390, "entry": "command_palette", "wire_attempts": 3, "stopped_reason": "attempt_cap_reached"},
-      {"locale": "en-US", "width": 1440, "entry": "sidebar", "wire_attempts": 3, "stopped_reason": "source_unchanged"}
+      {
+        "locale": "zh-TW",
+        "width": 1440,
+        "entry": "sidebar",
+        "wire_attempts": 3,
+        "stopped_reason": "source_unchanged"
+      },
+      {
+        "locale": "zh-TW",
+        "width": 390,
+        "entry": "command_palette",
+        "wire_attempts": 3,
+        "stopped_reason": "attempt_cap_reached"
+      },
+      {
+        "locale": "en-US",
+        "width": 1440,
+        "entry": "sidebar",
+        "wire_attempts": 3,
+        "stopped_reason": "source_unchanged"
+      }
     ],
     "failures_in_every_context": {
-      "current_operator_content": ["row[2]:pnl_value_currency", "unverified_comparable_subtotal"],
-      "current_wire_roster_and_rankings": ["row[2]:ledger_values", "row[2]:pnl_scope", "unverified_comparable_subtotal", "rankings_name_or_value", "rankings_unverified_scope"]
+      "current_operator_content": [
+        "row[2]:pnl_value_currency",
+        "unverified_comparable_subtotal"
+      ],
+      "current_wire_roster_and_rankings": [
+        "row[2]:ledger_values",
+        "row[2]:pnl_scope",
+        "unverified_comparable_subtotal",
+        "rankings_name_or_value",
+        "rankings_unverified_scope"
+      ]
     },
-    "passed_in_every_context": ["diagnostics_expand_source_and_collapse", "persona_detail_roundtrip_keyboard", "historical_rejection_roundtrip"],
+    "passed_in_every_context": [
+      "diagnostics_expand_source_and_collapse",
+      "persona_detail_roundtrip_keyboard",
+      "historical_rejection_roundtrip"
+    ],
     "probe_business_writes": "blocked",
     "blocked_writes": [],
     "witness": {
@@ -56,9 +90,18 @@
       "pnl_group_count": 2,
       "excluded_count": 1,
       "provenance": [
-        {"source": "registry:/api/v1/personas+/api/v1/runtime-bindings", "sha256": "8f1694d10c9e38d15e0a2f03258f28efa00d243d00edf372b4c60ca6162aa657"},
-        {"source": "ledger:/api/v1/telemetry/{runtime}/summary", "sha256": "45d5d939b6daf3e86c1dd0e83defac6d28b994a33fa940d7c3c71a2a3c9cad65"},
-        {"source": "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}", "sha256": "22096a8a4b72e4fc46bcda87a88ba0801d6f1ca2953a567f5e2494a92e25afbe"}
+        {
+          "source": "registry:/api/v1/personas+/api/v1/runtime-bindings",
+          "sha256": "8f1694d10c9e38d15e0a2f03258f28efa00d243d00edf372b4c60ca6162aa657"
+        },
+        {
+          "source": "ledger:/api/v1/telemetry/{runtime}/summary",
+          "sha256": "45d5d939b6daf3e86c1dd0e83defac6d28b994a33fa940d7c3c71a2a3c9cad65"
+        },
+        {
+          "source": "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}",
+          "sha256": "22096a8a4b72e4fc46bcda87a88ba0801d6f1ca2953a567f5e2494a92e25afbe"
+        }
       ]
     }
   },
@@ -77,31 +120,423 @@
       "path_in_artifact": "trading-pulse/trading-pulse-desktop.png",
       "method": "visual inspection of original masked screenshot; not a replacement for raw DOM or ledger evidence",
       "visible_pnl_subtotals": [
-        {"currency": "TWD", "display_value": "16,455.28", "coverage": "1/3"},
-        {"currency": "TWD", "display_value": "1,905.28", "coverage": "1/3"},
-        {"currency": "TWD", "display_value": "-588.75", "coverage": "1/3"}
+        {
+          "currency": "TWD",
+          "display_value": "16,455.28",
+          "coverage": "1/3"
+        },
+        {
+          "currency": "TWD",
+          "display_value": "1,905.28",
+          "coverage": "1/3"
+        },
+        {
+          "currency": "TWD",
+          "display_value": "-588.75",
+          "coverage": "1/3"
+        }
       ],
       "interpretation": "Three displayed groups versus two independently witnessed groups confirms the recorded scope discrepancy, but does not establish which side is defective. The screenshot viewport does not include runtime row[2]."
     },
-    "retained_evidence_limit": "The original summary retains source digests, failures, overview digests and read metadata. It does not retain raw witness rows, raw overview/rankings bodies or DOM snapshots. The existing caller builds sources in RAM and sends them to the original CLI on stdin.",
+    "retained_evidence_limit": "Original QA retained digests and failure names. The 07:28 supplemental masked triad now supplies independent raw field extracts, built witness, wire and DOM; valuation observations and freshness/failure inputs needed to adjudicate the external fallback are not included in these extracts.",
     "access_attempts": [
-      {"method": "configured worker environment", "result": "no configured viewer QA credential variables"},
-      {"method": "bounded SSH to active VM 34.81.52.222 with existing key", "exit_code": 255, "result": "connection timed out after 15 seconds"},
-      {"method": "GCP active account and worker's named account, read-only instance describe", "exit_code": 1, "result": "reauthentication required; noninteractive execution cannot prompt"},
-      {"method": "configured compute service account, read-only instance describe", "exit_code": 1, "result": "compute.instances.get permission missing"}
+      {
+        "method": "configured worker environment",
+        "result": "no configured viewer QA credential variables"
+      },
+      {
+        "method": "historical bounded SSH attempt to then-assumed VM 34.81.52.222 with existing key; superseded by current host context",
+        "exit_code": 255,
+        "result": "connection timed out after 15 seconds",
+        "historical_only": true
+      },
+      {
+        "method": "GCP active account and worker's named account, read-only instance describe",
+        "exit_code": 1,
+        "result": "reauthentication required; noninteractive execution cannot prompt"
+      },
+      {
+        "method": "configured compute service account, read-only instance describe",
+        "exit_code": 1,
+        "result": "compute.instances.get permission missing"
+      }
     ],
-    "required_to_resume": "Existing Dev release/QA owner must provide a bounded read of the independent raw ledger witness, overview/rankings wire and row[2] DOM on the same strict-auth served pair through the existing read-only caller, or restore this worker's approved viewer access. Preserve source hashes and currency/economic-period boundaries. Credentials must remain outside evidence. No new runner or business writes are needed.",
+    "required_to_resume": "Official same-task artifact/target revision for the existing pantheon witness producer and, if required, BFF ledger projection; retain Codex/Claude2, original QA and zero-write boundaries. This is a scope decision, not a request for credentials or a new task.",
     "scope_rule": "If comparison proves a BFF/witness or undeclared-file defect, obtain an official artifact-contract/target revision on this same task before editing it.",
-    "separate_task": "PAPER-LEDGER-CARRY-ACROSS-BINDINGS-20261202 retains its original ledger-continuity acceptance and is not a dependency of this task."
+    "separate_task": "PAPER-LEDGER-CARRY-ACROSS-BINDINGS-20261202 retains its original ledger-continuity acceptance and is not a dependency of this task.",
+    "current_host_context": {
+      "ip": "35.194.154.62",
+      "source": "2026-12-12 task brief from existing Dev coordinator",
+      "retired_ip": "34.81.52.222",
+      "new_host_or_credential_probes": false
+    },
+    "observation_blocker_resolved": true,
+    "triad_receipt": {
+      "path": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/resume-readonly-20261212/trading-pulse-masked-triad-072815.json",
+      "bytes": 168045,
+      "sha256": "cd710ab0e98e5ce66579a9cedfb3c5515583f18111c9d3fbe9e8e4df80c39684",
+      "sha256_verified": true,
+      "supplemental_diagnostic_only": true,
+      "started_at": "2026-12-12T07:28:16.194Z",
+      "finished_at": "2026-12-12T07:28:21.762Z",
+      "source_cli_sha": "8d7fe4da24ab26fc30277698554b14a80845aa3ce8982eb8960c286f3ade17fa",
+      "source_order": "same canonical build_sources order; row[2] means zero based third source",
+      "independent_capture_pair": {
+        "before": {
+          "fe": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+          "bff": "8795433fdc84697dd6b24d63337e264bc23dc250",
+          "auth_mode": "strict"
+        },
+        "after": {
+          "fe": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+          "bff": "8795433fdc84697dd6b24d63337e264bc23dc250",
+          "auth_mode": "strict"
+        }
+      },
+      "pair_before": {
+        "fe": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+        "bff": "8795433fdc84697dd6b24d63337e264bc23dc250",
+        "pair": "1774b0405834af9831124f2919759cd2cdf01be531d81c12fef847a78f9f79ee",
+        "deployment_state": "accepted",
+        "strict": "strict",
+        "auth_stub": false
+      },
+      "pair_after": {
+        "fe": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+        "bff": "8795433fdc84697dd6b24d63337e264bc23dc250",
+        "pair": "1774b0405834af9831124f2919759cd2cdf01be531d81c12fef847a78f9f79ee",
+        "deployment_state": "accepted",
+        "strict": "strict",
+        "auth_stub": false
+      },
+      "pair_stable": true,
+      "viewer_only_verified": true,
+      "blocked_requests": [],
+      "independent_unmasked_sha256": "d96744b866d7fd63adfcf4a3bddb1413736fca02445be935139b8ca051353ea0",
+      "raw_wire_sha256": "578b83fcc897d277102cbf5c71c002200070724a60a6afc5dd8c62909ba72d89",
+      "raw_dom_sha256": "eebd7738673ad44e1e840cc8f322c4c0ec113c140c75a7963743137daec6973e",
+      "independent_provenance": [
+        {
+          "source": "registry:/api/v1/personas+/api/v1/runtime-bindings",
+          "sha256": "8f1694d10c9e38d15e0a2f03258f28efa00d243d00edf372b4c60ca6162aa657"
+        },
+        {
+          "source": "ledger:/api/v1/telemetry/{runtime}/summary",
+          "sha256": "23ff8471ab175dcde017b71857ff65e13b7f6d82e7fa2b91a67e16a8a0464d25"
+        },
+        {
+          "source": "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}",
+          "sha256": "22096a8a4b72e4fc46bcda87a88ba0801d6f1ca2953a567f5e2494a92e25afbe"
+        }
+      ],
+      "raw_digest_note": "The receipt SHA covers delivered masked bytes. Embedded raw digests identify coordinator originals and cannot be recomputed from masked extracts."
+    },
+    "three_side_reconciliation": {
+      "source_row_index": 2,
+      "join": "persona_3 / runtime_3 / binding_3; source order differs from overview/DOM order; joined by consistently masked runtime identity",
+      "registry": "Active binding_3 maps persona_3 to runtime_3; independent and wire identities agree. No ledger continuity change is proposed.",
+      "independent_raw_path": "raw_independent[4].body (/api/v1/telemetry/runtime_3/summary)",
+      "independent_top_level_present_keys": [
+        "binding_id",
+        "fill_rate",
+        "fill_rate_details",
+        "initial_cash",
+        "last_fill",
+        "ledger_book",
+        "ledger_fill_count",
+        "runtime_binding_id",
+        "runtime_id",
+        "tenant_id",
+        "total_trades"
+      ],
+      "independent_raw_ledger": {
+        "ledger_fill_count": 8,
+        "initial_cash": 100000,
+        "account_facts": {
+          "cash": 116455.28419624998,
+          "fill_count": 8,
+          "initial_cash": 100000,
+          "realized_pnl": 16614.850000000002,
+          "total_costs": 159.56580375,
+          "positions": [],
+          "binding_lineage": [
+            "binding_id_2",
+            "binding_id_6",
+            "binding_id_7",
+            "binding_3"
+          ]
+        }
+      },
+      "independent_witness": {
+        "persona_id": "persona_3",
+        "runtime_id": "runtime_3",
+        "binding_id": "binding_3",
+        "ledger_fill_count": 8,
+        "pnl": null,
+        "return_on_capital": null,
+        "pnl_currency": "TWD",
+        "pnl_period_start_at": null,
+        "pnl_period_end_at": null,
+        "pnl_definition": null,
+        "source_status": "available"
+      },
+      "wire": {
+        "ledger_fill_count": 8,
+        "pnl": 16455.284196,
+        "pnl_currency": "TWD",
+        "pnl_period_start_at": "2026-11-10T07:01:46Z",
+        "pnl_at": "2026-12-03T23:36:20Z",
+        "pnl_definition": "fill_cash_ledger_mark_to_market",
+        "source_status": "available",
+        "valuation_status": "last_valued_sample",
+        "valuation_failure_reason": "marks_unavailable",
+        "metric_reasons": {
+          "fill_rate": "no_submitted_orders",
+          "pnl": "not_observed",
+          "drawdown": "not_observed",
+          "sharpe_ratio": "not_observed",
+          "avg_slippage_bps": "not_observed"
+        },
+        "return_on_capital": 0.16455284
+      },
+      "dom_row": {
+        "pnl": "TWD 16,455.28",
+        "definition": "按市價估值的帳本損益",
+        "period_start_utc": "2026-11-10T07:01:46Z",
+        "period_end_utc": "2026-12-03T23:36:20Z",
+        "ledger_fills": 8,
+        "matches_wire_amount_currency_period": true
+      },
+      "interpretation": "Fill count 8 agrees on all sides; ledger_values failure is specifically null witness PnL versus numeric wire PnL. Currency TWD agrees; pnl_value_currency failure is unknown-versus-numeric, not evidence of a currency mismatch. Raw cash minus initial capital numerically resembles the amount, but does not independently establish valuation period or authorize inventing PnL/scope."
+    },
+    "subtotal_reconciliation": {
+      "independent_groups": [
+        {
+          "stage": "paper",
+          "currency": "TWD",
+          "period": "2026-11-10T07:01:47Z",
+          "period_start_at": "2026-11-10T07:01:47Z",
+          "period_end_at": "2026-12-07T23:35:59Z",
+          "as_of": "2026-12-07T23:35:59Z",
+          "pnl_definition": "fill_cash_ledger_mark_to_market",
+          "value": 1905.2771250000078,
+          "covered_persona_count": 1,
+          "eligible_persona_count": 3
+        },
+        {
+          "stage": "paper",
+          "currency": "TWD",
+          "period": "2026-11-10T07:01:48Z",
+          "period_start_at": "2026-11-10T07:01:48Z",
+          "period_end_at": "2026-12-07T23:35:59Z",
+          "as_of": "2026-12-07T23:35:59Z",
+          "pnl_definition": "fill_cash_ledger_mark_to_market",
+          "value": -588.7546874999971,
+          "covered_persona_count": 1,
+          "eligible_persona_count": 3
+        }
+      ],
+      "wire_groups": [
+        {
+          "stage": "paper",
+          "currency": "TWD",
+          "period_start_at": "2026-11-10T07:01:46Z",
+          "period_end_at": "2026-12-03T23:36:20Z",
+          "as_of": "2026-12-03T23:36:20Z",
+          "pnl_definition": "fill_cash_ledger_mark_to_market",
+          "value": 16455.284196,
+          "covered_runtime_count": 1,
+          "covered_persona_count": 1,
+          "eligible_persona_count": 3,
+          "eligible_runtime_count": 3
+        },
+        {
+          "stage": "paper",
+          "currency": "TWD",
+          "period_start_at": "2026-11-10T07:01:47Z",
+          "period_end_at": "2026-12-07T23:35:59Z",
+          "as_of": "2026-12-07T23:35:59Z",
+          "pnl_definition": "fill_cash_ledger_mark_to_market",
+          "value": 1905.2771250000078,
+          "covered_runtime_count": 1,
+          "covered_persona_count": 1,
+          "eligible_persona_count": 3,
+          "eligible_runtime_count": 3
+        },
+        {
+          "stage": "paper",
+          "currency": "TWD",
+          "period_start_at": "2026-11-10T07:01:48Z",
+          "period_end_at": "2026-12-07T23:35:59Z",
+          "as_of": "2026-12-07T23:35:59Z",
+          "pnl_definition": "fill_cash_ledger_mark_to_market",
+          "value": -588.7546874999971,
+          "covered_runtime_count": 1,
+          "covered_persona_count": 1,
+          "eligible_persona_count": 3,
+          "eligible_runtime_count": 3
+        }
+      ],
+      "dom_group_count": 3,
+      "finding": "Wire and DOM contain an extra runtime_3 TWD 16,455.28 group with coverage 1/3, start 2026-11-10T07:01:46Z and end 2026-12-03T23:36:20Z. The other two groups agree with independently witnessed values and retain different economic starts; they must not be combined."
+    },
+    "rankings_reconciliation": {
+      "wire_block_id": "pnl-leaders",
+      "wire_eligible_item_count": 3,
+      "wire_items": [
+        {
+          "runtime_id": "runtime_3",
+          "pnl": 16455.284196,
+          "return_on_capital": 0.16455284,
+          "rank": 1,
+          "ranking_metric_value": 0.16455284,
+          "comparison_scope": {
+            "stage": "paper",
+            "period": {
+              "basis": "return_on_capital"
+            },
+            "unit": "fraction",
+            "definition": "fill_cash_ledger_mark_to_market",
+            "basis": "return_on_capital",
+            "currency": "TWD"
+          }
+        },
+        {
+          "runtime_id": "runtime_1",
+          "pnl": 1905.2771250000078,
+          "return_on_capital": 0.01905277,
+          "rank": 2,
+          "ranking_metric_value": 0.01905277,
+          "comparison_scope": {
+            "stage": "paper",
+            "period": {
+              "basis": "return_on_capital"
+            },
+            "unit": "fraction",
+            "definition": "fill_cash_ledger_mark_to_market",
+            "basis": "return_on_capital",
+            "currency": "TWD"
+          }
+        },
+        {
+          "runtime_id": "runtime_2",
+          "pnl": -588.7546874999971,
+          "return_on_capital": -0.00588755,
+          "rank": 3,
+          "ranking_metric_value": -0.00588755,
+          "comparison_scope": {
+            "stage": "paper",
+            "period": {
+              "basis": "return_on_capital"
+            },
+            "unit": "fraction",
+            "definition": "fill_cash_ledger_mark_to_market",
+            "basis": "return_on_capital",
+            "currency": "TWD"
+          }
+        }
+      ],
+      "finding": "Wire includes runtime_3 at rank 1 with 0.16455284 return on capital and fill_cash_ledger_mark_to_market/TWD scope although independent witness has no PnL, capital return or economic period for it. DOM capital ranking shows only runtime_1 (#2, 1.91%) and runtime_2 (#3, -0.59%); that does not repair wire eligibility or witness disagreement."
+    },
+    "served_source_readback": {
+      "repository": "ajoe734/pantheon",
+      "commit": "8795433fdc84697dd6b24d63337e264bc23dc250",
+      "method": "read-only git show at exact served BFF commit; no files edited in pantheon",
+      "files": [
+        {
+          "path": "scripts/run_dev_trading_pulse_readonly_qa.py",
+          "blob": "5f55e5d64382d2af49001b806e778dfe101cb5f8",
+          "lines": "293-377",
+          "finding": "build_sources reads pnl from raw.get(pnl), period from top-level fields, and capital return/groups from independent fact helpers."
+        },
+        {
+          "path": "acceptance/trading_pulse_facts.py",
+          "blob": "536ba0c3db10ed894c5c746bfa0536a79e04f344",
+          "lines": "192-261",
+          "finding": "pnl_scope, capital_return and pnl_groups require the top-level PnL economic scope; observations do not supply a missing top-level PnL and period."
+        },
+        {
+          "path": "services/control-plane/bff/management_read_models/service.py",
+          "blob": "7aaa1f8e6c9d91fbcefbe339471035cacab34667",
+          "lines": "2140-2211",
+          "finding": "_pulse_performance fills missing numeric PnL and period/definition from extract_binding_ledger_performance when has_valued_sample; later valuation failure may retain last valued sample."
+        },
+        {
+          "path": "services/control-plane/bff/management_read_models/trading_performance.py",
+          "blob": "87a44bf288bcb3d5559426b3abec77bc002ce502",
+          "lines": "670-899",
+          "finding": "extract_binding_ledger_performance prefers reconciled known quarter_equity_observations, then falls back to top-level ledger fields. This differs from witness selection."
+        }
+      ],
+      "fe_readback": [
+        {
+          "path": "src/management/pages/oversight/_core.tsx",
+          "lines": "2691-2732,3235-3240,3403-3424",
+          "finding": "Row displays model PnL and performance-context currency/period; subtotal section uses model.summary.pnlGroups. Captured amount and periods already exist in BFF wire."
+        }
+      ],
+      "conclusion": "The smallest demonstrated repair boundary is the existing external witness/BFF observation-selection contract. Changing FE display or local assertions cannot reconcile the raw wire check. Which producer should change still requires independent observation adjudication; no claim that the retained BFF sample is valid or invalid is made."
+    },
+    "same_task_revision_request": {
+      "required_actor": "Human/Ops",
+      "task_id": "RC6-TRADING-PULSE-PNL-SCOPE-READONLY-20261212",
+      "request": "Revise this same task artifact/target contract to permit reconciliation of the existing pantheon witness producer and focused tests, plus BFF projection only if independent raw observation evidence disproves its selection. Preserve original terminal lineage, owner/reviewer, read-only QA and PAPER-LEDGER-CARRY separation.",
+      "candidate_existing_paths": [
+        "pantheon:scripts/run_dev_trading_pulse_readonly_qa.py",
+        "pantheon:scripts/test_run_dev_trading_pulse_readonly_qa.py",
+        "pantheon:acceptance/trading_pulse_facts.py",
+        "pantheon:acceptance/test_trading_pulse_operator.py",
+        "pantheon:services/control-plane/bff/management_read_models/service.py",
+        "pantheon:services/control-plane/bff/management_read_models/trading_performance.py"
+      ],
+      "bounded_observation_if_needed": "For runtime_3/binding_3 only, the existing coordinator can provide consistently aliased raw quarter_equity_observations with runtime_id/binding_id, status, currency, pnl, equity, initial_cash, as_of, period_start_at, valuation_method; _valuation_failure; and source collected_at/window/staleness. Bind to the same stable strict pair and retain provenance. These raw fields are needed to validate existing fallback selection, never to copy expected values from Pulse.",
+      "not_authorized_yet": true,
+      "new_task_or_runner_required": false,
+      "credentials_required": false
+    },
+    "verification": {
+      "receipt_digest": {
+        "outcome": "passed",
+        "sha256": "cd710ab0e98e5ce66579a9cedfb3c5515583f18111c9d3fbe9e8e4df80c39684"
+      },
+      "offline_original_helper_replay": {
+        "command": "node --input-type=module (import unchanged assessOverview/assessWire, read masked triad, assert.deepEqual both results to recorded failure arrays)",
+        "exit_code": 0,
+        "outcome": "matched original failures; QA remains failed",
+        "overview_failures": [
+          "row[2]:pnl_value_currency",
+          "unverified_comparable_subtotal"
+        ],
+        "wire_failures": [
+          "row[2]:ledger_values",
+          "row[2]:pnl_scope",
+          "unverified_comparable_subtotal",
+          "rankings_name_or_value",
+          "rankings_unverified_scope"
+        ]
+      },
+      "diff_check": {
+        "command": "git diff --check",
+        "exit_code": 0
+      },
+      "new_hosted_acceptance_run": false,
+      "source_tests": "not run; no source repair; offline diagnostic replay only"
+    }
   },
   "delivery": {
     "source_repaired": false,
     "source_tests_run": false,
-    "independent_review": "not_requested; investigation incomplete",
+    "independent_review": "not_requested; blocked before external source repair",
     "merged": false,
     "deployed": false,
     "hosted_accepted": false,
     "business_writes_attempted_by_this_investigation": 0,
-    "original_cli_and_assertions_changed": false
+    "original_cli_and_assertions_changed": false,
+    "investigation_anchor_pr": 1228,
+    "prior_anchor": "90327b1c3faf13a312a5f24f6b424f7d6e403643",
+    "product_source_changed": false,
+    "other_repository_files_changed": false,
+    "original_cli_sha256": "8d7fe4da24ab26fc30277698554b14a80845aa3ce8982eb8960c286f3ade17fa",
+    "original_helper_sha256": "39d95904e253efb5410c1e06ef538882a4260aee61f1c91c35c6b6e7b46bcf09"
   }
 }
