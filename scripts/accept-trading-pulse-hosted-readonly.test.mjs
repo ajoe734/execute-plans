@@ -3210,7 +3210,7 @@ test("reconcileWireReads retries ONLY on demonstrated source updates and stops i
   assert.ok(capped.failures.includes("row[0]:ledger_values"));
 });
 
-test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diagnostics, Persona & 2317 refusal roundtrips, read-only and <=5 MiB cap with stale Dec 1 witness", { timeout: 60_000 }, async () => {
+async function runPulseFixture(injectFailures = false) {
   const FE_URL = "https://app.dev.mvl-cap.tw", BFF_URL = "https://api.dev.mvl-cap.tw";
   const fe = "a".repeat(40), bff = "b".repeat(40);
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-dec1-e2e-"));
@@ -3291,11 +3291,27 @@ test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diag
   const fixtureChromium = { launch: async () => ({
     newContext: async (options) => {
       const ctx = await browser.newContext(options), install = ctx.route.bind(ctx);
+      if (injectFailures && options.locale === "en-US") ctx.once("page", (page) => {
+        // A decode failure on the last return must still fail the report,
+        // even after the journey itself has passed.
+        let visits = 0;
+        page.on("response", (response) => {
+          if (new URL(response.url()).pathname === pulsePath && ++visits === 3) {
+            response.json = async () => { throw new Error("Protocol error (Network.getResponseBody)"); };
+          }
+        });
+      });
       ctx.route = async (pattern, guard) => install(pattern, async (route) => guard({
         request: () => route.request(), abort: (reason) => route.abort(reason),
         continue: async () => {
           const request = route.request(), url = new URL(request.url());
           if (url.origin === FE_URL) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+          if (injectFailures && options.locale === "zh-TW") {
+            if (options.viewport.width === 1440 && url.pathname === pulsePath + "/rankings")
+              return route.fulfill({ contentType: "application/json", body: "private-parser-excerpt" });
+            if (options.viewport.width === 390 && url.pathname === "/bff/personas/p-hy")
+              return route.fulfill({ contentType: "text/plain", body: "{}" });
+          }
           let body = { data: {} };
           if (url.pathname === "/bff/me") body = { data: { tenant_id: "tenant-dev", roles: ["viewer"] } };
           else if (url.pathname === "/bff/management/trading-pulse") body = realProducerFixtures.stale.overview;
@@ -3320,15 +3336,34 @@ test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diag
       { mode: "trading-pulse", baseline: false, outDir, chromium: fixtureChromium,
         fetchImpl: async (url) => ({ status: 200, json: async () => url === FE_URL + "/deployment.json" ? manifest : version }) },
     );
-    assert.deepEqual(result.out.failures, []);
-    assert.equal(result.out.pass, true);
-    assert.equal(result.out.runs.length, 3);
-    assert.equal(result.out.blocked_writes.length, 0);
-    assert.ok(result.out.evidence.bytes <= MAX_BYTES);
-    assert.deepEqual(result.out.runs.map((r) => [r.locale, r.width, r.reconciliation.wire_attempts]), [
-      ["zh-TW", 1440, 1], ["zh-TW", 390, 1], ["en-US", 1440, 1],
-    ]);
+    return result.out;
   } finally { await browser.close(); fs.rmSync(outDir, { recursive: true, force: true }); }
+}
+
+test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diagnostics, Persona & 2317 refusal roundtrips, read-only and <=5 MiB cap with stale Dec 1 witness", { timeout: 60_000 }, async () => {
+  const out = await runPulseFixture();
+  assert.deepEqual(out.failures, []);
+  assert.equal(out.pass, true);
+  assert.equal(out.runs.length, 3);
+  assert.equal(out.blocked_writes.length, 0);
+  assert.ok(out.evidence.bytes <= MAX_BYTES);
+  assert.deepEqual(out.runs.map((r) => [r.locale, r.width, r.reconciliation.wire_attempts]), [
+    ["zh-TW", 1440, 1], ["zh-TW", 390, 1], ["en-US", 1440, 1],
+  ]);
+});
+
+test("runner fails closed on malformed rankings, missing Persona JSON and a final-return protocol error", { timeout: 60_000 }, async () => {
+  const out = await runPulseFixture(true);
+  assert.equal(out.pass, false);
+  assert.equal(out.runs.length, 3);
+  const [desktop, narrow, english] = out.runs;
+  assert.ok(desktop.failures.includes("response_body: malformed JSON"));
+  assert.ok(!JSON.stringify(out).includes("private-parser-excerpt"));
+  assert.match(narrow.failures.join(" "), /persona_detail_roundtrip_keyboard: required GET missing JSON object/);
+  assert.ok(english.checks.includes("historical_rejection_roundtrip"));
+  assert.deepEqual(english.failures, ["response_body: Protocol error (Network.getResponseBody)"]);
+  assert.deepEqual(out.pair_before, out.pair_after);
+  assert.deepEqual(out.blocked_writes, []);
 });
 
 // Copied verbatim from the independent #8200 Python caller's observed-shape
