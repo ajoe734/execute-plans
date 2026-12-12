@@ -4,8 +4,8 @@
   "reviewer": "Claude2",
   "target_repo": "ajoe734/execute-plans",
   "base_branch": "dev",
-  "base_sha": "444dd29ceee219bf8026c1a3b1d0e94dbdc6c46d",
-  "source_commit": "d83ac85660b7e4530d008771cf579ee23caaaf12",
+  "base_sha": "f0dfac8490b8afe58564363a5fd567db3732c93c",
+  "source_commit": "67bb3149532f5c93564cd54fb9918c52dca286e8",
   "scope": "RC1 WP1.6 step 4a. Dev push exports verified frontend assets. Root still dispatches the existing paired gate and deployment.",
   "candidate": {
     "name": "pantheon-fe-frontend-candidate-<github.sha>-attempt-<github.run_attempt>",
@@ -119,13 +119,14 @@
       "exit": 0
     },
     {
-      "command": "npm run test:deploy-release",
-      "exit": 1,
-      "result": "7 symlink and 5 manifest cases passed. scripts/test-deploy-dev-vm.sh line 49 requires the removed step name and raises ValueError before the VM scenarios. Artifact contract revision required to assert compatibility before prepare before deploy."
+      "check": "Executed the workflow assertions from scripts/test-deploy-dev-vm.sh against the real files and four temporary copies with reordered steps.",
+      "exit": 0,
+      "result": "The real workflows passed. The harness rejected each inversion of Agora compatibility and prepare, prepare and deploy, write revalidation and activation, and watchdog revalidation and restore."
     }
   ],
   "delivery": {
-    "status": "blocked before review",
+    "pr": "https://github.com/ajoe734/execute-plans/pull/1234",
+    "regression_proof": "On both push and pull_request, see Branch CI Gate > Component merge gate > Deploy tooling regression tests for npm run test:deploy-release at the reviewed head. The VM harness itself is a matched path.",
     "pr_head": "Branch CI covers the task push and PR. The unchanged integration gate push trigger covers dev, main and master only.",
     "merged": false,
     "deployed": false,
