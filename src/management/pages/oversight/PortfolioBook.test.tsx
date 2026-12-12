@@ -2171,9 +2171,18 @@ describe("PortfolioBookPage withheld positions (FE-PORTFOLIO-POSITIONS-UNAVAILAB
   });
 
   it.each([
-    ["paper_account_history_deadline", "still loading or exceeded a read limit", "仍在載入"],
+    [
+      "paper_account_history_deadline",
+      "Fill history read did not finish (timed out, exceeded a read limit, or was unavailable)",
+      "成交歷史讀取未完成（讀取逾時、超過上限或暫時無法讀取）",
+    ],
     ["paper_account_fill_account_mismatch", "Account identity mismatch", "帳戶身分不一致"],
     ["paper_account_fill_event_gap", "have not been projected yet", "尚未投影"],
+    ["paper_account_position_row_limit", "This account holds more positions than can be shown here", "此帳戶的持倉筆數超過可顯示上限"],
+    ["paper_ledger_load_error", "Official paper ledger cannot be read right now", "目前無法讀取正式紙上帳本"],
+    ["paper_ledger_book_unsaved", "Official paper ledger cannot be read right now", "目前無法讀取正式紙上帳本"],
+    ["paper_account_invented_unmapped_reason", "Positions are unavailable for now", "持倉暫時無法取得"],
+    ["paper_ledger_invented_unmapped_reason", "Positions are unavailable for now", "持倉暫時無法取得"],
   ])("maps structured reason %s to its group in both locales on a recorded placeholder row", async (reason, enText, zhText) => {
     for (const [locale, expected] of [["en-US", enText], ["zh-TW", zhText]]) {
       await act(async () => { await i18n.changeLanguage(locale); });
@@ -2189,8 +2198,446 @@ describe("PortfolioBookPage withheld positions (FE-PORTFOLIO-POSITIONS-UNAVAILAB
       const { unmount, container } = renderPage();
       screen.getAllByTestId("portfolio-positions-withheld").forEach((row) => expect(row).toHaveTextContent(expected));
       screen.getAllByTestId("portfolio-incident").forEach((card) => expect(card).toHaveTextContent(expected));
-      expect(container.textContent).not.toMatch(/paper_account_|POSITIONS_UNAVAILABLE/);
+      expect(container.textContent).not.toMatch(/paper_account_|paper_ledger_|POSITIONS_UNAVAILABLE/);
       unmount();
     }
   });
+});
+
+// Recorded hosted GET /bff/management/portfolio-book/holdings response from
+// 2026-12-10T08:27:12Z (1 real 2330.TW holding + 3 placeholder rows + 3
+// incidents with paper_account_history_page_timeout), embedded verbatim from
+// claude-evidence/portfolio-positions-unavailable-20261203/hit-20261210T0827Z/holdings.json.
+const RECORDED_WITHHELD_20261210T0827Z = {
+ "data": {
+  "summary": {
+   "holding_count": 1,
+   "positions_unavailable_runtime_count": 3,
+   "incident_count": 3,
+   "source_coverage": {
+    "source_row_count": 1,
+    "runtime_count": 4,
+    "telemetry_runtime_count": 4,
+    "stale_row_count": 0,
+    "missing_binding_count": 0,
+    "degraded_source_count": 3
+   },
+   "source_row_count": 1,
+   "stale_row_count": 0,
+   "runtime_count": 4,
+   "telemetry_runtime_count": 4,
+   "degraded_source_count": 3,
+   "missing_binding_count": 0
+  },
+  "items": [
+   {
+    "id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "holding_id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "capital_pool_id": "pool-persona-paper-039ad01f8bcd2b4aa466",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-3252fa75",
+    "strategy_id": "strategy-persona-039ad01f8bcd2b4aa466",
+    "persona_id": "persona-6507750312870d03a241",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "positions_status": "unavailable",
+    "positions_unavailable_reason": "paper_account_history_page_timeout",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-3252fa75 are unavailable."
+     }
+    ],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-3252fa75",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-039ad01f8bcd2b4aa466",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-6507750312870d03a241",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75",
+     "human_review": "/management/human-inbox?persona_id=persona-6507750312870d03a241&runtime_id=rt-3252fa75&target_type=portfolio_holding&target_id=rt-3252fa75%3Aartifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    }
+   },
+   {
+    "id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "holding_id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "capital_pool_id": "pool-persona-paper-06d4775a9b6a8f63b311",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-ad81501b",
+    "strategy_id": "strategy-persona-06d4775a9b6a8f63b311",
+    "persona_id": "persona-2448c7053e33ea48da47",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "positions_status": "unavailable",
+    "positions_unavailable_reason": "paper_account_history_page_timeout",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-ad81501b are unavailable."
+     }
+    ],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-ad81501b",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-06d4775a9b6a8f63b311",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-2448c7053e33ea48da47",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b",
+     "human_review": "/management/human-inbox?persona_id=persona-2448c7053e33ea48da47&runtime_id=rt-ad81501b&target_type=portfolio_holding&target_id=rt-ad81501b%3Aartifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    }
+   },
+   {
+    "id": "rt-persona-paper-9a93b9d77c9fb6cbafb8:2330.TW",
+    "holding_id": "rt-persona-paper-9a93b9d77c9fb6cbafb8:2330.TW",
+    "capital_pool_id": "pool-persona-paper-9a93b9d77c9fb6cbafb8",
+    "broker_id": "shioaji_paper",
+    "broker_account_ref": "shioaji_paper",
+    "runtime_id": "rt-persona-paper-9a93b9d77c9fb6cbafb8",
+    "strategy_id": "strategy-persona-9a93b9d77c9fb6cbafb8",
+    "persona_id": "agora-servant-799a3ce8c021b91cbb54",
+    "symbol": "2330.TW",
+    "instrument_id": "eq:2330",
+    "instrument_kind": "cash_share",
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "equity",
+    "side": "long",
+    "quantity": 10,
+    "average_price": 2140,
+    "mark_price": 2110,
+    "market_value": 21100,
+    "notional": 21100,
+    "weight_pct": null,
+    "unrealized_pnl": -300,
+    "realized_pnl": -30.495,
+    "total_pnl": -330.49499999918044,
+    "pnl_pct": -1.4218,
+    "exposure_pct": null,
+    "currency": "TWD",
+    "deployment_stage": "paper",
+    "positions_status": null,
+    "positions_unavailable_reason": null,
+    "source_status": "ok",
+    "source_row_count": 1,
+    "source_issues": [],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "paper_exposure",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": "2026-12-10T00:00:00Z",
+    "mark_source_ref": "source-ingest://snapshots/mss-438f7f50a8fb80703293cc72",
+    "mark_status": "available",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": "agora-intent:hof-t8-ac5-20261204-d813fa",
+    "links": {
+     "runtime": "/bff/runtimes/rt-persona-paper-9a93b9d77c9fb6cbafb8",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-9a93b9d77c9fb6cbafb8",
+     "persona_fleet": "/management/persona-fleet?persona_id=agora-servant-799a3ce8c021b91cbb54",
+     "performance_attribution": "/management/performance-attribution?persona_id=agora-servant-799a3ce8c021b91cbb54&runtime_id=rt-persona-paper-9a93b9d77c9fb6cbafb8",
+     "human_review": "/management/human-inbox?persona_id=agora-servant-799a3ce8c021b91cbb54&runtime_id=rt-persona-paper-9a93b9d77c9fb6cbafb8&target_type=portfolio_holding&target_id=rt-persona-paper-9a93b9d77c9fb6cbafb8%3A2330.TW"
+    }
+   },
+   {
+    "id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v17",
+    "holding_id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v17",
+    "capital_pool_id": "pool-persona-paper-a81b4fd15944698341aa",
+    "broker_id": "",
+    "broker_account_ref": "",
+    "runtime_id": "rt-3b65a843",
+    "strategy_id": "strategy-persona-a81b4fd15944698341aa",
+    "persona_id": "persona-ee7112a829d38b9135ac",
+    "symbol": "",
+    "instrument_id": null,
+    "instrument_kind": null,
+    "contract_month": null,
+    "multiplier": 1,
+    "margin_reserved": null,
+    "asset_class": "other",
+    "side": "unknown",
+    "quantity": null,
+    "average_price": null,
+    "mark_price": null,
+    "market_value": null,
+    "notional": null,
+    "weight_pct": null,
+    "unrealized_pnl": null,
+    "realized_pnl": null,
+    "total_pnl": null,
+    "pnl_pct": null,
+    "exposure_pct": null,
+    "currency": null,
+    "deployment_stage": "paper",
+    "positions_status": "unavailable",
+    "positions_unavailable_reason": "paper_account_history_page_timeout",
+    "source_status": "degraded",
+    "source_row_count": 0,
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-3b65a843 are unavailable."
+     }
+    ],
+    "telemetry_available": true,
+    "telemetry_stale": false,
+    "risk_state": "degraded_source",
+    "capital_scope": {
+     "stage": "paper",
+     "scope_kind": "paper_ledger",
+     "scope_id": null
+    },
+    "last_mark_at": null,
+    "mark_source_ref": null,
+    "mark_status": "unavailable",
+    "mark_unavailable_reason": null,
+    "last_known_mark_price": null,
+    "reason_code": null,
+    "decision_id": null,
+    "links": {
+     "runtime": "/bff/runtimes/rt-3b65a843",
+     "capital_pool": "/bff/capital-pools/pool-persona-paper-a81b4fd15944698341aa",
+     "persona_fleet": "/management/persona-fleet?persona_id=persona-ee7112a829d38b9135ac",
+     "performance_attribution": "/management/performance-attribution?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843",
+     "human_review": "/management/human-inbox?persona_id=persona-ee7112a829d38b9135ac&runtime_id=rt-3b65a843&target_type=portfolio_holding&target_id=rt-3b65a843%3Aartifact-persona-pool-a81b4fd15944698341aa-v17"
+    }
+   }
+  ]
+ },
+ "page_info": {
+  "next_page_token": null,
+  "total": 1
+ },
+ "meta": {
+  "snapshot_at": "2026-12-10T08:27:12Z",
+  "surfaces": {
+   "portfolio_book_holdings": {
+    "status": "degraded",
+    "source": "bff_composed",
+    "snapshot_at": "2026-12-10T08:27:12Z"
+   },
+   "runtime_bindings": {
+    "status": "ok",
+    "source": "service",
+    "snapshot_at": "2026-12-10T08:27:12Z"
+   },
+   "telemetry_summaries": {
+    "status": "ok",
+    "source": "service",
+    "snapshot_at": "2026-12-10T08:27:12Z"
+   }
+  },
+  "total": 1,
+  "incidents": [
+   {
+    "id": "portfolio-risk-degraded_source-rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Positions for runtime rt-3252fa75 are unavailable.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-3252fa75 are unavailable."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-3252fa75:artifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-3252fa75%3Aartifact-persona-pool-039ad01f8bcd2b4aa466-v12"
+    }
+   },
+   {
+    "id": "portfolio-risk-degraded_source-rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Positions for runtime rt-ad81501b are unavailable.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-ad81501b are unavailable."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-ad81501b:artifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-ad81501b%3Aartifact-persona-pool-06d4775a9b6a8f63b311-v13"
+    }
+   },
+   {
+    "id": "portfolio-risk-degraded_source-rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v17",
+    "kind": "degraded_source",
+    "status": "open",
+    "severity": "high",
+    "message": "Positions for runtime rt-3b65a843 are unavailable.",
+    "risk_state": "degraded_source",
+    "source_status": "degraded",
+    "source_issues": [
+     {
+      "source_name": "portfolio_holdings",
+      "code": "POSITIONS_UNAVAILABLE",
+      "reason": "paper_account_history_page_timeout",
+      "detail": "paper_account_history_page_timeout",
+      "message": "Positions for runtime rt-3b65a843 are unavailable."
+     }
+    ],
+    "identity": {
+     "portfolio_id": "rt-3b65a843:artifact-persona-pool-a81b4fd15944698341aa-v17"
+    },
+    "links": {
+     "human_review": "/management/human-inbox?target_type=portfolio_holding&target_id=rt-3b65a843%3Aartifact-persona-pool-a81b4fd15944698341aa-v17"
+    }
+   }
+  ],
+  "filters": {},
+  "composition_sources": [
+   "GET /api/v1/telemetry/{runtime_id}/summary"
+  ]
+ }
+};
+
+describe("PortfolioBookPage recorded hosted timeout response (FE-PORTFOLIO-POSITIONS-REASON-FIX-20261210)", () => {
+  beforeEach(() => mocks.useV5Live.mockReset());
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage("en-US"); }); });
+
+  it.each([
+    [
+      "en-US",
+      "Fill history read did not finish (timed out, exceeded a read limit, or was unavailable)",
+      "older fills lack required data",
+    ],
+    [
+      "zh-TW",
+      "成交歷史讀取未完成（讀取逾時、超過上限或暫時無法讀取）",
+      "舊成交缺少必要資料",
+    ],
+  ])(
+    "renders the reading sentence in the three incident cards and three placeholder rows for the 2026-12-10 hosted response (%s)",
+    async (locale, readingSentence, wrongRebuildSentence) => {
+      await act(async () => { await i18n.changeLanguage(locale); });
+      const monitor = adaptPortfolioHoldingsMonitor(structuredClone(RECORDED_WITHHELD_20261210T0827Z));
+      mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: monitor });
+      const { container } = renderPage();
+
+      const holdings = screen.getAllByTestId("portfolio-holding");
+      expect(holdings).toHaveLength(1);
+      expect(holdings[0]).toHaveTextContent("2330.TW");
+
+      const rows = screen.getAllByTestId("portfolio-positions-withheld");
+      expect(rows).toHaveLength(3);
+      rows.forEach((row, index) => {
+        expect(row).toHaveTextContent(WITHHELD_RUNTIMES[index]);
+        expect(row).toHaveTextContent(readingSentence);
+        expect(row).not.toHaveTextContent(wrongRebuildSentence);
+        expect(row).not.toHaveTextContent(/still loading|仍在載入/i);
+      });
+
+      const incidents = screen.getAllByTestId("portfolio-incident");
+      expect(incidents).toHaveLength(3);
+      incidents.forEach((card) => {
+        expect(card).toHaveTextContent(readingSentence);
+        expect(card).not.toHaveTextContent(wrongRebuildSentence);
+        expect(card).not.toHaveTextContent(/still loading|仍在載入/i);
+      });
+
+      expect(container.textContent).not.toMatch(/paper_account_|paper_ledger_|POSITIONS_UNAVAILABLE/);
+    },
+  );
 });

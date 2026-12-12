@@ -9,6 +9,7 @@ import type {
 // fields are never altered; unknown codes fall back to a generic sentence.
 
 const PAPER_PREFIX = "paper_account_";
+const PAPER_LEDGER_PREFIX = "paper_ledger_";
 
 const REASON_GROUPS: Record<string, string> = {};
 const addGroup = (group: string, codes: string[]) => codes.forEach((c) => { REASON_GROUPS[c] = group; });
@@ -17,45 +18,68 @@ addGroup("rebuild", [
   "committed_fill_history_gap", "committed_fill_sequence_gap", "fill_history_incomplete",
 ]);
 addGroup("loading", [
-  "history_deadline", "history_page_limit", "projection_history_behind", "projection_pending_limit",
-  "projection_byte_limit", "durable_history_unavailable", "durable_history_read_failed",
-  "history_owner_unavailable",
+  "history_page_timeout", "history_byte_limit", "history_page_limit", "history_deadline",
+  "durable_history_unavailable", "durable_history_read_failed", "history_owner_unavailable",
+  "projection_history_behind", "projection_pending_limit", "projection_byte_limit",
 ]);
 addGroup("identity", ["fill_account_mismatch", "history_lineage_mismatch", "history_identity_mismatch"]);
 addGroup("projection", ["fill_event_gap"]);
+addGroup("rowLimit", ["position_row_limit"]);
+
+const LEDGER_REFUSED_CODES = new Set([
+  "paper_ledger_load_error",
+  "paper_ledger_binding_error",
+  "paper_ledger_persist_error",
+  "paper_ledger_restore_error",
+  "paper_ledger_book_unsaved",
+]);
 
 const REASON_KEY: Record<string, string> = {
   rebuild: "positionsReasonRebuild",
   loading: "positionsReasonLoading",
   identity: "positionsReasonIdentity",
   projection: "positionsReasonProjection",
+  rowLimit: "positionsReasonRowLimit",
+  ledgerRefused: "positionsReasonLedgerRefused",
 };
 
 export function normalizeReasonCode(code: string | null | undefined): string {
   return (code ?? "").trim().toLowerCase();
 }
 
-/** Words for why positions are withheld. Never returns a paper_account_ code. */
-export function formatPositionsReason(code: string | null | undefined, t: TFunction): string {
-  const value = normalizeReasonCode(code);
-  if (!value) return t("mgmt.portfolio.positionsReasonUnknown");
-  const isPaper = value.startsWith(PAPER_PREFIX);
-  const bare = isPaper ? value.slice(PAPER_PREFIX.length) : value;
-  const group = REASON_GROUPS[bare];
-  if (group) return t(`mgmt.portfolio.${REASON_KEY[group]}`);
-  if (isPaper) return t("mgmt.portfolio.positionsReasonRebuild");
-  return t("mgmt.portfolio.positionsReasonOther", { code: value });
-}
-
-const KNOWN_REASON_TOKEN = /(?:paper_account_)?[a-z][a-z_]*[a-z]/g;
+const KNOWN_REASON_TOKEN = /[a-z][a-z0-9_]*[a-z0-9]/g;
 
 /** Best-effort reason extraction for responses that lack the structured fields. */
 function reasonFromText(text: string | undefined): string | null {
   if (!text) return null;
-  for (const match of text.toLowerCase().match(KNOWN_REASON_TOKEN) ?? []) {
-    if (match.startsWith(PAPER_PREFIX) || REASON_GROUPS[match]) return match;
+  const tokens: string[] = text.toLowerCase().match(KNOWN_REASON_TOKEN) ?? [];
+  const paperAccount = tokens.find((token) => token.startsWith(PAPER_PREFIX));
+  if (paperAccount) return paperAccount;
+  const ledgerRefusal = tokens.find(
+    (token) => LEDGER_REFUSED_CODES.has(token) || token.startsWith(PAPER_LEDGER_PREFIX),
+  );
+  if (ledgerRefusal) return ledgerRefusal;
+  return tokens.find((token) => Boolean(REASON_GROUPS[token])) ?? null;
+}
+
+/** Words for why positions are withheld. Never returns a paper_account_ or paper_ledger_ code. */
+export function formatPositionsReason(code: string | null | undefined, t: TFunction): string {
+  const value = normalizeReasonCode(code);
+  if (!value) return t("mgmt.portfolio.positionsReasonUnknown");
+  if (LEDGER_REFUSED_CODES.has(value)) {
+    return t(`mgmt.portfolio.${REASON_KEY.ledgerRefused}`);
   }
-  return null;
+  const isPaperAccount = value.startsWith(PAPER_PREFIX);
+  const isPaperLedger = value.startsWith(PAPER_LEDGER_PREFIX);
+  const bare = isPaperAccount ? value.slice(PAPER_PREFIX.length) : value;
+  const group = isPaperLedger ? undefined : REASON_GROUPS[bare];
+  if (group) return t(`mgmt.portfolio.${REASON_KEY[group]}`);
+  if (value.includes(PAPER_PREFIX) || value.includes(PAPER_LEDGER_PREFIX)) {
+    const embedded = reasonFromText(value);
+    if (embedded && embedded !== value) return formatPositionsReason(embedded, t);
+    return t("mgmt.portfolio.positionsReasonUnknown");
+  }
+  return t("mgmt.portfolio.positionsReasonOther", { code: value });
 }
 
 export function issueReasonCode(issue: PortfolioSourceIssue): string | null {
