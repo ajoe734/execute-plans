@@ -1,0 +1,135 @@
+{
+  "task_id": "FE-PUSH-GATE-CANDIDATE-ONCE-20261212",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "444dd29ceee219bf8026c1a3b1d0e94dbdc6c46d",
+  "source_commit": "d83ac85660b7e4530d008771cf579ee23caaaf12",
+  "scope": "RC1 WP1.6 step 4a. Dev push exports verified frontend assets. Root still dispatches the existing paired gate and deployment.",
+  "candidate": {
+    "name": "pantheon-fe-frontend-candidate-<github.sha>-attempt-<github.run_attempt>",
+    "layout": "manifest.json has frontendSha and profiles keyed by read-only, operator-live and write-proof. Each key names a directory at the archive root and has an artifactDigestSha256 field.",
+    "integrity": "Stage after successful aggregate, candidate, candidate_final and release_identity_final with soft fail disabled. Copy only digestReleaseDist file records from the three verified dist trees. Verify the staged canonical digest of each against the value checked by final verification.",
+    "excluded": [
+      "pair.json",
+      "candidate.json",
+      "deployment.json",
+      "bffSha",
+      "pairId",
+      "releaseAdmission"
+    ],
+    "dispatch": "Same three build steps and VITE inputs. Release candidate admission, pantheon-fe-release-candidate-attempt-N, pair metadata, deploy source event validation and hosted deployment.json are unchanged."
+  },
+  "historical_comparison": {
+    "frontend_sha": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+    "source": "GitHub Actions, pantheon-integration-evidence-attempt-1/current-run/final-candidate-pair.txt. Both runs succeeded before this change.",
+    "push": {
+      "run_id": 48672180258,
+      "artifact_id": 16467859247,
+      "digests": {
+        "readOnlyArtifactDigestSha256": "4ef6dec6f1d3689dc43d9abf59aac7202b51c984a2eb3fe85317ccda73676537",
+        "operatorLiveArtifactDigestSha256": "2c92952a0644aaf67b25908e2fc4bb68198c1561155c862c6c9c73303776dae5",
+        "writeProofArtifactDigestSha256": "e393c9caed3dcdbeb9f87796e72c9560ba29ada28c0eff54c7741acd565b1c75"
+      }
+    },
+    "workflow_dispatch": {
+      "run_id": 48953352356,
+      "artifact_id": 16609101332,
+      "digests": {
+        "readOnlyArtifactDigestSha256": "4ef6dec6f1d3689dc43d9abf59aac7202b51c984a2eb3fe85317ccda73676537",
+        "operatorLiveArtifactDigestSha256": "2c92952a0644aaf67b25908e2fc4bb68198c1561155c862c6c9c73303776dae5",
+        "writeProofArtifactDigestSha256": "e393c9caed3dcdbeb9f87796e72c9560ba29ada28c0eff54c7741acd565b1c75"
+      }
+    },
+    "differences": [],
+    "local_replay": "Ran the new frontend_candidate step with dispatch artifact 16609156160 as .release-candidate and its verified digest values. All three staged digests matched the push evidence. The ZIP contained 1501 files including manifest.json and zero pair.json, candidate.json or deployment.json files."
+  },
+  "runtime_budget": {
+    "source": "GitHub Actions dev push runs of pantheon-integration-gate.yml over seven complete UTC days, 2026-12-05 through 2026-12-11 inclusive.",
+    "daily_counts": [
+      2,
+      1,
+      2,
+      9,
+      7,
+      5,
+      0
+    ],
+    "successful_pushes": 26,
+    "mean_pushes_per_day": 3.7142857142857144,
+    "local_replay_zip_bytes": 15577928,
+    "planning_bytes_per_attempt": 16000000,
+    "retention_days": 14,
+    "estimated_steady_state_bytes": 832000000,
+    "assumptions": "16 MB x 26/7 pushes per day x 14 days at one successful upload per push. Each successful rerun adds one attempt for its retention window. GitHub artifact retention handles removal. No additional persistent writer.",
+    "regression_seconds_from_step4_inventory": {
+      "integration_gate": 385,
+      "dev_fe_deploy": 787
+    },
+    "scheduling": "One npm run test:deploy-release per matching Branch CI push or PR run includes the VM suite once. No extra VM suite in the release path. Skip manual promotion dispatch. Compare full trees with renames disabled. A new task branch uses the dev merge base and publish uses main. If a prior push tip becomes unavailable, run conservatively."
+  },
+  "deploy_tooling_inputs": {
+    "npm_entrypoint_and_path_filter": [
+      "package.json",
+      ".github/workflows/branch-ci.yml"
+    ],
+    "atomic_helper_tests_and_targets": [
+      "scripts/test-atomic-symlink-cas.py",
+      "scripts/atomic-symlink-cas.py",
+      "scripts/test-atomic-release-manifest.py",
+      "scripts/atomic-release-manifest.py"
+    ],
+    "vm_harness_and_real_sources": [
+      "scripts/test-deploy-dev-vm.sh",
+      "scripts/deploy-dev-vm.sh",
+      "scripts/release-candidate.mjs",
+      "scripts/release-evidence.mjs"
+    ],
+    "vm_workflow_assertions": [
+      ".github/workflows/pantheon-dev-fe-deploy.yml",
+      ".github/workflows/pantheon-proof-watchdog.yml"
+    ],
+    "canonical_hash_fixture": [
+      "docs/contracts/agora/canonical-hash-conformance-fixture.json"
+    ],
+    "coverage": "The shell harness also copies both atomic helpers above. It creates its own probe-hosted-browser-bff.mjs mock. The integration workflow name in its synthetic receipt is a literal. The two Python suites use their sibling helpers."
+  },
+  "validation": [
+    {
+      "command": "npm ci --no-audit --no-fund",
+      "exit": 0
+    },
+    {
+      "command": "npm run test -- src/test/{aggregate-release-gate-*,paired-release-workflow,deploy-safe-defaults,admitted-dev-pair,release-candidate}.test.ts",
+      "exit": 0,
+      "tests_passed": 181,
+      "suites": 8
+    },
+    {
+      "command": "npx --no-install eslint scripts/aggregate-release-gate.mjs src/test/{aggregate-release-gate-auth-truth,aggregate-release-gate-hard-gates,paired-release-workflow,deploy-safe-defaults}.test.ts",
+      "exit": 0
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit": 0
+    },
+    {
+      "check": "Executed Branch CI deploy_tooling shell with real parent/commit ranges touching each of the 13 listed paths. Also checked a multi-commit range, a gate-only change, both new-branch cases and an unavailable previous tip.",
+      "exit": 0
+    },
+    {
+      "command": "npm run test:deploy-release",
+      "exit": 1,
+      "result": "7 symlink and 5 manifest cases passed. scripts/test-deploy-dev-vm.sh line 49 requires the removed step name and raises ValueError before the VM scenarios. Artifact contract revision required to assert compatibility before prepare before deploy."
+    }
+  ],
+  "delivery": {
+    "status": "blocked before review",
+    "pr_head": "Branch CI covers the task push and PR. The unchanged integration gate push trigger covers dev, main and master only.",
+    "merged": false,
+    "deployed": false,
+    "accepted": false,
+    "pending": "Record merge commit Branch CI, dev push gate and candidate artifact, then the first Root and its paired gate and deploy run IDs, absence of both regression steps and confirmed frontend switch."
+  }
+}
