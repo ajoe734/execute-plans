@@ -1,0 +1,106 @@
+{
+  "task_id": "AGORA-VIZ-R2-SPEC-CONSUMER-FE-20261212",
+  "owner": "Codex",
+  "reviewer": "Antigravity2",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "53a0df641a175eee5bae795a2d539153d8aff79a",
+  "pantheon_schema_commit": "9d37dcf7db26d77805a6a84e4ca71864379087e8",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "source_commit": "f6f59e6679931663fe3665453275e96d068951d3",
+  "reproduction": {
+    "commit": "c3caff40338258ba2f704fd046ebf03859b086e7",
+    "command": "timeout 100 npm test -- src/agora/library/LibraryJourneys.test.tsx src/agora/widgets/ChartSpecRenderer.test.tsx -t 'published 2.2|canonical chart and pins|renders ChartSpec 2.1'",
+    "exit": 1,
+    "passed": 0,
+    "failed": 3,
+    "skipped": 23,
+    "observed": "Registry rejected Widget 2.2. The serialized Library fixture held Chart 2.0 and lacked Vega pins. The renderer returned SPEC_VERSION_UNSUPPORTED on Chart 2.1."
+  },
+  "coverage": [
+    "Registry and Workspace validate the original versions. Chart 2.1 accepts params, Chart 2.0 retains args. Mixed versions, alias disagreement, missing or floating pins, wrong digests, unauthorized adapters, unsupported versions and unapproved config fail closed.",
+    "The real Library payload builders preserve dependencies and the chart. In-process install of a v4 release into a v3 workspace, JSON serialization, reopening in WorkspaceGridEditor and lazy rendering produce two rows and two Vega layers. Invalid widgets issue zero data queries.",
+    "The adapter test waits for Vega View.runAsync with the AST interpreter and headless jsdom renderer. ECharts option generation and click params are checked with the React ECharts wrapper mocked. No browser pixels or hosted behavior are claimed.",
+    "Historical Widget 2.0 / Chart 1.0 and Widget 2.1 / Chart 2.0 readers remain for saved records. The v2 Library release fixture alone uses its declared old version pair. Removed unconditional Workspace relabeling, dummy timestamps in pinned validation and duplicate modern chart fixtures. Flattening a single leaf is transient for the existing ECharts and builtin APIs."
+  ],
+  "pins": {
+    "registry_v4": "sha256:6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc",
+    "vega_lite": "6.5.0",
+    "vega": "6.4.0",
+    "vega_interpreter": "2.3.2",
+    "plugin": "candidate-funnel-bars 1.0.0 and 1.1.0 use the existing v4 descriptor and exact version, artifact digest and host API tuple.",
+    "factor": "Library rule digests use raw 64-character lowercase hex and factor_rule_eval.v2."
+  },
+  "checks": [
+    {
+      "command": "timeout 150 npm test -- src/agora/widgets/registry.test.ts src/agora/widgets/ChartSpecRenderer.test.tsx src/agora/widgets/adapters/VegaLiteChartAdapter.test.tsx src/agora/trading-room/WorkspaceGridEditor.test.tsx src/agora/library/LibraryJourneys.test.tsx src/agora/trading-room/WorkspaceProposalPreview.test.tsx src/agora/trading-room/WorkspaceWidgetRevisionDrawer.test.tsx src/agora/widgets/WidgetDataResolver.test.ts",
+      "files": 8,
+      "passed": 111,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "counts": {
+        "registry": 17,
+        "ChartSpecRenderer": 16,
+        "VegaLiteChartAdapter": 9,
+        "WorkspaceGridEditor": 32,
+        "LibraryJourneys": 11,
+        "WidgetDataResolver": 15,
+        "WorkspaceProposalPreview": 5,
+        "WorkspaceWidgetRevisionDrawer": 6
+      },
+      "notes": "jsdom logs missing canvas getContext and React act warnings. Vega completed the runtime telemetry assertion."
+    },
+    {
+      "command": "R=\"$PANTHEON_STATUS_ROOT\" TSX_TSCONFIG_PATH=tsconfig.app.json timeout 30 node --import tsx --input-type=module <<'JS'\nimport { execFileSync } from 'node:child_process';\nimport { createHash } from 'node:crypto';\nimport { readFileSync } from 'node:fs';\nimport Ajv from 'ajv';\nimport * as f from './src/agora/library/fixtures/libraryContractFixtures.ts';\nconst files = JSON.parse(readFileSync('src/lib/bff-v1/agora/contract-snapshot.json')).files;\nconst ajv = new Ajv({allErrors:true});\nfor (const name of ['data_v2','chart_spec_v2_1','widget_spec_v2_2']) {\n  const path = 'specs/agora/v3_1/'+name+'.schema.json';\n  const raw = execFileSync('git',['-C',process.env.R,'show','9d37dcf7db26d77805a6a84e4ca71864379087e8:services/control-plane/'+path]);\n  if (createHash('sha256').update(raw).digest('hex') !== files[path]) throw Error(path);\n  ajv.addSchema(JSON.parse(raw),'https://pantheon/agora/widget_spec/'+name+'.schema.json');\n}\nconst check = ajv.getSchema('https://pantheon/agora/widget_spec/v2_2');\nfor (const widget of [f.makeCanonicalVegaWidgetSpecV2_2(), f.makeCanonicalVegaWidgetSpecV2_2('v4',{registryVersion:'widget_registry.v4'}), f.makeCanonicalEChartsWidgetSpecV2_2(), f.makeCanonicalFactorWidgetSpecV2_2(), f.makeCanonicalPluginWidgetSpecV2_2(), f.makeCanonicalPluginWidgetSpecV2_2('1.1.0')]) {\n  if (!check(widget)) throw Error(JSON.stringify(check.errors));\n  console.log(widget.widget_type, widget.registry_version, widget.plugin?.plugin_version ?? widget.chart_spec.spec_version, 'PASS');\n}\nJS",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "exit": 0,
+      "notes": "Ajv Draft 7 with the three published schema files verified against the checked-in contract snapshot. R points at the read-only coordination git root."
+    },
+    {
+      "command": "timeout 120 npm run typecheck:agora",
+      "exit": 0
+    },
+    {
+      "command": "git diff --name-only origin/dev -- src | xargs timeout 70 node_modules/.bin/eslint",
+      "errors": 0,
+      "warnings": 5,
+      "exit": 0,
+      "notes": "Four fast refresh warnings and one unused ESLint directive."
+    },
+    {
+      "command": "timeout 240 npm run typecheck",
+      "exit": 0
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 240 npm run build",
+      "exit": 0,
+      "notes": "Vite reported chunks above its 500 kB advisory threshold. Lazy Vega-Lite and ECharts adapters remained separate."
+    },
+    {
+      "command": "PANTHEON_LOAD_BASELINE_OUT_DIR=/tmp/AGORA-VIZ-R2-SPEC-CONSUMER-FE-20261212-budget PANTHEON_BUNDLE_SKIP_BUILD=1 timeout 45 npm run probe:bundle-budget",
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "initial_gzip_bytes": 419423,
+      "initial_limit": 819200,
+      "evidence_gzip_bytes": 47900,
+      "evidence_limit": 153600
+    }
+  ],
+  "limits": {
+    "storage": "No new writer, storage, job, queue, dependency or cache. Library and Workspace persistence remain with the BFF. No change to write frequency, retention or cleanup. Validation runs in memory per record. Fixture state is scoped to each test.",
+    "widget_bytes": 131072,
+    "chart_depth": 4,
+    "chart_leaves": 8,
+    "vega_rows": 10000,
+    "vega_input_bytes": 16777216,
+    "facet_cells": 64,
+    "projected_marks": 80000,
+    "library_package_bytes": 262144
+  },
+  "boundary": "Generated types, registry release bytes, CSP, resolver transport, plugin component releases and hosted scripts are unchanged. AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208 retains the same-pair Library create, install and reopen proof with release, digest, profile, before/after identities and verdicts. No hosted access, deployment, provider call or trading action."
+}

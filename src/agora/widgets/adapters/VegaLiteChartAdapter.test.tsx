@@ -5,6 +5,7 @@ import * as vega from "vega";
 import { compile } from "vega-lite";
 import { expressionInterpreter } from "vega-interpreter";
 
+import { makeCanonicalVegaWidgetSpecV2_2 } from "@/agora/library/fixtures/libraryContractFixtures";
 import i18n from "@/i18n";
 import {
   VEGA_WIDGET_COPY,
@@ -153,6 +154,29 @@ describe("Vega-Lite adapter security, compiler, runtime, selection sync, and i18
       await expect(DENY_REMOTE_LOADER.http(uri)).rejects.toThrow(VegaRemoteLoaderDeniedError);
       await expect(DENY_REMOTE_LOADER.file(uri)).rejects.toThrow(VegaRemoteLoaderDeniedError);
     }
+  });
+
+  it("runs both ChartSpec 2.1 layers with a brush through the CSP-safe View", async () => {
+    const widget = makeCanonicalVegaWidgetSpecV2_2("overlay", { registryVersion: "widget_registry.v4" });
+    const spec = widget.chart_spec!;
+    const snapshot = JSON.stringify(spec);
+    const rows = [
+      { trade_date: "2026-12-05T00:00:00Z", close: 100, cumulative_net_value: 1 },
+      { trade_date: "2026-12-06T00:00:00Z", close: 105, cumulative_net_value: 3 },
+    ];
+    const registryEntry = getWidgetRegistryEntry(widget.widget_type, "widget_registry.v4");
+    expect(compileChartSpecToVegaLite({ spec, rows, registryEntry, width: 480, height: 240 })).toMatchObject({
+      ok: true,
+      selections: [{ selectionId: "trade_date_brush", groupId: "desk_sync" }],
+      stats: { rowCount: 2, leafCount: 2 },
+    });
+    const onTelemetry = vi.fn();
+    render(<VegaLiteChartAdapter spec={spec} rows={rows} height={240} registryEntry={registryEntry}
+      onTelemetry={onTelemetry} />);
+    await waitFor(() => expect(onTelemetry).toHaveBeenCalledWith(expect.objectContaining({
+      leafCount: 2, rowCount: 2,
+    })));
+    expect(JSON.stringify(spec)).toBe(snapshot);
   });
 
   it("compiles all allowed kinds (including candlestick & timeline) and executes through vega-interpreter AST with zero network calls", async () => {

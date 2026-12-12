@@ -2,6 +2,7 @@ import React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeCanonicalEChartsWidgetSpecV2_2 } from "@/agora/library/fixtures/libraryContractFixtures";
 import type { ChartSpecV1, ChartSpecV2 } from "@/lib/bff-v1/agora/types";
 
 import {
@@ -34,6 +35,29 @@ function metricSpec(overrides: Partial<ChartSpecV1> = {}): ChartSpecV1 {
 describe("ChartSpecRenderer", () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it("renders ChartSpec 2.1 through ECharts and dispatches params unchanged", async () => {
+    const widget = makeCanonicalEChartsWidgetSpecV2_2();
+    const spec = widget.chart_spec!;
+    const action = { kind: "open_candidate", params: { id: "candidate-1" } } as const;
+    spec.interactions = [action];
+    const onInteraction = vi.fn();
+    render(
+      <ChartSpecRenderer
+        data={[{ trade_date: "2026-12-01", branch_id: "B1", net_value: 42 }]}
+        spec={spec}
+        widgetType={widget.widget_type}
+        registryVersion={widget.registry_version}
+        registryChecksum={widget.registry_checksum}
+        rendererAdapter={widget.renderer_adapter}
+        onInteraction={onInteraction}
+      />,
+    );
+    expect((await screen.findByTestId("mock-echarts")).getAttribute("data-option")).toContain("42");
+    fireEvent.click(screen.getByTestId("chart-spec-renderer"));
+    expect(onInteraction).toHaveBeenCalledWith(action);
+    expect(spec.spec_version).toBe("2.1");
   });
 
   it("renders migrated metric, line, area, and bar kinds through lazy ECharts (Recharts retired)", async () => {
