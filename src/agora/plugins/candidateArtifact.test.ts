@@ -16,14 +16,14 @@ import {
 import { BUNDLED_PLUGIN_ARTIFACTS, PLUGIN_CATALOG, pluginKey } from "./catalog";
 import { PLUGIN_HOST_API_VERSION, type PluginHostServices } from "./hostApi";
 import { PluginHost, resolvePluginPin } from "./PluginRuntime";
-import { allowLookup, statusItem } from "./pluginStatusTestkit";
-import type { PluginStatusLookup } from "./revocationPolling";
+import { jsonResponse, statusBody, statusItem, TEST_CONTEXT } from "./pluginStatusTestkit";
+import { PluginRuntimeStatusStore } from "./revocationPolling";
 
 const identity = { plugin_id: "candidate-funnel-bars", plugin_version: "1.2.0", host_api_version: PLUGIN_HOST_API_VERSION };
 const key = pluginKey(identity.plugin_id, identity.plugin_version);
 const source = "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts";
 const inputs = [
-  source, "src/agora/plugins/hostApi.ts", "src/agora/widgets/WidgetDataResolver.ts",
+  source, "src/agora/plugins/candidateArtifact.test.ts", "src/agora/plugins/hostApi.ts", "src/agora/widgets/WidgetDataResolver.ts",
   "scripts/generate-plugin-manifest.mjs", "vite.config.ts", "package.json", "package-lock.json",
 ].sort().map((file) => {
   const bytes = fs.readFileSync(file);
@@ -37,7 +37,7 @@ const inventory = {
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "funnel-proof-"));
 
 // Build just the generated literal entry, like the WP7 loader proof. No catalog/review/status is created.
-async function emit(name: string, finalized: Manifest[] = []) {
+async function emit(name: string, finalized?: Manifest[]) {
   const root = path.join(scratch, name);
   const entry = path.join(root, LOADER_MAP_REL);
   fs.mkdirSync(path.dirname(path.join(root, source)), { recursive: true });
@@ -68,6 +68,10 @@ async function emit(name: string, finalized: Manifest[] = []) {
 let proof: Awaited<ReturnType<typeof emit>>;
 let digest: string;
 beforeAll(async () => {
+  // This version is immutable even when a changed file would rebuild reproducibly.
+  expect(inputs.find((file) => file.path === source)?.sha256).toBe(
+    "d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012",
+  );
   const graph = await emit("graph");
   digest = canonicalDigest(graph.artifact);
   proof = await emit("first", [graph.artifact]);
@@ -89,14 +93,22 @@ describe("candidate-funnel-bars 1.2.0 before D1 review", () => {
     expect(checkDist(second.dist).join("\n")).toContain("in manifest but not in catalog");
     expect(BUNDLED_PLUGIN_ARTIFACTS[key]).toBeUndefined();
     expect(resolvePluginPin({ ...identity, artifact_digest: digest }, "candidate_funnel")).toEqual({ ok: false, reason: "missing" });
-    console.info(JSON.stringify({ inputs, artifact: proof.artifact, artifact_digest: digest,
-      loader_sha256: createHash("sha256").update(proof.loader).digest("hex") }));
+    if (process.env.PRINT_PLUGIN_PROOF === "1") {
+      console.info(JSON.stringify({
+        inputs, artifact: proof.artifact, artifact_digest: digest,
+        loader_sha256: createHash("sha256").update(proof.loader).digest("hex"),
+        integrity: proof.manifest.integrity[key],
+      }));
+    }
   });
 
   it("rejects changed graph, source, ABI, wrong digest and modified emitted bytes", () => {
     const { dist, artifact, manifest } = proof;
     const check = (m = manifest, pin = digest) => checkEmittedGraph(dist, m, inventory, { [key]: pin }).join("\n");
     expect(check()).toBe("");
+    expect(checkEmittedGraph(dist, manifest, inventory, {}).join("\n")).toContain("artifact digest mismatch");
+    expect(() => generateLoaderMapSource(inventory, [])).toThrow(/identity mismatch/);
+    expect(() => generateLoaderMapSource(inventory, [artifact, artifact])).toThrow(/identity mismatch/);
     expect(check(manifest, proposal.source_sha256)).toContain("artifact digest mismatch");
     const changed = structuredClone(manifest);
     changed.artifacts[0].files.push({ ...artifact.files[0], path: "assets/extra.js" });
@@ -115,9 +127,9 @@ describe("candidate-funnel-bars 1.2.0 before D1 review", () => {
   });
 });
 
-// The public host has no pre-review admission mode. Run a test probe on its own existing
-// pin to obtain the real event bridge. Mount the candidate separately in a detached DOM.
-// Never assign the probe's review, catalog identity or status to the candidate.
+// Observe the real Host services on an independent historical mount. The candidate
+// runs separately in a detached DOM, never in place of reviewed bytes. Status
+// doubles exercise event gating only. The candidate itself must fail admission.
 async function mountProof() {
   const { dist, manifest } = proof;
   const { window } = new JSDOM();
@@ -138,41 +150,47 @@ async function mountProof() {
 
   const probe = PLUGIN_CATALOG.plugins[1];
   const probeKey = pluginKey(probe.plugin_id, probe.plugin_version);
-  let bridge: PluginHostServices;
-  let status: PluginStatusLookup = allowLookup(probe);
+  const historic = await BUNDLED_PLUGIN_ARTIFACTS[probeKey].load();
+  const item = statusItem(probe, "w1");
+  let now = 0;
+  const store = new PluginRuntimeStatusStore({
+    now: () => now,
+    fetchImpl: async () => jsonResponse(statusBody([item])),
+  });
+  const release = store.acquire(TEST_CONTEXT, "w1");
+  await vi.waitFor(() => expect(store.lookup(TEST_CONTEXT, "w1").ok).toBe(true));
   const onInteraction = vi.fn();
   const size = { width: 320, height: 150 };
   const host = new PluginHost({
     pin: probe, widgetType: "candidate_funnel", registryVersion: "widget_registry.v4",
     container: document.createElement("div"), size, theme: "dark", data: { state: "empty", rows: [] },
-    getStatus: () => status, onInteraction,
-    artifacts: {
-      [probeKey]: {
-        source_digest: BUNDLED_PLUGIN_ARTIFACTS[probeKey].source_digest,
-        load: async () => ({ default: {
-          mount(ctx) {
-            bridge = ctx.host;
-            return { update() {}, setTheme() {}, resize() {}, dispose() {} };
-          },
-        } }),
-      },
-    },
+    getStatus: () => store.lookup(TEST_CONTEXT, "w1"), onInteraction,
   });
-  expect(await host.mount()).toEqual({ status: "ready" });
+  let bridge: PluginHostServices;
+  const mount = vi.spyOn(historic.default, "mount");
+  try {
+    expect(await host.mount()).toEqual({ status: "ready" });
+    expect(mount).toHaveBeenCalledTimes(1);
+    bridge = mount.mock.calls[0][0].host;
+  } finally {
+    mount.mockRestore();
+  }
   const container = document.createElement("div");
   const funnel = [{ status: "discovered", count: 3 }, { status: "screened", count: 1 }];
   const rows = rowsFromWidgetData({ funnel, total_candidates: 4 }, "candidate_funnel");
-  const instance = plugin.mount({ container, host: bridge!, size, theme: "dark", config: {}, data: { state: "ok", rows } });
+  const historicalListeners = host.activeListenerCount;
+  const instance = plugin.mount({ container, host: bridge, size, theme: "dark", config: {}, data: { state: "ok", rows } });
   return {
-    container, instance, host, onInteraction, probe,
-    setStatus(next: PluginStatusLookup) { status = next; },
-    dispose() { instance.dispose(); host.dispose(); window.close(); },
+    container, instance, host, onInteraction, item, historicalListeners,
+    refresh: () => store.tick(TEST_CONTEXT),
+    age(ms: number) { now += ms; },
+    dispose() { instance.dispose(); host.dispose(); release(); window.close(); },
   };
 }
 
 describe("emitted funnel interaction through the Host event bridge", () => {
   it("renders real resolver rows and delivers one closed filter after updates", async () => {
-    const { container, instance, host, onInteraction, dispose } = await mountProof();
+    const { container, instance, host, onInteraction, dispose, age, historicalListeners } = await mountProof();
     try {
       expect([...container.querySelectorAll("button")].map((b) => b.title)).toEqual(["discovered: 3", "screened: 1"]);
       instance.update({ state: "ok", rows: [
@@ -183,8 +201,9 @@ describe("emitted funnel interaction through the Host event bridge", () => {
       instance.setTheme("light");
       instance.resize({ width: 100, height: 80 });
       expect(container.querySelectorAll("button")).toHaveLength(1);
-      expect(host.activeListenerCount).toBe(1);
-      container.querySelector("button span")!.dispatchEvent(new document.defaultView!.MouseEvent("click", { bubbles: true }));
+      expect(host.activeListenerCount).toBe(historicalListeners + 1);
+      age(119_999);
+      container.querySelector<HTMLElement>("button span")!.click();
       expect(onInteraction.mock.calls).toEqual([[{
         event_version: "1.0", kind: "filter_workspace", params: { fields: ["status"], values: ["screened"] },
       }]]);
@@ -205,14 +224,14 @@ describe("emitted funnel interaction through the Host event bridge", () => {
     ["older version", "status_unverified"],
     ["wrong digest", "digest_mismatch"],
   ])("blocks an emitted click on %s", async (failure, reason) => {
-    const { container, probe, setStatus, host, onInteraction, dispose } = await mountProof();
+    const { container, item, age, refresh, host, onInteraction, dispose } = await mountProof();
     try {
-      const item = statusItem(probe, "w1");
       if (failure === "wrong ABI") item.host_api_version = "1.0.1";
       if (failure === "older version") item.plugin_version = "1.0.0";
       if (failure === "wrong digest") item.artifact_digest = digest;
       if (failure === "unavailable" || failure === "blocked_revoked") item.decision = failure;
-      setStatus(failure === "expired lease" ? { ok: false, reason: "status_stale" } : { ok: true, item });
+      if (failure === "expired lease") age(120_000);
+      else await refresh();
       container.querySelector("button")!.click();
       expect(host.getState()).toEqual({ status: "blocked", reason });
       expect(host.activeListenerCount).toBe(0);
