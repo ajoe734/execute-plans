@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +8,7 @@ import { chromium } from "@playwright/test";
 import { classifyRequest, makeRedactor, run as runQaCli } from "./accept-persona-strategy-hosted-readonly.mjs";
 import { assessJourney, assessJourneyReads, journeyHeadingPattern, assessOverview, assessPersona, assessRow, assessWire, enterPulseViaScreen, hasNumber,
   hasPercent, hasSourceProgression, hasVisibleDate, hasVisibleDateRange, isIsoCurrency, keyboardActivate, matchFillRateBasis, matchesFillRateStateMessage,
-  MAX_BYTES, pnlDefinitionMatches, readObservedJson, reconcileWireReads, returnViaScreen, safeTarget, snapshotPage, validateInput,
+  MAX_BYTES, observePulseReads, pnlDefinitionMatches, readObservedJson, reconcileWireReads, returnViaScreen, safeTarget, snapshotPage, validateInput,
   wireSourceStamp, writeEvidence,
 } from "./accept-trading-pulse-hosted-readonly.mjs";
 
@@ -518,6 +519,100 @@ test("relevant JSON capture is finite, retains query scope and times out an unfi
   assert.deepEqual(await readObservedJson(response), { path: "/bff/management/trade-journeys/tj-offline",
     query: "?tenant_id=offline&environment=paper", body: { id: "synthetic" } });
   await assert.rejects(readObservedJson({ ...response, json: () => new Promise(() => {}) }, 15), /JSON body timeout/);
+});
+
+const pulsePath = "/bff/management/trading-pulse";
+function pulsePage(timeout = 500) {
+  const page = new EventEmitter(), errors = [];
+  const reads = observePulseReads(page, (message) => errors.push(message), timeout);
+  function request(endpoint = pulsePath) {
+    const req = { url: () => "https://api.dev.mvl-cap.tw" + endpoint, method: () => "GET" };
+    page.emit("request", req);
+    return {
+      respond(json, type = "application/json", status = 200) {
+        page.emit("response", { request: () => req, url: req.url, headers: () => ({ "content-type": type }), status: () => status, json });
+      },
+      fail() { page.emit("requestfailed", req); },
+    };
+  }
+  return { page, reads, errors, request };
+}
+
+test("drain includes late requests, headers and JSON across each view reset and close", { timeout: 3000 }, async () => {
+  const { page, reads, errors, request } = pulsePage();
+  const order = [];
+  for (const boundary of ["nextView", "close"]) {
+    const first = Promise.withResolvers(), late = Promise.withResolvers();
+    request().respond(async () => { await first.promise; order.push("overview"); return {}; });
+    const done = reads[boundary]().then(() => order.push(boundary));
+    const ranking = request(pulsePath + "/rankings");
+    first.resolve();
+    await new Promise(setImmediate);
+    assert.equal(order.at(-1), "overview");
+    ranking.respond(async () => { await late.promise; order.push("rankings"); return {}; });
+    await new Promise(setImmediate);
+    assert.equal(order.at(-1), "overview");
+    late.resolve();
+    await done;
+  }
+  assert.deepEqual(order, ["overview", "rankings", "nextView", "overview", "rankings", "close"]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(page.eventNames(), []);
+});
+
+test("required reads use response order, never another view or context, even for the same path", { timeout: 2000 }, async () => {
+  const a = pulsePage(), b = pulsePage(30);
+  const slow = Promise.withResolvers();
+  a.request().respond(() => slow.promise);
+  a.request().respond(async () => ({ version: 2 }));
+  const result = a.reads.drain([[pulsePath]]);
+  slow.resolve({ version: 1 });
+  assert.equal((await result)[0].body.version, 2);
+  await assert.rejects(b.reads.drain([[pulsePath]]), /required GET missing/);
+  await a.reads.nextView();
+  await assert.rejects(a.reads.drain([[pulsePath]]), /required GET missing/);
+  await a.reads.close();
+  await b.reads.close();
+});
+
+test("missing JSON, malformed data, HTTP failures and protocol errors cannot satisfy a required read", { timeout: 2000 }, async () => {
+  for (const [json, type, status, expected] of [
+    [async () => null, "application/json", 200, []],
+    [async () => ({}), "text/html", 200, []],
+    [async () => ({}), "application/json", 503, []],
+    [async () => { throw new SyntaxError("private parser excerpt"); }, "application/json", 200, ["malformed JSON"]],
+    [async () => { throw new Error("Protocol error (Network.getResponseBody)"); }, "application/json", 200, ["Protocol error (Network.getResponseBody)"]],
+  ]) {
+    const { reads, errors, request } = pulsePage();
+    request().respond(json, type, status);
+    await assert.rejects(reads.drain([[pulsePath]]), /required GET/);
+    await reads.close();
+    assert.deepEqual(errors, expected);
+  }
+});
+
+test("a request failure after headers cannot release an unfinished body or erase its error", { timeout: 1000 }, async () => {
+  const { reads, request, errors } = pulsePage();
+  const body = Promise.withResolvers(), req = request();
+  req.respond(() => body.promise);
+  req.fail();
+  const done = reads.nextView();
+  body.reject(new Error("Protocol error (Network.getResponseBody)"));
+  await done;
+  assert.deepEqual(errors, ["observed GET failed", "Protocol error (Network.getResponseBody)"]);
+  await reads.close();
+});
+
+test("one deadline stops navigation even with late work and removes the observer", { timeout: 1000 }, async () => {
+  const { page, reads, request, errors } = pulsePage(30);
+  request(); // Headers never arrive.
+  const done = reads.nextView();
+  request(pulsePath + "/rankings").respond(() => new Promise(() => {}));
+  await assert.rejects(done, /response drain deadline exhausted/);
+  await assert.rejects(reads.nextView(), /deadline exhausted/);
+  await reads.close();
+  assert.deepEqual(page.eventNames(), []);
+  assert.deepEqual(errors, ["JSON body timeout: " + pulsePath + "/rankings"]);
 });
 
 test("real Chromium DOM: narrow clipping, diagnostics, actual Tab/Enter, on-screen return and mobile palette", { timeout: 30_000 }, async () => {

@@ -1057,26 +1057,32 @@ function isObservedGet(u, method) {
 
 // Shell SSE responses stay open until context close. Only relevant finite JSON
 // bodies are evidence; never await an event stream before closing the context.
-export async function readObservedJson(response, timeout = TIMEOUT) {
+export async function readObservedJson(response, timeout = TIMEOUT, signal) {
   const u = new URL(response.url());
   if (!isObservedGet(u, response.request().method()) ||
     !/application\/(?:[\w.+-]+\+)?json\b/i.test(response.headers()["content-type"] || "")) return null;
-  let timer;
+  let timer, abort;
   try {
     const body = await Promise.race([response.json(), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`JSON body timeout: ${u.pathname}`)), timeout);
+      abort = () => reject(new Error(`JSON body timeout: ${u.pathname}`));
+      timer = setTimeout(abort, timeout);
+      signal?.addEventListener("abort", abort, { once: true });
     })]);
     return { path: u.pathname, query: u.search, body };
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener("abort", abort);
+  }
 }
 
 // One observer per page. Count from request dispatch (even before headers)
 // through JSON completion. Keep response order independent of decode order.
 export function observePulseReads(page, onError, timeout = TIMEOUT) {
-  const pending = new Set(), observed = [];
+  const pending = new Map(), observed = [];
+  const controller = new AbortController();
   let wake, expired = false;
   const onRequest = (req) => {
-    if (isObservedGet(new URL(req.url()), req.method())) pending.add(req);
+    if (isObservedGet(new URL(req.url()), req.method())) pending.set(req, null);
   };
   const finish = (req) => {
     pending.delete(req);
@@ -1084,20 +1090,22 @@ export function observePulseReads(page, onError, timeout = TIMEOUT) {
   };
   const onFailed = (req) => {
     if (!pending.has(req)) return;
-    onError("request failed before body capture");
-    finish(req);
+    onError("observed GET failed");
+    // A failure after headers does not settle the active body promise.
+    if (!pending.get(req)) finish(req);
   };
   const onResponse = (res) => {
     const req = res.request();
     if (!pending.has(req)) return;
     const record = { path: new URL(res.url()).pathname, status: res.status() };
     observed.push(record);
-    readObservedJson(res, timeout).then((capture) => {
+    const task = readObservedJson(res, timeout, controller.signal).then((capture) => {
       if (capture) Object.assign(record, capture);
     }).catch((e) => {
       // A JSON parser error may quote part of the response.
-      onError(e instanceof SyntaxError ? "malformed JSON" : e.message);
+      onError(e.name === "SyntaxError" ? "malformed JSON" : e.message);
     }).finally(() => finish(req));
+    pending.set(req, task);
   };
   page.on("request", onRequest);
   page.on("requestfailed", onFailed);
@@ -1112,15 +1120,15 @@ export function observePulseReads(page, onError, timeout = TIMEOUT) {
     try {
       for (;;) {
         const matches = required.map((paths) => observed.findLast((o) => paths.includes(o.path)));
-        const missing = matches.includes(undefined);
+        const missing = matches.indexOf(undefined);
         if (performance.now() >= deadline) {
           expired = true;
-          throw new Error(missing ? "required GET missing at response drain deadline" : "response drain deadline exhausted");
+          throw new Error(missing >= 0 ? `required GET missing at response drain deadline: ${required[missing][0]}` : "response drain deadline exhausted");
         }
-        if (!pending.size && !missing) {
+        if (!pending.size && missing < 0) {
           for (const match of matches) {
-            assert.equal(match.status, 200, "required GET HTTP 200");
-            assert.ok(match.body && typeof match.body === "object" && !Array.isArray(match.body), "required GET missing JSON object");
+            assert.equal(match.status, 200, `required GET HTTP 200: ${match.path}`);
+            assert.ok(match.body && typeof match.body === "object" && !Array.isArray(match.body), `required GET missing JSON object: ${match.path}`);
           }
           if (reset) observed.length = 0;
           return matches;
@@ -1142,6 +1150,10 @@ export function observePulseReads(page, onError, timeout = TIMEOUT) {
         page.off("request", onRequest);
         page.off("requestfailed", onFailed);
         page.off("response", onResponse);
+        // Deadline failure is terminal. Settle any late decoders before the
+        // context closes so they cannot mutate a finished report.
+        controller.abort();
+        await Promise.all(pending.values());
       }
     },
   };
