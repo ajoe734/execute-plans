@@ -1,6 +1,10 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import fs, { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { digestReleaseDist } from "../../scripts/release-candidate.mjs";
 import {
   FIXTURE_E2E_GREP_INVERT,
   FIXTURE_E2E_PROJECT,
@@ -38,6 +42,34 @@ const agoraProductJourneySpec = readFileSync(
 );
 
 describe("paired Pantheon release workflow", () => {
+  it("runs the controller suite only in Branch CI on deploy tooling changes", () => {
+    expect(integrationWorkflow).not.toMatch(/deploy_controller|test:deploy-release|test-deploy-dev-vm/u);
+    expect(deployWorkflow).not.toMatch(/controller_regression|controllerRegression|test-deploy-dev-vm|test:deploy-release/u);
+    const steps = parse(branchWorkflow).jobs["component-merge"].steps;
+    const detect = steps.findIndex((s: { id?: string }) => s.id === "deploy_tooling");
+    expect(detect).toBeGreaterThan(steps.findIndex((s: { run?: string }) => s.run === "npm ci"));
+    expect(steps[detect].if).toBe("github.event_name == 'push' || github.event_name == 'pull_request'");
+    expect(steps[detect].env.BASE_SHA).toBe("${{ github.event.pull_request.base.sha || github.event.before }}");
+    expect(steps[detect].run).toContain('git diff --name-only --no-renames "$BASE_SHA" "$GITHUB_SHA" --');
+    const harness = readFileSync(resolve(root, "scripts/test-deploy-dev-vm.sh"), "utf8");
+    const inputs = [...harness.matchAll(/\$\{ROOT_DIR\}\/([\w./-]+)/gu)].map(([, file]) => file);
+    expect(inputs).toContain("docs/contracts/agora/canonical-hash-conformance-fixture.json");
+    for (const file of [
+      ...inputs, "package.json", ".github/workflows/branch-ci.yml",
+      "scripts/test-atomic-release-manifest.py", "scripts/test-atomic-symlink-cas.py",
+      "scripts/test-deploy-dev-vm.sh",
+    ]) {
+      expect(steps[detect].run).toContain(file);
+    }
+    expect(steps[detect + 1]).toMatchObject({
+      if: "steps.deploy_tooling.outputs.changed == 'true'",
+      run: "npm run test:deploy-release",
+    });
+    expect(steps[detect + 1]["continue-on-error"]).toBeUndefined();
+    expect(JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).scripts["test:deploy-release"])
+      .toBe("python3 scripts/test-atomic-symlink-cas.py && python3 scripts/test-atomic-release-manifest.py && bash scripts/test-deploy-dev-vm.sh");
+  });
+
   it("provisions the locked Chromium build before real browser regressions", () => {
     const componentJob = branchWorkflow.slice(
       branchWorkflow.indexOf("  component-merge:"),
@@ -308,7 +340,57 @@ describe("paired Pantheon release workflow", () => {
     );
     expect(upload).toContain("github.event_name == 'workflow_dispatch'");
     expect(upload).toContain("inputs.release_candidate_id != ''");
+    expect(upload).toContain("steps.release_admission.outcome == 'success'");
+    expect(upload).toContain("path: .release-candidate");
     expect(upload).not.toContain("github.event_name == 'push'");
+  });
+
+  it("exports only verified frontend assets and rejects a changed profile", () => {
+    const steps = parse(integrationWorkflow).jobs["integration-gate"].steps;
+    const stage = steps.find((s: { id?: string }) => s.id === "frontend_candidate");
+    const cwd = fs.mkdtempSync(resolve(tmpdir(), "frontend-candidate-"));
+    try {
+      fs.mkdirSync(resolve(cwd, "scripts"));
+      fs.copyFileSync(resolve(root, "scripts/release-candidate.mjs"), resolve(cwd, "scripts/release-candidate.mjs"));
+      const source = resolve(cwd, ".release-candidate");
+      const output = resolve(cwd, ".frontend-candidate");
+      const sha = "a".repeat(40);
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, GITHUB_SHA: sha };
+      const profiles: Record<string, { artifactDigestSha256: string }> = {};
+      for (const [profile, dir, key] of [
+        ["read-only", ".", "ARTIFACT"],
+        ["operator-live", "operator-live", "OPERATOR_LIVE"],
+        ["write-proof", "write-proof", "WRITE_PROOF"],
+      ]) {
+        const distDir = resolve(source, dir, "dist");
+        fs.mkdirSync(resolve(distDir, "assets"), { recursive: true });
+        fs.writeFileSync(resolve(distDir, "assets/app.js"), profile);
+        fs.writeFileSync(resolve(distDir, "deployment.json"), '{"bffSha":"backend"}');
+        fs.writeFileSync(resolve(distDir, "../candidate.json"), '{"releaseAdmission":{}}');
+        const { artifactDigestSha256 } = digestReleaseDist({ distDir });
+        env[`PANTHEON_EXPECTED_${key}_DIGEST`] = artifactDigestSha256;
+        profiles[profile] = { artifactDigestSha256 };
+      }
+      fs.writeFileSync(resolve(source, "pair.json"), '{"pairId":"pair"}');
+      const run = () => spawnSync("bash", ["-ec", stage.run], { cwd, env, encoding: "utf8" });
+      const result = run();
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(readFileSync(resolve(output, "manifest.json"), "utf8")))
+        .toEqual({ frontendSha: sha, profiles });
+      expect(fs.readdirSync(output).sort()).toEqual(["manifest.json", "operator-live", "read-only", "write-proof"]);
+      for (const profile of Object.keys(profiles)) {
+        const dir = resolve(output, profile);
+        expect(fs.readdirSync(dir, { recursive: true }).sort()).toEqual(["assets", "assets/app.js"]);
+        expect(readFileSync(resolve(dir, "assets/app.js"), "utf8")).toBe(profile);
+      }
+      fs.rmSync(output, { recursive: true });
+      fs.writeFileSync(resolve(source, "operator-live/dist/assets/app.js"), "changed");
+      const changed = run();
+      expect(changed.status).not.toBe(0);
+      expect(changed.stderr).toContain("canonical asset digest does not match");
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("keeps workflow dispatch within GitHub's 25-input limit without duplicate contract refs", () => {
@@ -380,9 +462,11 @@ describe("paired Pantheon release workflow", () => {
       "      - name: Enforce exact accepted Agora pair before release controller",
     );
     const compatEnd = deployWorkflow.indexOf(
-      "      - name: Run target-runner controller regression harness",
+      "      - name: Prepare verified persistent candidate profile",
       compatStart,
     );
+    expect(compatStart).toBeGreaterThan(-1);
+    expect(compatEnd).toBeGreaterThan(compatStart);
     const compat = deployWorkflow.slice(compatStart, compatEnd);
     expect(deployWorkflow).toContain(
       "- name: Checkout exact candidate source for compatibility verification",

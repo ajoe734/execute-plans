@@ -11,7 +11,7 @@
 //   advisoryFailureChecks) for the post-switch Pantheon acceptance stage and
 //   do not reject the deployable release candidate.
 // - Build integrity remains blocking: clean candidate SHA & BFF SHA, npm ci,
-//   release_identity, lint, test, deploy_controller, three-profile build,
+//   release_identity, lint, test, three-profile build,
 //   immutable candidate preparation, candidate_final same-SHA digest
 //   reproducibility, Agora compatibility manifest, bundle_budget, contract
 //   drift, mgmt_persona_3000, loopback fixture_e2e (Gate 5 & Gate 6),
@@ -599,13 +599,6 @@ function buildGate1(stepOutcomes) {
       "test",
       "`npm run test` passes.",
       ".lovable/audits/npm-run-test.log",
-      GATE_OWNERS[1],
-    ),
-    requiredStepCheck(
-      stepOutcomes,
-      "deploy_controller",
-      "`npm run test:deploy-release` passes (deployment controller regression).",
-      ".lovable/audits/deploy-controller-regression.log",
       GATE_OWNERS[1],
     ),
     stepCheck(

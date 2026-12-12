@@ -204,7 +204,6 @@ function runFullReleaseGate(opts: {
     release_identity: "success",
     lint: "success",
     test: "success",
-    deploy_controller: "success",
     build: "success",
     candidate: "success",
     bundle_budget: "success",
@@ -364,7 +363,6 @@ describe("dev release verdict: advisory-only accepted vs blocking failure reject
   it.each([
     ["build", "workflow_dispatch"],
     ["candidate", "workflow_dispatch"],
-    ["deploy_controller", "workflow_dispatch"],
     ["release_identity", "workflow_dispatch"],
     ["release_identity_final", "workflow_dispatch"],
     ["fixture_e2e", "workflow_dispatch"],
