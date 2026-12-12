@@ -1,0 +1,15 @@
+{
+  "acquiredAt": "2026-12-12T19:12:54Z",
+  "branch": "environment-coordination",
+  "expectedBackendSha": "577e522d3c28f55b2ab4881905ac3d3b0c65c619",
+  "expiresAt": "2026-12-12T19:17:54Z",
+  "heartbeatAt": "2026-12-12T19:12:54Z",
+  "leaseId": "376a6a1c-3dbe-41e0-82b4-bae29adb0fa2",
+  "mode": "deployment",
+  "owner": "pantheon:ajoe734/pantheon:49012332742:1",
+  "path": ".pantheon/environment-leases/pantheon-dev-environment.json",
+  "repository": "ajoe734/execute-plans",
+  "resource": "pantheon-dev-environment",
+  "runUrl": "https://github.com/ajoe734/pantheon/actions/runs/49012332742",
+  "schemaVersion": 1
+}
