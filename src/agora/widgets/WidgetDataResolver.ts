@@ -135,11 +135,33 @@ export function serializeWidgetParams(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
+export const INVALID_REQUEST_REASON = "INVALID_REQUEST" as const;
+
+/** Typed rejection raised when a caller-supplied query violates the closed Data V2 contract. */
+export class InvalidWidgetQueryError extends Error {
+  readonly code = INVALID_REQUEST_REASON;
+  constructor(detail: string) {
+    super(`${INVALID_REQUEST_REASON}: ${detail}`);
+    this.name = "InvalidWidgetQueryError";
+  }
+}
+
+const ORDINARY_QUERY_KEYS = new Set(["strategy_id", "limit"]);
+const FACTOR_QUERY_KEY_SET: ReadonlySet<string> = new Set(FACTOR_QUERY_KEYS);
+
+function isNonBlankString(v: unknown): v is string {
+  return typeof v === "string" && v.trim().length > 0;
+}
+
 /**
  * Build the closed canonical Data V2 `query` payload for `POST /bff/agora/trading-data/query`.
- * - For `agora.factor.series` / `factor_series`: emits `FactorSeriesQueryV2` with
- *   `evaluator_semantics_version` defaulting to `"factor_rule_eval.v2"`, never injecting `strategy_id`.
- * - For ordinary sources: emits closed `TradingSourceQueryV2` (`strategy_id`, `limit`).
+ * Never strips, coerces or defaults caller-supplied values: any unsupported key or invalid
+ * value throws `InvalidWidgetQueryError` (INVALID_REQUEST). Only omitted (`undefined`) values
+ * permitted by the contract are defaulted:
+ * - `agora.factor.series` / `factor_series`: `FactorSeriesQueryV2`; omitted
+ *   `evaluator_semantics_version` defaults to `"factor_rule_eval.v2"`; never injects `strategy_id`.
+ * - ordinary sources: `TradingSourceQueryV2` (`strategy_id`, `limit`); omitted `strategy_id`
+ *   falls back to the request-level `strategyId`.
  */
 export function buildWidgetQueryParams(
   req: WidgetDataRequest,
@@ -147,38 +169,54 @@ export function buildWidgetQueryParams(
 ): Record<string, unknown> {
   const isFactor =
     dataSourceId === "agora.factor.series" || req.widgetType === "factor_series";
-  const raw = req.params ?? {};
+  const rawParams = req.params === undefined ? {} : req.params;
+  if (!isRow(rawParams)) throw new InvalidWidgetQueryError("params must be an object");
+  const allowed = isFactor ? FACTOR_QUERY_KEY_SET : ORDINARY_QUERY_KEYS;
+  // Validate the original own keys (incl. JSON-parsed "__proto__") before copying anything.
+  for (const key of Object.keys(rawParams)) {
+    if (rawParams[key] !== undefined && !allowed.has(key)) {
+      throw new InvalidWidgetQueryError(`unsupported query field ${key}`);
+    }
+  }
+  const raw: Record<string, unknown> = {};
+  for (const key of Object.keys(rawParams)) {
+    if (rawParams[key] !== undefined) raw[key] = rawParams[key];
+  }
+  if (req.cutoff != null && !isNonBlankString(req.cutoff)) {
+    throw new InvalidWidgetQueryError("cutoff must be a non-blank string");
+  }
 
   if (isFactor) {
-    const query: Record<string, unknown> = {};
-    for (const key of FACTOR_QUERY_KEYS) {
-      if (raw[key] !== undefined) query[key] = raw[key];
-    }
-    if (
-      typeof query.evaluator_semantics_version !== "string" ||
-      query.evaluator_semantics_version.trim().length === 0
-    ) {
+    const query: Record<string, unknown> = { ...raw };
+    if (query.evaluator_semantics_version === undefined) {
       query.evaluator_semantics_version = FACTOR_EVALUATOR_SEMANTICS_VERSION;
+    } else if (!isNonBlankString(query.evaluator_semantics_version)) {
+      throw new InvalidWidgetQueryError("evaluator_semantics_version must be a non-blank string");
     }
     return query;
   }
 
   const query: Record<string, unknown> = {};
-  const strategyIdCandidate =
-    typeof raw.strategy_id === "string" && raw.strategy_id.trim().length > 0
-      ? raw.strategy_id.trim()
-      : typeof req.strategyId === "string" && req.strategyId.trim().length > 0
-        ? req.strategyId.trim()
-        : undefined;
-  if (strategyIdCandidate !== undefined) {
-    query.strategy_id = strategyIdCandidate;
+  if (raw.strategy_id !== undefined) {
+    if (!isNonBlankString(raw.strategy_id)) {
+      throw new InvalidWidgetQueryError("strategy_id must be a non-blank string");
+    }
+    query.strategy_id = raw.strategy_id;
+  } else if (req.strategyId != null) {
+    if (!isNonBlankString(req.strategyId)) {
+      throw new InvalidWidgetQueryError("strategyId must be a non-blank string");
+    }
+    query.strategy_id = req.strategyId;
   }
-  if (
-    typeof raw.limit === "number" &&
-    Number.isInteger(raw.limit) &&
-    raw.limit >= 1 &&
-    raw.limit <= 10_000
-  ) {
+  if (raw.limit !== undefined) {
+    if (
+      typeof raw.limit !== "number" ||
+      !Number.isInteger(raw.limit) ||
+      raw.limit < 1 ||
+      raw.limit > 10_000
+    ) {
+      throw new InvalidWidgetQueryError("limit must be an integer between 1 and 10000");
+    }
     query.limit = raw.limit;
   }
   return query;
@@ -251,8 +289,11 @@ export class WidgetDataResolver {
   }
 
   private resolveEffectiveDataSource(scope: WidgetDataScope, req: WidgetDataRequest): string {
-    if (typeof req.dataSource === "string" && req.dataSource.trim().length > 0) {
-      return req.dataSource.trim();
+    if (req.dataSource != null) {
+      if (typeof req.dataSource !== "string" || req.dataSource.length === 0 || req.dataSource !== req.dataSource.trim()) {
+        throw new InvalidWidgetQueryError("dataSource must be an exact non-blank string");
+      }
+      return req.dataSource;
     }
     const loaded = resolveScopeRegistry(scope);
     if (!loaded.ok) return "";
@@ -289,7 +330,12 @@ export class WidgetDataResolver {
 
   peek(scope: WidgetDataScope, req: WidgetDataRequest): WidgetDataResult | undefined {
     this.syncIdentity(scope);
-    return this.cache.get(this.cacheKey(scope, req));
+    try {
+      return this.cache.get(this.cacheKey(scope, req));
+    } catch (err) {
+      if (err instanceof InvalidWidgetQueryError) return undefined;
+      throw err;
+    }
   }
 
   /** Drop all cached rows (tenant switch, logout, denied/entitlement loss). */
@@ -307,7 +353,16 @@ export class WidgetDataResolver {
     signal?: AbortSignal,
   ): Promise<WidgetDataResult> {
     this.syncIdentity(scope);
-    const key = this.cacheKey(scope, req);
+    let key: string;
+    try {
+      key = this.cacheKey(scope, req);
+    } catch (err) {
+      // Invalid query: reject before any cache lookup or transport; never alias a valid entry.
+      if (err instanceof InvalidWidgetQueryError) {
+        return { state: "unavailable", rows: [], reason: err.code };
+      }
+      throw err;
+    }
     const idAtStart = this.identityKey;
     if (!scope.tenantId || !scope.userId) {
       this.clear();
@@ -332,10 +387,8 @@ export class WidgetDataResolver {
       return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
     }
     // Preserve explicit data_source_id verbatim (e.g. agora.candidate.members vs agora.candidate.score_components).
-    const explicitDataSource =
-      typeof req.dataSource === "string" && req.dataSource.trim().length > 0
-        ? req.dataSource.trim()
-        : null;
+    // (already validated by cacheKey above; never trimmed or defaulted when explicit)
+    const explicitDataSource = req.dataSource ?? null;
     const dataSourceId = explicitDataSource ?? entry.allowed_data_sources[0] ?? "";
     if (!dataSourceId || !entry.allowed_data_sources.includes(dataSourceId)) {
       this.cache.delete(key);
