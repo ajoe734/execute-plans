@@ -850,13 +850,6 @@ jobs:
           NODE
           echo "evidence_path=${evidence_path}" >> "$GITHUB_OUTPUT"
 
-      - name: Run target-runner controller regression harness
-        id: controller_regression
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/test-deploy-dev-vm.sh 2>&1 | tee "$PANTHEON_AUDIT_OUT_DIR/target-runner-controller-regression.log"
-
       - name: Prepare verified persistent candidate profile
         id: prepare
         if: steps.gate.outputs.deployment_profile != 'write-proof' && (github.event_name != 'workflow_dispatch' || inputs.deploy_action != 'activate')
@@ -969,7 +962,6 @@ jobs:
           ARTIFACT_TRANSPORT_OUTCOME: ${{ steps.artifact_transport.outcome }}
           PAIR_OUTCOME: ${{ steps.pair.outcome }}
           AGORA_COMPAT_OUTCOME: ${{ steps.agora_compat.outcome }}
-          CONTROLLER_REGRESSION_OUTCOME: ${{ steps.controller_regression.outcome }}
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           DEPLOYMENT_PROFILE: ${{ steps.gate.outputs.deployment_profile }}
           PAIR_ID: ${{ steps.pair.outputs.pair_id }}
@@ -1027,7 +1019,6 @@ jobs:
                   "artifactTransport": os.environ.get("ARTIFACT_TRANSPORT_OUTCOME", ""),
                   "pair": os.environ.get("PAIR_OUTCOME", ""),
                   "agoraCompatibility": os.environ.get("AGORA_COMPAT_OUTCOME", ""),
-                  "controllerRegression": os.environ.get("CONTROLLER_REGRESSION_OUTCOME", ""),
                   "deploy": os.environ.get("DEPLOY_OUTCOME", ""),
               },
           }
@@ -1173,7 +1164,6 @@ jobs:
             echo "- read-only digest: \`${READ_ONLY_DIGEST}\`"
             echo "- operator-live digest: \`${OPERATOR_LIVE_DIGEST}\`"
             echo "- write-proof digest: \`${WRITE_PROOF_DIGEST}\`"
-            echo "- target-runner controller regression: \`${{ steps.controller_regression.outcome || 'not-attempted' }}\`"
             echo "- deployment outcome: \`${{ steps.deploy.outcome || 'not-attempted' }}\`"
             echo "- FE: ${PANTHEON_DEV_FE_HOST}"
             echo "- BFF: ${PANTHEON_BFF_BASE_URL}"

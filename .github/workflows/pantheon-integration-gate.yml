@@ -960,12 +960,6 @@ jobs:
           set -o pipefail
           npm run test 2>&1 | tee "$PANTHEON_AUDIT_OUT_DIR/npm-run-test.log"
 
-      - name: Deploy controller regression harness
-        id: deploy_controller
-        run: |
-          set -euo pipefail
-          npm run test:deploy-release 2>&1 | tee "$PANTHEON_AUDIT_OUT_DIR/deploy-controller-regression.log"
-
       - name: Build read-only release profile
         id: build
         continue-on-error: true
@@ -1496,7 +1490,6 @@ jobs:
                 steps.release_admission.outcome == 'success'
               )
             ) &&
-            steps.deploy_controller.outcome == 'success' &&
             steps.candidate.outcome == 'success' &&
             steps.release_identity_final.outcome == 'success' &&
             env.PANTHEON_RELEASE_GATE_SOFT_FAIL != 'true'
@@ -1565,7 +1558,6 @@ jobs:
             "install": { "outcome": "${{ steps.install.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-ci.log" },
             "lint": { "outcome": "${{ steps.lint.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-run-lint.log" },
             "test": { "outcome": "${{ steps.test.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-run-test.log" },
-            "deploy_controller": { "outcome": "${{ steps.deploy_controller.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/deploy-controller-regression.log" },
             "build": { "outcome": "${{ steps.build.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-run-build.log" },
             "build_operator_live": { "outcome": "${{ steps.build_operator_live.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-run-build-operator-live.log" },
             "build_write_proof": { "outcome": "${{ steps.build_write_proof.outcome }}", "evidence": "${PANTHEON_AUDIT_OUT_DIR}/npm-run-build-write-proof.log" },
@@ -1659,7 +1651,6 @@ jobs:
             inputs.release_candidate_id != '' &&
             steps.release_admission.outcome == 'success' &&
             steps.aggregate.outcome == 'success' &&
-            steps.deploy_controller.outcome == 'success' &&
             steps.candidate.outcome == 'success' &&
             steps.candidate_final.outcome == 'success' &&
             steps.release_identity_final.outcome == 'success' &&

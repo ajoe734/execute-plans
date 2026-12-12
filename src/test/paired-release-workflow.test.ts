@@ -380,7 +380,7 @@ describe("paired Pantheon release workflow", () => {
       "      - name: Enforce exact accepted Agora pair before release controller",
     );
     const compatEnd = deployWorkflow.indexOf(
-      "      - name: Run target-runner controller regression harness",
+      "      - name: Prepare verified persistent candidate profile",
       compatStart,
     );
     const compat = deployWorkflow.slice(compatStart, compatEnd);
