@@ -104,7 +104,7 @@ describe("WidgetDataResolver", () => {
     const q = ok({ widget_type: "factor_series", source: "agora.factor.series" });
     const resolver = new WidgetDataResolver(q);
     const factorReq = { widgetType: "factor_series", dataSource: "agora.factor.series", cutoff: req.cutoff };
-    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: "20d" };
+    const base = { rule_ref: "r1", rule_digest: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: { start: "2026-01-01", end: "2026-02-01" } };
     await resolver.resolve(scopeV3, { ...factorReq, params: base });
     expect(q).toHaveBeenCalledTimes(1);
     expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0].query.evaluator_semantics_version).toBe(
@@ -129,10 +129,10 @@ describe("WidgetDataResolver", () => {
     const q = ok({ widget_type: "factor_series", source: "agora.factor.series" });
     const resolver = new WidgetDataResolver(q);
     const factorReq = { widgetType: "factor_series", dataSource: "agora.factor.series", cutoff: req.cutoff };
-    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: "20d" };
+    const base = { rule_ref: "r1", rule_digest: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d", window: { start: "2026-01-01", end: "2026-02-01" } };
     await resolver.resolve(scopeV3, { ...factorReq, params: base });
     expect(resolver.peek(scopeV3, { ...factorReq, params: base })).toBeDefined();
-    const withProto = JSON.parse(`{"rule_ref":"r1","rule_digest":"sha256:d","dataset_ref":"ds","instrument":"2330.TW","frequency":"1d","window":"20d","__proto__":{"x":1}}`);
+    const withProto = JSON.parse(`{"rule_ref":"r1","rule_digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","dataset_ref":"ds","instrument":"2330.TW","frequency":"1d","window":"20d","__proto__":{"x":1}}`);
     expect(Object.keys(withProto)).toContain("__proto__");
     const badFactor = { ...factorReq, params: withProto };
     expect(resolver.peek(scopeV3, badFactor)).toBeUndefined();
@@ -537,5 +537,23 @@ describe("WidgetDataResolver", () => {
     });
     expect(approved.state).toBe("ok");
     expect(q).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects malformed explicit dataSource without aliasing a primed omitted-source entry", async () => {
+    const q = ok({ widget_type: "candidate_ranking_table", source: "agora.candidate.members" });
+    const resolver = new WidgetDataResolver(q);
+    const base = { widgetType: "candidate_ranking_table", cutoff: req.cutoff };
+    await resolver.resolve(scopeV3, base);
+    expect(resolver.peek(scopeV3, base)).toBeDefined();
+    expect(q).toHaveBeenCalledTimes(1);
+    for (const dataSource of ["", "   ", " agora.candidate.members ", 5 as unknown as string]) {
+      const r = { ...base, dataSource };
+      expect(resolver.peek(scopeV3, r)).toBeUndefined();
+      expect(await resolver.resolve(scopeV3, r)).toMatchObject({ state: "unavailable", reason: "INVALID_REQUEST" });
+    }
+    expect(q).toHaveBeenCalledTimes(1);
+    await resolver.resolve(scopeV3, { ...base, dataSource: null });
+    expect(q).toHaveBeenCalledTimes(2); // null = omitted: valid, sent with registry default source
+    expect((q as unknown as ReturnType<typeof vi.fn>).mock.calls[1][0].data_source_id).toBe("agora.candidate.members");
   });
 });

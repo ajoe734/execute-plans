@@ -289,8 +289,11 @@ export class WidgetDataResolver {
   }
 
   private resolveEffectiveDataSource(scope: WidgetDataScope, req: WidgetDataRequest): string {
-    if (typeof req.dataSource === "string" && req.dataSource.trim().length > 0) {
-      return req.dataSource.trim();
+    if (req.dataSource != null) {
+      if (typeof req.dataSource !== "string" || req.dataSource.length === 0 || req.dataSource !== req.dataSource.trim()) {
+        throw new InvalidWidgetQueryError("dataSource must be an exact non-blank string");
+      }
+      return req.dataSource;
     }
     const loaded = resolveScopeRegistry(scope);
     if (!loaded.ok) return "";
@@ -384,10 +387,8 @@ export class WidgetDataResolver {
       return { state: "unavailable", rows: [], reason: "INACTIVE_WIDGET_TYPE" };
     }
     // Preserve explicit data_source_id verbatim (e.g. agora.candidate.members vs agora.candidate.score_components).
-    const explicitDataSource =
-      typeof req.dataSource === "string" && req.dataSource.trim().length > 0
-        ? req.dataSource.trim()
-        : null;
+    // (already validated by cacheKey above; never trimmed or defaulted when explicit)
+    const explicitDataSource = req.dataSource ?? null;
     const dataSourceId = explicitDataSource ?? entry.allowed_data_sources[0] ?? "";
     if (!dataSourceId || !entry.allowed_data_sources.includes(dataSourceId)) {
       this.cache.delete(key);
