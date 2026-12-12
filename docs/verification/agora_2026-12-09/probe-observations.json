@@ -1,0 +1,549 @@
+{
+  "workspace_vega_2_0": {
+    "ok": true,
+    "title": "價格與分點流量",
+    "registryVersion": "widget_registry.v3",
+    "registryChecksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "entry": {
+      "widget_type": "branch_flow_price_overlay",
+      "display_name": "價格與分點流量",
+      "description": "價格與累積分點流量",
+      "category": "winner_branch",
+      "renderer": "chart_spec",
+      "allowed_chart_kinds": [
+        "line",
+        "area"
+      ],
+      "allowed_data_sources": [
+        "winner_branch.branch_flow_daily",
+        "market.ohlcv"
+      ],
+      "required_fields": [
+        "trade_date",
+        "close",
+        "cumulative_net_value"
+      ],
+      "optional_fields": [],
+      "allowed_transforms": [
+        "filter",
+        "sort",
+        "top_k",
+        "aggregate",
+        "window",
+        "rolling_mean",
+        "percent_change",
+        "rank",
+        "percentile",
+        "normalize",
+        "winsorize",
+        "zscore",
+        "bucket",
+        "time_bucket",
+        "join_by_key"
+      ],
+      "allowed_interactions": [
+        "open_candidate",
+        "cross_highlight",
+        "request_widget_revision"
+      ],
+      "sensitivity": "user_private",
+      "phase": "any",
+      "status": "active",
+      "allowed_renderer_adapters": [
+        "echarts",
+        "vega_lite"
+      ],
+      "allowed_composition": {
+        "layer": true,
+        "facet": false,
+        "concat": false
+      },
+      "allowed_selections": [
+        {
+          "type": "interval",
+          "fields": [
+            "trade_date"
+          ],
+          "resolve": [
+            "global"
+          ]
+        }
+      ],
+      "release": {
+        "state": "active"
+      }
+    },
+    "messages": []
+  },
+  "workspace_factor_2_0": {
+    "ok": true,
+    "title": "因子序列",
+    "registryVersion": "widget_registry.v3",
+    "registryChecksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "entry": {
+      "widget_type": "factor_series",
+      "display_name": "因子序列",
+      "description": "受治理的唯讀因子時間序列（PIT、null 不補零）",
+      "category": "generic",
+      "renderer": "chart_spec",
+      "allowed_chart_kinds": [
+        "line"
+      ],
+      "allowed_data_sources": [
+        "agora.factor.series"
+      ],
+      "required_fields": [
+        "timestamp",
+        "value"
+      ],
+      "optional_fields": [],
+      "allowed_transforms": [
+        "filter",
+        "sort",
+        "top_k",
+        "aggregate",
+        "window",
+        "rolling_mean",
+        "percent_change",
+        "rank",
+        "percentile",
+        "normalize",
+        "winsorize",
+        "zscore",
+        "bucket",
+        "time_bucket"
+      ],
+      "allowed_interactions": [
+        "request_widget_revision"
+      ],
+      "sensitivity": "user_private",
+      "phase": "any",
+      "status": "active",
+      "allowed_renderer_adapters": [
+        "echarts",
+        "vega_lite"
+      ],
+      "allowed_composition": {
+        "layer": false,
+        "facet": false,
+        "concat": false
+      },
+      "allowed_selections": [],
+      "release": {
+        "state": "active"
+      },
+      "vega": {
+        "subset": "vega_lite_subset.v1",
+        "explicit_adapter_required": true,
+        "fallback": "none"
+      }
+    },
+    "messages": []
+  },
+  "workspace_vega_2_1": {
+    "ok": false,
+    "title": "價格與分點流量",
+    "code": "SPEC_VERSION_UNSUPPORTED",
+    "state": "compatibility_unavailable",
+    "registryVersion": "widget_registry.v3",
+    "registryChecksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "entry": {
+      "widget_type": "branch_flow_price_overlay",
+      "display_name": "價格與分點流量",
+      "description": "價格與累積分點流量",
+      "category": "winner_branch",
+      "renderer": "chart_spec",
+      "allowed_chart_kinds": [
+        "line",
+        "area"
+      ],
+      "allowed_data_sources": [
+        "winner_branch.branch_flow_daily",
+        "market.ohlcv"
+      ],
+      "required_fields": [
+        "trade_date",
+        "close",
+        "cumulative_net_value"
+      ],
+      "optional_fields": [],
+      "allowed_transforms": [
+        "filter",
+        "sort",
+        "top_k",
+        "aggregate",
+        "window",
+        "rolling_mean",
+        "percent_change",
+        "rank",
+        "percentile",
+        "normalize",
+        "winsorize",
+        "zscore",
+        "bucket",
+        "time_bucket",
+        "join_by_key"
+      ],
+      "allowed_interactions": [
+        "open_candidate",
+        "cross_highlight",
+        "request_widget_revision"
+      ],
+      "sensitivity": "user_private",
+      "phase": "any",
+      "status": "active",
+      "allowed_renderer_adapters": [
+        "echarts",
+        "vega_lite"
+      ],
+      "allowed_composition": {
+        "layer": true,
+        "facet": false,
+        "concat": false
+      },
+      "allowed_selections": [
+        {
+          "type": "interval",
+          "fields": [
+            "trade_date"
+          ],
+          "resolve": [
+            "global"
+          ]
+        }
+      ],
+      "release": {
+        "state": "active"
+      }
+    },
+    "messages": [
+      "Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."
+    ]
+  },
+  "workspace_factor_2_1": {
+    "ok": false,
+    "title": "因子序列",
+    "code": "SPEC_VERSION_UNSUPPORTED",
+    "state": "compatibility_unavailable",
+    "registryVersion": "widget_registry.v3",
+    "registryChecksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "entry": {
+      "widget_type": "factor_series",
+      "display_name": "因子序列",
+      "description": "受治理的唯讀因子時間序列（PIT、null 不補零）",
+      "category": "generic",
+      "renderer": "chart_spec",
+      "allowed_chart_kinds": [
+        "line"
+      ],
+      "allowed_data_sources": [
+        "agora.factor.series"
+      ],
+      "required_fields": [
+        "timestamp",
+        "value"
+      ],
+      "optional_fields": [],
+      "allowed_transforms": [
+        "filter",
+        "sort",
+        "top_k",
+        "aggregate",
+        "window",
+        "rolling_mean",
+        "percent_change",
+        "rank",
+        "percentile",
+        "normalize",
+        "winsorize",
+        "zscore",
+        "bucket",
+        "time_bucket"
+      ],
+      "allowed_interactions": [
+        "request_widget_revision"
+      ],
+      "sensitivity": "user_private",
+      "phase": "any",
+      "status": "active",
+      "allowed_renderer_adapters": [
+        "echarts",
+        "vega_lite"
+      ],
+      "allowed_composition": {
+        "layer": false,
+        "facet": false,
+        "concat": false
+      },
+      "allowed_selections": [],
+      "release": {
+        "state": "active"
+      },
+      "vega": {
+        "subset": "vega_lite_subset.v1",
+        "explicit_adapter_required": true,
+        "fallback": "none"
+      }
+    },
+    "messages": [
+      "Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."
+    ]
+  },
+  "canonical_vega_2_2": {
+    "ok": false,
+    "state": "compatibility_unavailable",
+    "code": "SPEC_VERSION_UNSUPPORTED",
+    "message": "Unsupported WidgetSpec version \"2.2\". Supported WidgetSpec versions: 2.0, 2.1."
+  },
+  "canonical_factor_2_2": {
+    "ok": false,
+    "state": "compatibility_unavailable",
+    "code": "SPEC_VERSION_UNSUPPORTED",
+    "message": "Unsupported WidgetSpec version \"2.2\". Supported WidgetSpec versions: 2.0, 2.1."
+  },
+  "library_plugin_workspace_admission": {
+    "ok": false,
+    "title": "候選漏斗",
+    "code": "RENDERER_MISMATCH",
+    "registryVersion": "widget_registry.v3",
+    "registryChecksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "entry": {
+      "widget_type": "candidate_funnel",
+      "display_name": "候選漏斗",
+      "description": "候選生命週期分布",
+      "category": "generic",
+      "renderer": "chart_spec",
+      "allowed_chart_kinds": [
+        "sankey",
+        "bar"
+      ],
+      "allowed_data_sources": [
+        "agora.candidate.members"
+      ],
+      "required_fields": [
+        "status",
+        "count"
+      ],
+      "optional_fields": [],
+      "allowed_transforms": [
+        "filter",
+        "sort",
+        "top_k",
+        "aggregate",
+        "window",
+        "rolling_mean",
+        "percent_change",
+        "rank",
+        "percentile",
+        "normalize",
+        "winsorize",
+        "zscore",
+        "bucket",
+        "time_bucket",
+        "join_by_key"
+      ],
+      "allowed_interactions": [
+        "filter_workspace",
+        "open_candidate",
+        "request_widget_revision"
+      ],
+      "sensitivity": "user_private",
+      "phase": "candidate_review",
+      "status": "active",
+      "allowed_renderer_adapters": [
+        "echarts"
+      ],
+      "allowed_composition": {
+        "layer": false,
+        "facet": false,
+        "concat": false
+      },
+      "allowed_selections": [],
+      "release": {
+        "state": "active"
+      }
+    },
+    "messages": [
+      "render_mode \"plugin\" does not match registry entry renderer \"chart_spec\"."
+    ]
+  },
+  "registry_v3_renderer_counts": {
+    "all": 43,
+    "plugin": 0
+  },
+  "plugin_1.0.0_canonical_rows": {
+    "state": {
+      "status": "ready"
+    },
+    "buttonCount": 0,
+    "html": "<div data-plugin=\"candidate-funnel-bars\"></div>"
+  },
+  "plugin_1.0.0_legacy_row_control_and_click": {
+    "state": {
+      "status": "ready"
+    },
+    "buttonCount": 2,
+    "deliveredInteractions": []
+  },
+  "plugin_1.1.0_canonical_rows": {
+    "state": {
+      "status": "ready"
+    },
+    "buttonCount": 0,
+    "html": "<div data-plugin=\"candidate-funnel-bars\"></div>"
+  },
+  "plugin_1.1.0_legacy_row_control_and_click": {
+    "state": {
+      "status": "ready"
+    },
+    "buttonCount": 2,
+    "deliveredInteractions": []
+  },
+  "factor_unknown_field": {
+    "input": {
+      "rule_ref": "factor_momentum_20d",
+      "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+      "evaluator_semantics_version": "factor_rule_eval.v2",
+      "dataset_ref": "tw_price_daily",
+      "instrument": "2330.TW",
+      "frequency": "1d",
+      "window": {
+        "start": "2026-11-01T00:00:00Z",
+        "end": "2026-12-08T00:00:00Z"
+      },
+      "unsupported_extra": "must-not-disappear"
+    },
+    "wireRequests": [
+      {
+        "request_version": "2.0",
+        "widget_type": "factor_series",
+        "data_source_id": "agora.factor.series",
+        "query": {
+          "rule_ref": "factor_momentum_20d",
+          "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "evaluator_semantics_version": "factor_rule_eval.v2",
+          "dataset_ref": "tw_price_daily",
+          "instrument": "2330.TW",
+          "frequency": "1d",
+          "window": {
+            "start": "2026-11-01T00:00:00Z",
+            "end": "2026-12-08T00:00:00Z"
+          }
+        },
+        "registry_version": "widget_registry.v3",
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f"
+      }
+    ],
+    "output": {
+      "state": "ok",
+      "rows": [
+        {
+          "timestamp": "2026-12-08",
+          "value": 1
+        }
+      ],
+      "asOf": "2026-12-09T00:00:00Z"
+    }
+  },
+  "factor_non_string_semantics": {
+    "input": {
+      "rule_ref": "factor_momentum_20d",
+      "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+      "evaluator_semantics_version": 9,
+      "dataset_ref": "tw_price_daily",
+      "instrument": "2330.TW",
+      "frequency": "1d",
+      "window": {
+        "start": "2026-11-01T00:00:00Z",
+        "end": "2026-12-08T00:00:00Z"
+      }
+    },
+    "wireRequests": [
+      {
+        "request_version": "2.0",
+        "widget_type": "factor_series",
+        "data_source_id": "agora.factor.series",
+        "query": {
+          "rule_ref": "factor_momentum_20d",
+          "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "evaluator_semantics_version": "factor_rule_eval.v2",
+          "dataset_ref": "tw_price_daily",
+          "instrument": "2330.TW",
+          "frequency": "1d",
+          "window": {
+            "start": "2026-11-01T00:00:00Z",
+            "end": "2026-12-08T00:00:00Z"
+          }
+        },
+        "registry_version": "widget_registry.v3",
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f"
+      }
+    ],
+    "output": {
+      "state": "ok",
+      "rows": [
+        {
+          "timestamp": "2026-12-08",
+          "value": 1
+        }
+      ],
+      "asOf": "2026-12-09T00:00:00Z"
+    }
+  },
+  "ordinary_unknown_filter": {
+    "input": {
+      "strategy_id": "s1",
+      "filters": {
+        "region": "TW"
+      }
+    },
+    "wireRequests": [
+      {
+        "request_version": "2.0",
+        "widget_type": "candidate_ranking_table",
+        "data_source_id": "agora.candidate.members",
+        "query": {
+          "strategy_id": "s1"
+        },
+        "registry_version": "widget_registry.v3",
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f"
+      }
+    ],
+    "output": {
+      "state": "ok",
+      "rows": [
+        {
+          "candidate_id": "c1"
+        }
+      ],
+      "asOf": "2026-12-09T00:00:00Z"
+    }
+  },
+  "ordinary_invalid_limit": {
+    "input": {
+      "strategy_id": "s1",
+      "limit": -1
+    },
+    "wireRequests": [
+      {
+        "request_version": "2.0",
+        "widget_type": "candidate_ranking_table",
+        "data_source_id": "agora.candidate.members",
+        "query": {
+          "strategy_id": "s1"
+        },
+        "registry_version": "widget_registry.v3",
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f"
+      }
+    ],
+    "output": {
+      "state": "ok",
+      "rows": [
+        {
+          "candidate_id": "c1"
+        }
+      ],
+      "asOf": "2026-12-09T00:00:00Z"
+    }
+  }
+}

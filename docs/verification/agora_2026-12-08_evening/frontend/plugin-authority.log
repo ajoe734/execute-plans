@@ -1,0 +1,70 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit4_fe
+
+ × .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace path must reject the same Registry-disallowed plugin as the canonical WidgetSpec validator 13ms
+   → expected true to be false // Object.is equality
+ × .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace must resolve the pinned v2 registry when admitting the new factor_series entry 6ms
+   → expected { ok: false, …(2) } to match object { ok: true }
+(2 matching properties omitted from actual)
+ × .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace must admit the canonical Registry-approved Vega layer composition 3ms
+   → expected { ok: false, title: '價格與分點流量', …(1) } to match object { ok: true }
+(2 matching properties omitted from actual)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace path must reject the same Registry-disallowed plugin as the canonical WidgetSpec validator
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ .audit/plugin-authority.test.ts:16:27
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace must resolve the pinned v2 registry when admitting the new factor_series entry
+AssertionError: expected { ok: false, …(2) } to match object { ok: true }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "ok": true,
++   "ok": false,
+  }
+
+ ❯ .audit/plugin-authority.test.ts:25:58
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  .audit/plugin-authority.test.ts > one canonical plugin admission > Workspace must admit the canonical Registry-approved Vega layer composition
+AssertionError: expected { ok: false, title: '價格與分點流量', …(1) } to match object { ok: true }
+(2 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "ok": true,
++   "ok": false,
+  }
+
+ ❯ .audit/plugin-authority.test.ts:37:58
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed (3)
+   Start at  21:35:11
+   Duration  1.27s (transform 346ms, setup 319ms, collect 236ms, tests 24ms, environment 387ms, prepare 87ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit4_evidence/frontend/plugin-authority.json
