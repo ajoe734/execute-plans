@@ -1,0 +1,107 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "RC6-TRADING-PULSE-PNL-SCOPE-READONLY-20261212",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "stage": "investigation_blocked_before_source_repair",
+  "root_cause": "unproven; raw independent ledger and wire values are not present in retained QA evidence",
+  "original_contract_prs": [1163, 1160],
+  "follow_up_of": [
+    "FE-TRADING-PULSE-LEDGER-SCOPE-20261202",
+    "FE-TRADING-PULSE-BROWSER-QA-SOURCE-20261201",
+    "TRADING-PULSE-BROWSER-QA-WITNESS-20261201",
+    "TRADING-PULSE-BROWSER-WITNESS-CAPITAL-RETURN-20261203",
+    "FE-TRADING-PULSE-BROWSER-RETURN-ON-CAPITAL-20261203",
+    "TRADING-PULSE-HOSTED-ACCEPTANCE-20261122"
+  ],
+  "original_qa": {
+    "root_run_id": "48930032528",
+    "artifact_id": "16603912377",
+    "artifact_url": "https://github.com/ajoe734/pantheon/actions/runs/48930032528/artifacts/16603912377",
+    "artifact_sha256": "c74e0dd54c025f0d76c64664aa5070a092600757982f6c415614c36d9604f625",
+    "artifact_digest_verified": true,
+    "failure_handoff_sha256": "1f66d8ceac09f368f52eaafdb261a48ff99abce6181128b8f6785d3d5ba0a7c7",
+    "ownership_receipt_sha256": "932904afd9fbfa04cff925d3c579b88aab8d3d7d5db78866daf300147c0cf3f1",
+    "handoff_digests_verified": true,
+    "cli": "scripts/accept-persona-strategy-hosted-readonly.mjs",
+    "cli_sha256": "8d7fe4da24ab26fc30277698554b14a80845aa3ce8982eb8960c286f3ade17fa",
+    "local_cli_digest_matches": true,
+    "outcome": "failed",
+    "cli_exit_code": 1,
+    "actions_step_conclusion": "success",
+    "root_pair_admission": "accepted",
+    "supplementary_not_a_release_gate": true,
+    "pair": {
+      "fe": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+      "bff": "8795433fdc84697dd6b24d63337e264bc23dc250",
+      "pair_id": "1774b0405834af9831124f2919759cd2cdf01be531d81c12fef847a78f9f79ee",
+      "auth_mode": "strict",
+      "stable_before_after": true
+    },
+    "contexts": [
+      {"locale": "zh-TW", "width": 1440, "entry": "sidebar", "wire_attempts": 3, "stopped_reason": "source_unchanged"},
+      {"locale": "zh-TW", "width": 390, "entry": "command_palette", "wire_attempts": 3, "stopped_reason": "attempt_cap_reached"},
+      {"locale": "en-US", "width": 1440, "entry": "sidebar", "wire_attempts": 3, "stopped_reason": "source_unchanged"}
+    ],
+    "failures_in_every_context": {
+      "current_operator_content": ["row[2]:pnl_value_currency", "unverified_comparable_subtotal"],
+      "current_wire_roster_and_rankings": ["row[2]:ledger_values", "row[2]:pnl_scope", "unverified_comparable_subtotal", "rankings_name_or_value", "rankings_unverified_scope"]
+    },
+    "passed_in_every_context": ["diagnostics_expand_source_and_collapse", "persona_detail_roundtrip_keyboard", "historical_rejection_roundtrip"],
+    "probe_business_writes": "blocked",
+    "blocked_writes": [],
+    "witness": {
+      "persona_count": 3,
+      "runtime_count": 3,
+      "pnl_group_count": 2,
+      "excluded_count": 1,
+      "provenance": [
+        {"source": "registry:/api/v1/personas+/api/v1/runtime-bindings", "sha256": "8f1694d10c9e38d15e0a2f03258f28efa00d243d00edf372b4c60ca6162aa657"},
+        {"source": "ledger:/api/v1/telemetry/{runtime}/summary", "sha256": "45d5d939b6daf3e86c1dd0e83defac6d28b994a33fa940d7c3c71a2a3c9cad65"},
+        {"source": "strategy:/api/v1/knowledge/strategy-specs/{strategy_id}", "sha256": "22096a8a4b72e4fc46bcda87a88ba0801d6f1ca2953a567f5e2494a92e25afbe"}
+      ]
+    }
+  },
+  "investigation": {
+    "public_identity_reads": {
+      "observed_at_utc": "2026-12-12T07:13Z",
+      "fe_endpoint": "https://app.dev.mvl-cap.tw/deployment.json",
+      "bff_endpoint": "https://api.dev.mvl-cap.tw/bff/version",
+      "same_as_original_pair": true,
+      "deployment_state": "accepted",
+      "auth_mode": "strict",
+      "auth_stub": false,
+      "exit_code": 0
+    },
+    "original_desktop_screenshot_observation": {
+      "path_in_artifact": "trading-pulse/trading-pulse-desktop.png",
+      "method": "visual inspection of original masked screenshot; not a replacement for raw DOM or ledger evidence",
+      "visible_pnl_subtotals": [
+        {"currency": "TWD", "display_value": "16,455.28", "coverage": "1/3"},
+        {"currency": "TWD", "display_value": "1,905.28", "coverage": "1/3"},
+        {"currency": "TWD", "display_value": "-588.75", "coverage": "1/3"}
+      ],
+      "interpretation": "Three displayed groups versus two independently witnessed groups confirms the recorded scope discrepancy, but does not establish which side is defective. The screenshot viewport does not include runtime row[2]."
+    },
+    "retained_evidence_limit": "The original summary retains source digests, failures, overview digests and read metadata. It does not retain raw witness rows, raw overview/rankings bodies or DOM snapshots. The existing caller builds sources in RAM and sends them to the original CLI on stdin.",
+    "access_attempts": [
+      {"method": "configured worker environment", "result": "no configured viewer QA credential variables"},
+      {"method": "bounded SSH to active VM 34.81.52.222 with existing key", "exit_code": 255, "result": "connection timed out after 15 seconds"},
+      {"method": "GCP active account and worker's named account, read-only instance describe", "exit_code": 1, "result": "reauthentication required; noninteractive execution cannot prompt"},
+      {"method": "configured compute service account, read-only instance describe", "exit_code": 1, "result": "compute.instances.get permission missing"}
+    ],
+    "required_to_resume": "Existing Dev release/QA owner must provide a bounded read of the independent raw ledger witness, overview/rankings wire and row[2] DOM on the same strict-auth served pair through the existing read-only caller, or restore this worker's approved viewer access. Preserve source hashes and currency/economic-period boundaries. Credentials must remain outside evidence. No new runner or business writes are needed.",
+    "scope_rule": "If comparison proves a BFF/witness or undeclared-file defect, obtain an official artifact-contract/target revision on this same task before editing it.",
+    "separate_task": "PAPER-LEDGER-CARRY-ACROSS-BINDINGS-20261202 retains its original ledger-continuity acceptance and is not a dependency of this task."
+  },
+  "delivery": {
+    "source_repaired": false,
+    "source_tests_run": false,
+    "independent_review": "not_requested; investigation incomplete",
+    "merged": false,
+    "deployed": false,
+    "hosted_accepted": false,
+    "business_writes_attempted_by_this_investigation": 0,
+    "original_cli_and_assertions_changed": false
+  }
+}
