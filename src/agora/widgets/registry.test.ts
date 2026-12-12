@@ -11,6 +11,10 @@ import type {
   WidgetSpecV2,
   WidgetSpecV2_1,
 } from "@/lib/bff-v1/agora/types";
+import {
+  makeCanonicalVegaWidgetSpecV2_2,
+  makeCanonicalPluginWidgetSpecV2_2,
+} from "@/agora/library/fixtures/libraryContractFixtures";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
 import {
@@ -335,6 +339,71 @@ describe("Agora widget registry", () => {
       ok: false,
       code: "PIN_MISMATCH",
     });
+  });
+
+  it("keeps 2.1 params and 2.0 args exclusive in both widget and chart interactions", () => {
+    const widget = makeCanonicalVegaWidgetSpecV2_2();
+    const action = { kind: "open_candidate", params: { id: "c1" } } as const;
+    widget.interactions = [action];
+    widget.chart_spec.interactions = [action];
+    expect(validateWidgetSpecAgainstRegistry(widget).ok).toBe(true);
+    const legacy = baseWidgetV21();
+    for (const invalid of [
+      { kind: action.kind, args: action.params },
+      { kind: action.kind, payload: action.params },
+      { ...action, args: action.params },
+      { ...action, params: { id: "c1", extra: 1 } },
+      { ...action, params: { id: "javascript:alert(1)" } },
+    ]) {
+      const interactions = [invalid];
+      expect(validateWidgetSpecAgainstRegistry(JSON.parse(JSON.stringify({ ...widget, interactions }))).ok).toBe(false);
+      expect(validateChartSpecGrammar(JSON.parse(JSON.stringify({ ...widget.chart_spec, interactions })))).toBeTruthy();
+    }
+    expect(validateChartSpecGrammar({ ...legacy.chart_spec, interactions: [action] })).toMatchObject({
+      code: "SCHEMA_ADDITIONAL_PROPERTY",
+    });
+    for (const mixed of [
+      { ...legacy, chart_spec: widget.chart_spec },
+      { ...widget, chart_spec: legacy.chart_spec },
+    ]) {
+      expect(validateWidgetSpecAgainstRegistry(JSON.parse(JSON.stringify(mixed)))).toMatchObject({
+        ok: false, code: "CHART_VERSION_MISMATCH",
+      });
+    }
+  });
+
+  it("rejects unpinned, floating or contradictory Registry, Vega and plugin tuples", () => {
+    const widget = makeCanonicalVegaWidgetSpecV2_2("overlay", { registryVersion: WIDGET_REGISTRY_V4_VERSION });
+    expect(validateWidgetSpecAgainstRegistry(widget).ok).toBe(true);
+    const pins = widget.dependency_pins;
+    for (const overrides of [
+      { spec_version: "2.3" },
+      { registry_version: "latest" },
+      { registry_checksum: undefined },
+      { dependency_pins: undefined },
+      { dependency_pins: { ...pins, registry: { ...pins.registry, version: "widget_registry.v3" } } },
+      { dependency_pins: { registry: pins.registry } },
+      { renderer_adapter: "echarts" },
+      { renderer_adapter: undefined, dependency_pins: { registry: pins.registry } },
+      ...Object.keys(pins.vega).flatMap((key) =>
+        [undefined, "latest", "^6.0.0", "0.0.1"].map((value) => ({
+          dependency_pins: { ...pins, vega: { ...pins.vega, [key]: value } },
+        })),
+      ),
+    ]) {
+      expect(validateWidgetSpecAgainstRegistry(JSON.parse(JSON.stringify({ ...widget, ...overrides }))).ok).toBe(false);
+    }
+    const plugin = makeCanonicalPluginWidgetSpecV2_2("1.1.0");
+    expect(validateWidgetSpecAgainstRegistry(plugin).ok).toBe(true);
+    for (const dep of [undefined, { ...plugin.dependency_pins.plugin, plugin_version: "latest" },
+      makeCanonicalPluginWidgetSpecV2_2("1.0.0").dependency_pins.plugin]) {
+      expect(validateWidgetSpecAgainstRegistry({
+        ...plugin, dependency_pins: { ...plugin.dependency_pins, plugin: dep },
+      })).toMatchObject({ ok: false, code: "PIN_MISMATCH" });
+    }
+    expect(validateWidgetSpecAgainstRegistry({
+      ...plugin, plugin: { ...plugin.plugin, config: { unknown: true } },
+    }).ok).toBe(false);
   });
 
   it("exports the ChartSpec allowlists without omissions", () => {

@@ -18,7 +18,7 @@ import type {
 } from "@/lib/bff-v1/agora/types";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
-import { VEGA_DEPENDENCY_PINS } from "./adapters/types";
+import { VEGA_DEPENDENCY_PINS, type ChartAdapterResolution } from "./adapters/types";
 import registryReleaseManifestSource from "./registry.release.json";
 import widgetRegistryV1Source from "./widget_registry.v1.json";
 import widgetRegistryV2Source from "./widget_registry.v2.json";
@@ -1843,6 +1843,27 @@ export function validateWidgetSpecV2_1AgainstRegistry(
   return validatePinnedWidgetSpec(widget);
 }
 
+/** ChartSpec 2.1 never infers Vega from composition or changes engines on failure. */
+export function resolvePinnedChartAdapter(
+  entry: AnyWidgetRegistryEntry,
+  chart: ChartSpecV2_1,
+  requested?: WidgetRendererAdapter,
+): ChartAdapterResolution {
+  const adapter = requested ?? (entry.renderer === "builtin" ? "builtin" : "echarts");
+  if (entry.status !== "active" || entry.renderer === "plugin" ||
+      adapter === "plugin" || adapter === "recharts" ||
+      !("allowed_renderer_adapters" in entry) || !entry.allowed_renderer_adapters.includes(adapter) ||
+      (chart.chart?.node_type !== "leaf" && adapter !== "vega_lite")) {
+    return {
+      ok: false,
+      state: "compatibility_unavailable",
+      code: "ADAPTER_NOT_ALLOWED",
+      message: "ChartSpec 2.1 requires an allowed adapter and explicit Vega-Lite for compositions.",
+    };
+  }
+  return { ok: true, adapter, registryEntry: entry };
+}
+
 // Workspace has its own envelope. Check its original fields before granting any
 // capability, without manufacturing a generated WidgetSpec or changing versions.
 type PinnedWidgetInput = Pick<WidgetSpecV2_2,
@@ -1853,7 +1874,7 @@ type PinnedWidgetInput = Pick<WidgetSpecV2_2,
   renderer_adapter?: WidgetSpecV2_1["renderer_adapter"];
   chart_spec?: RenderableChartSpec;
   query: unknown;
-  interactions: readonly unknown[];
+  interactions: readonly { kind: string }[];
   plugin?: Omit<NonNullable<WidgetSpecV2_2["plugin"]>, "config"> & { config?: Record<string, unknown> };
   dependency_pins: WidgetSpecV2_2["dependency_pins"];
 };
@@ -1862,6 +1883,10 @@ export function validatePinnedWidgetSpec(
   widget: PinnedWidgetInput,
   record: unknown = widget,
 ): WidgetRegistryValidationResult {
+  if (widget.spec_version !== "2.1" && widget.spec_version !== "2.2") {
+    return { ok: false, state: "compatibility_unavailable", code: "SPEC_VERSION_UNSUPPORTED",
+      message: "Expected a pinned WidgetSpec 2.1 or 2.2." };
+  }
   const current = widget.spec_version === "2.2";
   const chartVersion = current ? "2.1" : "2.0";
   const byteSize = new TextEncoder().encode(JSON.stringify(record)).length;
@@ -1962,26 +1987,19 @@ export function validatePinnedWidgetSpec(
     };
   }
 
-  if (widget.chart_spec !== undefined && widget.chart_spec?.spec_version !== chartVersion) {
-    return {
-      ok: false,
-      code: "CHART_VERSION_MISMATCH",
-      path: "chart_spec.spec_version",
-      message: `WidgetSpec ${widget.spec_version} requires ChartSpec ${chartVersion}.`,
-    };
-  }
   if (current) {
     const pins = widget.dependency_pins;
     const vega = pins.vega;
     const usesVega = widget.renderer_adapter === "vega_lite";
-    if (usesVega
-      ? !vega || vega.vega_lite !== VEGA_DEPENDENCY_PINS.vega_lite ||
-        vega.vega !== VEGA_DEPENDENCY_PINS.vega ||
-        vega.vega_interpreter !== VEGA_DEPENDENCY_PINS.vega_interpreter ||
-        Object.keys(vega).length !== 3
-      : vega !== undefined) {
-      return { ok: false, code: "PIN_MISMATCH", path: "dependency_pins.vega",
-        message: "Vega pins must match the selected adapter and the locked runtime." };
+    const exactVega = vega && vega.vega_lite === VEGA_DEPENDENCY_PINS.vega_lite &&
+      vega.vega === VEGA_DEPENDENCY_PINS.vega &&
+      vega.vega_interpreter === VEGA_DEPENDENCY_PINS.vega_interpreter &&
+      Object.keys(vega).length === 3;
+    if (usesVega ? !exactVega : vega !== undefined) {
+      return {
+        ok: false, code: "PIN_MISMATCH", path: "dependency_pins.vega",
+        message: "Vega pins must match the selected adapter and the locked runtime.",
+      };
     }
     if (widget.render_mode !== "plugin" && pins.plugin !== undefined) {
       return { ok: false, code: "PIN_MISMATCH", path: "dependency_pins.plugin",
@@ -1991,15 +2009,9 @@ export function validatePinnedWidgetSpec(
       return { ok: false, code: "UNAPPROVED_INTERACTION", path: "interactions",
         message: "Widget interactions must be an array of at most 16 items." };
     }
-    const chart = widget.chart_spec;
-    if (widget.renderer_adapter === "recharts" ||
-      (widget.render_mode === "plugin" && widget.renderer_adapter !== undefined) ||
-      (widget.render_mode === "chart_spec" && !usesVega &&
-        (widget.renderer_adapter === "builtin" || !("allowed_renderer_adapters" in entry) ||
-          !entry.allowed_renderer_adapters.includes("echarts") ||
-          (chart?.spec_version === "2.1" && chart.chart?.node_type !== "leaf")))) {
-      return { ok: false, state: "compatibility_unavailable", code: "ADAPTER_NOT_ALLOWED",
-        path: "renderer_adapter", message: "The pinned entry must permit the selected adapter. Composition requires explicit Vega-Lite." };
+    if (widget.render_mode === "plugin" && widget.renderer_adapter !== undefined) {
+      return { ok: false, code: "ADAPTER_NOT_ALLOWED", path: "renderer_adapter",
+        message: "Plugin widgets use the reviewed plugin host." };
     }
   }
 
@@ -2059,7 +2071,9 @@ export function validatePinnedWidgetSpec(
       !SEMVER_PATTERN.test(widget.plugin.plugin_version) ||
       !SHA256_PIN_PATTERN.test(widget.plugin.artifact_digest) ||
       !widget.plugin.host_api_version ||
-      !isPlainObject(widget.plugin.config)
+      !isPlainObject(widget.plugin.config) ||
+      (current && descriptor.config_schema.additionalProperties === false &&
+        Object.keys(widget.plugin.config).length > 0)
     ) {
       return {
         ok: false,
@@ -2126,7 +2140,21 @@ export function validatePinnedWidgetSpec(
       message: 'plugin is forbidden when render_mode is "builtin".',
     };
   }
-  if (widget.chart_spec && widget.chart_spec.spec_version === chartVersion) {
+  if (widget.chart_spec !== undefined && widget.chart_spec?.spec_version !== chartVersion) {
+    return {
+      ok: false,
+      code: "CHART_VERSION_MISMATCH",
+      path: "chart_spec.spec_version",
+      message: `WidgetSpec ${widget.spec_version} requires ChartSpec ${chartVersion}.`,
+    };
+  }
+  if (widget.chart_spec && widget.chart_spec.spec_version !== "1.0") {
+    if (widget.chart_spec.spec_version === "2.1" && widget.render_mode !== "plugin") {
+      const adapter = resolvePinnedChartAdapter(entry, widget.chart_spec, widget.renderer_adapter);
+      if (adapter.ok === false) {
+        return { ...adapter, code: "ADAPTER_NOT_ALLOWED", path: "renderer_adapter" };
+      }
+    }
     const chartFailure = validateChartSpecV2Grammar(widget.chart_spec, entry);
     if (chartFailure) return { ok: false, ...chartFailure };
   }
@@ -2140,7 +2168,7 @@ export function validatePinnedWidgetSpec(
       `interactions[${i}]`,
     );
     if (itFailure) return { ok: false, ...itFailure };
-    const kind = isPlainObject(interaction) ? String(interaction.kind) : "";
+    const kind = interaction.kind;
     if (!allowedInteractions.has(kind)) {
       return {
         ok: false,

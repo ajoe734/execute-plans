@@ -29,6 +29,7 @@ import {
   PINNED_REGISTRY_V2_CHECKSUM,
   PINNED_REGISTRY_V2_VERSION,
   PINNED_REGISTRY_V3_CHECKSUM,
+  PINNED_REGISTRY_V4_CHECKSUM,
   PINNED_REGISTRY_V3_VERSION,
 } from "./fixtures/libraryContractFixtures";
 import {
@@ -52,6 +53,7 @@ import {
   getWidgetRegistryEntry,
   loadWidgetRegistry,
   validateWidgetSpecAgainstRegistry,
+  WIDGET_REGISTRY_V4_VERSION,
   type WidgetRegistryLoadSuccess,
 } from "@/agora/widgets/registry";
 import { VEGA_DEPENDENCY_PINS } from "@/agora/widgets/adapters/types";
@@ -148,7 +150,7 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
     expect(validateTradingRoomWidgetSpec(vegaWidget).ok).toBe(true);
 
     // 2. Canonical Reviewed Plugin uses Registry-approved agora.candidate.members (never retired stage_counts)
-    const funnelEntry = getWidgetRegistryEntry("candidate_funnel", PINNED_REGISTRY_V3_VERSION);
+    const funnelEntry = getWidgetRegistryEntry("candidate_funnel", WIDGET_REGISTRY_V4_VERSION);
     expect(funnelEntry?.allowed_data_sources).toContain(CANONICAL_PLUGIN_DATA_SOURCE);
     const pluginV22 = makeCanonicalPluginWidgetSpecV2_2("1.0.0");
     expect(pluginV22.spec_version).toBe("2.2");
@@ -156,7 +158,9 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
     const pluginWidget = makeReviewedPluginWidgetSpec("1.0.0");
     expect(pluginWidget.dataSource).toBe(CANONICAL_PLUGIN_DATA_SOURCE);
     expect(pluginWidget.dataSource).not.toBe("agora.candidate_pool.stage_counts");
-    expect(pluginWidget.registry_checksum).toBe(PINNED_REGISTRY_V3_CHECKSUM);
+    expect(pluginWidget.registry_checksum).toBe(PINNED_REGISTRY_V4_CHECKSUM);
+    expect(validateWidgetSpecAgainstRegistry(pluginV22).ok).toBe(true);
+    expect(validateTradingRoomWidgetSpec(pluginWidget).ok).toBe(true);
 
     // 3. Canonical Factor series spec pinned to widget_registry.v3 + factor_rule_eval.v2
     const factorV22 = makeCanonicalFactorWidgetSpecV2_2();
@@ -309,6 +313,32 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
       expect(screen.queryByTestId(`library-collection-entry-${colEntry.entryId}`)).toBeNull();
     });
     expect(harness.assets.has(savedAsset.assetId)).toBe(true);
+  });
+
+  it("reopens an installed v4 Library widget in the Workspace editor and renders its two Vega layers", async () => {
+    const { release } = harness.seedPublishedVegaAsset(WIDGET_REGISTRY_V4_VERSION);
+    harness.currentUser = "user-b";
+    const recipient = harness.workspaces.get("ws-recipient-b")!;
+    const preview = await previewLibraryInstallation({
+      releaseId: release.releaseId, workspaceId: recipient.workspace.id,
+    });
+    const applied = await applyLibraryInstallation(
+      { previewId: preview.previewId }, { ifMatch: preview.baseWorkspaceEtag },
+    );
+    const reopened = JSON.parse(JSON.stringify(applied.workspace));
+    const installed = reopened.views[0].widgets.find((w) => w.id === `installed-${release.releaseId}`);
+    const expected = makeCanonicalVegaWidgetSpecV2_2(installed.id, { registryVersion: WIDGET_REGISTRY_V4_VERSION });
+    expect(installed).toMatchObject({
+      spec_version: "2.2", chartSpec: expected.chart_spec, renderer_adapter: expected.renderer_adapter,
+      dependency_pins: expected.dependency_pins, registry_checksum: PINNED_REGISTRY_V4_CHECKSUM,
+    });
+    expect(validateTradingRoomWidgetSpec(installed, reopened)).toMatchObject({
+      ok: true, registryVersion: WIDGET_REGISTRY_V4_VERSION, registryChecksum: PINNED_REGISTRY_V4_CHECKSUM,
+    });
+    render(<WorkspaceGridEditor initialWorkspace={reopened} initialEtag={recipient.etag} />);
+    const chart = await screen.findByTestId("chart-renderer-vega-lite", {}, { timeout: 10000 });
+    expect(chart.getAttribute("data-vega-leaves")).toBe("2");
+    expect(chart.getAttribute("data-vega-rows")).toBe("2");
   });
 
   it("Journey 3: Vega Widget recipient-binding preview/apply, 503 retry with identical Idempotency-Key, replay & 409 mismatch, and 412 CAS conflict recovery", async () => {
@@ -481,7 +511,7 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
       <PluginWidgetHost
         dataSource={pluginWidget.dataSource}
         pin={pluginWidget.plugin}
-        registryVersion={PINNED_REGISTRY_V3_VERSION}
+        registryVersion={pluginWidget.registry_version}
         runtimeContext={runtimeContext}
         statusSource={statusStore}
         strategyId={currentWsBeforeRevoke.workspace.strategyId}
@@ -675,6 +705,8 @@ describe("Agora Widget & Workspace Template Library Component & Contract Journey
     const installedV2Widget = v2Applied.workspace.views[0].widgets.find((w) =>
       w.id.includes(v2Release.releaseId),
     )!;
+    expect(installedV2Widget.spec_version).toBe("2.1");
+    expect(installedV2Widget.chartSpec.spec_version).toBe("2.0");
     expect(installedV2Widget.registry_version).toBe(PINNED_REGISTRY_V2_VERSION);
     expect(installedV2Widget.registry_checksum).toBe(PINNED_REGISTRY_V2_CHECKSUM);
     expect(validateTradingRoomWidgetSpec(installedV2Widget)).toMatchObject({

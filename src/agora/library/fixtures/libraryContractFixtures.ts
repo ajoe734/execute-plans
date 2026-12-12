@@ -14,6 +14,7 @@ import {
   WIDGET_REGISTRY_V1_VERSION,
   WIDGET_REGISTRY_V2_VERSION,
   WIDGET_REGISTRY_V3_VERSION,
+  WIDGET_REGISTRY_V4_VERSION,
   type WidgetRegistryLoadSuccess,
   type WidgetRegistryVersion,
 } from "@/agora/widgets/registry";
@@ -34,7 +35,6 @@ import type {
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type {
   AgoraDataV2_FactorSeriesQueryV2,
-  ChartSpecV2,
   ChartSpecV2_1,
   WidgetSpecV2_2,
 } from "@/lib/bff-v1/agora/types";
@@ -63,6 +63,8 @@ export const PINNED_REGISTRY_V1_CHECKSUM = requireLiveRegistryChecksum(WIDGET_RE
 export const PINNED_REGISTRY_V2_CHECKSUM = requireLiveRegistryChecksum(WIDGET_REGISTRY_V2_VERSION);
 export const PINNED_REGISTRY_V3_CHECKSUM = requireLiveRegistryChecksum(WIDGET_REGISTRY_V3_VERSION);
 
+export const PINNED_REGISTRY_V4_CHECKSUM = requireLiveRegistryChecksum(WIDGET_REGISTRY_V4_VERSION);
+
 export const DEFAULT_LIBRARY_REGISTRY_VERSION = PINNED_REGISTRY_V3_VERSION;
 export const DEFAULT_LIBRARY_REGISTRY_CHECKSUM = PINNED_REGISTRY_V3_CHECKSUM;
 
@@ -80,14 +82,19 @@ export const CANONICAL_ECHARTS_DATA_SOURCE = "winner_branch.branch_flow_daily" a
 
 export type LibraryFixtureRegistryVersion =
   | typeof WIDGET_REGISTRY_V2_VERSION
-  | typeof WIDGET_REGISTRY_V3_VERSION;
+  | typeof WIDGET_REGISTRY_V3_VERSION
+  | typeof WIDGET_REGISTRY_V4_VERSION;
+
+function fixtureRegistryVersion(version: unknown): LibraryFixtureRegistryVersion {
+  if (version === WIDGET_REGISTRY_V2_VERSION || version === WIDGET_REGISTRY_V3_VERSION ||
+      version === WIDGET_REGISTRY_V4_VERSION) return version;
+  throw new Error(`Unsupported Library fixture registry: ${String(version)}`);
+}
 
 export function checksumForRegistryVersion(
   registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
 ): `sha256:${string}` {
-  return registryVersion === WIDGET_REGISTRY_V2_VERSION
-    ? PINNED_REGISTRY_V2_CHECKSUM
-    : PINNED_REGISTRY_V3_CHECKSUM;
+  return requireLiveRegistryChecksum(registryVersion);
 }
 
 /** Canonical ChartSpec 2.1 layered Vega-Lite composition (price line + cumulative branch flow area + global interval brush). */
@@ -134,15 +141,57 @@ export function makeCanonicalVegaChartSpecV2_1(): ChartSpecV2_1 {
   };
 }
 
-/** Runtime ChartSpec 2.0 layered Vega-Lite composition compatible with WorkspaceGridEditor / VegaLiteChartAdapter. */
-export function makeVegaChartSpecV2(): ChartSpecV2 {
-  const canonical = makeCanonicalVegaChartSpecV2_1();
+// Only the historical registry v2 Library releases declare Widget 2.1 / Chart 2.0.
+// Current fixtures share the canonical chart and pins with the Workspace payload.
+function workspaceChartWidget(
+  widget: WidgetSpecV2_2,
+  y: number,
+  height: number,
+): TradingRoomWidgetSpec {
+  const chart = widget.chart_spec;
+  if (!chart) throw new Error("Expected a chart fixture");
+  const legacy = widget.registry_version === WIDGET_REGISTRY_V2_VERSION;
+  const version = legacy ? "2.1" : widget.spec_version;
+  const query = widget.query;
   return {
-    spec_version: "2.0",
-    chart: canonical.chart,
-    selections: canonical.selections,
-    interactions: canonical.interactions,
+    id: widget.widget_id,
+    widgetType: widget.widget_type,
+    title: widget.title,
+    purpose: widget.description,
+    whyIncluded: widget.why_this_widget,
+    dataSource: widget.data_source_id,
+    specVersion: version,
+    spec_version: version,
+    registryVersion: widget.registry_version,
+    registry_version: widget.registry_version,
+    registryChecksum: widget.registry_checksum,
+    registry_checksum: widget.registry_checksum,
+    dependencyPins: widget.dependency_pins,
+    dependency_pins: widget.dependency_pins,
+    renderMode: widget.render_mode,
+    render_mode: widget.render_mode,
+    rendererAdapter: widget.renderer_adapter,
+    renderer_adapter: widget.renderer_adapter,
+    query: "rule_ref" in query
+      ? factorWorkspaceQuery(query)
+      : legacy ? { filters: { strategy_id: query.strategy_id }, limit: query.limit } : query,
+    chartSpec: legacy ? {
+      spec_version: "2.0",
+      chart: chart.chart,
+      selections: chart.selections,
+      interactions: [{ kind: "request_widget_revision" }],
+    } : chart,
+    interactions: widget.interactions,
+    placement: { x: 0, y, width: 6, height, minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 8 },
+    minSize: { width: 3, height: 2 },
+    maxSize: { width: 12, height: 8 },
+    sensitivity: widget.sensitivity,
+    visible: true,
   };
+}
+
+function factorWorkspaceQuery({ window, ...query }: AgoraDataV2_FactorSeriesQueryV2) {
+  return { ...query, params: { window } };
 }
 
 /** Canonical WidgetSpec 2.2 carrying ChartSpec 2.1 Vega-Lite layered composition and live Registry + Vega pins. */
@@ -193,45 +242,7 @@ export function makeVegaWidgetSpec(
     strategyId?: string;
   } = {},
 ): TradingRoomWidgetSpec {
-  const registryVersion = options.registryVersion ?? DEFAULT_LIBRARY_REGISTRY_VERSION;
-  const registryChecksum = checksumForRegistryVersion(registryVersion);
-  const strategyId = options.strategyId ?? "strat-momentum-tw";
-  return {
-    id,
-    widgetType: "branch_flow_price_overlay",
-    title: "Branch Flow & Price Vega Overlay",
-    purpose: "Canonical Vega-Lite layered price and cumulative branch flow composition",
-    whyIncluded: "Tracks winner-branch accumulation against close price",
-    dataSource: CANONICAL_VEGA_DATA_SOURCE,
-    specVersion: "2.2",
-    spec_version: "2.2",
-    registryVersion,
-    registry_version: registryVersion,
-    registryChecksum,
-    registry_checksum: registryChecksum,
-    dependencyPins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-    },
-    dependency_pins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-    },
-    renderMode: "chart_spec",
-    render_mode: "chart_spec",
-    rendererAdapter: "vega_lite",
-    renderer_adapter: "vega_lite",
-    query: {
-      filters: { strategy_id: strategyId },
-      strategy_id: strategyId,
-      limit: 200,
-    },
-    chartSpec: makeVegaChartSpecV2(),
-    interactions: [{ kind: "request_widget_revision" }],
-    placement: { x: 0, y: 0, width: 6, height: 4, minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 8 },
-    minSize: { width: 3, height: 2 },
-    maxSize: { width: 12, height: 8 },
-    sensitivity: "user_private",
-    visible: true,
-  };
+  return workspaceChartWidget(makeCanonicalVegaWidgetSpecV2_2(id, options), 0, 4);
 }
 
 /** Canonical WidgetSpec 2.2 carrying ChartSpec 2.1 ECharts heatmap spec with live Registry pin. */
@@ -292,59 +303,7 @@ export function makeEChartsWidgetSpec(
     strategyId?: string;
   } = {},
 ): TradingRoomWidgetSpec {
-  const registryVersion = options.registryVersion ?? DEFAULT_LIBRARY_REGISTRY_VERSION;
-  const registryChecksum = checksumForRegistryVersion(registryVersion);
-  const strategyId = options.strategyId ?? "strat-momentum-tw";
-  return {
-    id,
-    widgetType: "branch_accumulation_heatmap",
-    title: "Branch Accumulation ECharts Heatmap",
-    purpose: "Canonical ECharts branch accumulation matrix",
-    whyIncluded: "Highlights multi-day branch accumulation intensity",
-    dataSource: CANONICAL_ECHARTS_DATA_SOURCE,
-    specVersion: "2.2",
-    spec_version: "2.2",
-    registryVersion,
-    registry_version: registryVersion,
-    registryChecksum,
-    registry_checksum: registryChecksum,
-    dependencyPins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-    },
-    dependency_pins: {
-      registry: { version: registryVersion, checksum: registryChecksum },
-    },
-    renderMode: "chart_spec",
-    render_mode: "chart_spec",
-    rendererAdapter: "echarts",
-    renderer_adapter: "echarts",
-    query: {
-      filters: { strategy_id: strategyId },
-      strategy_id: strategyId,
-      limit: 200,
-    },
-    chartSpec: {
-      spec_version: "2.0",
-      chart: {
-        node_type: "leaf",
-        node_id: "branch_heat_leaf",
-        kind: "heatmap",
-        encodings: {
-          row: { field: "branch_id", type: "nominal" },
-          column: { field: "trade_date", type: "temporal" },
-          value: { field: "net_value", type: "quantitative" },
-        },
-        tooltip_fields: ["branch_id", "trade_date", "net_value"],
-      },
-      interactions: [{ kind: "request_widget_revision" }],
-    },
-    interactions: [{ kind: "request_widget_revision" }],
-    placement: { x: 0, y: 0, width: 6, height: 3, minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 8 },
-    minSize: { width: 3, height: 2 },
-    maxSize: { width: 12, height: 8 },
-    sensitivity: "user_private",
-    visible: true,
-  };
+  return workspaceChartWidget(makeCanonicalEChartsWidgetSpecV2_2(id, options), 0, 3);
 }
 
 /** Canonical Data V2 FactorSeriesQueryV2 payload (`factor_rule_eval.v2`). */
@@ -436,73 +395,7 @@ export function makeFactorWidgetSpec(
     ruleRef?: string;
   } = {},
 ): TradingRoomWidgetSpec {
-  const adapter = options.rendererAdapter ?? "vega_lite";
-  const factorQuery = makeCanonicalFactorQueryV2({
-    instrument: options.instrument,
-    ruleRef: options.ruleRef,
-  });
-  return {
-    id,
-    widgetType: "factor_series",
-    title: "20D Momentum Factor Series",
-    purpose: "Governed PIT read-only factor time series (nulls preserved)",
-    whyIncluded: "Tracks governed momentum factor progression",
-    dataSource: CANONICAL_FACTOR_DATA_SOURCE,
-    specVersion: "2.2",
-    spec_version: "2.2",
-    registryVersion: PINNED_REGISTRY_V3_VERSION,
-    registry_version: PINNED_REGISTRY_V3_VERSION,
-    registryChecksum: PINNED_REGISTRY_V3_CHECKSUM,
-    registry_checksum: PINNED_REGISTRY_V3_CHECKSUM,
-    dependencyPins: {
-      registry: {
-        version: PINNED_REGISTRY_V3_VERSION,
-        checksum: PINNED_REGISTRY_V3_CHECKSUM,
-      },
-    },
-    dependency_pins: {
-      registry: {
-        version: PINNED_REGISTRY_V3_VERSION,
-        checksum: PINNED_REGISTRY_V3_CHECKSUM,
-      },
-    },
-    renderMode: "chart_spec",
-    render_mode: "chart_spec",
-    rendererAdapter: adapter,
-    renderer_adapter: adapter,
-    query: {
-      filters: {},
-      rule_ref: factorQuery.rule_ref,
-      rule_digest: factorQuery.rule_digest,
-      evaluator_semantics_version: factorQuery.evaluator_semantics_version,
-      dataset_ref: factorQuery.dataset_ref,
-      instrument: factorQuery.instrument,
-      frequency: factorQuery.frequency,
-      params: {
-        window: factorQuery.window,
-      },
-    },
-    chartSpec: {
-      spec_version: "2.0",
-      chart: {
-        node_type: "leaf",
-        node_id: "factor_series_line",
-        kind: "line",
-        encodings: {
-          x: { field: "timestamp", type: "temporal" },
-          y: { field: "value", type: "quantitative" },
-        },
-        tooltip_fields: ["timestamp", "value"],
-      },
-      interactions: [{ kind: "request_widget_revision" }],
-    },
-    interactions: [{ kind: "request_widget_revision" }],
-    placement: { x: 0, y: 4, width: 6, height: 4, minWidth: 3, minHeight: 2, maxWidth: 12, maxHeight: 8 },
-    minSize: { width: 3, height: 2 },
-    maxSize: { width: 12, height: 8 },
-    sensitivity: "user_private",
-    visible: true,
-  };
+  return workspaceChartWidget(makeCanonicalFactorWidgetSpecV2_2(id, options), 4, 4);
 }
 
 /** Canonical WidgetSpec 2.2 for D1-reviewed plugin pinned to Registry-approved `agora.candidate.members`. */
@@ -515,7 +408,7 @@ export function makeCanonicalPluginWidgetSpecV2_2(
   } = {},
 ): WidgetSpecV2_2 {
   const entry = version === "1.1.0" ? PLUGIN_110 : PLUGIN_100;
-  const registryVersion = options.registryVersion ?? DEFAULT_LIBRARY_REGISTRY_VERSION;
+  const registryVersion = options.registryVersion ?? WIDGET_REGISTRY_V4_VERSION;
   const registryChecksum = checksumForRegistryVersion(registryVersion);
   return {
     spec_version: "2.2",
@@ -576,7 +469,7 @@ export function makeReviewedPluginWidgetSpec(
   };
 } {
   const entry = version === "1.1.0" ? PLUGIN_110 : PLUGIN_100;
-  const registryVersion = options.registryVersion ?? DEFAULT_LIBRARY_REGISTRY_VERSION;
+  const registryVersion = options.registryVersion ?? WIDGET_REGISTRY_V4_VERSION;
   const registryChecksum = checksumForRegistryVersion(registryVersion);
   const strategyId = options.strategyId ?? "strat-momentum-tw";
   const pluginPin = {
@@ -606,21 +499,7 @@ export function makeReviewedPluginWidgetSpec(
       registry: { version: registryVersion, checksum: registryChecksum },
       plugin: pluginPin,
     },
-    query: { filters: { strategy_id: strategyId }, strategy_id: strategyId, limit: 100 },
-    chartSpec: {
-      spec_version: "2.0",
-      chart: {
-        node_type: "leaf",
-        node_id: "candidate_funnel_leaf",
-        kind: "bar",
-        encodings: {
-          x: { field: "status", type: "nominal" },
-          y: { field: "count", type: "quantitative" },
-        },
-        tooltip_fields: ["status", "count"],
-      },
-      interactions: [{ kind: "request_widget_revision" }],
-    },
+    query: { strategy_id: strategyId, limit: 100 },
     interactions: [
       { kind: "filter_workspace", params: { group_id: "desk_sync", fields: ["status"] } },
       { kind: "request_widget_revision" },
@@ -814,7 +693,7 @@ export function makeFactorDependencyLock(): LibraryDependencyLockV1 {
 
 export function makePluginDependencyLock(
   version: "1.0.0" | "1.1.0" = "1.0.0",
-  registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
+  registryVersion: LibraryFixtureRegistryVersion = WIDGET_REGISTRY_V4_VERSION,
 ): LibraryDependencyLockV1 {
   const entry = version === "1.1.0" ? PLUGIN_110 : PLUGIN_100;
   const isV2 = registryVersion === WIDGET_REGISTRY_V2_VERSION;
@@ -858,7 +737,7 @@ export function makePluginDependencyLock(
 }
 
 export function makeTemplateDependencyLock(
-  registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
+  registryVersion: LibraryFixtureRegistryVersion = WIDGET_REGISTRY_V4_VERSION,
 ): LibraryDependencyLockV1 {
   const isV2 = registryVersion === WIDGET_REGISTRY_V2_VERSION;
   return {
@@ -1028,7 +907,7 @@ export class LibraryJourneyTestHarness {
   }
 
   seedPublishedPluginAsset(
-    registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
+    registryVersion: LibraryFixtureRegistryVersion = WIDGET_REGISTRY_V4_VERSION,
   ): { asset: LibraryAsset; release100: LibraryRelease } {
     const assetId = "liba_plugin000001";
     const relId = "librel_plugin000100";
@@ -1079,7 +958,7 @@ export class LibraryJourneyTestHarness {
   }
 
   publishPluginV110(
-    registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
+    registryVersion: LibraryFixtureRegistryVersion = WIDGET_REGISTRY_V4_VERSION,
   ): LibraryRelease {
     const asset = this.assets.get("liba_plugin000001")!;
     const relId = "librel_plugin000110";
@@ -1261,7 +1140,7 @@ export class LibraryJourneyTestHarness {
   }
 
   seedPublishedTemplateAsset(
-    registryVersion: LibraryFixtureRegistryVersion = DEFAULT_LIBRARY_REGISTRY_VERSION,
+    registryVersion: LibraryFixtureRegistryVersion = WIDGET_REGISTRY_V4_VERSION,
   ): { asset: LibraryAsset; release: LibraryRelease } {
     const assetId = "liba_tmpl00000001";
     const relId = "librel_tmpl00000100";
@@ -1344,10 +1223,7 @@ export class LibraryJourneyTestHarness {
     const widgetType = String(payload?.widgetType ?? payload?.widget_type ?? "");
     const renderMode = String(payload?.render_mode ?? payload?.renderMode ?? "");
     const rendererAdapter = String(payload?.renderer_adapter ?? payload?.rendererAdapter ?? "");
-    const registryVersion =
-      String(payload?.registry_version ?? payload?.registryVersion ?? "") === WIDGET_REGISTRY_V2_VERSION
-        ? WIDGET_REGISTRY_V2_VERSION
-        : WIDGET_REGISTRY_V3_VERSION;
+    const registryVersion = fixtureRegistryVersion(payload?.registry_version ?? payload?.registryVersion);
     if (renderMode === "plugin" || widgetType === "candidate_funnel") {
       return makePluginDependencyLock("1.0.0", registryVersion);
     }
@@ -1362,10 +1238,7 @@ export class LibraryJourneyTestHarness {
 
   private widgetForRelease(rel: LibraryRelease, strategyId: string): TradingRoomWidgetSpec {
     const widgetId = `installed-${rel.releaseId}`;
-    const registryVersion =
-      rel.dependencyLock.registry.registry_version === WIDGET_REGISTRY_V2_VERSION
-        ? WIDGET_REGISTRY_V2_VERSION
-        : WIDGET_REGISTRY_V3_VERSION;
+    const registryVersion = fixtureRegistryVersion(rel.dependencyLock.registry.registry_version);
     if (rel.dependencyLock.plugins && rel.dependencyLock.plugins.length > 0) {
       return makeReviewedPluginWidgetSpec(
         rel.releaseVersion === "1.1.0" ? "1.1.0" : "1.0.0",

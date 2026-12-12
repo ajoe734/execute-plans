@@ -25,6 +25,7 @@ import {
   type AnyWidgetRegistryEntry,
   type RenderableChartSpec,
   validateChartSpecV2Grammar,
+  resolvePinnedChartAdapter,
   type WidgetRendererAdapter,
 } from "./registry";
 import type {
@@ -149,7 +150,8 @@ export function resolveChartRendererAdapter(params: {
   }
 
   if (spec.spec_version === "2.1" &&
-      (!widgetType || !registryVersion || !registryChecksum || registryChecksum !== registryChecksum.trim())) {
+      (!widgetType || !registryVersion || typeof registryChecksum !== "string" || !registryChecksum ||
+        registryChecksum !== registryChecksum.trim())) {
     return {
       ok: false, state: "compatibility_unavailable", code: "PIN_MISMATCH",
       message: "ChartSpec 2.1 requires a widget type and exact registry version and checksum.",
@@ -199,21 +201,13 @@ export function resolveChartRendererAdapter(params: {
     registryEntry = getWidgetRegistryEntry(widgetType, WIDGET_REGISTRY_V2_VERSION);
   }
 
-  const isComposedV2 = spec.spec_version !== "1.0" && !isChartSpecV2Leaf(spec.chart);
   if (spec.spec_version === "2.1") {
     const failure = validateChartSpecV2Grammar(spec, registryEntry);
     if (failure) return { ...failure, ok: false, state: "compatibility_unavailable" };
-    const selected = rendererAdapter ?? (registryEntry?.renderer === "builtin" ? "builtin" : "echarts");
-    if (!isV2RegistryEntry(registryEntry) || registryEntry.renderer === "plugin" ||
-        !registryEntry.allowed_renderer_adapters.includes(selected) ||
-        (isComposedV2 && selected !== "vega_lite")) {
-      return {
-        ok: false, state: "compatibility_unavailable", code: "ADAPTER_NOT_ALLOWED",
-        message: "ChartSpec 2.1 requires an allowed adapter and explicit Vega-Lite for compositions.",
-      };
-    }
-    return { ok: true, adapter: selected, registryEntry };
+    return resolvePinnedChartAdapter(registryEntry, spec, rendererAdapter);
   }
+
+  const isComposedV2 = spec.spec_version === "2.0" && !isChartSpecV2Leaf(spec.chart);
   const requestsVega = rendererAdapter === "vega_lite" || isComposedV2;
 
   if (requestsVega) {
