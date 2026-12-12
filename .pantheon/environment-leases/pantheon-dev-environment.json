@@ -1,0 +1,13 @@
+{
+  "acquiredAt": "2026-12-12T03:06:43Z",
+  "branch": "environment-coordination",
+  "expiresAt": "2026-12-12T03:11:43Z",
+  "heartbeatAt": "2026-12-12T03:06:43Z",
+  "leaseId": "b59e5b28-bd82-486a-8d4e-e32f2778d4e3",
+  "mode": "deployment",
+  "owner": "human-ops:dev-disk-preflight:20261212T0307Z",
+  "path": ".pantheon/environment-leases/pantheon-dev-environment.json",
+  "repository": "ajoe734/execute-plans",
+  "resource": "pantheon-dev-environment",
+  "schemaVersion": 1
+}
