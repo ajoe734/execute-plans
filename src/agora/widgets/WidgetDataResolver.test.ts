@@ -52,7 +52,7 @@ describe("WidgetDataResolver", () => {
     const q = ok();
     const out = await new WidgetDataResolver(q).resolve(scope, {
       ...req,
-      params: { limit: 25, unsupported_extra: "stripped" },
+      params: { limit: 25 },
     });
     expect(q).toHaveBeenCalledWith(
       {
@@ -68,6 +68,69 @@ describe("WidgetDataResolver", () => {
     );
     expect(out).toMatchObject({ state: "ok", rows: [{ candidate_id: "c1" }] });
     expect(JSON.stringify(out)).not.toMatch(/cand_default|pos_default|0\.85/);
+  });
+
+  it("rejects invalid ordinary and Factor queries with INVALID_REQUEST before cache lookup or transport", async () => {
+    const q = ok();
+    const resolver = new WidgetDataResolver(q);
+    // Prime a valid cache entry that a silently rewritten query would alias.
+    await resolver.resolve(scope, { ...req, params: { limit: 25 } });
+    await resolver.resolve(scope, req);
+    expect(q).toHaveBeenCalledTimes(2);
+    const bad: Record<string, unknown>[] = [
+      { filters: { status: "x" } },
+      { limit: 25, unsupported_extra: "x" },
+      { limit: -1 },
+      { limit: 0 },
+      { limit: 1.5 },
+      { limit: "25" },
+      { limit: null },
+      { limit: 10_001 },
+      { strategy_id: "  " },
+      { strategy_id: 7 },
+    ];
+    for (const params of bad) {
+      expect(resolver.peek(scope, { ...req, params })).toBeUndefined();
+      expect(await resolver.resolve(scope, { ...req, params })).toEqual({
+        state: "unavailable",
+        rows: [],
+        reason: "INVALID_REQUEST",
+      });
+    }
+    expect(q).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects unknown Factor fields and non-string or blank evaluator versions without defaulting", async () => {
+    const q = ok({ widget_type: "factor_series", source: "agora.factor.series" });
+    const resolver = new WidgetDataResolver(q);
+    const factorReq = { widgetType: "factor_series", dataSource: "agora.factor.series", cutoff: req.cutoff };
+    const base = { rule_ref: "r1", rule_digest: "sha256:d", dataset_ref: "ds", instrument: "2330.TW", frequency: "1d" };
+    await resolver.resolve(scopeV3, { ...factorReq, params: base });
+    expect(q).toHaveBeenCalledTimes(1);
+    expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0].query.evaluator_semantics_version).toBe(
+      FACTOR_EVALUATOR_SEMANTICS_VERSION,
+    );
+    for (const extra of [
+      { unknown_field: 1 },
+      { strategy_id: "s1" },
+      { evaluator_semantics_version: "" },
+      { evaluator_semantics_version: "   " },
+      { evaluator_semantics_version: 2 },
+      { evaluator_semantics_version: null },
+    ]) {
+      const r = { ...factorReq, params: { ...base, ...extra } };
+      expect(resolver.peek(scopeV3, r)).toBeUndefined();
+      expect(await resolver.resolve(scopeV3, r)).toMatchObject({ state: "unavailable", reason: "INVALID_REQUEST" });
+    }
+    expect(q).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves explicit cutoff and omitted defaults for valid ordinary requests (query identity)", async () => {
+    const q = ok();
+    await new WidgetDataResolver(q).resolve(scope, { widgetType: req.widgetType, strategyId: "s1" });
+    expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({ query: { strategy_id: "s1" } });
+    expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0]).not.toHaveProperty("cutoff");
+    expect((q as ReturnType<typeof vi.fn>).mock.calls[0][0].query).not.toHaveProperty("limit");
   });
 
   it("maps BE status/reason per SD D4 including DATASET_NOT_ENTITLED -> denied (FE-2.4)", () => {
