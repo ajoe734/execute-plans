@@ -1,7 +1,7 @@
 import type { TopLevelSpec } from "vega-lite";
 import type {
-  ChartSpecV1,
   ChartSpecV2,
+  ChartSpecV2_1,
   ChartSpecV2_chart_node,
   ChartSpecV2_leaf,
   ChartSpecV2_selection,
@@ -13,8 +13,9 @@ import {
   validateChartSpecGrammar,
   type AnyWidgetRegistryEntry,
   type ChartSpecKind,
+  type RenderableChartSpec,
 } from "../registry";
-import type { ChartDataRow, RenderableChartSpec, VegaSelectionKind } from "./types";
+import type { ChartDataRow, VegaSelectionKind } from "./types";
 import { isValidGovernedUtcTimestamp } from "./vegaLiteSecurity";
 
 export const HOST_DATASET_NAME = "agora_host_rows" as const;
@@ -187,11 +188,11 @@ function isV2Entry(entry: AnyWidgetRegistryEntry | undefined): entry is WidgetRe
   return Boolean(entry && "allowed_renderer_adapters" in entry);
 }
 
-function normalizeSpecToV2(spec: RenderableChartSpec): ChartSpecV2 {
-  if (spec.spec_version === "2.0") {
+function normalizeSpecToV2(spec: RenderableChartSpec): ChartSpecV2 | ChartSpecV2_1 {
+  if (spec.spec_version !== "1.0") {
     return spec;
   }
-  const v1 = spec as ChartSpecV1;
+  const v1 = spec;
   return {
     spec_version: "2.0",
     chart: {
@@ -537,7 +538,7 @@ function estimateRowsBytes(rows: readonly ChartDataRow[], limit: number): number
 }
 
 /**
- * Compile a canonical ChartSpec (1.0 / 2.0) into a disposable, CSP-safe
+ * Compile a canonical ChartSpec (1.0 / 2.0 / 2.1) into a disposable, CSP-safe
  * Vega-Lite 6.x specification backed exclusively by the single host dataset
  * `agora_host_rows` (SD_FREEZE_VEGA_LITE §§3–5).
  */
