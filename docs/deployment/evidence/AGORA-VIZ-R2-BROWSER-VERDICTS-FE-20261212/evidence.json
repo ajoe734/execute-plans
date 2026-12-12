@@ -1,0 +1,24 @@
+{
+  "task": "AGORA-VIZ-R2-BROWSER-VERDICTS-FE-20261212",
+  "base": "53a0df641a175eee5bae795a2d539153d8aff79a (origin/dev)",
+  "scope": "e2e/agora-shell-hosted.spec.ts hosted WP8 branch only; no new writers, users, tokens, hosted access",
+  "changes": [
+    "Removed if(canActivate) guard: non-activatable install preview now fails; apply/replay/status-lease/revoke path cannot be skipped",
+    "Second-user (operator_b) denial journey is mandatory: missing PANTHEON_BFF_OPERATOR_B_TOKEN fails with named MISSING PREREQUISITE (unaccepted)",
+    "Factor query verdict: ok requires dated as_of, non-empty data and a source; otherwise must be status=denied with unavailable_reason=DATASET_NOT_ENTITLED; empty/unavailable payloads fail"
+  ],
+  "commands": [
+    {"cmd": "npx tsc --noEmit -p tsconfig.app.json | grep agora-shell-hosted", "result": "no diagnostics in spec"},
+    {"cmd": "npx playwright test e2e/agora-shell-hosted.spec.ts -g WP8 --reporter=line", "result": "2 tests: 1 passed (local Chromium fixture), 1 skipped (hosted branch, FE_BASE_URL not set)"}
+  ],
+  "per_journey_counts": {
+    "hosted_wp8_library": {"positive_assertions_added": 3, "negative_controls": 2, "status": "skipped locally; NOT exercised"},
+    "local_chromium_fixture": {"passed": 1, "note": "local recorded fixture, not hosted browser evidence"}
+  },
+  "legacy_removed": ["canActivate conditional skip", "optional SECONDARY_AUTH_TOKEN skip", "factorQueryRes.ok()-only check"],
+  "residuals": [
+    "Hosted run with real operator_b token and entitled factor dataset belongs to AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208; no hosted claim made here",
+    "Local fixture mocks installs with canActivate true and factor denied, so the new hosted checks are only statically verified"
+  ],
+  "storage_budget": "no new writer, job, or storage"
+}

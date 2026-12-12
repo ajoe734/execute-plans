@@ -1351,7 +1351,11 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
       }
 
       // Cross-account private asset 404 masking when secondary operator token is available
-      if (SECONDARY_AUTH_TOKEN) {
+      expect(
+        SECONDARY_AUTH_TOKEN,
+        "MISSING PREREQUISITE: operator_b token (PANTHEON_BFF_OPERATOR_B_TOKEN) is required for the second-user denial journey; run is unaccepted without it",
+      ).toBeTruthy();
+      {
         const privateRead = await page.request.get(
           `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(assetsByKey.vegaV3.assetId)}`,
           {
@@ -1433,7 +1437,11 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         data: { previewId: string; canActivate: boolean; baseWorkspaceEtag: string };
       };
 
-      if (installPrev.data.canActivate) {
+      expect(
+        installPrev.data.canActivate,
+        "Install preview must be activatable; apply/replay/status/revoke journey cannot be skipped",
+      ).toBe(true);
+      {
         const applyKey = `${runNonce}-inst-apply`;
         const applyRes = await page.request.post(
           `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/apply`,
@@ -1508,6 +1516,29 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         },
       });
       expect(factorQueryRes.ok(), "POST /bff/agora/trading-data/query (factor_series)").toBe(true);
+      const factorBody = (await factorQueryRes.json()) as {
+        data?: {
+          status?: string;
+          as_of?: string;
+          unavailable_reason?: string;
+          data?: Record<string, unknown>;
+          source?: unknown;
+          data_source_id?: unknown;
+        };
+      };
+      const factorVerdict = factorBody.data;
+      expect(factorVerdict, "Factor query must return a data envelope").toBeTruthy();
+      if (factorVerdict?.status === "ok") {
+        expect(Number.isNaN(Date.parse(factorVerdict.as_of ?? "")), "Factor ok result needs a dated as_of").toBe(false);
+        expect(Object.keys(factorVerdict.data ?? {}).length, "Factor ok result must carry non-empty data").toBeGreaterThan(0);
+        expect(
+          Boolean(factorVerdict.source ?? factorVerdict.data_source_id),
+          "Factor ok result must name its source",
+        ).toBe(true);
+      } else {
+        expect(factorVerdict?.status, "Factor non-ok must be an explicit denial").toBe("denied");
+        expect(factorVerdict?.unavailable_reason, "Factor denial must be typed").toBe("DATASET_NOT_ENTITLED");
+      }
 
       // 5. Open real hosted Trading Room on chosen strategy lens + Global Library Drawer UI
       const managementCalls: string[] = [];
