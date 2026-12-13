@@ -234,6 +234,21 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
           await expect(page.getByTestId("trading-room-navigation")).toHaveAttribute("data-mobile-collapsed", "true");
         }
         budgets.tradingRoom = await expectContainedShell(page);
+        // Holdings are the position_action_queue workspace widget (no fixed rail):
+        // when a workspace grid is shown it must stay reachable at every width.
+        // Read-only: never presses paper-book-ensure.
+        await expect(page.getByTestId("trading-room-position-surface")).toHaveCount(0);
+        const paneSelector = page.getByTestId("trading-room-workspace-pane-selector");
+        if (narrow && (await paneSelector.isVisible())) {
+          // Below 900px the strategy workspace is a pane; holdings live in its grid.
+          await paneSelector.getByRole("button", { name: /Workspace|工作區/ }).click();
+        }
+        const holdingsWidget = page.getByTestId("position-action-queue-widget");
+        if ((await holdingsWidget.count()) > 0) {
+          await holdingsWidget.first().scrollIntoViewIfNeeded();
+          await expect(holdingsWidget.first()).toBeVisible();
+          await expect(page.getByTestId("paper-book-no-order-action").first()).toBeVisible();
+        }
         await openAndVerifyServant(page, narrow);
         if (narrow && !hasWorkshopEmpty) await openAndVerifyCandidate(page);
         captures.push(await capture(page, `${viewport.name}-trading-room`));

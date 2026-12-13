@@ -27,9 +27,17 @@ import {
 } from "../agora/types";
 import contractSnapshot from "../agora/contract-snapshot.json";
 import type {
+  AgoraDataV2_FactorSeriesResultV2,
+  AgoraDataV2_WidgetDataQueryRequestV2,
+  AgoraLibraryV1_1_LibraryRelease,
+  AgoraPluginV1_PluginArtifactManifestV1,
+  AgoraPluginV1_PluginRuntimeStatusResponseV1,
+  ChartSpecV2_1,
   TradingRoomWidgetSpec,
   TradingRoomWorkspaceProposal,
+  WidgetRegistryV3,
   WidgetRevisionProposal,
+  WidgetSpecV2_2,
 } from "../agora/types";
 
 const repoRoot = process.cwd();
@@ -144,12 +152,27 @@ describe("BFF v1 contract drift", () => {
     }
   });
 
-  it("Agora generated types carry the v1.13 dynamic Trading Room bundle snapshot", () => {
-    expect(AGORA_CONTRACT_SNAPSHOT.bundleVersion).toBe("1.13");
+  it("Agora generated types carry the canonical v1.17 (v2.3) bundle snapshot without supplemental schema lists", () => {
+    expect(AGORA_CONTRACT_SNAPSHOT.bundleVersion).toBe("1.17");
     expect(AGORA_CONTRACT_SNAPSHOT.sourceBundle).toBe(
-      "services/control-plane/specs/agora/bundle_index.v1_13.json",
+      "services/control-plane/specs/agora/bundle_index.v1_17.json",
     );
     expect(AGORA_SCHEMA_FILES).toContain("specs/agora/trading_room_workspace.schema.json");
+    expect(AGORA_SCHEMA_FILES).toEqual(
+      expect.arrayContaining([
+        "specs/agora/v3_1/chart_spec_v2.schema.json",
+        "specs/agora/v3_1/chart_spec_v2_1.schema.json",
+        "specs/agora/v3_1/widget_spec_v2_1.schema.json",
+        "specs/agora/v3_1/widget_spec_v2_2.schema.json",
+        "specs/agora/v3_1/data_v2.schema.json",
+        "specs/agora/v3_1/plugin_v1.schema.json",
+        "specs/agora/v3_1/agora_library_v1.schema.json",
+        "specs/agora/v3_1/agora_library_v1_1.schema.json",
+        "specs/agora/v3_1/widget_registry_v2.schema.json",
+        "specs/agora/v3_1/widget_registry_v3.schema.json",
+        "specs/agora/v3_1/widget_registry_v4.schema.json",
+      ]),
+    );
     expect(AGORA_CAPABILITIES.map((capability) => capability.name)).toEqual(
       expect.arrayContaining([
         "agora.trading_room.workspace_proposal.v1",
@@ -165,11 +188,164 @@ describe("BFF v1 contract drift", () => {
     expect(AGORA_ROUTE_PATHS).toContain(
       "/bff/agora/trading-room/workspaces/{workspace_id}/versions/{version_id}/rollback",
     );
-    expect(AGORA_CONTRACT_SNAPSHOT.files["openapi/agora_v1_13.openapi.yaml"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(AGORA_CONTRACT_SNAPSHOT.files["openapi/agora_v1_14.openapi.yaml"]).toMatch(/^[0-9a-f]{64}$/);
     expect(AGORA_CONTRACT_SNAPSHOT.files["specs/agora/trading_room_workspace.schema.json"]).toMatch(/^[0-9a-f]{64}$/);
-    expect(contractSnapshot.contract_version).toBe("1.13");
+    expect(contractSnapshot.contract_version).toBe("1.17");
     expect(contractSnapshot.source_bundle).toBe(AGORA_CONTRACT_SNAPSHOT.sourceBundle);
     expect(contractSnapshot.required_definition_checksums).toEqual(AGORA_SCHEMA_DEFINITION_CHECKSUMS);
+    expect(contractSnapshot.widget_registry.releases["widget_registry.v2"].sha256).toBe(
+      "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+    );
+    expect(contractSnapshot.widget_registry.releases["widget_registry.v3"].sha256).toBe(
+      "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    );
+    expect(contractSnapshot.widget_registry.releases["widget_registry.v4"].sha256).toBe(
+      "sha256:6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc",
+    );
+
+    // Mandatory retirement: hardcoded widgetV31SchemaRels supplemental list must not exist
+    const driftScript = readIfExists("scripts/contract-drift-check.mjs");
+    expect(driftScript).not.toContain("widgetV31SchemaRels");
+  });
+
+  it("generated v2.3 schema types (ChartSpec 2.1, WidgetSpec 2.2, Data V2, Plugin, Library, Registry v3) are usable", () => {
+    const chart21: ChartSpecV2_1 = {
+      spec_version: "2.1",
+      chart: {
+        node_type: "leaf",
+        node_id: "price",
+        kind: "line",
+        encodings: {
+          x: { field: "ts", type: "temporal" },
+          y: { field: "value", type: "quantitative" },
+        },
+      },
+      interactions: [{ kind: "cross_highlight", params: { group_id: "g1" } }],
+    };
+    const widget22: WidgetSpecV2_2 = {
+      spec_version: "2.2",
+      widget_id: "w-factor-1",
+      widget_type: "factor_series",
+      title: "Momentum Factor",
+      data_source_id: "agora.factor.series",
+      query: {
+        rule_ref: "rule-mom-1",
+        rule_digest: `sha256:${"a".repeat(64)}`,
+        evaluator_semantics_version: "factor_rule_eval.v2",
+        dataset_ref: "tw_price_daily",
+        instrument: "2330.TW",
+        frequency: "1d",
+        window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+      },
+      registry_version: "widget_registry.v3",
+      registry_checksum: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+      render_mode: "chart_spec",
+      chart_spec: chart21,
+      renderer_adapter: "vega_lite",
+      dependency_pins: {
+        registry: {
+          version: "widget_registry.v3",
+          checksum: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        },
+      },
+      interactions: [{ kind: "cross_highlight", params: { group_id: "g1" } }],
+      sensitivity: "public_market",
+      can_export: false,
+      version: 1,
+      created_at: "2026-12-08T00:00:00Z",
+    };
+    const dataReq: AgoraDataV2_WidgetDataQueryRequestV2 = {
+      request_version: "2.0",
+      registry_version: "widget_registry.v3",
+      registry_checksum: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+      widget_type: "factor_series",
+      data_source_id: "agora.factor.series",
+      cutoff: "2026-12-08T00:00:00Z",
+      query: widget22.query,
+    };
+    const factorRes: AgoraDataV2_FactorSeriesResultV2 = {
+      rule_ref: "rule-mom-1",
+      rule_version: "1",
+      rule_digest: `sha256:${"a".repeat(64)}`,
+      evaluator_semantics_version: "factor_rule_eval.v2",
+      dataset_ref: "tw_price_daily",
+      dataset_version: "v1",
+      calendar_id: "XTAI",
+      calendar_version: "2026.1",
+      pit_policy_version: "pit.v1",
+      instrument: "2330.TW",
+      frequency: "1d",
+      unit: "ratio",
+      adjustment: "split_dividend",
+      window: { start: "2026-11-01T00:00:00Z", end: "2026-12-01T00:00:00Z" },
+      points: [{ timestamp: "2026-11-02T05:30:00Z", value: null, validity_reason: "insufficient_history" }],
+      warmup_count: 1,
+      missing_value_policy: "null",
+      truncated: false,
+    };
+    const pluginManifest: AgoraPluginV1_PluginArtifactManifestV1 = {
+      manifest_version: "1.0",
+      plugin_id: "candidate_funnel_bars",
+      plugin_version: "1.0.0",
+      host_api_version: "1.0.0",
+      source_digest: `sha256:${"c".repeat(64)}`,
+      build_recipe_digest: `sha256:${"e".repeat(64)}`,
+      entry: "index.js",
+      files: [{ path: "index.js", kind: "js", bytes: 1024, sha256: "b".repeat(64) }],
+    };
+    const pluginStatus: AgoraPluginV1_PluginRuntimeStatusResponseV1 = {
+      status_version: "1.0",
+      mode: "full",
+      context_revision: "rev-1",
+      request_hash: `sha256:${"f".repeat(64)}`,
+      status_revision: `sha256:${"1".repeat(64)}`,
+      checked_at: "2026-12-08T00:00:00Z",
+      valid_until: "2026-12-08T00:01:00Z",
+      items: [
+        {
+          widget_id: "w-plugin-1",
+          plugin_id: pluginManifest.plugin_id,
+          plugin_version: pluginManifest.plugin_version,
+          artifact_digest: `sha256:${"b".repeat(64)}`,
+          host_api_version: pluginManifest.host_api_version,
+          decision: "allow",
+          reason_code: null,
+        },
+      ],
+    };
+    const libraryRelease: AgoraLibraryV1_1_LibraryRelease = {
+      releaseId: "rel-1",
+      assetId: "asset-1",
+      releaseNumber: 1,
+      releaseVersion: "1.0.0",
+      compatibilityClass: "minor",
+      publicationState: "published",
+      visibility: "shared",
+      listingTitle: "Factor Series Widget",
+      contentSha256: `sha256:${"d".repeat(64)}`,
+      dependencyLock: {
+        registry: {
+          registry_version: "widget_registry.v3",
+          registry_checksum: "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        },
+        content: {
+          canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2",
+        },
+      },
+      publisherUserId: "u1",
+      publishedAt: "2026-12-08T00:00:00Z",
+      updatedAt: "2026-12-08T00:00:00Z",
+    };
+    const registryV3Shape: Pick<WidgetRegistryV3, "registry_version" | "supersedes"> = {
+      registry_version: "widget_registry.v3",
+      supersedes: "widget_registry.v2",
+    };
+
+    expect(dataReq.query).toEqual(widget22.query);
+    expect(factorRes.evaluator_semantics_version).toBe("factor_rule_eval.v2");
+    expect(pluginStatus.items?.[0].decision).toBe("allow");
+    expect(libraryRelease.dependencyLock.registry.registry_version).toBe("widget_registry.v3");
+    expect(registryV3Shape.supersedes).toBe("widget_registry.v2");
   });
 
   it("dynamic Trading Room generated types are usable by frontend clients", () => {

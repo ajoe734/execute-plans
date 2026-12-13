@@ -1,0 +1,89 @@
+{
+  "task_id": "AGORA-VIZ-R2-REGISTRY-V4-SYNC-FE-20261209",
+  "title": "Mirror immutable widget_registry.v4 into execute-plans and update contract-drift-check",
+  "owner": "Claude2",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "depends_on": [
+    {
+      "task_id": "AGORA-VIZ-R2-LIB-V3-PLUGIN-AND-VERSION-BE-20261209",
+      "repo": "ajoe734/pantheon",
+      "pr": 8715,
+      "merged_commit": "dcb6686a85143a496a3c1ffd46ad1d32d9112a62",
+      "canonical_bundle_commit": "a05e896e8fbec4c27c3b70fd9030f8c8d1b0aec1"
+    }
+  ],
+  "pinned_identities": {
+    "pantheon_v1_17_contract_commit": "a05e896e8fbec4c27c3b70fd9030f8c8d1b0aec1",
+    "pantheon_v1_17_bundle_index_sha256": "a6260accc859fe3a7c34d78f458aa5eed316cd2e2985a4ea32f79901342d7b65",
+    "widget_registry_v1_sha256": "sha256:add7f379f4ff1f3c0c0930a566a269897cd497fb22ef53bbdfecb2b1d85c34d4",
+    "widget_registry_v2_sha256": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+    "widget_registry_v3_sha256": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "widget_registry_v4_sha256": "sha256:6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc",
+    "registry_release_manifest_sha256": "sha256:623f8d519efd4e83bb0f65ce1f2397e7889703d730d2bd84633e079ba49d8a2b",
+    "widget_registry_v4_schema_sha256": "1469a1a625a6155171925c9dfd903ec5bf11e54537c056b0510fcaf50e87bfd9",
+    "fe_generated_output_commit": "5dd1b4d209c313351b0cbfce867324719fd1b6be",
+    "fe_generated_types_sha256": "f1823857869d752ef2fb9585965d4e4a7707b0c7c5e3c599cd28085ab63ff1a6",
+    "registry_v4_entries": 43,
+    "schema_count": 61,
+    "capability_count": 30,
+    "operation_count": 99,
+    "generated_type_count": 293
+  },
+  "immutability": "widget_registry.v1/v2/v3.json are unchanged (sha256 above equal pre-task values); widget_registry.v4.json is byte-identical (cmp) to pantheon services/control-plane/specs/agora/widget_registry.v4.json at the bundle commit.",
+  "changed_files": [
+    "scripts/contract-drift-check.mjs",
+    "src/agora/widgets/widget_registry.v4.json",
+    "src/agora/widgets/registry.release.json",
+    "src/agora/widgets/registry.ts",
+    "src/agora/widgets/registry.test.ts",
+    "src/agora/widgets/ChartSpecRenderer.tsx",
+    "src/agora/widgets/adapters/types.ts",
+    "src/lib/bff-v1/agora/types.ts",
+    "src/lib/bff-v1/agora/contract-snapshot.json",
+    "src/lib/bff-v1/__tests__/contract-drift.test.ts",
+    "docs/contracts/agora/frontend-generation-output.v1_17.json",
+    "docs/contracts/agora/frontend-generation-output.v1_13.json",
+    "docs/deployment/evidence/AGORA-VIZ-R2-REGISTRY-V4-SYNC-FE-20261209/evidence.json"
+  ],
+  "behavior_notes": [
+    "requiredWidgetRegistryVersions now includes widget_registry.v4 and the default bundle is bundle_index.v1_17.json.",
+    "Only widget_registry.release.json may be re-pinned by a later bundle in the chain (mirrors pantheon SUPERSEDABLE_MEMBERS); all other bundle members stay verified per bundle.",
+    "registry.ts adds v4 lookup/pin verification. Plugin pins are admitted only when they equal one approved release (descriptor or approved_versions) of a v4 plugin descriptor, matching the BFF plugin_pin_errors rule.",
+    "WIDGET_RENDERER_ADAPTERS gains 'plugin' (v4 candidate_funnel). resolveChartRendererAdapter fails closed for the plugin adapter; plugins render only through render_mode=plugin.",
+    "DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS stays widget_registry.v2.",
+    "Observation: tradingRoomTypes rendererAdapter and the generated WidgetSpecV2_1.renderer_adapter types do not list 'plugin'; left unchanged (types only, outside scope)."
+  ],
+  "verification": [
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=<pantheon@dcb6686a8> node scripts/contract-drift-check.mjs --check",
+      "result": "aligned: 61 schemas, 99 routes, 94 sha256 entries, 4 widget registry releases"
+    },
+    {
+      "command": "npm run test:contract",
+      "result": "pass, 12/12"
+    },
+    {
+      "command": "vitest run src/agora src/lib/bff-v1 src/test/contract-generation-provenance.test.ts",
+      "result": "114 files / 1614 tests passed (before the final supersede unit test; registry.test.ts 14/14 after)"
+    },
+    {
+      "command": "npm run test (full)",
+      "result": "323 files / 4450 tests passed"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "result": "0 errors"
+    },
+    {
+      "command": "eslint src/agora/widgets scripts/contract-drift-check.mjs contract-drift.test.ts",
+      "result": "0 errors"
+    },
+    {
+      "command": "npm run build",
+      "result": "not run to completion: requires VITE_GCP_IDENTITY_* env not present in the worker (environmental)"
+    }
+  ]
+}

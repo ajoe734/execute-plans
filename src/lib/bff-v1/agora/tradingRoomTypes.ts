@@ -1,77 +1,63 @@
-export type DataAvailabilityStatus = "complete" | "partial" | "unavailable";
+import type {
+  AgoraDataV2_FactorSeriesQueryV2,
+  AgoraDataV2_TradingSourceQueryV2,
+  AgoraDataV2_WidgetDataQueryRequestV2,
+  ChartSpecV1,
+  ChartSpecV2,
+  ChartSpecV2_interaction,
+  WidgetDataQueryRequest,
+  WidgetDataQueryResponse,
+  WidgetSpecV2,
+  WidgetSpecV2_1,
+  WidgetSpecV2_2,
+} from "./types";
 
-export type ChartSpecKind =
-  | "metric"
-  | "table"
-  | "line"
-  | "area"
-  | "bar"
-  | "stacked_bar"
-  | "heatmap"
-  | "scatter"
-  | "network"
-  | "timeline"
-  | "sankey"
-  | "candlestick"
-  | "gauge";
+export type {
+  AgoraDataV2_FactorSeriesQueryV2,
+  AgoraDataV2_TradingSourceQueryV2,
+  AgoraDataV2_WidgetDataQueryRequestV2,
+  ChartSpecV1,
+  ChartSpecV2,
+  WidgetSpecV2,
+  WidgetSpecV2_1,
+  WidgetSpecV2_2,
+};
 
-export type ChartEncodingType = "nominal" | "ordinal" | "quantitative" | "temporal" | "geo" | "boolean";
+export type TradingDataQueryStatusV2 = "ok" | "degraded" | "unavailable" | "denied";
 
-export type ChartTransformType =
-  | "filter"
-  | "sort"
-  | "top_k"
-  | "aggregate"
-  | "window"
-  | "rolling_mean"
-  | "rolling_sum"
-  | "percent_change"
-  | "rank"
-  | "percentile"
-  | "normalize"
-  | "winsorize"
-  | "zscore"
-  | "bucket"
-  | "time_bucket"
-  | "join_by_key";
-
-export type WidgetInteractionKind =
-  | "open_candidate"
-  | "open_strategy"
-  | "open_position"
-  | "open_evidence"
-  | "open_research_run"
-  | "open_shadow_record"
-  | "filter_workspace"
-  | "cross_highlight"
-  | "add_to_monitoring"
-  | "remove_from_monitoring"
-  | "park_candidate"
-  | "request_more_research"
-  | "send_to_shadow"
-  | "request_widget_revision"
-  | "create_journal_note";
-
-export interface ChartEncoding {
-  field: string;
-  type: ChartEncodingType;
-  aggregate?: string;
-  format?: string;
-  label?: string;
+export interface TradingDataQueryResponseV2 extends Omit<WidgetDataQueryResponse, "status"> {
+  status: TradingDataQueryStatusV2;
 }
 
-export interface ChartSpecV1 {
-  spec_version: "1.0";
-  kind: ChartSpecKind;
-  encodings: Record<string, ChartEncoding>;
-  transforms?: Array<{ type: ChartTransformType; [key: string]: unknown }>;
-  tooltip_fields?: string[];
-  thresholds?: unknown[];
-  click_action?: {
-    kind: WidgetInteractionKind;
-    payload?: Record<string, unknown>;
-  };
-  options?: Record<string, unknown>;
+export type TradingDataQueryRequestV2 = AgoraDataV2_WidgetDataQueryRequestV2;
+export type TradingDataQueryInput = TradingDataQueryRequestV2 | WidgetDataQueryRequest;
+
+export type DataAvailabilityStatus = "complete" | "partial" | "unavailable";
+
+export type ChartSpecKind = ChartSpecV1["kind"];
+export type ChartEncoding = ChartSpecV1["encodings"][string];
+export type ChartEncodingType = ChartEncoding["type"];
+export type ChartTransformType = NonNullable<ChartSpecV1["transforms"]>[number]["type"];
+export type WidgetInteraction = NonNullable<ChartSpecV1["click_action"]>;
+export type WidgetInteractionKind = WidgetInteraction["kind"];
+export type TradingRoomChartSpec =
+  | ChartSpecV1
+  | (ChartSpecV2 & { encodings?: Record<string, ChartEncoding> });
+export type TradingRoomWidgetInteraction =
+  | WidgetInteraction
+  | (ChartSpecV2_interaction & { params?: Record<string, unknown> });
+
+export interface TradingRoomRegistryPin {
+  version?: string;
+  checksum?: string;
+}
+
+export interface TradingRoomWidgetPluginPin {
+  plugin_id: string;
+  plugin_version: string;
+  artifact_digest: string;
+  host_api_version: string;
+  config?: Record<string, unknown>;
 }
 
 export interface WidgetPlacement {
@@ -98,17 +84,41 @@ export interface TradingRoomWidgetSpec {
   whyIncluded: string;
   dataSource: string;
   dataAvailability?: DataAvailabilityStatus;
+  specVersion?: "2.0" | "2.1" | "2.2";
+  spec_version?: "2.0" | "2.1" | "2.2";
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
+  dependencyPins?: {
+    registry?: TradingRoomRegistryPin;
+    plugin?: TradingRoomWidgetPluginPin;
+  };
+  dependency_pins?: {
+    registry?: TradingRoomRegistryPin;
+    plugin?: TradingRoomWidgetPluginPin;
+  };
+  renderMode?: "builtin" | "chart_spec" | "plugin";
+  render_mode?: "builtin" | "chart_spec" | "plugin";
+  rendererAdapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
+  renderer_adapter?: "echarts" | "recharts" | "builtin" | "vega_lite";
+  plugin?: TradingRoomWidgetPluginPin | null;
   query: {
     filters: Record<string, unknown>;
+    params?: Record<string, unknown>;
     sort?: Record<string, "asc" | "desc">;
     limit?: number;
     window?: string;
+    strategy_id?: string;
+    rule_ref?: string;
+    rule_digest?: string;
+    evaluator_semantics_version?: string;
+    dataset_ref?: string;
+    instrument?: string;
+    frequency?: string;
   };
-  chartSpec: ChartSpecV1;
-  interactions: Array<{
-    kind: WidgetInteractionKind;
-    payload?: Record<string, unknown>;
-  }>;
+  chartSpec: TradingRoomChartSpec;
+  interactions: TradingRoomWidgetInteraction[];
   placement: WidgetPlacement;
   minSize: WidgetSize;
   maxSize: WidgetSize;
@@ -153,6 +163,10 @@ export interface TradingRoomWorkspaceProposal {
   proposalId: string;
   generatedAt: string;
   status: "generating" | "preview" | "accepted" | "cancelled" | "superseded";
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
   views: TradingRoomViewSpec[];
   rationale: string;
   dataAvailability: DataAvailabilitySummary;
@@ -167,6 +181,10 @@ export interface TradingRoomWorkspace {
   strategyVersion: string;
   dashboardVersion: number;
   activeViewId: string;
+  registryVersion?: string;
+  registry_version?: string;
+  registryChecksum?: string;
+  registry_checksum?: string;
   views: TradingRoomViewSpec[];
   status: "generating" | "preview" | "editing" | "active" | "stale" | "archived";
   generatedBy: "trading_servant" | "user_modified" | "learned_personalization";

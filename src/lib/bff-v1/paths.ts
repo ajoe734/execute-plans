@@ -153,6 +153,8 @@ export const paths = {
   // ---- 2026-05-20 PM-9 — Management aggregate read paths (§12.2). ----
   // Mock providers continue returning seeds; live providers hit these.
   mgmtCockpit: () => `${BASE}/management/cockpit`,
+  /** FE-CONTROL-ROOM-SLIM-VIEWS-20261204: overview view (marker meta.view = data.view = overview). */
+  mgmtCockpitOverview: () => `${BASE}/management/cockpit?view=overview`,
   // Console-gap endpoints (2026-06-15): dedicated read surfaces for pages that
   // previously had no backend. See docs/04/pantheon_bff_console_gap_2026-06-15.
   knowledgeInbox: () => `${BASE}/knowledge`,
@@ -341,6 +343,8 @@ export const paths = {
     if (filters?.persona) params.push(`persona=${enc(filters.persona)}`);
     return `${BASE}/management/quarterly-ranking${params.length ? `?${params.join("&")}` : ""}`;
   },
+  /** FE-CONTROL-ROOM-SLIM-VIEWS-20261204: countdown view (marker meta.view = data.view = countdown). */
+  mgmtQuarterlyRankingCountdown: () => `${BASE}/management/quarterly-ranking?view=countdown`,
   mgmtQuarterlyRankingFormula: () => `${BASE}/management/quarterly-ranking/formula`,
   mgmtQuarterlyRankingRecommendations: (quarter?: string, pageToken?: string) => {
     const params = [quarter && `quarter=${enc(quarter)}`, "page_size=200", pageToken && `page_token=${enc(pageToken)}`].filter(Boolean);

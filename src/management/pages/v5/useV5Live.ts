@@ -10,6 +10,8 @@ import { getSharedQueryClient, queryKeys, resetSharedQueryClientForTests } from 
 export interface UseV5LiveOptions {
   cacheKey?: string;
   staleMs?: number;
+  /** Re-read on this interval while the document is visible; unset (every other page) means no polling. */
+  refetchIntervalMs?: number;
 }
 
 export const DEFAULT_CACHE_STALE_MS = 60_000;
@@ -58,6 +60,7 @@ export function useV5Live<T>(
       staleTime: staleMs,
       retry: false,
       refetchOnWindowFocus: false,
+      ...(opts.refetchIntervalMs ? { refetchInterval: opts.refetchIntervalMs, refetchIntervalInBackground: false } : {}),
       structuralSharing: false,
     },
     queryClient,

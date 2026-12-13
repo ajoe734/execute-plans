@@ -27,25 +27,6 @@ vi.mock("echarts-for-react", async () => {
   };
 });
 
-vi.mock("recharts", async () => {
-  const ReactModule = await import("react");
-  const Box = ({ children }: { children?: React.ReactNode }) => ReactModule.createElement("div", null, children);
-  const Leaf = () => ReactModule.createElement("span");
-  return {
-    Area: Leaf,
-    AreaChart: Box,
-    Bar: Leaf,
-    BarChart: Box,
-    CartesianGrid: Leaf,
-    Line: Leaf,
-    LineChart: Box,
-    ResponsiveContainer: Box,
-    Tooltip: Leaf,
-    XAxis: Leaf,
-    YAxis: Leaf,
-  };
-});
-
 const mockCreateRevision = vi.mocked(createWidgetRevisionProposal);
 const mockAcceptRevision = vi.mocked(acceptWidgetRevisionProposal);
 

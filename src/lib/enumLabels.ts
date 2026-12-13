@@ -338,6 +338,13 @@ export const BFF_RISK_VALUES = [
 ] as const;
 
 export const BFF_REASON_CODES = [
+  "source_unavailable",
+  "source_stale",
+  "valuation_unavailable",
+  "valuation_stale",
+  "valuation_binding_mismatch",
+  "comparison_scope_unverified",
+  "no_reason_given",
   "tool_record_unavailable:no_proposal_submitted",
   "tool_record_unavailable",
   "no_proposal_submitted",
@@ -400,6 +407,11 @@ export const BFF_REASON_CODES = [
   "public_reference_unavailable",
   "credential_unavailable",
   "read_timeout",
+  "build_deadline_exceeded",
+  "dependency_unavailable",
+  "section_error",
+  "capital_read_error",
+  "read_model_building",
   "timeout_fallback",
   "shadow_not_settled_or_unknown",
   "agora_owner_unavailable",
@@ -984,6 +996,13 @@ const EN_FALLBACK_RISK: Record<string, string> = {
 };
 
 const EN_FALLBACK_REASONS: Record<string, string> = {
+  source_unavailable: "The performance source is unavailable",
+  source_stale: "The performance source is out of date",
+  valuation_unavailable: "No valuation yet",
+  valuation_stale: "The latest valuation is out of date",
+  valuation_binding_mismatch: "The valuation does not match the current binding",
+  comparison_scope_unverified: "The comparison scope has not been verified",
+  no_reason_given: "The backend gave no reason",
   "tool_record_unavailable:no_proposal_submitted": "Tool record unavailable: no proposal submitted",
   tool_record_unavailable__no_proposal_submitted: "Tool record unavailable: no proposal submitted",
   tool_record_unavailable: "Tool execution record unavailable",
@@ -1047,6 +1066,11 @@ const EN_FALLBACK_REASONS: Record<string, string> = {
   public_reference_unavailable: "Public reference data unavailable",
   credential_unavailable: "Provider credentials unavailable",
   read_timeout: "Upstream read timed out",
+  build_deadline_exceeded: "The update took too long",
+  dependency_unavailable: "A data source was unavailable",
+  section_error: "The update hit an error",
+  capital_read_error: "The capital read failed",
+  read_model_building: "The cockpit is still being prepared",
   timeout_fallback: "Using timeout fallback snapshot",
   shadow_not_settled_or_unknown: "Shadow decision not yet settled or unknown",
   agora_owner_unavailable: "Agora owner service unavailable",

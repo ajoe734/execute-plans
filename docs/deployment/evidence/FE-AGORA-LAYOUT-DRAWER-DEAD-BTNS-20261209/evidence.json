@@ -1,0 +1,113 @@
+{
+  "schema_version": "pantheon.frontend-task-evidence.v1",
+  "task_id": "FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209",
+  "taskId": "FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209",
+  "title": "Agora layout drawer: no silent no-op buttons without a workspace",
+  "register_class": "WP4.4",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209",
+  "base_commit": "c1151fd2aee5265eab7034f3acdb3ba181dd26b9",
+  "status": "ready_for_review",
+  "timestamp": "2026-12-09T15:38:00Z",
+  "summary": "Gated all three Trading Room layout-drawer action buttons in GlobalDrawers.tsx so each is enabled only when its real target action exists and otherwise renders disabled with a visible zh-TW reason next to it; added click-time missing-target alerts so no code path in GlobalDrawers.tsx can fail silently. Repaired CI typecheck:app failure (TS2739) by adding required activeViewId and generatedBy fields to REAL_WORKSPACE in GlobalDrawers.test.tsx.",
+  "modified_surfaces": [
+    "src/agora/drawers/GlobalDrawers.tsx",
+    "src/agora/drawers/GlobalDrawers.test.tsx",
+    "docs/deployment/evidence/FE-AGORA-LAYOUT-DRAWER-DEAD-BTNS-20261209/evidence.json"
+  ],
+  "not_changed": [
+    "No BFF routes, schemas, or backend services.",
+    "No problem register or GitHub workflow files.",
+    "No locale catalog files (all existing agora.drawers.* keys preserved in zh-TW/en-US parity).",
+    "No existing tests were modified, weakened, or deleted."
+  ],
+  "runtime_budget": {
+    "recurring_jobs_added": 0,
+    "persistent_writers_added": 0,
+    "bff_calls_added": 0,
+    "cadence": "none (DOM target presence is synced synchronously on render/click and reactively via a MutationObserver that disconnects on drawer unmount; no timers or polling)",
+    "growth_per_day": "0 bytes",
+    "cap": "none (ephemeral component state only)",
+    "cleanup": "MutationObserver.disconnect() on React effect cleanup"
+  },
+  "acceptance_coverage": {
+    "ac1_zero_strategy_disabled_with_zh_tw_reasons": {
+      "status": "verified_in_unit_test",
+      "details": "With a real zero-strategy TradingRoomAggregate (admintest hosted shape) rendered via TradingRoomPage, layout-drawer-open-widget-revision, layout-drawer-open-layout-proposal, and layout-drawer-toggle-edit-mode are all disabled and each renders an aria-describedby linked zh-TW reason next to it explaining what the trader must do first in 策略工坊."
+    },
+    "ac2_strategy_workspace_enabled_only_when_target_exists_with_visible_result": {
+      "status": "verified_in_unit_test",
+      "details": "With a real strategy TradingRoomWorkspace rendered via WorkspaceGridEditor, layout-drawer-open-widget-revision opens WorkspaceWidgetRevisionDrawer (both unselected fallback and selected-widget delegation) and layout-drawer-toggle-edit-mode toggles WorkspaceGridEditor edit mode (workspace-edit-toolbar visible and button text toggles to 完成調整), while layout-drawer-open-layout-proposal remains disabled with a visible zh-TW reason because WorkspaceGridEditor does not render workspace-layout-proposal-open. When workspace-layout-proposal-open exists, layout-drawer-open-layout-proposal is enabled and clicking it visibly opens WorkspaceProposalPreview."
+    },
+    "ac3_no_silent_noop_at_click_time": {
+      "status": "verified_in_unit_test",
+      "details": "Removing any of the three DOM targets (workspace-header-ask-servant, workspace-layout-proposal-open, workspace-edit-mode-toggle) after render and clicking its drawer button surfaces a visible zh-TW role='alert' banner (layout-drawer-action-feedback) and re-syncs the button to disabled. Quick report failure and clarification/habit unavailable paths in GlobalDrawers.tsx also surface visible errors instead of swallowing failures silently."
+    },
+    "ac4_existing_tests_and_non_trading_room_preserved": {
+      "status": "verified_in_unit_test",
+      "details": "TradingDeskLayout.test.tsx (44/44), TradingRoomPage.test.tsx (71/71), LibraryJourneys.test.tsx (8/8), and i18n.guard.test.ts (9/9) all pass unchanged; non-trading-room pages retain layout-drawer-disabled-reason, disabled layout-drawer-open-widget-revision, and layout-drawer-switch-trading-room."
+    },
+    "ac5_runtime_budget": {
+      "status": "verified",
+      "details": "Zero recurring jobs, zero persistent writers, and zero BFF calls added."
+    },
+    "ac6_hosted_acceptance": {
+      "status": "pending_hosted_release_acceptance",
+      "details": "Source-level functional evidence only; after merge and release to hosted dev, coordinator reruns ~/claude-evidence/agora-scroll-20261209/drawers.mjs as admintest to verify the three buttons are disabled with reasons on hosted dev."
+    },
+    "ac7_no_existing_test_weakened_or_deleted": {
+      "status": "verified",
+      "details": "Zero existing test files were edited, weakened, or deleted; 7 new unit tests were added in src/agora/drawers/GlobalDrawers.test.tsx."
+    }
+  },
+  "validation": {
+    "ci_red_repair": {
+      "pr_number": 1218,
+      "prior_head": "a7ad0eb629654e312f3620208b57323e609602a1",
+      "root_cause": "npm run typecheck:app failed with TS2739 on src/agora/drawers/GlobalDrawers.test.tsx:206 because REAL_WORKSPACE omitted required TradingRoomWorkspace fields activeViewId and generatedBy",
+      "fix": "Added activeViewId: 'view-overview' and generatedBy: 'trading_servant' to REAL_WORKSPACE in src/agora/drawers/GlobalDrawers.test.tsx"
+    },
+    "typecheck_app": {
+      "command": "npm run typecheck:app",
+      "exit_code": 0,
+      "result": "passed (0 errors)"
+    },
+    "typecheck_agora": {
+      "command": "npm run typecheck:agora",
+      "exit_code": 0,
+      "result": "passed (0 errors)"
+    },
+    "lint": {
+      "command": "npm run lint",
+      "exit_code": 0,
+      "result": "passed (0 errors; 0 warnings in modified files)"
+    },
+    "focused_vitest": {
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/agora/drawers/GlobalDrawers.test.tsx src/agora/TradingDeskLayout.test.tsx src/agora/i18n.guard.test.ts src/agora/library/LibraryJourneys.test.tsx src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+      "exit_code": 0,
+      "result": "passed: 5 test files, 139 tests (GlobalDrawers 7, TradingDeskLayout 44, i18n.guard 9, LibraryJourneys 8, TradingRoomPage 71)"
+    },
+    "deploy_safety_and_ci_helpers": {
+      "command": "python3 scripts/git/test_publish_promote.py && node --test scripts/__tests__/prepare-ubuntu-ci-apt.test.mjs && npx vitest run src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts src/test/admitted-dev-pair.test.ts",
+      "exit_code": 0,
+      "result": "passed (12 python tests, 9 node tests, 3 vitest files / 70 tests)"
+    },
+    "build_and_credential_scan": {
+      "command": "npm run build && npm run scan:bundle-credentials (with dummy local public GCP identity config; dist removed after check)",
+      "exit_code": 0,
+      "result": "passed (vite build succeeded; bundle credential scan digest ffa57b6a73cdc9ceabb1bfbffb328af70474678bbac834642e2fcfb4748563df)"
+    }
+  },
+  "review_request": {
+    "reviewer_must_confirm": [
+      "All three buttons in LayoutAdjustmentGlobalDrawer are disabled with visible zh-TW reasons next to them when no trading-room workspace is rendered.",
+      "With a rendered strategy workspace, each button is enabled only when its real target action exists and clicking it produces a visible UI outcome.",
+      "Removing a target after render before click produces a visible role='alert' feedback message instead of a silent no-op.",
+      "Non-trading-room layout drawer behavior, i18n key parity, and existing tests are preserved without weakening any existing assertion.",
+      "No recurring job, persistent writer, or new BFF call was added."
+    ]
+  }
+}

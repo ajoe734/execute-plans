@@ -1,4 +1,5 @@
-import type { ChartSpecV1 } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type { ChartSpecV1, ChartSpecV2_chart_node } from "@/lib/bff-v1/agora/types";
+import type { TradingRoomChartSpec } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { ChartSpecKind } from "@/agora/widgets/registry";
 
 export function chartSpecForKind(kind: ChartSpecKind): ChartSpecV1 {
@@ -61,7 +62,38 @@ export function chartSpecForKind(kind: ChartSpecKind): ChartSpecV1 {
   };
 }
 
-export function chartSpecSummary(spec: ChartSpecV1): string {
+function summarizeChartV2Node(node: ChartSpecV2_chart_node): string {
+  if (node.node_type === "leaf") {
+    const channels = Object.entries(node.encodings ?? {})
+      .map(([channel, encoding]) => `${channel}:${encoding.field}`)
+      .join(" · ");
+    return channels ? `${node.kind} · ${channels}` : node.kind;
+  }
+  if (node.node_type === "layer") {
+    const kinds = node.children.map((child) =>
+      child.node_type === "leaf" ? child.kind : child.node_type,
+    );
+    return kinds.length ? `layer(${kinds.join("+")})` : "layer";
+  }
+  if (node.node_type === "facet") {
+    return `facet(${node.facet.field}) · ${summarizeChartV2Node(node.child)}`;
+  }
+  return `concat(${node.direction}, ${node.children.length})`;
+}
+
+export function chartSpecPrimaryKind(spec: TradingRoomChartSpec | undefined): ChartSpecKind | null {
+  if (!spec) return null;
+  if (spec.spec_version === "2.0") {
+    return spec.chart.node_type === "leaf" ? spec.chart.kind : null;
+  }
+  return spec.kind;
+}
+
+export function chartSpecSummary(spec: TradingRoomChartSpec | undefined): string {
+  if (!spec) return "";
+  if (spec.spec_version === "2.0") {
+    return summarizeChartV2Node(spec.chart);
+  }
   const channels = Object.entries(spec.encodings ?? {})
     .map(([channel, encoding]) => `${channel}:${encoding.field}`)
     .join(" · ");

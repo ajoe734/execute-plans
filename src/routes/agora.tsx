@@ -54,7 +54,7 @@ export function AgoraLayoutRoute() {
   const { workshopId, strategyId } = useParams<{ workshopId?: string; strategyId?: string }>();
   return (
     <div
-      className="relative flex h-screen h-dvh min-h-0 flex-col overflow-hidden bg-background"
+      className="agora-shell relative flex h-screen h-dvh min-h-0 flex-col overflow-hidden bg-background"
       data-testid="agora-standalone-shell"
     >
       <LiveStatusBanner />

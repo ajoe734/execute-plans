@@ -1,23 +1,76 @@
-import type { TradingRoomWidgetSpec } from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type {
+  TradingRoomWidgetSpec,
+  TradingRoomWorkspace,
+  TradingRoomWorkspaceProposal,
+} from "@/lib/bff-v1/agora/tradingRoomTypes";
+import type { ChartSpecV1, ChartSpecV2, WidgetSpecV2, WidgetSpecV2_1 } from "@/lib/bff-v1/agora/types";
 import {
-  getWidgetRegistryEntry,
-  isBlockedInteractionKind,
-  isWidgetInteractionKind,
-  validateChartSpecGrammar,
+  loadWidgetRegistry,
+  resolveWidgetRegistryPin,
+  validateWidgetSpecAgainstRegistry,
+  validateWidgetSpecV2_1AgainstRegistry,
+  WIDGET_REGISTRY_VERSION,
+  type AnyWidgetRegistryEntry,
+  type WidgetRegistryLoadFailure,
+  type WidgetRegistryLoadSuccess,
+  type WidgetRegistryPinFailure,
+  type WidgetRegistryValidationFailure,
+  type WidgetRegistryVersion,
+  type WidgetValidationErrorCode,
 } from "@/agora/widgets/registry";
+
+export type RecordRegistryPinContext =
+  | Pick<
+      TradingRoomWorkspace,
+      "registryVersion" | "registry_version" | "registryChecksum" | "registry_checksum"
+    >
+  | Pick<
+      TradingRoomWorkspaceProposal,
+      "registryVersion" | "registry_version" | "registryChecksum" | "registry_checksum"
+    >
+  | null
+  | undefined;
+
+export interface ResolvedRecordRegistryPinSuccess {
+  ok: true;
+  version: WidgetRegistryVersion;
+  checksum: `sha256:${string}`;
+  explicitChecksum: boolean;
+  entry: AnyWidgetRegistryEntry | undefined;
+}
+
+export interface ResolvedRecordRegistryPinFailure {
+  ok: false;
+  code:
+    | "REGISTRY_VERSION_UNSUPPORTED"
+    | "REGISTRY_CHECKSUM_MALFORMED"
+    | "REGISTRY_CHECKSUM_MISMATCH"
+    | "PIN_MISMATCH";
+  state?: "compatibility_unavailable";
+  version: string;
+  checksum?: string;
+  message: string;
+}
+
+export type ResolvedRecordRegistryPin =
+  | ResolvedRecordRegistryPinSuccess
+  | ResolvedRecordRegistryPinFailure;
 
 export interface TradingRoomWidgetValidation {
   ok: boolean;
   title: string;
   messages: string[];
+  code?: WidgetValidationErrorCode;
+  state?: "compatibility_unavailable";
+  registryVersion?: string;
+  registryChecksum?: `sha256:${string}`;
+  entry?: AnyWidgetRegistryEntry;
 }
 
-function sensitivityRank(value: TradingRoomWidgetSpec["sensitivity"]): number {
-  if (value === "public_market") return 0;
-  if (value === "user_private") return 1;
-  if (value === "broker_sensitive") return 2;
-  if (value === "restricted") return 3;
-  return 2;
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function formatSensitivityLabel(value: TradingRoomWidgetSpec["sensitivity"]): string {
@@ -37,52 +90,315 @@ export function safeWarningText(value: string): string {
     .replace(/direct\s*orders?/giu, "交易執行");
 }
 
-export function validateTradingRoomWidgetSpec(widget: TradingRoomWidgetSpec): TradingRoomWidgetValidation {
-  const entry = getWidgetRegistryEntry(widget.widgetType);
-  if (!entry) {
+/**
+ * Resolve the record's pinned `(registryVersion, registryChecksum)` BEFORE
+ * validating any widget fields. Falls back to `widget_registry.v1` only when
+ * no explicit pin is present on the widget or workspace/proposal; never resolves
+ * `"latest"` and fails closed on unsupported version or checksum mismatch.
+ */
+export function resolveRecordRegistryPin(
+  widget: TradingRoomWidgetSpec,
+  context?: RecordRegistryPinContext,
+): ResolvedRecordRegistryPin {
+  const directVersion = nonEmptyString(widget.registry_version ?? widget.registryVersion);
+  const depVersion = nonEmptyString(
+    widget.dependency_pins?.registry?.version ?? widget.dependencyPins?.registry?.version,
+  );
+  const contextVersion = nonEmptyString(context?.registry_version ?? context?.registryVersion);
+
+  if (directVersion && depVersion && directVersion !== depVersion) {
     return {
       ok: false,
-      title: "Widget type 未註冊",
-      messages: [`${widget.widgetType} 不在 Agora widget registry。`],
+      code: "PIN_MISMATCH",
+      version: directVersion,
+      message: `dependency_pins.registry.version "${depVersion}" does not match registry_version "${directVersion}".`,
     };
   }
 
-  const messages: string[] = [];
-  if (entry.status !== "active") {
-    messages.push(`${entry.display_name} 目前不是 active widget。`);
-  }
-  if (!entry.allowed_data_sources.includes(widget.dataSource)) {
-    messages.push(`${widget.dataSource} 不是 ${entry.display_name} 的允許 data source。`);
+  const version = directVersion ?? depVersion ?? contextVersion ?? WIDGET_REGISTRY_VERSION;
+
+  const directChecksum = nonEmptyString(widget.registry_checksum ?? widget.registryChecksum);
+  const depChecksum = nonEmptyString(
+    widget.dependency_pins?.registry?.checksum ?? widget.dependencyPins?.registry?.checksum,
+  );
+  const contextChecksum = nonEmptyString(context?.registry_checksum ?? context?.registryChecksum);
+
+  if (directChecksum && depChecksum && directChecksum !== depChecksum) {
+    return {
+      ok: false,
+      code: "PIN_MISMATCH",
+      version,
+      checksum: directChecksum,
+      message: `dependency_pins.registry.checksum "${depChecksum}" does not match registry_checksum "${directChecksum}".`,
+    };
   }
 
-  const grammarFailure = validateChartSpecGrammar(widget.chartSpec);
-  if (grammarFailure) {
-    messages.push(grammarFailure.message);
-  } else if (!entry.allowed_chart_kinds.includes(widget.chartSpec.kind)) {
-    messages.push(`${widget.chartSpec.kind} 不是 ${entry.display_name} 的允許 ChartSpec kind。`);
-  }
-
-  for (const transform of widget.chartSpec.transforms ?? []) {
-    if (!entry.allowed_transforms.includes(transform.type)) {
-      messages.push(`${transform.type} 不是 ${entry.display_name} 的允許 transform。`);
+  const explicitChecksum = directChecksum ?? depChecksum ?? contextChecksum;
+  if (explicitChecksum !== undefined) {
+    const resolved = resolveWidgetRegistryPin(version, explicitChecksum);
+    if (!resolved.ok) {
+      const failure = resolved as WidgetRegistryPinFailure;
+      return {
+        ok: false,
+        code: failure.code,
+        state: failure.state,
+        version,
+        checksum: explicitChecksum,
+        message: failure.message,
+      };
     }
+    const okResolved = resolved as WidgetRegistryLoadSuccess;
+    return {
+      ok: true,
+      version: okResolved.version,
+      checksum: okResolved.checksum,
+      explicitChecksum: true,
+      entry: okResolved.entriesByType.get(widget.widgetType),
+    };
   }
 
-  const interactions = [...(widget.interactions ?? []), widget.chartSpec.click_action].filter(Boolean);
-  for (const interaction of interactions) {
-    const kind = interaction?.kind;
-    if (!isWidgetInteractionKind(kind) || isBlockedInteractionKind(kind) || !entry.allowed_interactions.includes(kind)) {
-      messages.push(`${String(kind)} 不是 ${entry.display_name} 的允許 interaction。`);
-    }
+  const loaded = loadWidgetRegistry(version);
+  if (!loaded.ok) {
+    const failure = loaded as WidgetRegistryLoadFailure;
+    return {
+      ok: false,
+      code: failure.code,
+      state: failure.state,
+      version,
+      message: failure.message,
+    };
   }
-
-  if (sensitivityRank(widget.sensitivity) < sensitivityRank(entry.sensitivity)) {
-    messages.push(`${entry.display_name} 需要 ${formatSensitivityLabel(entry.sensitivity)}，proposal 降為 ${formatSensitivityLabel(widget.sensitivity)}。`);
-  }
-
+  const okLoaded = loaded as WidgetRegistryLoadSuccess;
   return {
-    ok: messages.length === 0,
-    title: entry.display_name,
-    messages,
+    ok: true,
+    version: okLoaded.version,
+    checksum: okLoaded.checksum,
+    explicitChecksum: false,
+    entry: okLoaded.entriesByType.get(widget.widgetType),
+  };
+}
+
+/**
+ * Single pin-aware canonical WidgetSpec + Registry validator for all Workspace
+ * surfaces (WorkspaceGridEditor, WorkspaceProposalPreview, RevisionDrawer).
+ * Resolves the record's pinned `(registryVersion, registryChecksum)` first and
+ * delegates exclusively to `registry.ts` canonical validators (`validateWidgetSpecV2_1AgainstRegistry`
+ * / `validateWidgetSpecAgainstRegistry`).
+ */
+export function validateTradingRoomWidgetSpec(
+  widget: TradingRoomWidgetSpec,
+  context?: RecordRegistryPinContext,
+): TradingRoomWidgetValidation {
+  const pinResult = resolveRecordRegistryPin(widget, context);
+  if (!pinResult.ok) {
+    const pinFailure = pinResult as ResolvedRecordRegistryPinFailure;
+    return {
+      ok: false,
+      title: widget.widgetType || "Widget",
+      code: pinFailure.code,
+      state: pinFailure.state,
+      registryVersion: pinFailure.version,
+      messages: [pinFailure.message],
+    };
+  }
+  const pin = pinResult as ResolvedRecordRegistryPinSuccess;
+
+  const entryTitle = pin.entry?.display_name ?? widget.widgetType;
+  const specVersion = widget.spec_version ?? widget.specVersion;
+  const renderMode = widget.render_mode ?? widget.renderMode;
+  const rendererAdapter = widget.renderer_adapter ?? widget.rendererAdapter;
+  const hasPlugin = widget.plugin !== undefined && widget.plugin !== null;
+  const chartSpec = widget.chartSpec;
+  const chartSpecVersion = (chartSpec as { spec_version?: unknown } | undefined)?.spec_version;
+
+  const useCanonicalV2_1 =
+    specVersion === "2.1" ||
+    specVersion === "2.2" ||
+    chartSpecVersion === "2.0" ||
+    renderMode === "plugin" ||
+    hasPlugin ||
+    chartSpec === undefined;
+
+  if (useCanonicalV2_1) {
+    const effectiveRenderMode =
+      renderMode ?? (hasPlugin ? "plugin" : pin.entry?.renderer ?? "chart_spec");
+    const depPlugin = widget.dependency_pins?.plugin ?? widget.dependencyPins?.plugin;
+    const canonicalV2_1: WidgetSpecV2_1 = {
+      spec_version: "2.1",
+      widget_id: widget.id,
+      widget_type: widget.widgetType,
+      title: widget.title,
+      description: widget.purpose,
+      why_this_widget: widget.whyIncluded,
+      data_source_id: widget.dataSource,
+      query: {
+        filters: widget.query?.filters ?? {},
+        ...(widget.query ?? {}),
+      } as WidgetSpecV2_1["query"],
+      registry_version: pin.version as WidgetSpecV2_1["registry_version"],
+      registry_checksum: pin.checksum,
+      render_mode: effectiveRenderMode,
+      ...(rendererAdapter !== undefined ? { renderer_adapter: rendererAdapter } : {}),
+      ...(chartSpec !== undefined ? { chart_spec: chartSpec as ChartSpecV2 } : {}),
+      ...(hasPlugin && widget.plugin
+        ? {
+            plugin: {
+              plugin_id: widget.plugin.plugin_id,
+              plugin_version: widget.plugin.plugin_version,
+              artifact_digest: widget.plugin.artifact_digest,
+              host_api_version: widget.plugin.host_api_version,
+              config: widget.plugin.config ?? {},
+            },
+          }
+        : {}),
+      dependency_pins: {
+        registry: {
+          version: pin.version as WidgetSpecV2_1["dependency_pins"]["registry"]["version"],
+          checksum: pin.checksum,
+        },
+        ...(depPlugin
+          ? {
+              plugin: {
+                plugin_id: depPlugin.plugin_id,
+                plugin_version: depPlugin.plugin_version,
+                artifact_digest: depPlugin.artifact_digest,
+                host_api_version: depPlugin.host_api_version,
+              },
+            }
+          : {}),
+      },
+      interactions: (widget.interactions ?? []) as WidgetSpecV2_1["interactions"],
+      sensitivity: widget.sensitivity,
+      can_export: widget.sensitivity === "public_market" || widget.sensitivity === "user_private",
+      layout_constraints: {
+        min_w: widget.placement.minWidth,
+        min_h: widget.placement.minHeight,
+        ...(widget.placement.maxWidth !== undefined ? { max_w: widget.placement.maxWidth } : {}),
+        ...(widget.placement.maxHeight !== undefined ? { max_h: widget.placement.maxHeight } : {}),
+      },
+      version: 1,
+      created_at: "1970-01-01T00:00:00Z",
+    };
+
+    const result = validateWidgetSpecV2_1AgainstRegistry(canonicalV2_1);
+    if (!result.ok) {
+      const failure = result as WidgetRegistryValidationFailure;
+      return {
+        ok: false,
+        title: entryTitle,
+        code: failure.code,
+        state: failure.state,
+        registryVersion: pin.version,
+        registryChecksum: pin.checksum,
+        entry: pin.entry,
+        messages: [failure.message],
+      };
+    }
+    const okResult = result as {
+      ok: true;
+      entry: AnyWidgetRegistryEntry;
+      registry_version: WidgetRegistryVersion;
+      registry_checksum: `sha256:${string}`;
+    };
+    return {
+      ok: true,
+      title: okResult.entry.display_name,
+      registryVersion: okResult.registry_version,
+      registryChecksum: okResult.registry_checksum,
+      entry: okResult.entry,
+      messages: [],
+    };
+  }
+
+  // ChartSpec 1.0 records pinned to v1/v2/v3: still enforce render_mode and renderer_adapter
+  // against the pinned Registry entry before canonical WidgetSpec 2.0 validation.
+  if (pin.entry && renderMode !== undefined && renderMode !== pin.entry.renderer) {
+    return {
+      ok: false,
+      title: entryTitle,
+      code: "RENDERER_MISMATCH",
+      registryVersion: pin.version,
+      registryChecksum: pin.checksum,
+      entry: pin.entry,
+      messages: [
+        `render_mode "${renderMode}" does not match registry entry renderer "${pin.entry.renderer}".`,
+      ],
+    };
+  }
+  if (
+    pin.entry &&
+    rendererAdapter !== undefined &&
+    "allowed_renderer_adapters" in pin.entry &&
+    !pin.entry.allowed_renderer_adapters.includes(rendererAdapter)
+  ) {
+    return {
+      ok: false,
+      title: entryTitle,
+      code: "ADAPTER_NOT_ALLOWED",
+      registryVersion: pin.version,
+      registryChecksum: pin.checksum,
+      entry: pin.entry,
+      messages: [
+        `Renderer adapter "${rendererAdapter}" is not allowed for ${widget.widgetType} under ${pin.version}.`,
+      ],
+    };
+  }
+
+  const canonicalV2: WidgetSpecV2 = {
+    spec_version: "2.0",
+    widget_id: widget.id,
+    widget_type: widget.widgetType,
+    title: widget.title,
+    description: widget.purpose,
+    why_this_widget: widget.whyIncluded,
+    data_source_id: widget.dataSource,
+    query: {
+      filters: widget.query?.filters ?? {},
+      ...(widget.query?.sort ? { sort: widget.query.sort } : {}),
+      ...(widget.query?.limit !== undefined ? { limit: widget.query.limit } : {}),
+      ...(widget.query?.window !== undefined ? { window: widget.query.window } : {}),
+    },
+    registry_version: pin.version as WidgetSpecV2["registry_version"],
+    chart_spec: chartSpec as ChartSpecV1,
+    interactions: (widget.interactions ?? []) as WidgetSpecV2["interactions"],
+    sensitivity: widget.sensitivity,
+    can_export: widget.sensitivity === "public_market" || widget.sensitivity === "user_private",
+    layout_constraints: {
+      min_w: widget.placement.minWidth,
+      min_h: widget.placement.minHeight,
+      ...(widget.placement.maxWidth !== undefined ? { max_w: widget.placement.maxWidth } : {}),
+      ...(widget.placement.maxHeight !== undefined ? { max_h: widget.placement.maxHeight } : {}),
+    },
+    version: 1,
+    created_at: "1970-01-01T00:00:00Z",
+  };
+
+  const result = validateWidgetSpecAgainstRegistry(canonicalV2);
+  if (!result.ok) {
+    const failure = result as WidgetRegistryValidationFailure;
+    return {
+      ok: false,
+      title: entryTitle,
+      code: failure.code,
+      state: failure.state,
+      registryVersion: pin.version,
+      registryChecksum: pin.checksum,
+      entry: pin.entry,
+      messages: [failure.message],
+    };
+  }
+  const okResult = result as {
+    ok: true;
+    entry: AnyWidgetRegistryEntry;
+    registry_version: WidgetRegistryVersion;
+    registry_checksum: `sha256:${string}`;
+  };
+  return {
+    ok: true,
+    title: okResult.entry.display_name,
+    registryVersion: okResult.registry_version,
+    registryChecksum: okResult.registry_checksum,
+    entry: okResult.entry,
+    messages: [],
   };
 }

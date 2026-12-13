@@ -1,0 +1,66 @@
+{
+  "task_id": "AGORA-VIZ-WP8-LIBRARY-FRONTEND-20261207",
+  "title": "WP-8B: Implement Agora Widget and Workspace Template Library UX and journeys",
+  "owner": "Antigravity",
+  "reviewer": "Claude2",
+  "repository": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "00a303f28e05efff95c0696702b24bffb1973bdc",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "prerequisites_consumed": {
+    "AGORA-VIZ-WP8-LIBRARY-BACKEND-20261207": "pantheon PR #8571 (merge 448a636c3f2d6572f421380f35ca1805363a424a)",
+    "AGORA-VIZ-P0-LIBRARY-POSTGRES-MIGRATION-20261208": "pantheon PR #8606 (merge 3bc71e5f43fc9d1a1afd00514bc4b5b51028849b)",
+    "AGORA-VIZ-P0-FE-IF-MATCH-AND-PARAMS-20261208": "merged on execute-plans dev",
+    "AGORA-VIZ-WP5-VEGA-LITE-ADAPTER-20261208": "merged on execute-plans dev",
+    "AGORA-VIZ-WP7-V23-D1-WIRING-20261208": "execute-plans PR #1208 (merge 00a303f28e05efff95c0696702b24bffb1973bdc)"
+  },
+  "changed_files": [
+    "src/lib/bff-v1/agora/library.ts",
+    "src/lib/bff-v1/agora/library.test.ts",
+    "src/agora/i18n.ts",
+    "src/agora/library/index.ts",
+    "src/agora/library/LibraryBrowserPanel.tsx",
+    "src/agora/library/LibraryAssetDetailDrawer.tsx",
+    "src/agora/library/LibrarySavePublishDialog.tsx",
+    "src/agora/library/LibraryInstallBindingDialog.tsx",
+    "src/agora/library/LibraryImportExportDialog.tsx",
+    "src/agora/library/fixtures/libraryContractFixtures.ts",
+    "src/agora/library/LibraryJourneys.test.tsx",
+    "src/agora/drawers/GlobalDrawers.tsx",
+    "src/agora/TradingDeskLayout.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "docs/deployment/evidence/AGORA-VIZ-WP8-LIBRARY-FRONTEND-20261207/evidence.json"
+  ],
+  "acceptance_coverage": {
+    "ac1_library_ux_and_canonical_convergence": {
+      "client": "src/lib/bff-v1/agora/library.ts implements all 31 backend Library routes (search, asset CRUD, publish-preview/release, deprecate/unlist/revoke, grants upsert/revoke, collections CRUD, sanitized export/import <= 256 KiB, install/upgrade/rollback/uninstall preview+apply) with exact Idempotency-Key, If-Match CAS enforcement (rejecting empty/wildcard client-side), and Idempotency-Replayed propagation.",
+      "ui_surfaces": "Delivered LibraryBrowserPanel (scopes all/mine/collection/shared/tenant/installed + multi-facet search/filters + cursor pagination + folder/tag/followUpdates bookmarks), LibraryAssetDetailDrawer (exact DependencyLockV1 pin readout + lifecycle actions), LibrarySavePublishDialog (private widget/template save with parameterSlots, 2-step redacted publish preview + confirmationToken, explicit grants), LibraryInstallBindingDialog (recipient parameterBindings, optional widget deselection copied-draft flow, unavailable-source draft fallback, deprecation ack, 412 CAS refresh+re-preview, 503 retry reusing exact Idempotency-Key), LibraryImportExportDialog (agora.library.package.v1 <= 256 KiB export/import), LibraryGlobalDrawer in TradingDeskLayout/GlobalDrawers, and direct WorkspaceGridEditor integration.",
+      "convergence": "All install/upgrade/rollback/uninstall applies return canonical { installation, workspace, version, etag } and update WorkspaceGridEditor directly via handleLibraryWorkspaceApplied -> onWorkspaceChange; zero second editor, zero local mock store, zero background polling scheduler (updateAvailable is read-time only)."
+    },
+    "ac2_end_to_end_journeys": {
+      "vega_widget_journey": "Verified in LibraryJourneys.test.tsx (Journeys 1-3): save private Vega widget, publish with sensitive-field redaction, recipient parameter binding preview/apply, 503 retry reusing identical Idempotency-Key without duplication, 412 CAS conflict refresh/re-preview.",
+      "reviewed_plugin_journey": "Verified in LibraryJourneys.test.tsx (Journey 4): install candidate-funnel-bars@1.0.0 pinned to catalog artifact digest, publish v1.1.0 while preserving v1.0.0 pin with read-time updateAvailable badge, explicit upgrade to v1.1.0, explicit rollback to v1.0.0, and revoked-plugin blocking in WorkspaceGridEditor halting execution despite exact pin while preserving layout/config and offering compatible v1.1.0 replacement.",
+      "workspace_template_and_security_journeys": "Verified in LibraryJourneys.test.tsx (Journeys 1, 2, 5, 6): cross-account 404 masked denial (zero private metadata/count/payload leakage), unlist-at-apply 409 library_release_unlisted rejection leaving workspace unchanged, missing source entitlement canActivate=false draft fallback, optional widget deselection creating recipient copied draft, uninstall preserving unrelated widgets, and portable package export/import rejecting restricted sensitivity (403), >256 KiB (413), tampered digest (422), and forbidden script/interaction content (422) while marking external imports unverified."
+    },
+    "ac3_retire_temporary_wrappers": {
+      "status": "Verified zero temporary mocks, zero Alias A strategy workspace callers in src/, zero production imports of test-only fixtures/libraryContractFixtures.ts, and AddWidgetLibrary now links directly into the canonical LibraryBrowserPanel."
+    }
+  },
+  "verification": {
+    "typecheck_app": "npm run typecheck:app -> exit 0",
+    "typecheck_agora": "npm run typecheck:agora -> exit 0",
+    "typecheck_node": "tsc -p tsconfig.node.json --noEmit -> exit 0",
+    "eslint": "npm run lint & focused eslint on all touched files -> 0 errors",
+    "vitest_agora_and_bff": "npx vitest run src/agora src/lib/bff-v1/agora src/i18n -> 57 files, 943 tests passed (incl. library.test.ts 6/6, LibraryJourneys.test.tsx 6/6, WorkspaceGridEditor.test.tsx 20/20, TradingDeskLayout.test.tsx 44/44, i18n.guard.test.ts, agoraWorkspaceCleanup.test.ts)",
+    "vitest_tailwind_and_deploy": "src/test/build-tailwind-sources.test.ts (3/3) + src/test/deploy-safe-defaults.test.ts (25/25) passed",
+    "strict_live_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -> exit 0",
+    "credential_scan": "npm run scan:bundle-credentials -> exit 0",
+    "plugin_manifest_check": "node scripts/generate-plugin-manifest.mjs --check dist -> chunk SRI/SHA-256 parity OK",
+    "bundle_budget": "npm run probe:bundle-budget -> Overall pass: true (index gzip 418,768 B <= 819,200 B; evidence gzip 48,105 B <= 153,600 B; agora chunk 227.07 kB gzip)"
+  },
+  "known_limits": [
+    "End-to-end Library UI journeys run locally in jsdom against the frozen contract harness matching pantheon library_service.py; live hosted browser acceptance against deployed Pantheon dev BFF is tracked under AGORA-VIZ-PROGRAM-HOSTED-ACCEPTANCE-20261207.",
+    "e2e/agora-shell-hosted.spec.ts and src/i18n/locales/{en-US,zh-TW}.ts were intentionally left untouched as outside this task's declared artifact contract; Library i18n copy is registered via src/agora/i18n.ts addResourceBundle and typed helpers with full zh-TW/en-US parity."
+  ]
+}

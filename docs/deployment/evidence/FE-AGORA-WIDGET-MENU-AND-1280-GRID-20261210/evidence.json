@@ -1,0 +1,41 @@
+{
+  "task_id": "FE-AGORA-WIDGET-MENU-AND-1280-GRID-20261210",
+  "owner": "Claude2",
+  "reviewer": "Antigravity",
+  "base": "271c82231 (execute-plans #1223)",
+  "scope": "frontend only; no BFF change, no new BFF call; hosted verification is left to the operator acceptance task",
+  "root_causes": {
+    "width": "WorkspaceGridEditor rendered workspace-grid-drop-surface with minWidth 1320 and GridLayout width 1320 inside workspace-active-view-* (overflow auto), so at 1280 the widget header menu sat outside the visible box.",
+    "nested_scroll": "trading-room-page, the desk workspace wrapper, the editor shell, the active-view box and (strategy rooms) the workspace column each owned overflow, inside agora-desk-main which also scrolled.",
+    "first_click": "onMouseDownCapture selects the widget on press; workspace-selected-widget was inserted above the grid, moving the menu button ~39 px between mouse down and up, so no click was delivered."
+  },
+  "change": {
+    "WorkspaceGridEditor.tsx": "grid width is measured from its container (layout effect + ResizeObserver), floor 12*48+13*12 = 732 px, 1320 only until a width is measurable; drop surface minWidth 0. On desktop the selected-widget row moved into a fixed 28 px slot on the view-tabs row (always rendered), so selecting changes no box above the grid. Below 900 px the row is unchanged.",
+    "responsive.css": "min-width 900 px and only while a .agora-workspace-grid is on screen: shell, desk shell, main and grid wrappers grow with content so the document is the vertical scroll owner; open side drawers are sticky and one screen tall. Pages without a workspace grid keep the previous rules.",
+    "TradingRoomPage.tsx / TradingRoomWorkspace.tsx": "class hooks (agora-grid-flow, agora-grid-flow-column) on the wrappers; no behaviour change.",
+    "layout_edits": "placements are saved in grid columns; a width change only rescales columns, handleLayoutChange sees no unit change, nothing is queued or written."
+  },
+  "tests": {
+    "e2e/agora-trading-room-grid-pointer.spec.ts": {
+      "driver": "page.mouse move/down/up/wheel only; no fireEvent, locator.click or dispatchEvent",
+      "bff": "recorded: desk workspace shape from workspaces/lookup (id trw_desk_0ef5c522a11acc98, widget desk_position_action_queue x0 y0 w12 h6, dashboardVersion 5) plus the recorded no-strategy trading-room/readiness reads of e2e/fixtures/agora-workshop-scroll-20261201.json; layout PATCH applied to the in-memory workspace and checked for If-Match",
+      "cases": [
+        "1280x632, 1272x636, 1366x657, 1440x700, 1920x960 in edit mode: widget and menu button inside clientWidth, no horizontal scroller, no vertical scroller outside widgets, document scrolls (wheel) to the bottom of the grid",
+        "1280x632 one real press on the menu of an unselected widget opens workspace-widget-menu-panel; grid, both widgets unchanged after selecting; switching selection moves nothing; no write",
+        "1280x632 remove (menu) -> save, restore (hidden list) -> save, resize (corner handle) -> save, drag (header) -> save: 4 PATCH calls, each with If-Match = current ETag, operations remove_widget / add_registered_widget / resize_widget 6x6 / move_widget x6 y0",
+        "three saved placements (8/4, 4/4, 9/3 columns) keep their columns at 1920, 1280, 900 and 1440 px with no unsaved bar and no PATCH",
+        "899 px keeps workspace-grid-stacked, no drop surface, shell stays overflow hidden"
+      ],
+      "result_on_base_271c82231": "8 failed, 1 passed (899 px stacked). 1280/1272/1366: an inner box scrolls sideways; 1440/1920: nested vertical scroller; first press: menu panel never appears; remove/restore flow stops at the menu; saved-placement case: widget width at 1920 off by 358.7 px (grid fixed at 1320).",
+      "result_on_change": "9 passed (run twice, 1.3-1.4 min)"
+    },
+    "vitest": "src/agora (45 files) 736 passed before the new unit tests; src/agora/trading-room + pages/trading-room + drawers 199 passed after (3 new WorkspaceGridEditor tests: container-sized grid with floor and no edit, reserved selection slot, below-900 row unchanged)",
+    "existing_e2e": "e2e/agora-scroll-owners.spec.ts 28 passed (short-viewport and never-scroll shell rules)",
+    "static": "tsc --noEmit -p tsconfig.app.json clean; eslint on touched files 0 errors (existing warnings only)"
+  },
+  "changed_assertions": "none; no test deleted or weakened. The react-grid-layout mock in WorkspaceGridEditor.test.tsx now also renders its width prop as data-grid-width.",
+  "runtime_budget": "no timer, no polling, no new BFF call; one ResizeObserver on the grid container; layout writes only on trader Save/Remove/Restore.",
+  "screenshots": "screenshots/ (headless Chromium, real scrollbars): room-edit-<w>x<h>-top|end, menu-open-first-press-1280x632, room-moved-1280x632, room-stacked-899x900",
+  "not_verified_here": "hosted acceptance (coordinator reruns room_1280, widget_check, menu_peek as admintest after a release containing this task); until then the chain is merged/deployed, not accepted.",
+  "independent_review": "pending (Antigravity)"
+}

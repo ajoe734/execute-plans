@@ -1,0 +1,213 @@
+{
+  "task_id": "AGORA-VIZ-R2-WP1-WP5-FE-ADMISSION-AND-RESOLVER-20261208",
+  "title": "WP-1/WP-5 FE: Converge Workspace onto single canonical pin-aware validator & wire Data V2 resolver",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "depends_on": [
+    {
+      "task_id": "AGORA-VIZ-R2-WP2-CONTRACT-REGISTRY-FE-20261208",
+      "repo": "ajoe734/execute-plans",
+      "pr": 1211,
+      "merged_commit": "0915302fd976008dc1e32b09a2c58a78e3e77035"
+    },
+    {
+      "task_id": "AGORA-VIZ-R2-P0-DATA-V2-AND-CUTOFF-BE-20261208",
+      "repo": "ajoe734/pantheon",
+      "pr": 8661,
+      "merged_commit": "7497b7c02c8a6f11667ab1cb0d31f7c900b7424c"
+    }
+  ],
+  "changed_files": [
+    "src/lib/bff-v1/agora/types.ts",
+    "docs/contracts/agora/frontend-generation-output.v1_16.json",
+    "docs/contracts/agora/frontend-generation-output.v1_13.json",
+    "src/lib/bff-v1/agora/tradingRoomTypes.ts",
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/lib/bff-v1/agora/tradingRoom.test.ts",
+    "src/agora/widgets/WidgetDataResolver.ts",
+    "src/agora/widgets/WidgetDataResolver.test.ts",
+    "src/agora/widgets/useWidgetData.ts",
+    "src/agora/widgets/useWidgetData.test.tsx",
+    "src/agora/trading-room/workspaceValidation.ts",
+    "src/agora/trading-room/workspaceChartSpec.ts",
+    "src/agora/trading-room/WorkspaceGridEditor.tsx",
+    "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "src/agora/trading-room/WorkspaceProposalPreview.tsx",
+    "src/agora/trading-room/WorkspaceProposalPreview.test.tsx",
+    "src/agora/widgets/ChartSpecRenderer.tsx",
+    "src/agora/widgets/ChartSpecRenderer.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.tsx",
+    "src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx",
+    "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+    "docs/deployment/evidence/AGORA-VIZ-R2-WP1-WP5-FE-ADMISSION-AND-RESOLVER-20261208/evidence.json"
+  ],
+  "contract_sync": {
+    "reason": "PR #1212 Component merge gate (run 48211583348) failed on BFF contract drift because prerequisite AGORA-VIZ-R2-P0-DATA-V2-AND-CUTOFF-BE-20261208 (PR #8661, 7497b7c02) updated services/control-plane/bff/agora/trading_data/models.py on ajoe734/pantheon@dev after WP-2 FE merged.",
+    "pantheon_dev_commit": "200e5f47207546156b3cdcea6f7850f846b29107",
+    "fe_generated_output_commit": "7f72958786a9042a99e12eca2a95d007801344e7",
+    "fe_generated_types_sha256": "532ea3836c10b1bdc768f8ac5be324f3381ccf68dca66d3d9b7ee94b862b3eb0",
+    "synced_declarations": [
+      "WidgetDataStatus (+ denied)",
+      "WidgetUnavailableReason (+ SOURCE_NOT_SUPPORTED, REGISTRY_PIN_INVALID, HISTORICAL_CUTOFF_UNSUPPORTED)",
+      "WidgetDataQueryRequest (+ optional data_source_id)",
+      "WidgetDataQueryResponse.status (+ denied)"
+    ]
+  },
+  "retirement_ledger": [
+    {
+      "id": "R-FE-VAL-V1",
+      "symbol": "src/agora/trading-room/workspaceValidation.ts:legacy default-v1 / top-level-.kind pre-validator",
+      "action": "DELETE",
+      "disposition": "Deleted legacy getWidgetRegistryEntry(widget.widgetType) default-v1 lookup and top-level widget.chartSpec.kind / parallel transform-interaction-sensitivity pre-validator loops. Replaced with resolveRecordRegistryPin() + single canonical delegation to registry.ts validateWidgetSpecV2_1AgainstRegistry() / validateWidgetSpecAgainstRegistry()."
+    },
+    {
+      "id": "R-FE-ERR-DETAIL-TYPE",
+      "symbol": "src/agora/pages/trading-room/TradingRoomWorkspace.tsx:412 detail_type-only conflict-copy branch",
+      "action": "DELETE",
+      "disposition": "Deleted legacy err.details?.detail_type-only check in tradingRoomErrorMessage() case 412 and aligned Workspace conflict-copy consumers onto canonical err.details?.reason (workspace_already_exists / workspace_etag_mismatch), with tradingRoom.ts errorDetailsFrom() preserving canonical details.reason."
+    }
+  ],
+  "probes_fe1_fe2": [
+    {
+      "probe": "FE-1.1",
+      "description": "factor_series pinned to widget_registry.v3 (+ checksum) admitted by canonical validator, sends Data V2, and reaches renderer; v2 pin fails closed (UNKNOWN_WIDGET_TYPE)",
+      "tests": [
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+        "src/agora/trading-room/WorkspaceProposalPreview.test.tsx",
+        "src/agora/widgets/ChartSpecRenderer.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-1.2",
+      "description": "Registry-approved Vega layer composition (branch_flow_price_overlay, ChartSpec 2.0 without top-level .kind) admitted and reaches VegaLiteChartAdapter; unapproved layer composition rejected (COMPOSITION_NOT_ALLOWED)",
+      "tests": [
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+        "src/agora/trading-room/WorkspaceProposalPreview.test.tsx",
+        "src/agora/widgets/ChartSpecRenderer.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-1.3",
+      "description": "Unsupported pin ('latest'), checksum mismatch (REGISTRY_CHECKSUM_MISMATCH), and dependency_pins mismatch fail closed BEFORE rendering or querying BFF",
+      "tests": [
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+        "src/agora/widgets/WidgetDataResolver.test.ts",
+        "src/agora/widgets/ChartSpecRenderer.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-1.4",
+      "description": "Workspace 412 conflict copy aligned on canonical details.reason (workspace_already_exists & workspace_etag_mismatch); retired detail_type-only payload does not match conflict branch",
+      "tests": [
+        "src/agora/pages/trading-room/TradingRoomWorkspace.test.tsx",
+        "src/agora/pages/trading-room/TradingRoomPage.test.tsx",
+        "src/lib/bff-v1/agora/tradingRoom.test.ts"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-1.5",
+      "description": "Canonical Data V2 wire command (request_version='2.0', widget_type, data_source_id, closed TradingSourceQueryV2 / FactorSeriesQueryV2 with evaluator_semantics_version='factor_rule_eval.v2', registry_version, registry_checksum, cutoff) sent by WidgetDataResolver / useWidgetData / queryTradingData",
+      "tests": [
+        "src/agora/widgets/WidgetDataResolver.test.ts",
+        "src/agora/widgets/useWidgetData.test.tsx",
+        "src/lib/bff-v1/agora/tradingRoom.test.ts",
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-2.1",
+      "description": "candidate_funnel with unapproved plugin config (render_mode='plugin' or stray plugin block) rejected as RENDERER_MISMATCH without mounting PluginWidgetHost or querying BFF",
+      "tests": [
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+        "src/agora/trading-room/WorkspaceProposalPreview.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-2.2",
+      "description": "WidgetDataResolver fails closed on missing Registry entry (UNKNOWN_WIDGET_TYPE) with zero BFF calls whether or not dataSource is supplied",
+      "tests": [
+        "src/agora/widgets/WidgetDataResolver.test.ts",
+        "src/agora/widgets/useWidgetData.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-2.3",
+      "description": "Distinct data_source_id preserved verbatim on wire and in cache (agora.candidate.members vs agora.candidate.score_components); unapproved data_source_id fails closed (UNAPPROVED_DATA_SOURCE)",
+      "tests": [
+        "src/agora/widgets/WidgetDataResolver.test.ts"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-2.4",
+      "description": "DATASET_NOT_ENTITLED (status='denied' or legacy status='unavailable') parsed cleanly by queryTradingData, mapped to denied (not unavailable), purges resolver cache, and displays denied card state",
+      "tests": [
+        "src/lib/bff-v1/agora/tradingRoom.test.ts",
+        "src/agora/widgets/WidgetDataResolver.test.ts",
+        "src/agora/widgets/useWidgetData.test.tsx",
+        "src/agora/trading-room/WorkspaceGridEditor.test.tsx"
+      ],
+      "result": "passed"
+    },
+    {
+      "probe": "FE-2.5",
+      "description": "Funnel rows aligned to Registry candidate_funnel required_fields {status, count} for both canonical BE data.funnel array and fallback data.funnel_stages map",
+      "tests": [
+        "src/agora/widgets/WidgetDataResolver.test.ts"
+      ],
+      "result": "passed"
+    }
+  ],
+  "acceptance_mapping": {
+    "AC1": "Converged WorkspaceGridEditor.tsx, WorkspaceProposalPreview.tsx, workspaceValidation.ts, workspaceChartSpec.ts, and ChartSpecRenderer.tsx onto single pin-aware canonical WidgetSpec + Registry validation resolving record-pinned registryVersion/registryChecksum BEFORE validation: candidate_funnel with unapproved plugin config is rejected (RENDERER_MISMATCH), factor_series pinned to v3 is admitted and reaches renderer, and Registry-approved Vega layer compositions without top-level .kind are admitted and reach VegaLiteChartAdapter.",
+    "AC2": "Deleted legacy default-v1 / top-level-.kind pre-validator authority in workspaceValidation.ts and retired legacy detail_type-only conflict-copy branch in TradingRoomWorkspace.tsx, aligning Workspace 412 consumers and tradingRoom.ts error extraction onto canonical details.reason.",
+    "AC3": "Upgraded WidgetDataResolver.ts, useWidgetData.ts, tradingRoom.ts, and tradingRoomTypes.ts to send canonical Data V2 (request_version='2.0', data_source_id, closed query with Factor evaluator_semantics_version='factor_rule_eval.v2', registry_version, registry_checksum), fail closed on missing Registry entry, preserve distinct data_source_id (agora.candidate.members vs agora.candidate.score_components), parse BE status='denied' and map DATASET_NOT_ENTITLED -> denied (not unavailable), and align funnel rows to {status, count}.",
+    "AC4": "Proved all 10 FE-1/FE-2 direction-contract and plugin-authority probes alongside full Agora/BFF Vitest suite (57 files, 952/952 tests), contract-drift.test.ts (12/12), typecheck:app + typecheck:agora (0 errors), eslint (0 errors), and production Vite build + credential scan."
+  },
+  "runtime_budget": "No recurring job, emitter, or persistent writer added (in-memory frontend validation, cache, and BFF query client only).",
+  "verification": [
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-contract-ref npm run test:contract",
+      "result": "passed (Agora bundle aligned: 60 schemas, 99 routes, 92 sha256 entries, 3 widget registry releases; contract-drift.test.ts 12/12 passed)"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "result": "passed (0 errors)"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 src/agora src/lib/bff-v1/agora src/test/contract-generation-provenance.test.ts src/lib/bff-v1/__tests__/agora-dtos-binding.test.ts",
+      "result": "passed (59 test files, 962/962 tests passed)"
+    },
+    {
+      "command": "npm run lint",
+      "result": "passed (0 errors, 178 pre-existing repo-wide warnings)"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false VITE_GCP_IDENTITY_API_KEY=<placeholder> VITE_GCP_IDENTITY_PROJECT_ID=pantheon-dev-20260902 VITE_GCP_IDENTITY_AUTH_DOMAIN=pantheon-dev-20260902.firebaseapp.com npm run build && npm run scan:bundle-credentials && rm -rf dist",
+      "result": "passed (built in 39.61s; bundle digest e77a40b525a456d9126e49736fe8701444f1e7da9e4234aadd2dadfa9c9842c1; dist cleaned)"
+    },
+    {
+      "command": "npx vitest run src/test/contract-generation-provenance.test.ts",
+      "result": "passed (1 test file, 7/7 tests passed after --bind-handoff)"
+    }
+  ],
+  "residual_findings": [
+    "src/agora/trading-room/WorkspaceWidgetRevisionDrawer.tsx (outside WP-1/WP-5 scoped artifacts) still reads widget.chartSpec.encodings, interaction.params, and string widget.query.window assuming ChartSpecV1/legacy query shape and calls validateTradingRoomWidgetSpec(widget) without workspace context; follow-up should extend it for ChartSpecV2 tree summaries and Data V2 factor query windows.",
+    "src/agora/plugins/reviewed/candidateFunnelBars.1.0.0.ts and candidateFunnelBars.1.1.0.ts (outside WP-1/WP-5 scoped artifacts; WP-6 plugin runtime scope) still filter rows on row.stage instead of canonical Registry {status, count}.",
+    "src/agora/i18n.ts:625 libraryErrorCopy (outside WP-1/WP-5 scoped artifacts; Library error surface) still inspects err.details?.detail_type before falling back to err.details?.reason."
+  ],
+  "not_claimed": [
+    "Not merged, not deployed to hosted dev, and not hosted-accepted",
+    "Plugin manifest/runtime status upgrades and reviewed plugin module row-key migration belong to WP-6"
+  ]
+}

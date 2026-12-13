@@ -232,13 +232,14 @@ describe("live-only management page fallbacks", () => {
     renderPage(<TotalCapitalSnapshot loading={false} failed={false} capital={{
       nav: v(301403.22), cash: v(256910.5), holdings: v(44492.72),
       pnlToday: v(null, "no_current_session_valuation"), totalPnl: v(1403.22),
-      currency: "TWD", asOf: "2026-11-30T05:30:00Z", personas: [],
+      currency: "TWD", asOf: "2026-11-30T05:30:00Z", lastFillAt: "2026-11-30T05:30:00Z", personas: [],
     }} />);
     expect(screen.getByText("TWD 301,403.22")).toBeInTheDocument();
     expect(screen.getByText("+TWD 1,403.22")).toBeInTheDocument();
     expect(screen.getByText("Cannot be computed (no valuation yet today)")).toBeInTheDocument();
     expect(screen.queryByText(/TWD 0\b/)).not.toBeInTheDocument();
-    expect(screen.getByText("As of 2026-11-30 13:30 (Taipei)")).toBeInTheDocument();
+    expect(screen.getByText("Last fill 2026-11-30 13:30 (Taipei)")).toBeInTheDocument();
+    expect(screen.queryByText(/As of/)).not.toBeInTheDocument();
   });
 
   it("shows inventory personas as unranked with working links and no synthetic rank", () => {
@@ -299,7 +300,7 @@ describe("live-only management page fallbacks", () => {
   describe("cockpit child load semantics", () => {
     type St = { data?: unknown; loading?: boolean; error?: unknown };
     const cockpit = { snapshotAt: "2026-10-23T00:00:00Z", status: "ok", health: { status: "ok", headline: "Cockpit ok" }, cards: [] };
-    const keys = ["portfolioBook.summary", "quarterlyRanking.list", "quarterlyRanking.formula", "dataSources"];
+    const keys = ["portfolioBook.summary", "quarterlyRanking.countdown", "quarterlyRanking.formula", "dataSources"];
     let states: Record<string, St>;
     const apply = (next: Record<string, St>) => {
       states = { ...states, ...next };
@@ -318,18 +319,20 @@ describe("live-only management page fallbacks", () => {
         return { data: st.data, loading: st.loading ?? false, error: st.error ?? null, refresh: vi.fn() };
       });
     });
+    // older-BFF shape of the countdown read (FE-CONTROL-ROOM-SLIM-VIEWS-20261204): default rows + separate formula read
+    const full = (rows: unknown[]) => ({ view: "full", rows });
     const qrow = (i: number, eligibility: string) => ({
       personaId: `q${i}`, quarter: "2026-Q4", eligibility, evidenceRefs: ["e"],
     });
 
     it("quarterly: formula before rows is not 0/0/0, then error, then rows", () => {
-      apply({ "quarterlyRanking.formula": { data: { version: "9.9.9" } }, "quarterlyRanking.list": { loading: true } });
+      apply({ "quarterlyRanking.formula": { data: { version: "9.9.9" } }, "quarterlyRanking.countdown": { loading: true } });
       const view = renderPage(<OneRingCockpitPage />);
       expect(screen.getByText("Loading the quarterly ranking.")).toBeInTheDocument();
       expect(screen.queryByText("Not eligible")).not.toBeInTheDocument();
-      rerenderWith(view, { "quarterlyRanking.list": { loading: false, error: new Error("boom") } });
+      rerenderWith(view, { "quarterlyRanking.countdown": { loading: false, error: new Error("boom") } });
       expect(screen.getByText(/quarterly ranking is unavailable/)).toBeInTheDocument();
-      rerenderWith(view, { "quarterlyRanking.list": { data: [qrow(0, "eligible"), qrow(1, "disqualified"), qrow(2, "insufficient_data")] } });
+      rerenderWith(view, { "quarterlyRanking.countdown": { data: full([qrow(0, "eligible"), qrow(1, "disqualified"), qrow(2, "insufficient_data")]) } });
       const row = screen.getByText("Not eligible").parentElement as HTMLElement;
       expect(within(row).getByText("2")).toBeInTheDocument();
       // page-one-only footnote is gone
@@ -337,7 +340,7 @@ describe("live-only management page fallbacks", () => {
     });
 
     it("quarterly: a successful empty list is a genuine zero", () => {
-      apply({ "quarterlyRanking.list": { data: [] }, "quarterlyRanking.formula": { data: { version: "1" } } });
+      apply({ "quarterlyRanking.countdown": { data: full([]) }, "quarterlyRanking.formula": { data: { version: "1" } } });
       renderPage(<OneRingCockpitPage />);
       const row = screen.getByText("Not eligible").parentElement as HTMLElement;
       expect(within(row).getByText("0")).toBeInTheDocument();
@@ -408,7 +411,7 @@ describe("live-only management page fallbacks", () => {
 
     it("retained data + error is visibly marked stale for each child", () => {
       apply({
-        "quarterlyRanking.list": { data: [qrow(0, "eligible")], error: new Error("refetch") },
+        "quarterlyRanking.countdown": { data: full([qrow(0, "eligible")]), error: new Error("refetch") },
         "quarterlyRanking.formula": { data: { version: "1" } },
         dataSources: { data: adaptCockpitSummaryRead({ data: { items: [{ id: "s", name: "s", status: "healthy", observed_at: new Date().toISOString(), freshness: null, reason: null }], summary: { total_items: 1, degraded_items: 0, observed_at: new Date().toISOString(), status: "ok" } } }), error: new Error("refetch") },
         "portfolioBook.summary": { data: {

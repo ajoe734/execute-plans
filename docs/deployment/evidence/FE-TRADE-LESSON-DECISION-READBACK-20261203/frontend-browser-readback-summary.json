@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "task_id": "FE-TRADE-LESSON-DECISION-READBACK-20261203",
+  "verified_at": "2026-12-08T13:21:28.281Z",
+  "read_only_enforced": true,
+  "bookend_pre": {
+    "frontendSha": "1f228445b71639d45729e6420c54a040d8726f6b",
+    "bffSha": "468294c346e43efaa19beb8d00b2954da4873487",
+    "rootRun": "48039381445"
+  },
+  "auth_check": {
+    "endpoint": "/bff/me",
+    "status": 200,
+    "tenant_id": "tenant-dev",
+    "roles": [
+      "operator"
+    ]
+  },
+  "personas": [
+    {
+      "persona_id": "persona-6507750312870d03a241",
+      "locale": "zh-TW",
+      "finalUrl": "/management/personas/persona-6507750312870d03a241?tab=tradeJournal&journalTab=reflections",
+      "hasCrash": false,
+      "hasUndefined": false,
+      "hasNan": false,
+      "unavailEls": [],
+      "totalCandidateCards": 5,
+      "candidates": [
+        {
+          "candidate_id": "04bb1caa-c074-496e-ba15-1dfac47201d5",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "4150a6d6-c6bf-42ef-8bad-a1a2f678ffc7",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "51dc4653-f5b9-4549-923d-70ee0ab3f1f1",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "5297cf82-77c6-481d-9627-0fcef0a6423f",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "b931d813-c4d1-4fb9-8e7e-801f14c1c973",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        }
+      ],
+      "screenshot": "01-trade-journal-persona-650775-zh-TW.png"
+    },
+    {
+      "persona_id": "persona-2448c7053e33ea48da47",
+      "locale": "zh-TW",
+      "finalUrl": "/management/personas/persona-2448c7053e33ea48da47?tab=tradeJournal&journalTab=reflections",
+      "hasCrash": false,
+      "hasUndefined": false,
+      "hasNan": false,
+      "unavailEls": [],
+      "totalCandidateCards": 6,
+      "candidates": [
+        {
+          "candidate_id": "0a2121e9-a9c8-4ac6-8450-d84fbeeb4d0f",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "3bbdf2e9-2c4b-4ca7-afc8-6a32d42d23da",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "851b15ae-f49c-4ce6-8437-eb4941a2123d",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        },
+        {
+          "candidate_id": "afd6f770-7b2c-4fe2-a32b-ee748b0cb3ce",
+          "expected_review_state": "proposed",
+          "expected_governance_status": "not_requested",
+          "rendered": true,
+          "badge_text": "已提案",
+          "governance_text": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+          "actions_text": "提交治理審查駁回隔離認可",
+          "has_receipt_el": false
+        }
+      ],
+      "screenshot": "02-trade-journal-persona-2448c7-zh-TW.png"
+    }
+  ],
+  "reload_focus_check": {
+    "persona_id": "persona-6507750312870d03a241",
+    "lesson_id": "04bb1caa-c074-496e-ba15-1dfac47201d5",
+    "finalUrl": "/management/personas/persona-6507750312870d03a241?tab=tradeJournal&journalTab=reflections&lesson=04bb1caa-c074-496e-ba15-1dfac47201d5",
+    "focusedRenderedAfterReload": true,
+    "badgeText": "已提案",
+    "govText": "認可前須先取得治理核准。請先提交治理審查；駁回與隔離仍可獨立執行。",
+    "hasCrash": false,
+    "hasUndefined": false,
+    "hasNan": false,
+    "screenshot": "03-trade-journal-reload-en-US.png"
+  },
+  "non_read_attempts": [],
+  "bff_non_200_404": [],
+  "screenshots": [
+    {
+      "file": "01-trade-journal-persona-650775-zh-TW.png",
+      "sha256": "75d0855ac280b4ca7e5c4e2c7ce5268a34909115d37ed352cd9f175e92753c73"
+    },
+    {
+      "file": "02-trade-journal-persona-2448c7-zh-TW.png",
+      "sha256": "6645df10a68f7fec1491fea296f83a7d6fa2b0629037dcad4bbbac16186819d3"
+    },
+    {
+      "file": "03-trade-journal-reload-en-US.png",
+      "sha256": "4b18ca678eec4b83a75f596bf9bd923ac371a4b95337d481a77cf1873691c5f9"
+    }
+  ],
+  "bookend_post": {
+    "frontendSha": "1f228445b71639d45729e6420c54a040d8726f6b",
+    "bffSha": "468294c346e43efaa19beb8d00b2954da4873487",
+    "rootRun": "48039381445"
+  },
+  "bookend_identical": true,
+  "bff_request_count": 64
+}

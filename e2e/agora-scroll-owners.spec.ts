@@ -27,7 +27,8 @@ import { installOidcDevLogin } from "./helpers/auth";
 import { installQuietEventSource } from "./helpers/sse";
 
 const TASK_ID = "FE-AGORA-SCROLL-OWNERS-20261201";
-const EVIDENCE_DIR = `docs/deployment/evidence/${TASK_ID}/screenshots`;
+const SHORT_TASK_ID = "FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209";
+const EVIDENCE_DIR = `docs/deployment/evidence/${SHORT_TASK_ID}/screenshots`;
 const SCREENSHOTS = process.env.AGORA_SCROLL_OWNERS_SCREENSHOTS !== "0";
 
 type RecordedResponse = {
@@ -51,15 +52,27 @@ const PAGES = [
   { name: "strategy-performance", path: "/agora/strategy-performance", ready: "trading-desk-main" },
 ] as const;
 
+// Tall viewports keep the never-scroll shell (FE-AGORA-SCROLL-OWNERS-20261201).
 const DESKTOP_SIZES = [
-  { width: 1272, height: 636 },
   { width: 1600, height: 960 },
+  { width: 1920, height: 960 },
+  { width: 1920, height: 1080 },
   { width: 2560, height: 1440 },
 ] as const;
 
+// Short viewports (FE-AGORA-SHORT-VIEWPORT-PAGE-SCROLL-20261209): the document scrolls.
+const SHORT_SIZES = [
+  { width: 1280, height: 632 },
+  { width: 1272, height: 636 },
+  { width: 1366, height: 657 },
+  { width: 1440, height: 700 },
+] as const;
+
+// 1272x636 stays in the session test: it is now a short viewport, so the
+// document is scrolled to its end first and every other assertion is kept.
 const SESSION_SIZES = [
-  { width: 1272, height: 636, minConversation: 200 },
-  { width: 1600, height: 960, minConversation: 400 },
+  { width: 1272, height: 636, minConversation: 300, short: true },
+  { width: 1600, height: 960, minConversation: 400, short: false },
 ] as const;
 
 function recordedFor(method: string, path: string, query: string): RecordedResponse | undefined {
@@ -208,6 +221,11 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       await installRecordedBff(page);
       await openPage(page, `/agora/strategy-workshop/${WORKSHOP_ID}`, "servant-composer-input");
       await expect(page.getByTestId("workshop-cards-list")).toBeVisible();
+      const scrollDocumentToEnd = async () => {
+        await page.evaluate(() => { document.scrollingElement!.scrollTop = document.scrollingElement!.scrollHeight; });
+        await page.waitForTimeout(100);
+      };
+      if (size.short) await scrollDocumentToEnd();
 
       const layout = await page.evaluate(() => {
         const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
@@ -216,7 +234,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
         // Older builds have no test id on the rail scroller; use its first child.
         const railScroll = document.querySelector<HTMLElement>('[data-testid="completeness-rail-scroll"]')
           ?? document.querySelector<HTMLElement>('[data-testid="completeness-rail"] > div')!;
-        const scrollers = [document.scrollingElement!, main, conversation, railScroll];
+        const scrollers = [main, conversation, railScroll];
         return {
           main: { scrollHeight: main.scrollHeight, clientHeight: main.clientHeight, bottom: main.getBoundingClientRect().bottom },
           conversation: {
@@ -228,6 +246,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
             bottom: q("completeness-rail").getBoundingClientRect().bottom,
           },
           allScrollTopsZero: scrollers.every((el) => el.scrollTop === 0),
+          documentScrollTop: document.scrollingElement!.scrollTop,
           viewport: { width: window.innerWidth, height: window.innerHeight },
         };
       });
@@ -238,6 +257,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       expect(layout.rail.overflowY).toBe("auto");
       expect(layout.rail.bottom, "completeness rail stays inside main").toBeLessThanOrEqual(layout.main.bottom + 1);
       expect(layout.allScrollTopsZero).toBe(true);
+      if (size.short) expect(layout.documentScrollTop, "short viewport: document is scrolled to the work area").toBeGreaterThan(0);
+      else expect(layout.documentScrollTop).toBe(0);
 
       // Composer input and submit are fully on screen with every scroll at 0.
       for (const id of ["servant-composer-input", "servant-composer-submit"]) {
@@ -280,7 +301,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       if (scrolled.conversationOverflows) expect(scrolled.conversationScrollTop).toBeGreaterThan(0);
       if (scrolled.railOverflows) expect(scrolled.railScrollTop).toBeGreaterThan(0);
       expect(scrolled.mainScrollTop).toBe(0);
-      expect(scrolled.documentScrollTop).toBe(0);
+      if (size.short) expect(scrolled.documentScrollTop, "pane scrolling leaves the document in place").toBe(layout.documentScrollTop);
+      else expect(scrolled.documentScrollTop).toBe(0);
       expect(await boxOf(page, "strategy-workshop-runtime-header")).toEqual(headerBefore);
       expect(await boxOf(page, "servant-composer")).toEqual(composerBefore);
       // Mouse wheel over the conversation is consumed by the conversation.
@@ -288,6 +310,7 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       await page.mouse.wheel(0, 600);
       await page.waitForTimeout(150);
       expect(await page.evaluate(() => document.querySelector<HTMLElement>('[data-testid="trading-desk-main"]')!.scrollTop)).toBe(0);
+      if (size.short) await scrollDocumentToEnd();
       test.info().annotations.push({ type: "pane-overflow", description: JSON.stringify(scrolled) });
 
       // The optional tools are one click away and stay inside the conversation pane.
@@ -308,7 +331,8 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
         return { scrollHeight: main.scrollHeight, clientHeight: main.clientHeight, documentScrollHeight: document.scrollingElement!.scrollHeight };
       });
       expect(openMain.scrollHeight).toBeLessThanOrEqual(openMain.clientHeight + 1);
-      expect(openMain.documentScrollHeight).toBeLessThanOrEqual(size.height + 1);
+      if (!size.short) expect(openMain.documentScrollHeight).toBeLessThanOrEqual(size.height + 1);
+      if (size.short) await scrollDocumentToEnd();
       for (const id of ["servant-composer-input", "servant-composer-submit", "servant-composer-submit-disabled-reason"]) {
         const box = await page.getByTestId(id).boundingBox();
         expect(box, `${id} with tools open`).not.toBeNull();
@@ -319,6 +343,149 @@ test.describe(`${TASK_ID} recorded-fixture scroll owners`, () => {
       await expect(tools).toBeHidden();
     });
   }
+
+
+  // The list layout needs a selected workshop: the live tab shows the selector
+  // beside the selected workshop's runtime.
+  async function openListWithSelectedWorkshop(page: Page): Promise<void> {
+    await openPage(page, "/agora/strategy-workshop", "trading-desk-main");
+    const selected = page.getByTestId("selected-workshop-runtime");
+    if (!(await selected.isVisible().catch(() => false))) {
+      const first = page.locator('[data-testid="workshop-list"] [data-testid^="workshop-item-"], [data-testid="workshop-selector"] [data-testid^="workshop-item-"]').first();
+      if ((await first.count()) > 0) await first.click();
+    }
+    await expect(page.getByTestId("selected-workshop-runtime")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("workshop-conversation")).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(300);
+  }
+
+  for (const size of DESKTOP_SIZES) {
+    test(`tall viewport ${size.width}x${size.height}: no document scroll and the workshop conversation is at least 400 px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await installRecordedBff(page);
+      await openListWithSelectedWorkshop(page);
+      for (const layout of ["list", "session"] as const) {
+        if (layout === "session") await openPage(page, `/agora/strategy-workshop/${WORKSHOP_ID}`, "servant-composer-input");
+        const metrics = await shellMetrics(page);
+        expectShellContained(metrics, `${layout}@${size.width}x${size.height}`);
+        const conversation = await boxOf(page, "workshop-conversation");
+        expect(conversation.height, `${layout} conversation height`).toBeGreaterThanOrEqual(400);
+        if (size.width === 1920) await shot(page, `workshop-${layout}-${size.width}x${size.height}`);
+      }
+    });
+  }
+
+  for (const size of SHORT_SIZES) {
+    for (const target of PAGES) {
+      test(`short viewport ${size.width}x${size.height}: ${target.name} scrolls the page and the work area fills one screen`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await installRecordedBff(page);
+        if (target.name === "workshop-list") await openListWithSelectedWorkshop(page);
+        else await openPage(page, target.path, target.ready);
+
+        const before = await shellMetrics(page);
+        expect(before.documentScrollHeight, "the document is taller than the viewport").toBeGreaterThan(before.viewportHeight + 1);
+        expect(before.tabBar.overflowY).toBe("hidden");
+        expect(before.tabBar.scrollHeight).toBeLessThanOrEqual(before.tabBar.clientHeight);
+        expect(before.uncontainedAbsolute).toEqual([]);
+        const bar = await boxOf(page, "trading-desk-command-bar");
+        if (size.width >= 1280) expect(bar.height, "command bar height").toBeLessThanOrEqual(131);
+        await shot(page, `${target.name}-${size.width}x${size.height}-top`);
+
+        // Wheel over the command bar scrolls the document.
+        await page.getByTestId("trading-desk-command-bar").hover();
+        await page.mouse.wheel(0, 2000);
+        await page.waitForTimeout(250);
+        const scrolled = await page.evaluate(() => {
+          const scroller = document.scrollingElement!;
+          const main = document.querySelector<HTMLElement>('[data-testid="trading-desk-main"]')!;
+          const rect = main.getBoundingClientRect();
+          return {
+            top: scroller.scrollTop,
+            atEnd: scroller.scrollTop + window.innerHeight >= scroller.scrollHeight - 1,
+            mainHeight: rect.height,
+            mainTop: rect.top,
+            mainBottom: rect.bottom,
+            vh: window.innerHeight,
+          };
+        });
+        expect(scrolled.top, "wheel over the command bar moves the document").toBeGreaterThan(0);
+        expect(scrolled.atEnd, "document reached its end").toBe(true);
+        expect(scrolled.mainHeight, "work area height").toBeGreaterThanOrEqual(scrolled.vh - 48);
+        expect(scrolled.mainTop, "work area top inside viewport").toBeGreaterThanOrEqual(-0.5);
+        expect(scrolled.mainBottom, "work area bottom inside viewport").toBeLessThanOrEqual(scrolled.vh + 1);
+
+        if (target.name === "workshop-list" || target.name === "workshop-session") {
+          // Composer fully on screen; conversation at least 300 px.
+          for (const id of ["servant-composer-input", "servant-composer-submit"]) {
+            const box = await page.getByTestId(id).boundingBox();
+            expect(box, id).not.toBeNull();
+            expect(box!.y, `${id} top`).toBeGreaterThanOrEqual(0);
+            expect(box!.y + box!.height, `${id} bottom`).toBeLessThanOrEqual(size.height + 0.5);
+          }
+          expect((await boxOf(page, "workshop-conversation")).height, "conversation height").toBeGreaterThanOrEqual(size.height === 632 ? 300 : 250);
+          // Only the document and the three panes own a vertical scrollbar.
+          const owners = await page.evaluate(() => {
+            const allowed = new Set(["workshop-selector", "workshop-conversation", "completeness-rail-scroll"]);
+            return Array.from(document.querySelectorAll<HTMLElement>("body *"))
+              .filter((el) => {
+                const cs = getComputedStyle(el);
+                if (!/(auto|scroll)/.test(cs.overflowY) || el.scrollHeight <= el.clientHeight + 1) return false;
+                if (el.closest('[role="dialog"]')) return false;
+                return !allowed.has(el.getAttribute("data-testid") ?? "");
+              })
+              .map((el) => `${el.tagName.toLowerCase()}[${el.getAttribute("data-testid") ?? el.className}]`.slice(0, 120));
+          });
+          expect(owners, "unexpected vertical scroll owners").toEqual([]);
+        }
+        await shot(page, `${target.name}-${size.width}x${size.height}-scrolled`);
+
+        // Scrolling back shows the whole command bar again.
+        await page.getByTestId("trading-desk-command-bar").evaluate((el) => el.scrollIntoView());
+        await page.evaluate(() => { document.scrollingElement!.scrollTop = 0; });
+        const barBack = await boxOf(page, "trading-desk-command-bar");
+        expect(barBack.top).toBeGreaterThanOrEqual(0);
+        expect(barBack.bottom).toBeLessThanOrEqual(size.height);
+      });
+    }
+  }
+
+  test("short viewport 1280x632: first command-bar row does not wrap and wheel chains from the conversation to the page", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 632 });
+    await installRecordedBff(page);
+    await openListWithSelectedWorkshop(page);
+    const row = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('[data-testid="trading-desk-command-bar"]')!;
+      const tops = ["trading-desk-sign-out", "global-drawer-trigger-library"].map((id) => bar.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.getBoundingClientRect().top);
+      const brand = bar.querySelector<HTMLElement>("span")!.getBoundingClientRect().top;
+      return { tops, brand, height: bar.getBoundingClientRect().height };
+    });
+    for (const top of row.tops) expect(Math.abs(top - row.brand), "trigger on the brand row").toBeLessThan(12);
+    expect(row.height).toBeLessThanOrEqual(131);
+
+    // Wheel inside the conversation scrolls it first, then the document.
+    const convo = page.getByTestId("workshop-conversation");
+    await convo.hover();
+    await page.mouse.wheel(0, 150);
+    await page.waitForTimeout(250);
+    const first = await page.evaluate(() => ({
+      convo: document.querySelector<HTMLElement>('[data-testid="workshop-conversation"]')!.scrollTop,
+      page: document.scrollingElement!.scrollTop,
+    }));
+    expect(first.convo, "conversation consumes the first wheel").toBeGreaterThan(0);
+    expect(first.page, "document waits while the conversation can scroll").toBe(0);
+    for (let i = 0; i < 12; i += 1) {
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(250);
+    const end = await page.evaluate(() => {
+      const c = document.querySelector<HTMLElement>('[data-testid="workshop-conversation"]')!;
+      return { convoAtEnd: c.scrollTop + c.clientHeight >= c.scrollHeight - 1, page: document.scrollingElement!.scrollTop };
+    });
+    expect(end.convoAtEnd, "conversation reached its end").toBe(true);
+    expect(end.page, "document scrolls once the conversation is at its end").toBeGreaterThan(0);
+  });
 
   test("below 900 px the narrow workshop behaviour is unchanged and the tab bar scrolls sideways", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });

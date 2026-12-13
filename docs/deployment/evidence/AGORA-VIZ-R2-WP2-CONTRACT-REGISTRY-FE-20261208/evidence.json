@@ -1,0 +1,115 @@
+{
+  "task_id": "AGORA-VIZ-R2-WP2-CONTRACT-REGISTRY-FE-20261208",
+  "title": "WP-2 FE: Sync immutable Registry v2+v3, upgrade drift checker off 1.13 & retire widgetV31SchemaRels",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "contract_label": "LOCAL_VERIFIED_FE_ONLY",
+  "depends_on": [
+    {
+      "task_id": "AGORA-VIZ-R2-WP2-CONTRACT-REGISTRY-BE-20261208",
+      "repo": "ajoe734/pantheon",
+      "pr": 8642,
+      "merged_commit": "9e2fdd15d6f3f4814dba8f7881a28f2d0c812c3c",
+      "canonical_bundle_commit": "753f8f2e70662dea21c907c4a609c660dbfad3b4"
+    }
+  ],
+  "pinned_identities": {
+    "pantheon_v1_16_contract_commit": "753f8f2e70662dea21c907c4a609c660dbfad3b4",
+    "pantheon_v1_16_bundle_index_sha256": "22b0539d042c84ee005196d1ff2dcf328189a728e793841661df26fb83b87944",
+    "pantheon_v1_14_openapi_sha256": "defe60396bb53d912ff6c4be004a94ac43e2a23c4040d8f1ba960ee413763e48",
+    "pantheon_v1_13_contract_commit": "15e8e6206407e8b204cbf740fe7a9a5b9ce797b5",
+    "pantheon_v1_13_bundle_index_sha256": "0a03e5efd1a0af3b109dd0386041374c966bc5247655a60b556b9d921e043940",
+    "pantheon_v1_13_openapi_sha256": "56f12e43bb6041a0f83bf4ff69bf13ae86a335a38246f68a10f0a4ef3a856087",
+    "pantheon_widget_registry_source_commit": "753f8f2e70662dea21c907c4a609c660dbfad3b4",
+    "fe_generated_output_commit": "f9e2b415a8d7b824d7ed8127f664929b1f20ac35",
+    "fe_generated_types_sha256": "f0686264e2624c113d4ac61485d3a365804d60b4f69e571a1b7d77166d595648",
+    "widget_registry_v1_sha256": "sha256:add7f379f4ff1f3c0c0930a566a269897cd497fb22ef53bbdfecb2b1d85c34d4",
+    "widget_registry_v2_sha256": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+    "widget_registry_v3_sha256": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+    "registry_release_manifest_sha256": "sha256:dc65223a95d92ab14c14fa6a0538250903c5d682211addc9d30c177fe88045fd",
+    "chart_spec_v2_1_schema_sha256": "0d663e6159f85698b091aec0d0fda29fe954b3c4d05eba39d736e04a7d2ad393",
+    "widget_spec_v2_2_schema_sha256": "76b878a03ef11108753ee2836f8bfb8e0c6d7da82d27b6684bb6ec02b7045536",
+    "data_v2_schema_sha256": "f2bce20836fa247968003582058dc84edecb15601c87c28bc1ff056b3fdb6459",
+    "plugin_v1_schema_sha256": "8a8d6bdab7a798fd47105e15ea81b7b189adfa35ec4265a457129fc0cece087d",
+    "agora_library_v1_1_schema_sha256": "6cb0c0b22432b1699e2ba21b8eccec0a761c605f864cd44eaf9958dec1909355",
+    "widget_registry_v3_schema_sha256": "af9d8881df1aba84149f1287d847db9801acd164c788d1c86cda168087d320cc",
+    "registry_v1_entries": 42,
+    "registry_v2_entries": 42,
+    "registry_v3_entries": 43,
+    "schema_count": 60,
+    "capability_count": 30,
+    "operation_count": 99,
+    "generated_type_count": 290
+  },
+  "changed_files": [
+    "scripts/contract-drift-check.mjs",
+    "src/lib/bff-v1/agora/types.ts",
+    "src/lib/bff-v1/agora/contract-snapshot.json",
+    "src/agora/widgets/registry.ts",
+    "src/agora/widgets/registry.test.ts",
+    "src/agora/widgets/registry.release.json",
+    "src/agora/widgets/widget_registry.v2.json",
+    "src/agora/widgets/widget_registry.v3.json",
+    "src/lib/bff-v1/__tests__/contract-drift.test.ts",
+    "docs/contracts/agora/frontend-generation-output.v1_16.json",
+    "docs/contracts/agora/frontend-generation-output.v1_13.json",
+    "docs/deployment/evidence/AGORA-VIZ-R2-WP2-CONTRACT-REGISTRY-FE-20261208/evidence.json"
+  ],
+  "retirement_ledger": [
+    {
+      "id": "R5",
+      "symbol": "scripts/contract-drift-check.mjs:widgetV31SchemaRels",
+      "action": "DELETE",
+      "disposition": "Deleted hardcoded widgetV31SchemaRels supplemental schema list and its secondary loading path from loadWidgetRegistryContracts(). All 60 schemas (including all 10 specs/agora/v3_1/*.schema.json members) are now enumerated from the single canonical bundle_index.v1_16.json traversal, with v3_1 definitions automatically scoped. Verified by grep and contract-drift.test.ts."
+    }
+  ],
+  "acceptance_mapping": {
+    "AC1": "Restored exact 42-entry src/agora/widgets/widget_registry.v2.json bytes (sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225), added immutable 43-entry src/agora/widgets/widget_registry.v3.json (sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f), updated src/agora/widgets/registry.release.json (sha256:dc65223a95d92ab14c14fa6a0538250903c5d682211addc9d30c177fe88045fd), and extended src/agora/widgets/registry.ts with multi-version v1/v2/v3 lookup, resolveWidgetRegistryPin(), and getWidgetRegistryEntryForPin() enforcing prefixed sha256:<64-hex> exact-byte verification without ever resolving 'latest'.",
+    "AC2": "Upgraded scripts/contract-drift-check.mjs default bundle from bundle_index.v1_13.json to bundle_index.v1_16.json (canonical v2.3 BE bundle), regenerated src/lib/bff-v1/agora/types.ts (290 types covering ChartSpec 2.1, WidgetSpec 2.2, Data V2, Factor evaluator_semantics_version factor_rule_eval.v2, Plugin PluginArtifactManifestV1 + runtime status, AgoraLibraryV1_1, WidgetRegistryV3), regenerated contract-snapshot.json, and bound docs/contracts/agora/frontend-generation-output.v1_16.json (plus v1_13 deployment compatibility anchor for Pantheon agora_compat_manifest.py). Route count remained unchanged (99 OpenAPI routes); no FE route manifest change required.",
+    "AC3": "Deleted hardcoded widgetV31SchemaRels supplemental schema list from scripts/contract-drift-check.mjs; passed typecheck:app, typecheck:agora, contract-drift-check.mjs --check, npm run test:contract, registry.test.ts (v1/v2 pin re-validation + v3 pin validation + 1-byte tamper guard), full Agora Vitest suite (57 files / 944 tests), eslint, and production Vite build + bundle credential scan."
+  },
+  "runtime_budget": "No recurring job, emitter, or persistent writer added (build/CI contract generation and in-memory frontend validation only).",
+  "verification": [
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-contract-9e2fdd15d node scripts/contract-drift-check.mjs --check --summary",
+      "result": "passed (60 schemas, 99 routes, 92 sha256 entries, 3 widget registry releases aligned at 753f8f2e7066)"
+    },
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=/tmp/pantheon-contract-9e2fdd15d npm run test:contract",
+      "result": "passed (contract:drift aligned; contract-drift.test.ts 12/12 passed)"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "result": "passed (0 errors)"
+    },
+    {
+      "command": "npx vitest run src/agora/widgets/registry.test.ts src/lib/bff-v1/__tests__/contract-drift.test.ts src/lib/bff-v1/__tests__/agora-dtos-binding.test.ts src/test/contract-generation-provenance.test.ts",
+      "result": "passed (4 test files, 33/33 tests passed)"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 src/agora src/lib/bff-v1/agora",
+      "result": "passed (57 test files, 944/944 tests passed)"
+    },
+    {
+      "command": "npx eslint src/agora/widgets/registry.ts src/agora/widgets/registry.test.ts src/lib/bff-v1/__tests__/contract-drift.test.ts scripts/contract-drift-check.mjs",
+      "result": "passed (0 errors, 0 warnings)"
+    },
+    {
+      "command": "npm run build && npm run scan:bundle-credentials",
+      "result": "passed (Vite production build in 42.64s; bundle digest 73c64f83eac436c99f056067653d9a5003cab79c8223a6e2dbfabef173f920d3; dist cleaned before commit)"
+    },
+    {
+      "command": "python3 scripts/git/check_generated_files.py <changed files>",
+      "result": "passed"
+    }
+  ],
+  "residual_findings": [
+    "scripts/bff_route_manifest_frontend.ts still references retired path src/lib/bff/client.ts (pre-existing outside WP-2 FE scope; regenerated v1_16 bundle did not change the 99 OpenAPI routes or route families)"
+  ],
+  "not_claimed": [
+    "Not merged, not deployed to hosted dev, and not hosted-accepted",
+    "Downstream consumers of WidgetSpec 2.2 / ChartSpec 2.1 semantic validators and Vega/Plugin runtime wiring belong to downstream WP tasks"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-COCKPIT-SECTION-LAST-GOOD-20261207",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "target_repo": "execute-plans",
+  "merge_target": "dev",
+  "branch": "task/FE-COCKPIT-SECTION-LAST-GOOD-20261207",
+  "status": "ready-for-independent-exact-head-review",
+  "markers_read_from": "BFF_API_CONTRACT.md and management_read_models/service.py of merged BFF-COCKPIT-SECTION-LAST-GOOD-20261207: meta.last_good_sections (always present in overview) plus surface staleness {served_from: 'cache', last_known_at}; surface keys management_trading_pulse, today, attention, capital_snapshot; section value carries its own meta.surfaces; max age 300 s default, cap 600 s.",
+  "scope": {
+    "adopted": [
+      "management.ts adaptCockpitSnapshot maps meta.last_good_sections and each listed section's surface staleness (top-level meta.surfaces first, then the section's own meta.surfaces) into a new optional ManagementCockpitSnapshot.lastGood; types in cockpit.ts. No other mapped field changes (test compares the snapshot with and without the list).",
+      "TradingCompetition, TotalCapitalSnapshot, CockpitToday, CockpitAttention take an optional lastGood prop and render a note with the data time in Asia/Taipei (fmtTaipei); _core.tsx passes it only when the card has values.",
+      "zh-TW and en-US keys mgmt.cockpit.lastGoodNote and lastGoodNoteNoTime."
+    ],
+    "not_changed": [
+      "System state strip, client-side stale note for a failed refetch (staleNote), fresh-card rendering, docs/operations/problem-register.md."
+    ]
+  },
+  "tests": [
+    "src/management/components/cockpit/__tests__/CockpitSectionLastGood.test.tsx: adapter mapping, absence (no list, empty list, older BFF), null-time case; each of the four cards renders cached values with the note and no incomplete/failed text; fresh response and marker-less response show no note; en-US note. Rows use hosted shapes (3 traders, 169 probes, no_current_session_valuation capital).",
+    "src/lib/bff-v1/__tests__/management.test.ts: two adapter tests for the markers and their absence."
+  ],
+  "validation": {
+    "vitest": "src/management/components/cockpit, src/management/pages/oversight, src/lib/bff-v1: 91 files, 1304 tests passed",
+    "tsc": "tsc -p tsconfig.app.json --noEmit: 0 errors",
+    "eslint": "0 errors; 4 pre-existing react-refresh warnings",
+    "changed_assertions": "none; no existing test weakened or deleted"
+  },
+  "residual_findings": [
+    "If a cached section's own value is replaced by a degraded real-data state the note still shows; that matches the BFF contract (status degraded + served_from cache).",
+    "Hosted acceptance (ten rounds, browser check of /management/cockpit) belongs to the chain owner after the round 8 release; no hosted evidence recorded here."
+  ]
+}
