@@ -207,6 +207,33 @@ jobs:
           echo "PANTHEON_AUDIT_OUT_DIR=$audit_dir" >> "$GITHUB_ENV"
           echo "path=$audit_root" >> "$GITHUB_OUTPUT"
 
+      # The always-run audit writer needs the trusted pruning script even on gate rejection.
+      - name: Checkout trusted controller from exact current dev
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck trusted controller identity at runner
+        id: controller
+        shell: bash
+        env:
+          TRUSTED_CONTROLLER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          checkout_sha="$(git rev-parse HEAD)"
+          if [[ "$checkout_sha" != "$TRUSTED_CONTROLLER_SHA" ]]; then
+            echo "Trusted controller checkout mismatch: expected $TRUSTED_CONTROLLER_SHA, got $checkout_sha" >&2
+            exit 1
+          fi
+          current_dev_sha="$(git ls-remote --exit-code origin refs/heads/dev | awk '{print $1}')"
+          git fetch --no-tags origin "$current_dev_sha"
+          git merge-base --is-ancestor "$TRUSTED_CONTROLLER_SHA" "$current_dev_sha" || {
+            echo "Trusted controller is outside protected dev history" >&2
+            exit 1
+          }
+
       - name: Validate exact gate run and immutable artifact
         id: gate
         uses: actions/github-script@v7
@@ -460,32 +487,6 @@ jobs:
             core.setOutput("release_candidate_id", releaseCandidateId);
             core.setOutput("compatibility_manifest_sha256", compatibilityManifestSha256);
             core.setOutput("release_controller_run_id", releaseControllerRunId);
-
-      - name: Checkout trusted controller from exact current dev
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.gate.outputs.current_dev_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Recheck trusted controller identity at runner
-        id: controller
-        shell: bash
-        env:
-          TRUSTED_CONTROLLER_SHA: ${{ steps.gate.outputs.current_dev_sha }}
-        run: |
-          set -euo pipefail
-          checkout_sha="$(git rev-parse HEAD)"
-          if [[ "$checkout_sha" != "$TRUSTED_CONTROLLER_SHA" ]]; then
-            echo "Trusted controller checkout mismatch: expected $TRUSTED_CONTROLLER_SHA, got $checkout_sha" >&2
-            exit 1
-          fi
-          current_dev_sha="$(git ls-remote --exit-code origin refs/heads/dev | awk '{print $1}')"
-          git fetch --no-tags origin "$current_dev_sha"
-          git merge-base --is-ancestor "$TRUSTED_CONTROLLER_SHA" "$current_dev_sha" || {
-            echo "Trusted controller is outside protected dev history" >&2
-            exit 1
-          }
 
       - name: Checkout exact candidate source for compatibility verification
         uses: actions/checkout@v4
@@ -1123,6 +1124,9 @@ jobs:
           sudo install -d -o root -g root -m 750 "$durable_root" "$durable_dir"
           sudo rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
             "$PANTHEON_AUDIT_RUN_ROOT/" "$durable_dir/"
+          if [[ "${{ steps.controller.outcome }}" == "success" ]]; then
+            bash scripts/deploy-dev-vm.sh --prune-evidence
+          fi
           echo "Durable evidence: $durable_dir" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload deploy evidence
