@@ -6,9 +6,10 @@
  * A hosted URL therefore requires an explicit short-lived BFF auth token.
  */
 
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Response, type Route } from "@playwright/test";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   installOidcDevLogin,
   roleTokenFromEnv,
@@ -1000,17 +1001,18 @@ interface PluginCatalogEntry {
   widget_type: string;
 }
 
-function loadLiveRegistryChecksums(): { v2: string; v3: string } {
+function loadLiveRegistryChecksums(): { v2: string; v3: string; v4: string } {
   const manifestPath = path.resolve(process.cwd(), "src/agora/widgets/registry.release.json");
   const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     releases: RegistryReleaseEntry[];
   };
   const v2 = parsed.releases.find((r) => r.registry_version === "widget_registry.v2")?.sha256;
   const v3 = parsed.releases.find((r) => r.registry_version === "widget_registry.v3")?.sha256;
-  if (!v2 || !v3) {
-    throw new Error("Missing live widget_registry.v2 or widget_registry.v3 checksum in registry.release.json");
+  const v4 = parsed.releases.find((r) => r.registry_version === "widget_registry.v4")?.sha256;
+  if (!v2 || !v3 || !v4) {
+    throw new Error("Missing live widget_registry.v2/v3/v4 checksum in registry.release.json");
   }
-  return { v2, v3 };
+  return { v2, v3, v4 };
 }
 
 function loadLivePluginCatalog(): { p100: PluginCatalogEntry; p110: PluginCatalogEntry } {
@@ -1032,8 +1034,13 @@ function loadLivePluginCatalog(): { p100: PluginCatalogEntry; p110: PluginCatalo
 
 const LIVE_REGISTRY = loadLiveRegistryChecksums();
 const LIVE_PLUGINS = loadLivePluginCatalog();
+const VEGA_DEPENDENCY_PINS = { vega_lite: "6.5.0", vega: "6.4.0", vega_interpreter: "2.3.2" } as const;
 const VEGA_RUNTIME_MANIFEST = "vega-lite@6.5.0+vega@6.4.0+vega-interpreter@2.3.2";
 const FACTOR_RULE_DIGEST = `sha256:${"7".repeat(64)}`;
+
+function pluginPin({ plugin_id, plugin_version, artifact_digest, host_api_version }: PluginCatalogEntry) {
+  return { plugin_id, plugin_version, artifact_digest, host_api_version };
+}
 
 function makeCanonicalE2ePayloads(strategyId: string) {
   return {
@@ -1122,7 +1129,7 @@ function makeCanonicalE2ePayloads(strategyId: string) {
       },
       dependency_pins: {
         registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
-        vega: { vega_lite: "6.5.0", vega: "6.4.0", vega_interpreter: "2.3.2" },
+        vega: VEGA_DEPENDENCY_PINS,
       },
       interactions: [{ kind: "request_widget_revision" }],
       sensitivity: "user_private",
@@ -1212,7 +1219,7 @@ function makeCanonicalE2ePayloads(strategyId: string) {
       },
       dependency_pins: {
         registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
-        vega: { vega_lite: "6.5.0", vega: "6.4.0", vega_interpreter: "2.3.2" },
+        vega: VEGA_DEPENDENCY_PINS,
       },
       interactions: [{ kind: "request_widget_revision" }],
       sensitivity: "user_private",
@@ -1228,24 +1235,13 @@ function makeCanonicalE2ePayloads(strategyId: string) {
       description: "Reviewed D1 candidate funnel over agora.candidate.members",
       data_source_id: "agora.candidate.members",
       query: { strategy_id: strategyId, limit: 100 },
-      registry_version: "widget_registry.v3",
-      registry_checksum: LIVE_REGISTRY.v3,
+      registry_version: "widget_registry.v4",
+      registry_checksum: LIVE_REGISTRY.v4,
       render_mode: "plugin",
-      plugin: {
-        plugin_id: LIVE_PLUGINS.p100.plugin_id,
-        plugin_version: LIVE_PLUGINS.p100.plugin_version,
-        artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
-        host_api_version: LIVE_PLUGINS.p100.host_api_version,
-        config: {},
-      },
+      plugin: { ...pluginPin(LIVE_PLUGINS.p100), config: {} },
       dependency_pins: {
-        registry: { version: "widget_registry.v3", checksum: LIVE_REGISTRY.v3 },
-        plugin: {
-          plugin_id: LIVE_PLUGINS.p100.plugin_id,
-          plugin_version: LIVE_PLUGINS.p100.plugin_version,
-          artifact_digest: LIVE_PLUGINS.p100.artifact_digest,
-          host_api_version: LIVE_PLUGINS.p100.host_api_version,
-        },
+        registry: { version: "widget_registry.v4", checksum: LIVE_REGISTRY.v4 },
+        plugin: pluginPin(LIVE_PLUGINS.p100),
       },
       interactions: [
         { kind: "filter_workspace", params: { group_id: "desk_sync", fields: ["status"] } },
@@ -1269,6 +1265,176 @@ const SECONDARY_AUTH_TOKEN = roleTokenFromEnv("operator_b", [
   "PANTHEON_BFF_OPERATOR_B_TOKEN",
 ]);
 
+// ---- Shared browser-journey verdict logic (used by hosted + local branches) ----
+type Verdict = { ok: boolean; reason: string };
+const vPass = (reason = "ok"): Verdict => ({ ok: true, reason });
+const vFail = (reason: string): Verdict => ({ ok: false, reason });
+type Obj = Record<string, unknown>;
+const asObj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const isDated = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(v) && Number.isFinite(Date.parse(v));
+
+/** HTTP 200 alone is not a Factor result: needs canonical type/source, dated as_of and dated finite points. */
+function factorSeriesVerdict(httpStatus: number, body: unknown): Verdict & { kind: "positive" | "denied" | "invalid" } {
+  const d = asObj(asObj(body).data);
+  const bad = (reason: string) => ({ ...vFail(reason), kind: "invalid" as const });
+  if (httpStatus !== 200) return bad(`HTTP ${httpStatus}`);
+  if (d.status === "denied" || d.status === "unavailable") {
+    return { ...vFail(`factor ${String(d.status)}: ${String(d.unavailable_reason ?? "untyped")}`), kind: "denied" };
+  }
+  if (d.widget_type !== "factor_series") return bad("widget_type is not factor_series");
+  if (d.status !== "ok") return bad(`status is ${String(d.status)}`);
+  if (d.source !== "agora.factor.series") return bad("source is not agora.factor.series");
+  if (!isDated(d.as_of)) return bad("missing dated as_of");
+  const points = asObj(d.data).points;
+  if (!Array.isArray(points) || points.length === 0) return bad("no points");
+  if (!points.every((p) => isDated(asObj(p).timestamp))) return bad("undated point");
+  const vals = points.map((p) => asObj(p).value).filter((v) => v !== null);
+  if (vals.length === 0 || !vals.every((v) => typeof v === "number" && Number.isFinite(v))) {
+    return bad("no finite point values");
+  }
+  return { ...vPass("dated finite factor points"), kind: "positive" };
+}
+
+const nonempty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+
+function requireOperators(primary: string, secondary: string) {
+  if (!nonempty(primary)) throw new Error("MISSING PREREQUISITE: operator token");
+  if (!nonempty(secondary) || secondary === primary) {
+    throw new Error("MISSING PREREQUISITE: distinct operator_b token (PANTHEON_BFF_OPERATOR_B_TOKEN) for private asset denial");
+  }
+}
+
+function requireActivation(preview: unknown, releaseId: string) {
+  const p = asObj(preview);
+  if (p.canActivate !== true || !nonempty(p.previewId) || !nonempty(p.baseWorkspaceEtag) ||
+      !nonempty(releaseId) || p.releaseId !== releaseId) {
+    throw new Error("MISSING PREREQUISITE: activatable preview with matching release, preview ID and workspace ETag for apply/replay/status/revoke");
+  }
+}
+
+type ExpectedRelease = {
+  releaseId: string;
+  releaseVersion: string;
+  workspaceId: string;
+  registry: keyof typeof LIVE_REGISTRY;
+  plugin?: PluginCatalogEntry;
+  vega?: boolean;
+};
+
+function matchesPlugin(value: unknown, plugin: PluginCatalogEntry) {
+  const pin = asObj(value);
+  return (["plugin_id", "plugin_version", "artifact_digest", "host_api_version"] as const)
+    .every((key) => nonempty(plugin[key]) && pin[key] === plugin[key]);
+}
+
+// WP8 installs single-widget releases. Bind the list and apply receipts to the same lock.
+function installationVerdict(ins: Obj, exp: ExpectedRelease, status: "active" | "revoked_blocked"): Verdict {
+  if (!nonempty(ins.installationId) || !nonempty(exp.workspaceId) || ins.workspaceId !== exp.workspaceId) return vFail("installation/workspace identity");
+  if (!nonempty(exp.releaseId) || ins.releaseId !== exp.releaseId || !nonempty(exp.releaseVersion) ||
+      ins.pinnedReleaseVersion !== exp.releaseVersion) return vFail("release identity or pinned version mismatch");
+  if (ins.status !== status) return vFail(`installation status ${String(ins.status)}`);
+  if (!Array.isArray(ins.installedWidgetIds) || ins.installedWidgetIds.length !== 1 ||
+      !nonempty(ins.installedWidgetIds[0])) return vFail("expected one installed widget ID");
+  const lock = asObj(ins.dependencyLock);
+  const registry = asObj(lock.registry);
+  if (registry.registry_version !== `widget_registry.${exp.registry}` ||
+      registry.registry_checksum !== LIVE_REGISTRY[exp.registry]) return vFail("registry lock mismatch");
+  if (exp.plugin && (!Array.isArray(lock.plugins) || lock.plugins.length !== 1 ||
+      asObj(lock.plugins[0]).widget_type !== exp.plugin.widget_type ||
+      !matchesPlugin(lock.plugins[0], exp.plugin))) return vFail("plugin lock mismatch");
+  return vPass();
+}
+
+function installApplyVerdict(body: unknown, exp: ExpectedRelease): Verdict {
+  const d = asObj(asObj(body).data);
+  const ins = asObj(d.installation);
+  const result = installationVerdict(ins, exp, "active");
+  if (!result.ok) return result;
+  if (ins.installationId !== d.installationId) return vFail("installation ID mismatch");
+  const workspace = asObj(d.workspace);
+  if (workspace.id !== exp.workspaceId || !nonempty(asObj(d.version).id)) return vFail("workspace/version mismatch");
+  const widgets = Array.isArray(workspace.views) ? workspace.views.flatMap((view) => {
+    const rows = asObj(view).widgets;
+    return Array.isArray(rows) ? rows.map(asObj) : [];
+  }) : [];
+  const [id] = ins.installedWidgetIds as string[];
+  const matching = widgets.filter((widget) => widget.id === id);
+  if (matching.length !== 1) return vFail("missing or ambiguous installed widget");
+  const w = matching[0];
+  const version = `widget_registry.${exp.registry}`;
+  const checksum = LIVE_REGISTRY[exp.registry];
+  // Workspace responses can use camelCase or WidgetSpec keys. Reject conflicting aliases.
+  if ((w.registry_version ?? w.registryVersion) !== version || (w.registry_checksum ?? w.registryChecksum) !== checksum ||
+      (w.registryVersion ?? version) !== version || (w.registryChecksum ?? checksum) !== checksum) return vFail("widget registry mismatch");
+  const pins = [w.dependency_pins, w.dependencyPins].filter((pin) => pin !== undefined).map(asObj);
+  if (!pins.length || pins.some((pin) => asObj(pin.registry).version !== version ||
+      asObj(pin.registry).checksum !== checksum)) return vFail("widget registry pin missing or mismatched");
+  if (exp.vega && pins.some((pin) => !isDeepStrictEqual(pin.vega, VEGA_DEPENDENCY_PINS))) {
+    return vFail("Vega runtime pins missing or mismatched");
+  }
+  const plugin = exp.plugin;
+  if (plugin && (w.widgetType !== plugin.widget_type || (w.render_mode ?? w.renderMode) !== "plugin" || !matchesPlugin(w.plugin, plugin) ||
+      pins.some((pin) => !matchesPlugin(pin.plugin, plugin) || Object.keys(asObj(pin.plugin)).length !== 4))) return vFail("widget plugin pin missing or mismatched");
+  return vPass();
+}
+
+type InstallationIdentity = { installationId: string; widgetId: string };
+
+function installationReopenVerdict(
+  httpStatus: number, listBody: unknown, exp: ExpectedRelease, identity: InstallationIdentity,
+  status: "active" | "revoked_blocked" = "active",
+): Verdict {
+  if (httpStatus !== 200) return vFail(`installation list HTTP ${httpStatus}`);
+  const list = asObj(asObj(listBody).data).installations;
+  const matches = Array.isArray(list) ? list.map(asObj).filter((i) => i.installationId === identity.installationId) : [];
+  if (matches.length !== 1) return vFail("missing or ambiguous installation");
+  const ins = matches[0];
+  if (!Array.isArray(ins.installedWidgetIds) || ins.installedWidgetIds[0] !== identity.widgetId) return vFail("reopened widget mismatch");
+  return installationVerdict(ins, exp, status);
+}
+
+type ApplyReceipt = { status: number; replayed?: string; etag: string; body: unknown };
+
+function replayVerdict(first: ApplyReceipt, replay: ApplyReceipt): Verdict {
+  if (first.status !== 200 || replay.status !== 200) return vFail("apply/replay HTTP failure");
+  if (first.replayed?.toLowerCase() === "true") return vFail("first apply flagged as replay");
+  if (replay.replayed?.toLowerCase() !== "true") return vFail("replay header missing");
+  if (!nonempty(first.etag) || first.etag !== replay.etag) return vFail("missing or different replay ETag");
+  const applied = asObj(asObj(first.body).data);
+  if (!nonempty(applied.installationId) || asObj(applied.installation).installationId !== applied.installationId ||
+      !nonempty(asObj(applied.version).id) || !isDeepStrictEqual(applied, asObj(replay.body).data)) {
+    return vFail("replay differs from the verified apply snapshot");
+  }
+  return vPass();
+}
+
+function runtimeStatusVerdict(
+  httpStatus: number, body: unknown,
+  exp: { widgetId: string; contextRevision: string; plugin: PluginCatalogEntry; expect: "allow" | "blocked_revoked" },
+): Verdict {
+  if (httpStatus !== 200) return vFail(`runtime status HTTP ${httpStatus}`);
+  const d = asObj(asObj(body).data);
+  if (d.status_version !== "1.0" || d.mode !== "full") return vFail("expected full runtime status v1.0");
+  if (!nonempty(exp.contextRevision) || d.context_revision !== exp.contextRevision) return vFail("context_revision mismatch");
+  if (!nonempty(d.request_hash) || !nonempty(d.status_revision)) return vFail("missing runtime status evidence");
+  if (!isDated(d.checked_at) || !isDated(d.valid_until)) return vFail("missing lease dates");
+  const lease = Date.parse(String(d.valid_until)) - Date.parse(String(d.checked_at));
+  if (!(lease > 0 && lease <= 120_000)) return vFail(`lease ${lease}ms out of range`);
+  const items = Array.isArray(d.items) ? d.items.map(asObj) : [];
+  const item = items[0];
+  if (!nonempty(exp.widgetId) || items.length !== 1 || item.widget_id !== exp.widgetId ||
+      !matchesPlugin(item, exp.plugin)) return vFail("runtime widget or plugin mismatch");
+  const reason = exp.expect === "blocked_revoked" ? "LIBRARY_RELEASE_REVOKED" : null;
+  return item.decision === exp.expect && item.reason_code === reason
+    ? vPass() : vFail(`unexpected runtime decision ${String(item.decision)} / ${String(item.reason_code)}`);
+}
+
+function revokeVerdict(body: unknown, exp: ExpectedRelease): Verdict {
+  const rel = asObj(asObj(asObj(body).data).release);
+  return nonempty(exp.releaseId) && rel.releaseId === exp.releaseId && rel.releaseVersion === exp.releaseVersion &&
+    rel.publicationState === "revoked" ? vPass() : vFail("expected revoked state for the installed release");
+}
+
 test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
   test.skip(
     !IS_HOSTED_FE,
@@ -1276,9 +1442,10 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
   );
   test.setTimeout(180_000);
 
-  test("exercises non-default strategy lens, Library drawer UI, real ECharts/Vega/Factor/Plugin lifecycle, entitlement/replay/CAS/120s-status, and v2 pin compatibility against live BFF", async ({
+  test("exercises non-default strategy lens, Library drawer UI, ECharts/Vega/v2 asset creation, Factor result and plugin install/replay/CAS/120s-status/revoke against live BFF", async ({
     page,
   }) => {
+    requireOperators(AUTH_TOKEN, SECONDARY_AUTH_TOKEN);
     const authHeadersBase = {
       Accept: "application/json",
       Authorization: `Bearer ${AUTH_TOKEN}`,
@@ -1297,21 +1464,32 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
       data?: { strategies?: Array<{ strategy_id: string; strategy_spec_registry_id?: string }> };
     };
     const strategies = roomBody.data?.strategies ?? [];
-    expect(strategies.length, "Hosted BFF must expose at least one Agora strategy").toBeGreaterThan(0);
-    // Pick a non-default strategy lens whenever >= 2 strategies exist.
-    const chosenStrategy = strategies.length > 1 ? strategies[1] : strategies[0];
+    const chosenStrategy = strategies.find((s) => nonempty(s.strategy_id) && s.strategy_id !== strategies[0]?.strategy_id);
+    if (!chosenStrategy) throw new Error("MISSING PREREQUISITE: authorized non-default strategy lens");
     const targetStrategyId = chosenStrategy.strategy_id;
-    const targetStrategyVersion = chosenStrategy.strategy_spec_registry_id || "v1";
+    const targetStrategyVersion = chosenStrategy.strategy_spec_registry_id;
+    if (!nonempty(targetStrategyVersion)) throw new Error("MISSING PREREQUISITE: strategy version");
 
     const wsRes = await page.request.get(
       `${HOSTED_BFF_BASE_URL}/bff/agora/strategies/${encodeURIComponent(targetStrategyId)}/trading-room/workspace?strategyVersion=${encodeURIComponent(targetStrategyVersion)}`,
       { headers: authHeadersBase },
     );
     expect(wsRes.ok(), `GET workspace for ${targetStrategyId} failed (${wsRes.status()})`).toBe(true);
-    const wsEtag = wsRes.headers()["etag"] || "";
     const wsBody = (await wsRes.json()) as { data?: { id?: string; workspace?: { id?: string } } };
     const workspaceId = wsBody.data?.workspace?.id ?? wsBody.data?.id ?? "";
-    expect(workspaceId, "Live strategy workspace id").toBeTruthy();
+    expect(nonempty(workspaceId), "MISSING PREREQUISITE: live strategy workspace ID").toBe(true);
+
+    // installOidcDevLogin is loopback-only. Require the operator's real browser session before creating assets.
+    const managementCalls: string[] = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname.startsWith("/bff/management")) managementCalls.push(req.url());
+    });
+    await page.goto(
+      `${FE_BASE_URL}/agora/trading-room/${encodeURIComponent(targetStrategyId)}?strategyVersion=${encodeURIComponent(targetStrategyVersion)}`,
+    );
+    await expect(page.getByTestId("agora-standalone-shell"), "MISSING PREREQUISITE: authorized hosted browser session")
+      .toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId(`strategy-lens-${targetStrategyId}`), "Authorized non-default strategy lens").toBeVisible();
 
     const payloads = makeCanonicalE2ePayloads(targetStrategyId);
 
@@ -1346,12 +1524,14 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
           assetId: body.data.asset.assetId,
           etag: res.headers()["etag"] || body.data.asset.etag,
         };
-        assetsByKey[spec.key] = rec;
+        expect(nonempty(rec.assetId), `Created ${spec.key} asset ID`).toBe(true);
         createdAssets.push(rec);
+        expect(nonempty(rec.etag), `Created ${spec.key} ETag`).toBe(true);
+        assetsByKey[spec.key] = rec;
       }
 
-      // Cross-account private asset 404 masking when secondary operator token is available
-      if (SECONDARY_AUTH_TOKEN) {
+      // Cross-account private asset 404 masking
+      {
         const privateRead = await page.request.get(
           `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(assetsByKey.vegaV3.assetId)}`,
           {
@@ -1365,7 +1545,7 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         expect(privateRead.status(), "Cross-account private asset must be 404-masked").toBe(404);
       }
 
-      // 2. Publish preview + immutable SemVer 1.0.0 & 1.1.0 + CAS 412 check on live BFF
+      // 2. Publish preview + immutable SemVer 1.0.0 + CAS 412 check on live BFF
       const targetAsset = assetsByKey.plugin100;
       const pubPrevRes = await page.request.post(
         `${HOSTED_BFF_BASE_URL}/bff/agora/library/assets/${encodeURIComponent(targetAsset.assetId)}/publish-preview`,
@@ -1417,7 +1597,13 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         },
       );
       expect(pub100Res.status(), "Publish 1.0.0").toBe(201);
-      const pub100 = (await pub100Res.json()) as { data: { release: { releaseId: string } } };
+      const pub100 = (await pub100Res.json()) as { data: { release: { releaseId: string; releaseVersion: string } } };
+      const expected = {
+        releaseId: pub100.data.release.releaseId, releaseVersion: "1.0.0", workspaceId,
+        registry: "v4", plugin: LIVE_PLUGINS.p100,
+      } as const;
+      expect(nonempty(expected.releaseId), "Published release ID").toBe(true);
+      expect(pub100.data.release.releaseVersion).toBe(expected.releaseVersion);
       targetAsset.etag = pub100Res.headers()["etag"] || targetAsset.etag;
 
       // 3. Install preview + apply + exact Idempotency-Key replay check + 120s plugin runtime status check
@@ -1430,17 +1616,18 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
       );
       expect(installPrevRes.status(), "Install preview").toBe(201);
       const installPrev = (await installPrevRes.json()) as {
-        data: { previewId: string; canActivate: boolean; baseWorkspaceEtag: string };
+        data: { previewId: string; releaseId: string; canActivate: boolean; baseWorkspaceEtag: string };
       };
 
-      if (installPrev.data.canActivate) {
+      requireActivation(installPrev.data, expected.releaseId);
+      {
         const applyKey = `${runNonce}-inst-apply`;
         const applyRes = await page.request.post(
           `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations/apply`,
           {
             headers: {
               ...authHeadersBase,
-              "If-Match": installPrev.data.baseWorkspaceEtag || wsEtag,
+              "If-Match": installPrev.data.baseWorkspaceEtag,
               "Idempotency-Key": applyKey,
             },
             data: { previewId: installPrev.data.previewId },
@@ -1448,11 +1635,22 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
         );
         expect(applyRes.ok(), `Install apply (${applyRes.status()})`).toBe(true);
         const appliedBody = (await applyRes.json()) as {
-          data: { installationId: string; installation?: { installedWidgetIds?: string[] } };
+          data: { installationId: string; installation: { installedWidgetIds: string[] } };
         };
         const insId = appliedBody.data.installationId;
-        createdInstallations.push(insId);
+        if (nonempty(insId)) createdInstallations.push(insId);
         const appliedEtag = applyRes.headers()["etag"] || "";
+        expect(nonempty(appliedEtag), "MISSING PREREQUISITE: apply ETag for replay and status").toBe(true);
+        const applyV = installApplyVerdict(appliedBody, expected);
+        expect(applyV.ok, `Install apply verdict: ${applyV.reason}`).toBe(true);
+        const widgetId = appliedBody.data.installation.installedWidgetIds[0];
+        const identity = { installationId: insId, widgetId };
+        const listRes = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations?workspace_id=${encodeURIComponent(workspaceId)}`,
+          { headers: authHeadersBase },
+        );
+        const reopenV = installationReopenVerdict(listRes.status(), await listRes.json(), expected, identity);
+        expect(reopenV.ok, `Installation reopen verdict: ${reopenV.reason}`).toBe(true);
 
         // Replay with identical Idempotency-Key must not duplicate installation
         const replayRes = await page.request.post(
@@ -1460,29 +1658,31 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
           {
             headers: {
               ...authHeadersBase,
-              "If-Match": installPrev.data.baseWorkspaceEtag || wsEtag,
+              "If-Match": installPrev.data.baseWorkspaceEtag,
               "Idempotency-Key": applyKey,
             },
             data: { previewId: installPrev.data.previewId },
           },
         );
-        expect(replayRes.ok()).toBe(true);
-        expect(replayRes.headers()["idempotency-replayed"]?.toLowerCase()).toBe("true");
+        const replayV = replayVerdict(
+          { status: applyRes.status(), replayed: applyRes.headers()["idempotency-replayed"], etag: appliedEtag, body: appliedBody },
+          {
+            status: replayRes.status(),
+            replayed: replayRes.headers()["idempotency-replayed"],
+            etag: replayRes.headers()["etag"] || "",
+            body: await replayRes.json(),
+          },
+        );
+        expect(replayV.ok, `Replay verdict: ${replayV.reason}`).toBe(true);
 
         // Verify BE plugin runtime status freshness lease <= 120s
-        const widgetId = appliedBody.data.installation?.installedWidgetIds?.[0] ?? "w-e2e-plugin-funnel";
+        const runtime = { widgetId, contextRevision: appliedEtag, plugin: expected.plugin };
         const statusRes = await page.request.get(
           `${HOSTED_BFF_BASE_URL}/bff/agora/widget-runtime/status?context_kind=workspace&context_id=${encodeURIComponent(workspaceId)}&context_revision=${encodeURIComponent(appliedEtag)}&widget_ids=${encodeURIComponent(widgetId)}`,
           { headers: authHeadersBase },
         );
-        expect(statusRes.ok(), "GET /bff/agora/widget-runtime/status").toBe(true);
-        const statusBody = (await statusRes.json()) as {
-          data: { checked_at: string; valid_until: string; status_version: string };
-        };
-        expect(statusBody.data.status_version).toBe("1.0");
-        const leaseMs = Date.parse(statusBody.data.valid_until) - Date.parse(statusBody.data.checked_at);
-        expect(leaseMs).toBeGreaterThan(0);
-        expect(leaseMs).toBeLessThanOrEqual(120_000);
+        const statusV = runtimeStatusVerdict(statusRes.status(), await statusRes.json(), { ...runtime, expect: "allow" });
+        expect(statusV.ok, `Runtime status verdict: ${statusV.reason}`).toBe(true);
 
         // Revoke release and verify installation blocks safely, then uninstall
         const revokeRes = await page.request.post(
@@ -1492,10 +1692,28 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
             data: { reason: "WP8 hosted revocation proof" },
           },
         );
-        expect(revokeRes.ok()).toBe(true);
+        expect(revokeRes.ok(), `Revoke (${revokeRes.status()})`).toBe(true);
+        const revokeV = revokeVerdict(await revokeRes.json(), expected);
+        expect(revokeV.ok, `Revoke verdict: ${revokeV.reason}`).toBe(true);
+        const blockedStatusRes = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/widget-runtime/status?context_kind=workspace&context_id=${encodeURIComponent(workspaceId)}&context_revision=${encodeURIComponent(appliedEtag)}&widget_ids=${encodeURIComponent(widgetId)}`,
+          { headers: authHeadersBase },
+        );
+        const blockedV = runtimeStatusVerdict(blockedStatusRes.status(), await blockedStatusRes.json(), {
+          ...runtime, expect: "blocked_revoked",
+        });
+        expect(blockedV.ok, `Post-revoke status verdict: ${blockedV.reason}`).toBe(true);
+        const afterRevokeList = await page.request.get(
+          `${HOSTED_BFF_BASE_URL}/bff/agora/library/installations?workspace_id=${encodeURIComponent(workspaceId)}`,
+          { headers: authHeadersBase },
+        );
+        const revokedListV = installationReopenVerdict(
+          afterRevokeList.status(), await afterRevokeList.json(), expected, identity, "revoked_blocked",
+        );
+        expect(revokedListV.ok, `Post-revoke installation verdict: ${revokedListV.reason}`).toBe(true);
       }
 
-      // 4. Verify live Factor Data V2 query (either entitled ok or typed DATASET_NOT_ENTITLED denial)
+      // 4. Verify live Factor Data V2 query returns an actual dated, finite, sourced series (denial is not a pass)
       const factorQueryRes = await page.request.post(`${HOSTED_BFF_BASE_URL}/bff/agora/trading-data/query`, {
         headers: authHeadersBase,
         data: {
@@ -1507,25 +1725,14 @@ test.describe("AGORA-VIZ-R2-WP8 real BFF-backed Library journeys", () => {
           query: payloads.factor.query,
         },
       });
-      expect(factorQueryRes.ok(), "POST /bff/agora/trading-data/query (factor_series)").toBe(true);
+      const factorV = factorSeriesVerdict(factorQueryRes.status(), await factorQueryRes.json());
+      // A denied/unavailable payload is only a negative control; the required positive journey stays unaccepted.
+      expect(
+        factorV.kind,
+        `Factor positive journey unaccepted (${factorV.reason}); requires an entitled dataset with dated finite points`,
+      ).toBe("positive");
 
-      // 5. Open real hosted Trading Room on chosen strategy lens + Global Library Drawer UI
-      const managementCalls: string[] = [];
-      page.on("request", (req) => {
-        if (new URL(req.url()).pathname.startsWith("/bff/management")) {
-          managementCalls.push(req.url());
-        }
-      });
-      await installOidcDevLogin(page, {
-        goto: false,
-        pageBaseUrl: FE_BASE_URL,
-        tenantId: TENANT_ID,
-        token: AUTH_TOKEN,
-      });
-      await page.goto(
-        `${FE_BASE_URL}/agora/trading-room/${encodeURIComponent(targetStrategyId)}?strategyVersion=${encodeURIComponent(targetStrategyVersion)}`,
-      );
-      await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+      // 5. Inspect the Library in the same authorized browser context.
       await page.getByTestId("global-drawer-trigger-library").click();
       await expect(page.getByTestId("trading-desk-library-drawer")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("library-browser-panel")).toBeVisible();
@@ -1583,11 +1790,17 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
   test.skip(IS_HOSTED_FE, "Local loopback Chromium proof runs when FE_BASE_URL is not set.");
   test.use({ viewport: { width: 1600, height: 960 } });
 
-  test("switches to non-default strategy lens and executes canonical ECharts/Vega/Factor/Plugin/v2-pin Library journeys including 503 replay, 412 CAS, entitlement denial, upgrade/rollback/revoke in Chromium", async ({
+  test("switches to non-default strategy lens and executes canonical ECharts/Vega/Factor/Plugin/v2-pin Library journeys including 503 retry, 412 CAS, entitlement denial, upgrade/rollback/revoke in Chromium", async ({
     page,
   }) => {
     const managementCalls: string[] = [];
     const seenApplyIdemKeys: string[] = [];
+    let latestList: Response | undefined;
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/bff/agora/library/installations" && response.request().method() === "GET") {
+        latestList = response;
+      }
+    });
     const NON_DEFAULT_STRATEGY_ID = "strat-momentum-tw";
     const NON_DEFAULT_REGISTRY_ID = "reg-momentum-v2";
     const WS_ID = "ws-momentum-001";
@@ -1761,7 +1974,7 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
       contentSha256: "c".repeat(64),
       dependencyLock: {
         lock_schema_version: "1.0",
-        registry: { registry_version: "widget_registry.v3", registry_checksum: LIVE_REGISTRY.v3 },
+        registry: { registry_version: "widget_registry.v4", registry_checksum: LIVE_REGISTRY.v4 },
         widget_definitions: [{ widget_type: "candidate_funnel", renderer_mode: "plugin", chart_spec_version: "2.1" }],
         content: { canonical_schema_id: "https://pantheon/agora/widget_spec/v2_2", content_sha256: "c".repeat(64) },
         plugins: [
@@ -1789,6 +2002,8 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
       contentSha256: "b".repeat(64),
       dependencyLock: {
         ...plugin100Rel.dependencyLock,
+        content: { ...plugin100Rel.dependencyLock.content, content_sha256: "b".repeat(64) },
+        constituent_widgets: [{ widget_slot_id: "w-e2e-plugin", content_sha256: "b".repeat(64) }],
         plugins: [
           {
             widget_type: LIVE_PLUGINS.p110.widget_type,
@@ -1800,6 +2015,14 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
         ],
       },
     };
+
+    const pluginWidgetFields = (plugin: PluginCatalogEntry) => ({
+      registry_version: "widget_registry.v4",
+      registry_checksum: LIVE_REGISTRY.v4,
+      dependency_pins: { registry: { version: "widget_registry.v4", checksum: LIVE_REGISTRY.v4 }, plugin: pluginPin(plugin) },
+      render_mode: "plugin",
+      plugin: { ...pluginPin(plugin), config: {} },
+    });
 
     const assetsById = new Map<string, Record<string, unknown>>([
       [
@@ -2173,11 +2396,8 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
                 widgetType: "candidate_funnel",
                 title: String(rel.listingTitle),
                 dataSource: "agora.candidate.members",
-                registry_version: regVer,
-                registry_checksum: regChecksum,
-                dependency_pins: { registry: { version: regVer, checksum: regChecksum }, plugin: LIVE_PLUGINS.p100 },
-                render_mode: "plugin",
-                plugin: { ...LIVE_PLUGINS.p100, config: {} },
+                renderer_adapter: undefined,
+                ...pluginWidgetFields(LIVE_PLUGINS.p100),
               }
             : {
                 ...baselineEchartsWidget,
@@ -2187,10 +2407,14 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
                 dataSource: "winner_branch.branch_flow_daily",
                 registry_version: regVer,
                 registry_checksum: regChecksum,
-                dependency_pins: { registry: { version: regVer, checksum: regChecksum } },
+                spec_version: rel.releaseId === v2PinRel.releaseId ? "2.1" : "2.2",
+                dependency_pins: {
+                  registry: { version: regVer, checksum: regChecksum },
+                  ...(rel.releaseId === vegaRel.releaseId ? { vega: VEGA_DEPENDENCY_PINS } : {}),
+                },
                 renderer_adapter: "vega_lite",
                 chartSpec: {
-                  spec_version: "2.0",
+                  spec_version: rel.releaseId === v2PinRel.releaseId ? "2.0" : "2.1",
                   chart: {
                     node_type: "layer",
                     node_id: "installed_layer",
@@ -2247,11 +2471,16 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
       if (lcPrevMatch && method === "POST") {
         const insId = decodeURIComponent(lcPrevMatch[1]);
         const kind = lcPrevMatch[2];
+        const ins = installationsById.get(insId)!;
+        if (kind === "upgrade" && postBody.targetReleaseId !== plugin110Rel.releaseId) {
+          return jsonFulfill(route, { error: { code: "INVALID_REQUEST" } }, 400);
+        }
+        const toVersion = kind === "upgrade" ? plugin110Rel.releaseVersion : plugin100Rel.releaseVersion;
         const previewId = `libprev_lc_${seq++}`;
         previewsById.set(previewId, { previewId, kind, installationId: insId });
         return jsonFulfill(
           route,
-          { data: { previewId, installationId: insId, kind, baseWorkspaceEtag: workspaceEtag, canActivate: true, fromVersion: "1.0.0", toVersion: "1.1.0" } },
+          { data: { previewId, installationId: insId, kind, baseWorkspaceEtag: workspaceEtag, canActivate: true, fromVersion: ins.pinnedReleaseVersion, toVersion } },
           201,
         );
       }
@@ -2271,8 +2500,9 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
             ...ins,
             installationId: upgradedId,
             releaseId: plugin110Rel.releaseId,
-            pinnedReleaseNumber: 2,
-            pinnedReleaseVersion: "1.1.0",
+            pinnedReleaseNumber: plugin110Rel.releaseNumber,
+            pinnedReleaseVersion: plugin110Rel.releaseVersion,
+            dependencyLock: plugin110Rel.dependencyLock,
             status: "active",
             previousInstallationId: insId,
             updateAvailable: null,
@@ -2288,19 +2518,20 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
           const removeIds = new Set((ins.installedWidgetIds as string[]) ?? []);
           currentWidgets = currentWidgets.filter((w) => !removeIds.has(String(w.id)));
         }
-        return jsonFulfill(
-          route,
-          {
-            data: {
-              installation: resultIns,
-              installationId: resultIns.installationId,
-              workspace: makeWsPayload(currentWidgets),
-              version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
-            },
+        if (kind === "upgrade" || kind === "rollback") {
+          const fields = pluginWidgetFields(kind === "upgrade" ? LIVE_PLUGINS.p110 : LIVE_PLUGINS.p100);
+          const ids = resultIns.installedWidgetIds as string[];
+          currentWidgets = currentWidgets.map((w) => ids.includes(String(w.id)) ? { ...w, ...fields } : w);
+        }
+        const lcBody = {
+          data: {
+            installation: resultIns,
+            installationId: resultIns.installationId,
+            workspace: makeWsPayload(currentWidgets),
+            version: { id: `trdv_${WS_ID}_v${workspaceVersion}`, dashboardVersion: workspaceVersion },
           },
-          200,
-          { ETag: workspaceEtag },
-        );
+        };
+        return jsonFulfill(route, lcBody, 200, { ETag: workspaceEtag });
       }
 
       if (reqPath === "/bff/agora/trading-room/stream") {
@@ -2343,6 +2574,25 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
     await expect(page.getByTestId("library-inspect-liba_e2e_factor")).toBeVisible();
     await expect(page.getByTestId("library-inspect-liba_e2e_plugin")).toBeVisible();
 
+    // Read the browser's actual responses against the intended releases, independent of the mock route.
+    const base = { workspaceId: WS_ID, releaseVersion: "1.0.0" };
+    const vega = { ...base, releaseId: vegaRel.releaseId, registry: "v3", vega: true } as const;
+    const legacy = { ...base, releaseId: v2PinRel.releaseId, registry: "v2" } as const;
+    const initial = { ...base, releaseId: plugin100Rel.releaseId, registry: "v4", plugin: LIVE_PLUGINS.p100 } as const;
+    const upgrade = { ...initial, releaseId: plugin110Rel.releaseId, releaseVersion: "1.1.0", plugin: LIVE_PLUGINS.p110 };
+    async function applyAndVerify(expected: ExpectedRelease, path = "apply") {
+      const response = page.waitForResponse((r) => new URL(r.url()).pathname === `/bff/agora/library/installations/${path}`);
+      await page.getByTestId("library-apply-action-btn").click();
+      const res = await response;
+      expect(res.status()).toBe(200);
+      expect(nonempty(await res.headerValue("etag"))).toBe(true);
+      const body = await res.json();
+      const verdict = installApplyVerdict(body, expected);
+      expect(verdict.ok, `${path} ${expected.releaseId}: ${verdict.reason}`).toBe(true);
+      await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+      return body.data.installation as { installationId: string; previousInstallationId: string | null; installedWidgetIds: string[] };
+    }
+
     // 3. Vega v3 install with 503 transient failure -> retry with IDENTICAL Idempotency-Key
     await page.getByTestId("library-inspect-liba_e2e_vega").click();
     await expect(page.getByTestId("library-dependency-lock")).toContainText("widget_registry.v3");
@@ -2354,9 +2604,9 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
       "data-error-detail",
       "library_persistence_retryable",
     );
-    await page.getByTestId("library-apply-action-btn").click();
-    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    await applyAndVerify(vega);
     expect(seenApplyIdemKeys.length).toBe(2);
+    expect(nonempty(seenApplyIdemKeys[0])).toBe(true);
     expect(seenApplyIdemKeys[0]).toBe(seenApplyIdemKeys[1]);
 
     // 4. Factor entitlement denial blocks activation cleanly in UI
@@ -2381,8 +2631,7 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
     await page.getByTestId("library-cas-refresh-btn").click();
     await page.getByTestId("library-preview-action-btn").click();
     await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
-    await page.getByTestId("library-apply-action-btn").click();
-    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    await applyAndVerify(legacy);
 
     // 6. Plugin (agora.candidate.members) install v1.0.0 -> Upgrade to v1.1.0 -> Rollback to v1.0.0 -> Revoke
     await page.getByTestId("library-inspect-liba_e2e_plugin").click();
@@ -2391,34 +2640,220 @@ test.describe("AGORA-VIZ-R2-WP8 local Chromium Library journey proof", () => {
     await page.getByTestId("library-detail-install-btn").click();
     await page.getByTestId("library-preview-action-btn").click();
     await expect(page.getByTestId("library-install-preview-result")).toBeVisible();
-    await page.getByTestId("library-apply-action-btn").click();
-    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    const original = await applyAndVerify(initial);
 
     await page.getByTestId("library-tab-installed").click();
-    const upgradeBtn = page.locator('[data-testid^="library-install-upgrade-btn-"]').first();
+    const identity = { installationId: original.installationId, widgetId: original.installedWidgetIds[0] };
+    const upgradeBtn = page.getByTestId(`library-install-upgrade-btn-${original.installationId}`);
     await expect(upgradeBtn).toBeVisible();
+    async function verifyList(status: "active" | "revoked_blocked") {
+      if (!latestList) throw new Error("No installation list response");
+      const verdict = installationReopenVerdict(latestList.status(), await latestList.json(), initial, identity, status);
+      expect(verdict.ok, verdict.reason).toBe(true);
+    }
+    await verifyList("active");
     await upgradeBtn.click();
     await page.getByTestId("library-preview-action-btn").click();
     await expect(page.getByTestId("library-lifecycle-preview-result")).toBeVisible();
-    await page.getByTestId("library-apply-action-btn").click();
-    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    const upgraded = await applyAndVerify(upgrade, `${original.installationId}/upgrade-apply`);
 
-    const rollbackBtn = page.locator('[data-testid^="library-install-rollback-btn-"]').first();
+    expect(upgraded.installationId).not.toBe(original.installationId);
+    expect(upgraded.previousInstallationId).toBe(original.installationId);
+    await expect(page.getByTestId(`library-installation-pin-${upgraded.installationId}`)).toContainText("1.1.0");
+    const rollbackBtn = page.getByTestId(`library-install-rollback-btn-${upgraded.installationId}`);
     await expect(rollbackBtn).toBeVisible();
     await rollbackBtn.click();
     await page.getByTestId("library-preview-action-btn").click();
     await expect(page.getByTestId("library-lifecycle-preview-result")).toBeVisible();
-    await page.getByTestId("library-apply-action-btn").click();
-    await expect(page.getByTestId("library-install-binding-dialog")).toBeHidden({ timeout: 15_000 });
+    const rolledBack = await applyAndVerify(initial, `${upgraded.installationId}/rollback-apply`);
+
+    expect(rolledBack.installationId).toBe(original.installationId);
+    expect(rolledBack.installedWidgetIds).toEqual(original.installedWidgetIds);
+    const originalRow = page.getByTestId(`library-installation-${original.installationId}`);
+    await expect(originalRow).toHaveAttribute("data-installation-status", "active");
+    await expect(page.getByTestId(`library-installation-pin-${original.installationId}`)).toContainText("1.0.0");
 
     // Revoke v1.0.0 from detail drawer and verify Installed tab surfaces revoked alert banner
     await page.getByTestId("library-tab-all").click();
     await page.getByTestId("library-inspect-liba_e2e_plugin").click();
     await page.getByTestId("library-release-chip-librel_e2e_plugin_100").click();
+    const revocation = page.waitForResponse((r) => new URL(r.url()).pathname === `/bff/agora/library/releases/${initial.releaseId}/revoke`);
     await page.getByTestId("library-release-revoke-btn").click();
+    const revoked = await revocation;
+    expect(revoked.status()).toBe(200);
+    const revoke = revokeVerdict(await revoked.json(), initial);
+    expect(revoke.ok, revoke.reason).toBe(true);
     await page.getByTestId("library-tab-installed").click();
     await expect(page.getByTestId("library-revoked-alert-banner")).toBeVisible();
 
+    await expect(originalRow).toHaveAttribute("data-installation-status", "revoked_blocked");
+    await verifyList("revoked_blocked");
     expect(managementCalls).toEqual([]);
+  });
+});
+
+test.describe("AGORA-VIZ-R2 browser verdict logic controls (pure, no browser, no hosted access)", () => {
+  const pts = [
+    { timestamp: "2026-12-05T00:00:00Z", value: null, validity_reason: "insufficient_history" },
+    { timestamp: "2026-12-08T00:00:00Z", value: 1.5 },
+  ];
+  const okFactor = {
+    data: { widget_type: "factor_series", status: "ok", source: "agora.factor.series", as_of: "2026-12-08T00:00:00Z", data: { points: pts } },
+  };
+  const withData = (over: Obj) => ({ data: { ...okFactor.data, ...over } });
+
+  test("factor verdict: 1 positive accepted; denial/unavailable/empty/undated/wrong-source rejected", () => {
+    expect(factorSeriesVerdict(200, okFactor).kind).toBe("positive");
+    const negatives: Array<[number, unknown]> = [
+      [200, withData({ status: "denied", unavailable_reason: "DATASET_NOT_ENTITLED", data: {} })],
+      [200, withData({ status: "unavailable" })],
+      [200, {}],
+      [200, withData({ as_of: undefined })],
+      [200, withData({ as_of: "1" })],
+      [200, withData({ data: { points: [{ trade_date: AS_OF, value: 1 }] } })],
+      [200, withData({ data: { points: [] } })],
+      [200, withData({ data: { points: [{ timestamp: "x", value: 1 }] } })],
+      [200, withData({ data: { points: [{ timestamp: "2026-12-08T00:00:00Z", value: null }] } })],
+      [200, withData({ source: "other.source" })],
+      [200, withData({ source: undefined, data_source_id: "agora.factor.series" })],
+      [200, withData({ data: { points: [{ timestamp: AS_OF, value: Infinity }] } })],
+      [200, withData({ widget_type: "candidate_funnel" })],
+      [500, okFactor],
+    ];
+    for (const [st, b] of negatives) expect(factorSeriesVerdict(st, b).ok).toBe(false);
+    expect(factorSeriesVerdict(200, negatives[0][1]).kind).toBe("denied");
+  });
+
+  const plugin = LIVE_PLUGINS.p100;
+  const exp = { workspaceId: "ws", releaseId: "r1", releaseVersion: "1.0.0", registry: "v4", plugin } as const;
+  const identity = { installationId: "i1", widgetId: "w1" };
+  const registry = { registry_version: "widget_registry.v4", registry_checksum: LIVE_REGISTRY.v4 };
+  const pins = { registry: { version: "widget_registry.v4", checksum: LIVE_REGISTRY.v4 }, plugin: pluginPin(plugin) };
+  const lock = { registry, plugins: [plugin] };
+  const installation = {
+    installationId: "i1", workspaceId: "ws", releaseId: "r1", pinnedReleaseVersion: "1.0.0",
+    status: "active", installedWidgetIds: ["w1"], dependencyLock: lock,
+  };
+  const widget = { id: "w1", widgetType: plugin.widget_type, render_mode: "plugin", ...registry, plugin: pluginPin(plugin), dependency_pins: pins };
+  const applyBody = (ins: Obj = {}, w: Obj = {}) => ({
+    data: {
+      installationId: "i1", installation: { ...installation, ...ins },
+      workspace: { id: "ws", views: [{ widgets: [{ ...widget, ...w }] }] },
+      version: { id: "v1" },
+    },
+  });
+
+  test("install requires matching release, workspace, widget and registry/plugin pins", () => {
+    expect(installApplyVerdict(applyBody(), exp).ok).toBe(true);
+    for (const ins of [
+      { installationId: " " }, { releaseId: "r2" }, { pinnedReleaseVersion: undefined }, { workspaceId: "other" },
+      { installedWidgetIds: [] }, { installedWidgetIds: [""] }, { status: "revoked_blocked" },
+      { dependencyLock: undefined }, { dependencyLock: { ...lock, plugins: [] } },
+      { dependencyLock: { ...lock, registry: { ...registry, registry_checksum: LIVE_REGISTRY.v3 } } },
+    ]) expect(installApplyVerdict(applyBody(ins), exp).ok, JSON.stringify(ins)).toBe(false);
+    for (const w of [
+      { id: "other" }, { render_mode: "chart_spec" }, { registry_version: "widget_registry.v2" }, { registry_checksum: LIVE_REGISTRY.v3 },
+      { dependency_pins: undefined }, { dependency_pins: { plugin } }, { dependency_pins: { registry: pins.registry } },
+      { dependency_pins: { ...pins, plugin: { ...pins.plugin, artifact_digest: "wrong" } } },
+      { plugin: { ...plugin, host_api_version: "wrong" } }, { plugin: LIVE_PLUGINS.p110 },
+    ]) expect(installApplyVerdict(applyBody({}, w), exp).ok, JSON.stringify(w)).toBe(false);
+  });
+
+  test("upgrade and rollback reject stale locks, widgets and release IDs even with the target label", () => {
+    const next = LIVE_PLUGINS.p110;
+    const target = { ...exp, releaseId: "r2", releaseVersion: "1.1.0", plugin: next };
+    const upgraded = { releaseId: "r2", pinnedReleaseVersion: "1.1.0", dependencyLock: { registry, plugins: [next] } };
+    const updated = { plugin: pluginPin(next), dependency_pins: { ...pins, plugin: pluginPin(next) } };
+    expect(installApplyVerdict(applyBody(upgraded, updated), target).ok).toBe(true);
+    expect(installApplyVerdict(applyBody(upgraded), target).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ ...upgraded, dependencyLock: lock }, updated), target).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ ...upgraded, releaseId: "r1" }, updated), target).ok).toBe(false);
+    expect(installApplyVerdict(applyBody(), exp).ok).toBe(true);
+    expect(installApplyVerdict(applyBody({}, updated), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ dependencyLock: upgraded.dependencyLock }), exp).ok).toBe(false);
+    expect(installApplyVerdict(applyBody({ releaseId: "r2" }), exp).ok).toBe(false);
+  });
+
+  test("reopen checks the same release, installation and widget before and after revoke", () => {
+    const list = (over: Obj = {}) => ({ data: { installations: [{ ...installation, ...over }] } });
+    for (const status of ["active", "revoked_blocked"] as const) {
+      const reopen = (over: Obj, http = 200) => installationReopenVerdict(http, list({ status, ...over }), exp, identity, status);
+      expect(reopen({}).ok).toBe(true);
+      expect(reopen({}, 503).ok).toBe(false);
+      for (const over of [
+        { installationId: "i2" }, { releaseId: "r2" }, { installedWidgetIds: ["w2"] }, { pinnedReleaseVersion: "1.1.0" },
+        { dependencyLock: undefined }, { status: "blocked" }, { status: status === "active" ? "revoked_blocked" : "active" },
+      ]) expect(reopen(over).ok, JSON.stringify(over)).toBe(false);
+    }
+  });
+
+  test("replay requires successful identical receipts, nonempty identity and ETag, and replay header", () => {
+    const first = { status: 200, etag: "e1", body: applyBody() };
+    const replay = { ...first, replayed: "true", body: applyBody() };
+    expect(replayVerdict(first, replay).ok).toBe(true);
+    expect(replayVerdict(first, first).ok).toBe(false);
+    expect(replayVerdict(replay, replay).ok).toBe(false);
+    expect(replayVerdict(first, { ...replay, status: 503 }).ok).toBe(false);
+    expect(replayVerdict(first, { ...replay, etag: "other" }).ok).toBe(false);
+    expect(replayVerdict({ ...first, etag: "" }, { ...replay, etag: "" }).ok).toBe(false);
+    const body = applyBody({ installationId: " " });
+    body.data.installationId = " ";
+    expect(replayVerdict({ ...first, body }, { ...replay, body }).ok).toBe(false);
+    expect(replayVerdict(first, { ...replay, body: applyBody({ installationId: "i2" }) }).ok).toBe(false);
+    const changed = applyBody();
+    changed.data.version.id = "v2";
+    expect(replayVerdict(first, { ...replay, body: changed }).ok).toBe(false);
+  });
+
+  test("revoke binds the tombstone to the published release", () => {
+    const revoke = (over: Obj) => revokeVerdict({ data: { release: {
+      releaseId: "r1", releaseVersion: "1.0.0", publicationState: "revoked", ...over,
+    } } }, exp);
+    expect(revoke({}).ok).toBe(true);
+    expect(revoke({ publicationState: "published" }).ok).toBe(false);
+    expect(revoke({ releaseId: "r2" }).ok).toBe(false);
+    expect(revoke({ releaseVersion: "1.1.0" }).ok).toBe(false);
+  });
+
+  test("status requires a successful read, matching lease and exact Library revocation decision", () => {
+    const status = (item: Obj, over: Obj = {}) => ({
+      data: {
+        status_version: "1.0", mode: "full", context_revision: "c1",
+        request_hash: `sha256:${"4".repeat(64)}`, status_revision: `sha256:${"5".repeat(64)}`,
+        checked_at: "2026-12-08T10:00:00Z", valid_until: "2026-12-08T10:02:00Z",
+        items: [{ widget_id: "w1", ...plugin, ...item }], ...over,
+      },
+    });
+    const allow = { widgetId: "w1", contextRevision: "c1", plugin, expect: "allow" } as const;
+    const blocked = { ...allow, expect: "blocked_revoked" } as const;
+    const active = { decision: "allow", reason_code: null };
+    const revoked = { decision: "blocked_revoked", reason_code: "LIBRARY_RELEASE_REVOKED" };
+    expect(runtimeStatusVerdict(200, status(active), allow).ok).toBe(true);
+    for (const over of [
+      { request_hash: "" }, { status_revision: undefined }, { items: [] },
+      { valid_until: "2026-12-08T10:02:01Z" }, { valid_until: "2026-12-08T10:00:00Z" }, { context_revision: "c2" },
+    ]) expect(runtimeStatusVerdict(200, status(active, over), allow).ok).toBe(false);
+    expect(runtimeStatusVerdict(200, status(revoked), allow).ok).toBe(false);
+    expect(runtimeStatusVerdict(200, status(revoked), blocked).ok).toBe(true);
+    expect(runtimeStatusVerdict(503, status(revoked), blocked).ok).toBe(false);
+    for (const item of [
+      active, { decision: "allow_deprecated", reason_code: "DEPRECATED_RELEASE" },
+      { decision: "unavailable", reason_code: "STATUS_UNAVAILABLE" },
+      { reason_code: "LIBRARY_RELEASE_REVOKED" }, { decision: "deny", reason_code: "release_revoked" },
+      { ...revoked, reason_code: "PLUGIN_RELEASE_REVOKED" }, { ...revoked, reason_code: null },
+      { ...revoked, widget_id: "other" }, { ...revoked, artifact_digest: LIVE_PLUGINS.p110.artifact_digest },
+    ]) expect(runtimeStatusVerdict(200, status(item), blocked).ok, JSON.stringify(item)).toBe(false);
+  });
+
+  test("hosted gates require separate operators and an activatable pinned preview", () => {
+    expect(() => requireOperators("a", "b")).not.toThrow();
+    for (const [a, b] of [["", "b"], ["a", " "], ["a", "a"]]) {
+      expect(() => requireOperators(a, b)).toThrow(/MISSING PREREQUISITE.*operator/);
+    }
+    const preview = { canActivate: true, previewId: "p1", releaseId: "r1", baseWorkspaceEtag: "e1" };
+    expect(() => requireActivation(preview, "r1")).not.toThrow();
+    for (const over of [
+      { canActivate: false }, { canActivate: undefined }, { previewId: "" }, { releaseId: "r2" }, { baseWorkspaceEtag: " " },
+    ]) expect(() => requireActivation({ ...preview, ...over }, "r1")).toThrow(/MISSING PREREQUISITE.*activatable/);
   });
 });

@@ -83,7 +83,7 @@ function summarizeChartV2Node(node: ChartSpecV2_chart_node): string {
 
 export function chartSpecPrimaryKind(spec: TradingRoomChartSpec | undefined): ChartSpecKind | null {
   if (!spec) return null;
-  if (spec.spec_version === "2.0") {
+  if (spec.spec_version === "2.0" || spec.spec_version === "2.1") {
     return spec.chart.node_type === "leaf" ? spec.chart.kind : null;
   }
   return spec.kind;
@@ -91,7 +91,7 @@ export function chartSpecPrimaryKind(spec: TradingRoomChartSpec | undefined): Ch
 
 export function chartSpecSummary(spec: TradingRoomChartSpec | undefined): string {
   if (!spec) return "";
-  if (spec.spec_version === "2.0") {
+  if (spec.spec_version === "2.0" || spec.spec_version === "2.1") {
     return summarizeChartV2Node(spec.chart);
   }
   const channels = Object.entries(spec.encodings ?? {})

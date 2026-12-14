@@ -1,0 +1,78 @@
+{
+  "task": "AGORA-VIZ-R2-BROWSER-VERDICTS-FE-20261212",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "pr": "https://github.com/ajoe734/execute-plans/pull/1231",
+  "base_branch": "dev",
+  "base": "444dd29ceee219bf8026c1a3b1d0e94dbdc6c46d",
+  "returned_head": "170262481c53fd2a9dd6849e4c782acee992e165",
+  "source_commit": "2226ef8c753ee1c1f0cd1ea9dc45a801be82e576",
+  "scope": "Local WP8 browser verification and shared AC1/2 controls in e2e/agora-shell-hosted.spec.ts",
+  "spec_blob": "44abb1d4774beb4e401155511a1f23663b47770e",
+  "reproduction": {
+    "base_check": "origin/dev allowed optional secondary denial, activation-dependent omission of apply/replay/status and HTTP-only Factor success.",
+    "revision": "27d49923bd4f6fbcb4ff55db9c856c8123b595b4",
+    "command": "env -u AG_UIPOL_002_FE_BASE_URL -u PANTHEON_FE_BASE_URL -u FRONTEND_BASE_URL VITE_BFF_BASE_URL=http://127.0.0.1:9 VITE_BFF_REAL_WRITES=false timeout 210 npx playwright test e2e/agora-shell-hosted.spec.ts -g 'WP8|verdict logic' --reporter=list --retries=0",
+    "exit": 1, "passed": 5, "failed": 1, "skipped": 1,
+    "detail": "Before correction, one temporary Playwright test added to the returned spec reproduced seven false positives with soft assertions. Missing pins, a different release at the same version, empty ETags, request-only Factor source, deprecated, unavailable and absent runtime decisions all passed. These probes are now incorporated in the permanent controls below."
+  },
+  "commands": [
+    {
+      "cmd": "env -u AG_UIPOL_002_FE_BASE_URL -u PANTHEON_FE_BASE_URL -u FRONTEND_BASE_URL VITE_BFF_BASE_URL=http://127.0.0.1:9 VITE_BFF_REAL_WRITES=false timeout 210 npx playwright test e2e/agora-shell-hosted.spec.ts -g 'WP8|verdict logic' --reporter=list --retries=0",
+      "exit": 0, "passed": 9, "failed": 0, "skipped": 1, "retries": 0,
+      "detail": "One loopback Chromium journey with intercepted BFF responses and eight pure verdict tests passed. The real WP8 journey was skipped because the frontend was loopback."
+    },
+    {
+      "cmd": "timeout 120 npm test -- src/agora/library/LibraryJourneys.test.tsx src/agora/plugins/PluginRuntime.test.ts src/agora/plugins/revocationPolling.test.ts src/agora/widgets/WidgetDataResolver.test.ts",
+      "exit": 0, "passed": 63, "failed": 0, "skipped": 0,
+      "detail": "LibraryJourneys 11, PluginRuntime 28, revocationPolling 9, WidgetDataResolver 15. jsdom reported missing canvas getContext support."
+    },
+    {"cmd": "timeout 45 node_modules/.bin/eslint e2e/agora-shell-hosted.spec.ts", "exit": 0},
+    {"cmd": "git diff --check origin/dev", "exit": 0},
+    {
+      "cmd": "timeout 60 node_modules/.bin/tsc --noEmit --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --types node e2e/agora-shell-hosted.spec.ts",
+      "exit": 2,
+      "detail": "Two existing TS2345 errors at installQuietEventSource(page). TypeScript compiler API comparison of origin/dev and this spec with identical options found the same two diagnostics and no new ones. The app tsconfig excludes e2e."
+    }
+  ],
+  "per_journey_counts": {
+    "meaning": "Positive and negative case counts within each journey. Recovery and install share a successful response. Repeated assertions on one case count once. The eight pure tests cover 12 positive and 92 negative cases.",
+    "local_chromium_ui_fixture": {
+      "install_apply": {"positive": 3, "negative": 0, "releases": ["Vega v3", "legacy v2", "plugin v4 1.0.0"]},
+      "retry_same_nonempty_key_after_503": {"positive": 1, "negative": 1},
+      "refresh_and_repreview_after_412": {"positive": 1, "negative": 1},
+      "factor_entitlement_preview": {"positive": 0, "negative": 1},
+      "reopen_installed_list": {"positive": 1, "negative": 0},
+      "upgrade_1_1_0": {"positive": 1, "negative": 0},
+      "rollback_1_0_0": {"positive": 1, "negative": 0},
+      "revoke_same_release": {"positive": 1, "negative": 0},
+      "revoked_blocked_list_and_ui": {"positive": 1, "negative": 0}
+    },
+    "pure_verdict_controls": {
+      "factor": {"positive": 1, "negative": 14},
+      "install_apply": {"positive": 1, "negative": 20},
+      "upgrade": {"positive": 1, "negative": 3},
+      "rollback": {"positive": 1, "negative": 3},
+      "reopen_active": {"positive": 1, "negative": 8},
+      "reopen_revoked_blocked": {"positive": 1, "negative": 8},
+      "replay": {"positive": 1, "negative": 8},
+      "revoke": {"positive": 1, "negative": 3},
+      "status_lease_allow": {"positive": 1, "negative": 7},
+      "status_blocked_revoked": {"positive": 1, "negative": 10},
+      "operator_gate": {"positive": 1, "negative": 3},
+      "activation_gate": {"positive": 1, "negative": 5}
+    },
+    "hosted_wp8_library": {
+      "run": 0, "passed": 0, "failed": 0, "skipped": 1, "accepted": false,
+      "owner": "AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208",
+      "reason": "Local-only mandate. No hosted access, credentials, provider calls, deployment or real writes. All real journeys and negative controls await same-pair FE/BFF readback with release, digest, profile, before/after identities and verdicts."
+    }
+  },
+  "boundaries": [
+    "The program owner supplies a real authenticated browser context, two authorized operator identities, a non-default strategy and workspace, an activatable preview and entitled Factor data. The hosted branch still requires the second operator's private asset read to return 404. The real session and denial were not exercised.",
+    "The UI fixture exercises a 503 retry and a Factor preview denial. Successful Idempotency-Replayed snapshots, runtime status leases before/after revoke and a dated positive Factor series are pure controls only. Upgrade/rollback use local browser fixtures only. No additional hosted actions were introduced.",
+    "The registry release manifest supplies v2/v3 checksums for older Vega releases and v4 for candidate_funnel plugin builds. The catalog pins 1.0.0 and 1.1.0 by ID, version, digest and host API. Both workspace and WidgetSpec key spellings remain for persisted records.",
+    "Removed optional operator/activation skips, loopback login on the hosted WP8 route, request-source and widget ID fallbacks, label-only lifecycle checks and permissive blocked-status matching. Both post-revoke reads must succeed. Only blocked_revoked with LIBRARY_RELEASE_REVOKED and the same revoked_blocked installation qualify.",
+    "No new persistent writer, job, dependency, storage or production changes. Fixture state is per-test memory. Existing operator-only cadence, write limits and best-effort uninstall and asset cleanup remain unchanged."
+  ]
+}

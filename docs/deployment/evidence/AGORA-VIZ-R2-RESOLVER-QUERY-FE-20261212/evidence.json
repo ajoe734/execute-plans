@@ -1,0 +1,12 @@
+{
+  "task": "AGORA-VIZ-R2-RESOLVER-QUERY-FE-20261212",
+  "base": "53a0df641a175eee5bae795a2d539153d8aff79a (origin/dev)",
+  "change": "buildWidgetQueryParams now throws typed InvalidWidgetQueryError (INVALID_REQUEST) for unsupported keys, invalid limit/strategy_id, non-string/blank/null evaluator_semantics_version, explicit null params, blank/empty strategyId and cutoff, and own JSON \"__proto__\" (original keys validated before copying; Factor fixture now includes required window); resolver cacheKey/peek/resolve reject before cache lookup and transport. Malformed explicit dataSource (blank, padded, non-string) rejected before lookup/transport; useWidgetData dependency key distinguishes omitted params from null. Only omitted values are defaulted. Obsolete 'unsupported_extra: stripped' assertion replaced by explicit rejection tests.",
+  "tests": {
+    "command": "npx vitest run src/agora/widgets src/agora/trading-room src/agora/plugins",
+    "files": 15, "passed": 165, "failed": 0, "skipped": 0
+  },
+  "legacy_cleanup": "Silent-strip/silent-default branches removed from buildWidgetQueryParams. extractWidgetQueryParams (WorkspaceGridEditor) retained: it is the UI-state boundary that keeps filters outside the query.",
+  "storage": "No new writer, job, service, table, queue or dependency. In-memory resolver cache unchanged.",
+  "hosted": "No hosted claims; same-pair journeys remain with AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208."
+}
