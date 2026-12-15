@@ -19,348 +19,106 @@
     "review_note": "Static orphan count alone was not used as permission to delete. Candidate proof and filesystem aliases were retained for concrete consumers.",
     "full_prechange_graph_sha256": "2af02a3f05542ad63e7bff087706f4cd7edfaf6e98a1fa4c9118d966e6d12c34"
   },
-  "deleted_modules": [
-    {
-      "path": "src/components/NavLink.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "c09f73102288d8a89e5e7b728715ba0697783c43b687e20dedce3536aa7049df",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ai-elements/code-block.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "691ccd82abf8c573b7b1f9393527990fe26a3d6b98999597b98974054668d8e9",
-      "before_importers": [
-        "src/components/ai-elements/tool.tsx"
-      ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
-    },
-    {
-      "path": "src/components/ai-elements/tool.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "4e920248cf250ca34dc2e77792922bd8e393e26f8ba81c0e100008a285b73878",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/alert-dialog.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "c8b01137c7552e63c9ccf2c38ef92e5417bd6616b6980d56d3015db027465283",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/aspect-ratio.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "d72c73d629e37995a0a71647d851d68d6fdcd7ec120797f36ab83a8ee89f2cab",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/avatar.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "4a8bc00e5514912c54d414e207266fa100906aec2754d590adcc8ccc46d4c5c9",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/calendar.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "845a0b0fdec33d8d49ab8ed05dd29a12c10b5bbcf60f24d0b9fc0a731ab18621",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/carousel.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "90397f1547a0bcaa0f1472c6cb982f7afeb40fc5c36a506145ea382b048813c6",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/chart.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "a759d32aa240fa6e929f204b04252e45d6ae458558eebd37dccf4ae9e05ab5e2",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/collapsible.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "fbe07841b794e0d7d08e87ddaaafadf1dc0c63ecc8389cd2c5b4a0a3f5500df1",
-      "before_importers": [
-        "src/components/ai-elements/tool.tsx"
-      ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
-    },
-    {
-      "path": "src/components/ui/context-menu.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "2d294c5e421c41b817f1644f2d54bfdde628cffae2682e69ca504ae754739ad6",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/drawer.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "3739cdfc80503412db604efb3ac0149db5f7cd5fec18508839d18dec195720e1",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/form.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "7f6f3b157f0c08880937ae41d5e61647703c7163c3d8444656de711fb0576faf",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/input-otp.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "a301658db5430d30108004cf05cb9469457a882f93dc057097f777ade4ca5423",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/menubar.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "9a44756ba91e4c486b30574910b72f58c136c7a9281ccf0c13bf366962c7cdaf",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/navigation-menu.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "92736fbbe66e31d1b981d10436f9048c76f4b91d8b89e93b679ef2eb54204770",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/pagination.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "854966184d52c43bdb53736f6f0f923a89dbfebc9911e21dddac51da98828c32",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/radio-group.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "995ec983735b204597f11ae5dd22ba0175dfc633da2ddecf222847bbca387adb",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/resizable.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "a31af34c14c7c86612d1c2e51c90da59e0edae37dab5210bc1dd2c91dc2f3edd",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/components/ui/sidebar.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "2b06a9f0c574a9a60dbc7c8b2cfe04e5a8ac5d3e19c9ade7b811f1f279990bec",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/hooks/use-mobile.tsx",
-      "group": "unused component scaffolds and their private helper chain",
-      "before_sha256": "21eff740f9e5c965c7f0782925a7e8f67ddfcdf0f58b6613550f99c3e1c454e9",
-      "before_importers": [
+  "deleted_modules": {
+    "unused component scaffolds and their private helper chain": {
+      "no_importer_before": [
+        "src/components/NavLink.tsx",
+        "src/components/ai-elements/tool.tsx",
+        "src/components/ui/alert-dialog.tsx",
+        "src/components/ui/aspect-ratio.tsx",
+        "src/components/ui/avatar.tsx",
+        "src/components/ui/calendar.tsx",
+        "src/components/ui/carousel.tsx",
+        "src/components/ui/chart.tsx",
+        "src/components/ui/context-menu.tsx",
+        "src/components/ui/drawer.tsx",
+        "src/components/ui/form.tsx",
+        "src/components/ui/input-otp.tsx",
+        "src/components/ui/menubar.tsx",
+        "src/components/ui/navigation-menu.tsx",
+        "src/components/ui/pagination.tsx",
+        "src/components/ui/radio-group.tsx",
+        "src/components/ui/resizable.tsx",
         "src/components/ui/sidebar.tsx"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {
+        "src/components/ai-elements/code-block.tsx": [
+          "src/components/ai-elements/tool.tsx"
+        ],
+        "src/components/ui/collapsible.tsx": [
+          "src/components/ai-elements/tool.tsx"
+        ],
+        "src/hooks/use-mobile.tsx": [
+          "src/components/ui/sidebar.tsx"
+        ]
+      }
     },
-    {
-      "path": "src/lib/stateMachine.ts",
-      "group": "unused legacy singleton state machine; entity stateMachines remain",
-      "before_sha256": "0dc725c36e2275b49dbe4762bf4658fb4158ff610aa65177c222005439d66def",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/lib/v3/evolutionSchemas.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "808d1e8529f6b6969753cff5595fd293ad5a4c5aee2ff25a9265d24c0c0ad99a",
-      "before_importers": [
-        "src/lib/v3/index.ts"
+    "unused legacy singleton state machine; entity stateMachines remain": {
+      "no_importer_before": [
+        "src/lib/stateMachine.ts"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {}
     },
-    {
-      "path": "src/lib/v3/index.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "7a29ad78f6968e146c4ac7e6cec7ea43f638c45f691cad9aef28254cb2ef8714",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/lib/v3/medium-low/index.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "374e97eb36a15f8e28d1c05c31b45dcfde36e57a112b1a6c1200a5a85b406e72",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/lib/v3/pageTabs.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "621cdc796f053f54ac65cd48e69618412f285959b45b83bd9a4d9c567f22c827",
-      "before_importers": [
-        "src/lib/v3/index.ts"
+    "unused export barrel or private cascading v3 helper": {
+      "no_importer_before": [
+        "src/lib/v3/index.ts",
+        "src/lib/v3/medium-low/index.ts",
+        "src/lib/v5/management/index.ts",
+        "src/management/components/ooda/index.ts"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {
+        "src/lib/v3/evolutionSchemas.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/pageTabs.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/processMapping.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/routes.ts": [
+          "src/lib/v3/index.ts"
+        ]
+      }
     },
-    {
-      "path": "src/lib/v3/processMapping.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "4e8210c74ce3a993bac04dbe8ce9bba3b6f222fa32448bd7c00aeb92de328167",
-      "before_importers": [
-        "src/lib/v3/index.ts"
+    "unused normative duplicate helper; active v4 runtime modules remain": {
+      "no_importer_before": [
+        "src/lib/v4/mandateBreachDefaults.ts",
+        "src/lib/v4/stateConflictToast.ts"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {}
     },
-    {
-      "path": "src/lib/v3/routes.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "be26424841c38abc1939e791ff27c7914f57e9c5706898d3615dec0ad26c6bca",
-      "before_importers": [
-        "src/lib/v3/index.ts"
+    "unmounted legacy Cockpit components and their private anomaly chain": {
+      "no_importer_before": [
+        "src/management/components/cockpit/CriticalAnomalyPanel.tsx",
+        "src/management/components/cockpit/LoopFlowMap.tsx",
+        "src/management/components/cockpit/PersonaOodaMatrix.tsx"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {
+        "src/management/components/anomaly/AnomalyBadge.tsx": [
+          "src/management/components/anomaly/AnomalyCard.tsx"
+        ],
+        "src/management/components/anomaly/AnomalyCard.tsx": [
+          "src/management/components/anomaly/AnomalyList.tsx"
+        ],
+        "src/management/components/anomaly/AnomalyList.tsx": [
+          "src/management/components/cockpit/CriticalAnomalyPanel.tsx"
+        ]
+      }
     },
-    {
-      "path": "src/lib/v4/mandateBreachDefaults.ts",
-      "group": "unused normative duplicate helper; active v4 runtime modules remain",
-      "before_sha256": "100c677c5c4aa73e68d1cec0ce11984e3cb6b8e6e3f7f0f763f7ccf9f36f9249",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/lib/v4/stateConflictToast.ts",
-      "group": "unused normative duplicate helper; active v4 runtime modules remain",
-      "before_sha256": "9b6fdda5acfbbe4b41d4f85a7f88cad30e13a41ef9cb64731052f2d7c76b3ccd",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/lib/v5/management/index.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "6fbd6cc17c0624db234042d5182fb48a4479a0ce9902513f2d7e805b08ffe297",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/management/components/anomaly/AnomalyBadge.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "ea230220dc659fc31064983540bc2211598a17812f3a535173f9856ccf2a3eef",
-      "before_importers": [
-        "src/management/components/anomaly/AnomalyCard.tsx"
+    "unmounted legacy Evolution runs UI; current EvolutionDetail remains": {
+      "no_importer_before": [
+        "src/management/components/detail/EvolutionRunsPanel.tsx"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
+      "imported_only_by_other_deleted_modules": {}
     },
-    {
-      "path": "src/management/components/anomaly/AnomalyCard.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "ed0154852ad08cb076448bd4671ae62c799c34aabff07f7f9f2167b8cdcd28f3",
-      "before_importers": [
-        "src/management/components/anomaly/AnomalyList.tsx"
+    "unmounted legacy live/mock banner; current LiveStatusBanner remains": {
+      "no_importer_before": [
+        "src/platform/components/LiveBffBanner.tsx"
       ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
-    },
-    {
-      "path": "src/management/components/anomaly/AnomalyList.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "439ed05ad6155c617a9061f533c2d208829f7f5a4e37a8032c571ef26b1487f2",
-      "before_importers": [
-        "src/management/components/cockpit/CriticalAnomalyPanel.tsx"
-      ],
-      "remaining_importers_after_cleanup": [],
-      "classification": "cascade_only_deleted_consumers"
-    },
-    {
-      "path": "src/management/components/cockpit/CriticalAnomalyPanel.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "17ca9eb45cca2888f5fedbafbd764ee1002b4c6a5e837f5df0028631a921cc2d",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/management/components/cockpit/LoopFlowMap.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "84214821ff0b61923bbca3700818bfc6a3dfb2ea0ce4a067a7da057c591bbd48",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/management/components/cockpit/PersonaOodaMatrix.tsx",
-      "group": "unmounted legacy Cockpit components and their private anomaly chain",
-      "before_sha256": "4a7a1324f096276b77bd57ff2001d06070f6bde5bf0f2f0d5fdf29ff34a887ab",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/management/components/detail/EvolutionRunsPanel.tsx",
-      "group": "unmounted legacy Evolution runs UI; current EvolutionDetail remains",
-      "before_sha256": "67394e76af71a2d1e6ea1747d3b402dc725f32480d82a55d871d7be16144a04e",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/management/components/ooda/index.ts",
-      "group": "unused export barrel or private cascading v3 helper",
-      "before_sha256": "ec5cd53a1cda2257474f9945923958388453e6d6fb7e3e4cac135461364facc2",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
-    },
-    {
-      "path": "src/platform/components/LiveBffBanner.tsx",
-      "group": "unmounted legacy live/mock banner; current LiveStatusBanner remains",
-      "before_sha256": "c37f3cd619530136e04e9e1f3e24933130f4c90b2947390c1f009e7a8719ea56",
-      "before_importers": [],
-      "remaining_importers_after_cleanup": [],
-      "classification": "zero_inbound"
+      "imported_only_by_other_deleted_modules": {}
     }
-  ],
+  },
   "deleted_retired_dispatch_workflows": [
     {
       "path": ".github/workflows/agora-hosted-acceptance.yml",
@@ -575,5 +333,6 @@
     "listed the five acceptances and five wrapper-level guards that no workflow runs any more",
     "described the removed test assertions exactly",
     "stated when the SRCM hosted case checks the deployment pair and when it skips"
-  ]
+  ],
+  "deleted_modules_note": "40 modules; none has an importer left after the cleanup. File content before deletion is at base_commit."
 }
