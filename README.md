@@ -123,7 +123,7 @@ this browser bundle.
 Route-by-route live/fallback behavior:
 
 - `GET /health`
-  - live：TopBar 每 30 秒 probe 一次並更新 `LiveBffBanner` / realtime diagnostics。
+  - live：TopBar 每 30 秒 probe 一次並更新 `LiveStatusBanner` / realtime diagnostics。
   - auto fallback：transport/network/5xx 退回 `{ status: "mock" }` 並顯示 fallback。
   - strict：transport failure 會以 typed BFF error 浮出。
 - `GET /bff/me`

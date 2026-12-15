@@ -1,0 +1,541 @@
+{
+  "record_id": "FE-DEAD-CODE-CLEANUP-20261215",
+  "status": "SOURCE_COMPLETE_PENDING_REVIEW_MERGE",
+  "date_timezone": "2026-12-15 Asia/Taipei",
+  "repository": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_commit": "ec0eef45c033d7c2f9e5f6a740f1bd884bd3000b",
+  "local_branch": "task/FE-DEAD-CODE-CLEANUP-20261215",
+  "authorization": "User requested detailed taskization, duplicate-flow inspection and actual removal of unused code.",
+  "method": {
+    "tracked_js_ts_files_before": 1096,
+    "app_reachable_modules_before": 517,
+    "initial_zero_inbound_non_test_source_modules": 37,
+    "graph_scope": "TypeScript compiler API imports/exports, literal dynamic imports, require, import types, @ alias and bundler module resolution over all tracked JS/TS; supplemented by repository-wide config/workflow/script/docs reference searches and explicit Vite alias checks.",
+    "source_modules_deleted": 40,
+    "zero_inbound_deleted": 30,
+    "cascade_deleted": 10,
+    "remaining_known_importers_of_deleted_modules": 0,
+    "review_note": "Static orphan count alone was not used as permission to delete. Candidate proof and filesystem aliases were retained for concrete consumers.",
+    "full_prechange_graph_sha256": "2af02a3f05542ad63e7bff087706f4cd7edfaf6e98a1fa4c9118d966e6d12c34"
+  },
+  "deleted_modules": [
+    {
+      "path": "src/components/NavLink.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "c09f73102288d8a89e5e7b728715ba0697783c43b687e20dedce3536aa7049df",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ai-elements/code-block.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "691ccd82abf8c573b7b1f9393527990fe26a3d6b98999597b98974054668d8e9",
+      "before_importers": [
+        "src/components/ai-elements/tool.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/components/ai-elements/tool.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "4e920248cf250ca34dc2e77792922bd8e393e26f8ba81c0e100008a285b73878",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/alert-dialog.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "c8b01137c7552e63c9ccf2c38ef92e5417bd6616b6980d56d3015db027465283",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/aspect-ratio.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "d72c73d629e37995a0a71647d851d68d6fdcd7ec120797f36ab83a8ee89f2cab",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/avatar.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "4a8bc00e5514912c54d414e207266fa100906aec2754d590adcc8ccc46d4c5c9",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/calendar.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "845a0b0fdec33d8d49ab8ed05dd29a12c10b5bbcf60f24d0b9fc0a731ab18621",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/carousel.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "90397f1547a0bcaa0f1472c6cb982f7afeb40fc5c36a506145ea382b048813c6",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/chart.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "a759d32aa240fa6e929f204b04252e45d6ae458558eebd37dccf4ae9e05ab5e2",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/collapsible.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "fbe07841b794e0d7d08e87ddaaafadf1dc0c63ecc8389cd2c5b4a0a3f5500df1",
+      "before_importers": [
+        "src/components/ai-elements/tool.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/components/ui/context-menu.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "2d294c5e421c41b817f1644f2d54bfdde628cffae2682e69ca504ae754739ad6",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/drawer.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "3739cdfc80503412db604efb3ac0149db5f7cd5fec18508839d18dec195720e1",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/form.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "7f6f3b157f0c08880937ae41d5e61647703c7163c3d8444656de711fb0576faf",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/input-otp.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "a301658db5430d30108004cf05cb9469457a882f93dc057097f777ade4ca5423",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/menubar.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "9a44756ba91e4c486b30574910b72f58c136c7a9281ccf0c13bf366962c7cdaf",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/navigation-menu.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "92736fbbe66e31d1b981d10436f9048c76f4b91d8b89e93b679ef2eb54204770",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/pagination.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "854966184d52c43bdb53736f6f0f923a89dbfebc9911e21dddac51da98828c32",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/radio-group.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "995ec983735b204597f11ae5dd22ba0175dfc633da2ddecf222847bbca387adb",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/resizable.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "a31af34c14c7c86612d1c2e51c90da59e0edae37dab5210bc1dd2c91dc2f3edd",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/components/ui/sidebar.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "2b06a9f0c574a9a60dbc7c8b2cfe04e5a8ac5d3e19c9ade7b811f1f279990bec",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/hooks/use-mobile.tsx",
+      "group": "unused component scaffolds and their private helper chain",
+      "before_sha256": "21eff740f9e5c965c7f0782925a7e8f67ddfcdf0f58b6613550f99c3e1c454e9",
+      "before_importers": [
+        "src/components/ui/sidebar.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/lib/stateMachine.ts",
+      "group": "unused legacy singleton state machine; entity stateMachines remain",
+      "before_sha256": "0dc725c36e2275b49dbe4762bf4658fb4158ff610aa65177c222005439d66def",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/lib/v3/evolutionSchemas.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "808d1e8529f6b6969753cff5595fd293ad5a4c5aee2ff25a9265d24c0c0ad99a",
+      "before_importers": [
+        "src/lib/v3/index.ts"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/lib/v3/index.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "7a29ad78f6968e146c4ac7e6cec7ea43f638c45f691cad9aef28254cb2ef8714",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/lib/v3/medium-low/index.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "374e97eb36a15f8e28d1c05c31b45dcfde36e57a112b1a6c1200a5a85b406e72",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/lib/v3/pageTabs.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "621cdc796f053f54ac65cd48e69618412f285959b45b83bd9a4d9c567f22c827",
+      "before_importers": [
+        "src/lib/v3/index.ts"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/lib/v3/processMapping.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "4e8210c74ce3a993bac04dbe8ce9bba3b6f222fa32448bd7c00aeb92de328167",
+      "before_importers": [
+        "src/lib/v3/index.ts"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/lib/v3/routes.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "be26424841c38abc1939e791ff27c7914f57e9c5706898d3615dec0ad26c6bca",
+      "before_importers": [
+        "src/lib/v3/index.ts"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/lib/v4/mandateBreachDefaults.ts",
+      "group": "unused normative duplicate helper; active v4 runtime modules remain",
+      "before_sha256": "100c677c5c4aa73e68d1cec0ce11984e3cb6b8e6e3f7f0f763f7ccf9f36f9249",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/lib/v4/stateConflictToast.ts",
+      "group": "unused normative duplicate helper; active v4 runtime modules remain",
+      "before_sha256": "9b6fdda5acfbbe4b41d4f85a7f88cad30e13a41ef9cb64731052f2d7c76b3ccd",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/lib/v5/management/index.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "6fbd6cc17c0624db234042d5182fb48a4479a0ce9902513f2d7e805b08ffe297",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/management/components/anomaly/AnomalyBadge.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "ea230220dc659fc31064983540bc2211598a17812f3a535173f9856ccf2a3eef",
+      "before_importers": [
+        "src/management/components/anomaly/AnomalyCard.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/management/components/anomaly/AnomalyCard.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "ed0154852ad08cb076448bd4671ae62c799c34aabff07f7f9f2167b8cdcd28f3",
+      "before_importers": [
+        "src/management/components/anomaly/AnomalyList.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/management/components/anomaly/AnomalyList.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "439ed05ad6155c617a9061f533c2d208829f7f5a4e37a8032c571ef26b1487f2",
+      "before_importers": [
+        "src/management/components/cockpit/CriticalAnomalyPanel.tsx"
+      ],
+      "remaining_importers_after_cleanup": [],
+      "classification": "cascade_only_deleted_consumers"
+    },
+    {
+      "path": "src/management/components/cockpit/CriticalAnomalyPanel.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "17ca9eb45cca2888f5fedbafbd764ee1002b4c6a5e837f5df0028631a921cc2d",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/management/components/cockpit/LoopFlowMap.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "84214821ff0b61923bbca3700818bfc6a3dfb2ea0ce4a067a7da057c591bbd48",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/management/components/cockpit/PersonaOodaMatrix.tsx",
+      "group": "unmounted legacy Cockpit components and their private anomaly chain",
+      "before_sha256": "4a7a1324f096276b77bd57ff2001d06070f6bde5bf0f2f0d5fdf29ff34a887ab",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/management/components/detail/EvolutionRunsPanel.tsx",
+      "group": "unmounted legacy Evolution runs UI; current EvolutionDetail remains",
+      "before_sha256": "67394e76af71a2d1e6ea1747d3b402dc725f32480d82a55d871d7be16144a04e",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/management/components/ooda/index.ts",
+      "group": "unused export barrel or private cascading v3 helper",
+      "before_sha256": "ec5cd53a1cda2257474f9945923958388453e6d6fb7e3e4cac135461364facc2",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    },
+    {
+      "path": "src/platform/components/LiveBffBanner.tsx",
+      "group": "unmounted legacy live/mock banner; current LiveStatusBanner remains",
+      "before_sha256": "c37f3cd619530136e04e9e1f3e24933130f4c90b2947390c1f009e7a8719ea56",
+      "before_importers": [],
+      "remaining_importers_after_cleanup": [],
+      "classification": "zero_inbound"
+    }
+  ],
+  "deleted_retired_dispatch_workflows": [
+    {
+      "path": ".github/workflows/agora-hosted-acceptance.yml",
+      "before_sha256": "9eb3fffb7ba9c41dc33a6f417c90fe6ee14565a807acb30f373fca7fa87f4c5e",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    },
+    {
+      "path": ".github/workflows/ppl-alloc-009-hosted-acceptance.yml",
+      "before_sha256": "c30e1f807c493e7ca012e9978dabf6f7d81b4cbb3e724739d6ef9389f3837d9e",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    },
+    {
+      "path": ".github/workflows/srcm-p1-mgmt-ui-hosted-acceptance.yml",
+      "before_sha256": "e60f6723394a0f19323d3f3f22cf2a5961685ce1617b22c580bf399be5147282",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    }
+  ],
+  "dependencies_removed": [
+    "@radix-ui/react-alert-dialog",
+    "@radix-ui/react-aspect-ratio",
+    "@radix-ui/react-avatar",
+    "@radix-ui/react-collapsible",
+    "@radix-ui/react-context-menu",
+    "@radix-ui/react-menubar",
+    "@radix-ui/react-navigation-menu",
+    "@radix-ui/react-radio-group",
+    "embla-carousel-react",
+    "input-otp",
+    "react-day-picker",
+    "react-hook-form",
+    "react-resizable-panels",
+    "shiki",
+    "vaul"
+  ],
+  "lockfile": {
+    "removed_nodes": 38,
+    "added_nodes": 0,
+    "changed_retained_nodes": [],
+    "changed_surviving_direct_versions": []
+  },
+  "preserved_concrete_consumers": [
+    {
+      "path": "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts",
+      "reason": "candidateArtifact test/builder and pending D1 formal admission"
+    },
+    {
+      "path": "src/mocks/strictLiveFixtureUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockAdaptersUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockMutationsUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockRegistryUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockScenariosUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveWriteOverlayUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    }
+  ],
+  "preserved_canonical_workflows": [
+    {
+      "path": ".github/workflows/pantheon-integration-gate.yml",
+      "sha256_before_and_after": "588c9e7ff527c18be5e67e8bae1a4f02c771028c4a1d4c0d95eb33310af2b604"
+    },
+    {
+      "path": ".github/workflows/pantheon-dev-fe-deploy.yml",
+      "sha256_before_and_after": "144d17e6d4d7d9c80f5c4bfdcc637a22695380a8418cb055432f74b7b630c0b0"
+    },
+    {
+      "path": ".github/workflows/pantheon-proof-watchdog.yml",
+      "sha256_before_and_after": "7339ffaf074d9960154e035d68bd7f674cf1d8000087752b5910ea381e063b18"
+    },
+    {
+      "path": ".github/workflows/pfg-agora-journey-e2e-hosted-acceptance.yml",
+      "sha256_before_and_after": "22562bc2f7e262d2bc408046efd0d9640fa74fa23fb3c92caf4afc926b5d5c04"
+    },
+    {
+      "path": ".github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml",
+      "sha256_before_and_after": "e90eb2434d51755947271eb4b6a0cb0374dcb31a65ed3341c89d96d6f8a3dbe5"
+    }
+  ],
+  "preserved_plugin_contracts": [
+    {
+      "path": "src/agora/plugins/reviewed/candidateFunnelBars.1.0.0.ts",
+      "sha256_before_and_after": "ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d"
+    },
+    {
+      "path": "src/agora/plugins/reviewed/candidateFunnelBars.1.1.0.ts",
+      "sha256_before_and_after": "f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f"
+    },
+    {
+      "path": "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts",
+      "sha256_before_and_after": "d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012"
+    },
+    {
+      "path": "src/agora/plugins/loaderMap.generated.ts",
+      "sha256_before_and_after": "885b6cc17bca85ded8c5d781a99a7d2fc626545242558c7d23f6e96ac3d9c787"
+    },
+    {
+      "path": "docs/contracts/agora/widget-plugin-catalog.v1.json",
+      "sha256_before_and_after": "f3a9ec35def04dd73e144f384e9649b89c8ef5b9acb4093bb8fe0f189096c1af"
+    }
+  ],
+  "all_e2e_files_byte_identical_to_base": true,
+  "e2e_files_checked": 71,
+  "test_source_adjustments": [
+    {
+      "path": "src/test/persona-hosted-proof-env.test.ts",
+      "change": "Removed reading/asserting deleted legacy Agora wrapper; existing E2E source and current PFG workflow checks retained; no test case removed."
+    },
+    {
+      "path": "src/test/srcm-p1-mgmt-ui-hosted-source-contract.test.ts",
+      "change": "Removed two assertions that tested deleted wrapper text; six existing spec/session/pair/status/evidence/mock-isolation checks retained."
+    }
+  ],
+  "verification": [
+    {
+      "command": "npm run typecheck",
+      "exit": 0,
+      "scope": "tsc -p tsconfig.app.json --noEmit; after all dependency changes"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit": 0,
+      "scope": "production bundle, 39.05s; existing large-chunk warning observed"
+    },
+    {
+      "command": "node scripts/generate-plugin-manifest.mjs --check dist",
+      "exit": 0,
+      "scope": "emitted artifact graph parity OK"
+    },
+    {
+      "command": "CI=1 npm run test -- <focused cleanup suites>",
+      "exit": 1,
+      "tests_executed": 0,
+      "scope": "Blocked in existing globalSetup: chromium-1255 and chromium_headless_shell-1255 executables absent; no CDN failure claimed"
+    },
+    {
+      "command": "CI=1 npx --no-install vitest run --config <external-jsdom-config> --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/components/layout/LiveStatusBanner.test.tsx src/lib/stateMachines src/management/components/cockpit/__tests__/ControlRoomSlimViews.test.tsx src/management/pages/oversight/CockpitOverview.test.tsx src/management/pages/EvolutionDetail.test.tsx src/management/navigation/managementRouteManifest.test.ts src/routes/agora.test.tsx src/test/persona-hosted-proof-env.test.ts src/test/srcm-p1-mgmt-ui-hosted-source-contract.test.ts src/test/ppl-alloc-009-hosted-auth-source-contract.test.ts",
+      "exit": 0,
+      "files_passed": 11,
+      "tests_passed": 152,
+      "scope": "External config imports original vitest.config.ts and preserves environment, setupFiles, transforms and aliases; overrides only test.globalSetup=[] for selected jsdom suites. No browser/hosted verification claim. React Router/act warnings observed."
+    },
+    {
+      "command": "git diff --check",
+      "exit": 0,
+      "scope": "whitespace validation; repeated after maintenance/evidence files generated"
+    }
+  ],
+  "continuations": {
+    "F01": "formal Plugin1.2 admission/graph/ABI; candidate and immutable prior releases retained",
+    "F02": "Library pin/lifecycle frontend seam; depends on G01 shared BE resolver for same-pair positive proof",
+    "F03": "Library10/program13 hosted closure; ordinary cases parallel, Plugin/Factor/budget cases stage-specific dependencies",
+    "F04": "unique retired-wrapper acceptance obligations, PPL current-host/auth migration, still-called proposal probe target repair",
+    "F05": "StrategyPerformancePage.healthClass confirmed false-green bug; separate functional task",
+    "F06": "this source cleanup done locally, normal review/merge delivery pending"
+  },
+  "boundaries": [
+    "This evidence records local source validation only. Publication/review/merge status is determined by the associated PR. No canonical TaskStore mutation, deployment or hosted write was performed.",
+    "No production UI behavior change or new feature implemented; confirmed unreferenced modules and obsolete wrapper entrypoints only.",
+    "No historical evidence or immutable release bytes modified.",
+    "No full Vitest suite, real browser or hosted acceptance success claimed.",
+    "Canonical integration/deploy/watchdog and their RC1 step4 orchestration remain untouched.",
+    "PPL unique spec and proposal probe remain because they have acceptance obligations / live callers; their retired-host source assumptions are taskized, not silently broadened."
+  ]
+}
