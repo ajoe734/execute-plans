@@ -1,0 +1,147 @@
+{
+  "task_id": "FE-STRATEGY-COSTS-PERFORMANCE-20261215",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "functional_evidence": {
+    "scope": "RC6 WP6.3. Strategy detail, read-only. The strategy list, Trading Pulse and Paper-Live are unchanged.",
+    "source": {
+      "repository": "ajoe734/pantheon",
+      "merge": "bcde4fc96bccd6f7656aff5217dd5b5ea1bba41f",
+      "route": "GET /bff/strategies/{strategy_id}/paper-results",
+      "contract": "services/control-plane/bff/BFF_API_CONTRACT.md",
+      "replay": "In the merged BFF test environment, use services/control-plane/bff/tests/test_strategy_paper_results.py with its local auth stub, _client(_Store(ACCOUNTS), _History(ACCOUNTS), monkeypatch) and _get(client, rt, VIEWER). Each of RT_0050, RT_2330 and RT_2317 returned 200. All three JSON envelopes match the committed frontend fixture after parsing.",
+      "input": "hosted_paper_accounts_20261215.json",
+      "input_sha256": "d96a22da1df4809a041afb7606b0be5e6a92ca835d9f23e4bdd5f900b31a723d",
+      "input_check": "The supplied owner file and the merged backend test fixture had the same SHA-256.",
+      "frontend_fixture": "src/management/components/detail/__fixtures__/strategyPaperResults.ts",
+      "frontend_fixture_sha256": "b7495fd3ef8775ba57a7f56e324c8efb222b121f5d94574e478c3c5489bc93f5"
+    },
+    "accounts": {
+      "0050": {
+        "fills": 8,
+        "cost_total": 159.565804,
+        "ledger_total_costs": 159.56580375,
+        "missing_costs": 0,
+        "matches_ledger": true
+      },
+      "2330": {
+        "fills": 8,
+        "cost_total": 89.722875,
+        "ledger_total_costs": 89.722875,
+        "missing_costs": 4,
+        "matches_ledger": true
+      },
+      "2317": {
+        "fills": 6,
+        "cost_total": 57.754688,
+        "ledger_total_costs": 57.754687499999996,
+        "missing_costs": 4,
+        "matches_ledger": true
+      }
+    },
+    "coverage": [
+      "0050 shows TWD 159.57 from cost_total 159.565804. Fees 122.43, securities tax 20.96, futures tax 16.17, combined tax 37.13 and average fee 1.44 bps use the recorded amounts before display rounding. Slippage uses the reference-price sentence. The eight rows link to their journey IDs. Newest trade session 2026-12-03 booked in Taipei at 2026-12-04 07:36:20. Four stock futures identify the November 2026 contract.",
+      "Recorded zero taxes remain visible. Each of 2330 and 2317 shows 未記錄 in both cost cells of four fills and a count of four. The mismatch test displays history and ledger costs and counts. Refused history, unavailable summary, a missing valuation, empty arrays and absent accounts have separate coverage.",
+      "0050 has nine sessions from 2026-12-03 through 2026-12-15 after seven excluded rows. Each point shows 16.46% on initial cash. Weekly points use the final sessions 04, 11 and 15 December and the monthly point uses 15 December. Null period ends stay unvalued. No benchmark is configured. Only the account return is plotted.",
+      "The overview issues zero paper-results reads. Opening either panel first and switching mid-request or after resolution produces one read. Changing strategy remounts the detail page and discards the prior account. The API also rejects a mismatched strategy ID."
+    ],
+    "changed_assertions": [
+      "seedTaxonomy.test.ts now expects 14 deferred helpers instead of 15. The retired performanceSeries.forStrategy stub and generated seed rows were removed. Its undefined-result assertion was replaced with checks for removal, live_required classification, GET path and method, exact envelope including surface metadata and rejection of another account. All remaining deferred helpers retain their checks. The base had 62 live_required entries despite a count of 63. Adding strategyPaperResults.get brings the actual count to 63, now checked for every category.",
+      "All other existing assertions are retained. The initial new chart test supplied a 960 px width even for individual tick labels. The corrected JSDOM measurement uses 960 px for the chart and 36 px for labels, keeping all weekly date assertions."
+    ],
+    "browser": {
+      "method": "Local Vite and Playwright Chromium 1.65.1, zh-TW, America/Los_Angeles browser clock. Mounted the real StrategyDetail route in MemoryRouter with application styles and a local strategy header using the recorded display name. Intercepted BFF reads with the route test envelopes. No hosted request. Each run checked both tabs for the absence of 尚無資料.",
+      "results": "At each width 0050 opened costs then performance, with 9 daily, 3 weekly and 1 monthly dots. The 2026-12-08 tooltip showed TWD 116,455.28 equity, TWD 16,455.28 P&L and 16.46%. At both widths 2330 and 2317 opened performance first and then costs. Their 8 and 6 rows matched their ledger counts, totals rendered as 89.72 and 57.75, and each had four rows with missing fee and tax. One paper-results GET per page.",
+      "measurements_0050": [
+        {
+          "file": "costs",
+          "reads": 1,
+          "width": 1440,
+          "scrollWidth": 1440,
+          "table": [
+            1390,
+            1390
+          ],
+          "overflow": []
+        },
+        {
+          "file": "performance",
+          "reads": 1,
+          "width": 1440,
+          "scrollWidth": 1440,
+          "table": null,
+          "overflow": []
+        },
+        {
+          "file": "costs",
+          "reads": 1,
+          "width": 390,
+          "scrollWidth": 390,
+          "table": [
+            356,
+            785
+          ],
+          "overflow": []
+        },
+        {
+          "file": "performance",
+          "reads": 1,
+          "width": 390,
+          "scrollWidth": 390,
+          "table": null,
+          "overflow": []
+        }
+      ],
+      "table_units": "Visible width and scroll width in CSS pixels. Only the fill table scrolls horizontally at 390 px.",
+      "screenshots": [
+        {
+          "path": "costs-zh-TW-1440.png",
+          "sha256": "09904c9572e3e02bd5aafa3079fe6f9b485ccdb924ea5b19f11e386bbf6032aa"
+        },
+        {
+          "path": "costs-zh-TW-390.png",
+          "sha256": "473746a32d437843c37fc8395c65e06a7aed248d28f7b4ca3916dc6537d3a312"
+        },
+        {
+          "path": "performance-zh-TW-1440.png",
+          "sha256": "95dfcb189a91c8c4868ab25bef2cb4f9fb7665893bd00fbf8f1f7e3cde76fe66"
+        },
+        {
+          "path": "performance-zh-TW-390.png",
+          "sha256": "fc2f14e255a4784ea84fa52da10f6fe99fee573497a3c94fa939b52cacca75d7"
+        }
+      ]
+    },
+    "checks": [
+      {
+        "command": "timeout 180 npm test -- src/management/components/detail/Strategy{Costs,Performance}Tab.test.tsx src/management/pages/StrategyDetail{,.metrics}.test.tsx src/lib/bff-v1/__tests__/{contract-drift,seedTaxonomy}.test.ts src/lib/__tests__/enumLabels.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts",
+        "exit": 0,
+        "result": "98 tests in 8 files passed. React Router future flags and zero-size JSDOM chart warnings in the page navigation tests were nonfatal. Component and browser tests checked the rendered dots."
+      },
+      {
+        "command": "npm run typecheck",
+        "exit": 0
+      },
+      {
+        "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev -- 'src/*.ts' 'src/*.tsx')",
+        "exit": 0,
+        "result": "Zero errors. Three existing restricted v3 import warnings in dto.ts and mocks/seed.ts."
+      },
+      {
+        "command": "PANTHEON_CONTRACT_ROOT=<Pantheon checkout at bcde4fc96b> npm run contract:drift",
+        "exit": 0,
+        "result": "61 schemas, 99 routes, 94 checksums and 4 widget registry releases aligned. The initial command without the explicit sibling root could not locate the Agora bundle."
+      },
+      {
+        "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -- --outDir $(mktemp -d)",
+        "exit": 0,
+        "result": "Vite completed with external output directory and large chunk warnings."
+      },
+      {
+        "command": "git diff --check origin/dev...HEAD",
+        "exit": 0
+      }
+    ],
+    "hosted_acceptance": "AC11 pending the coordinator's read-only browser check after both changes are served. Compare all three accounts against current ledgers. No VM, SSH, deployment, live trading or hosted acceptance in this task."
+  }
+}

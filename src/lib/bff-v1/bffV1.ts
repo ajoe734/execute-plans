@@ -63,7 +63,7 @@ export const bffV1 = {
   get evaluationRuns() { return governanceModule.evaluationRuns; },
   get objectVersions() { return governanceModule.objectVersions; },
   get featureSets() { return governanceModule.featureSets; },
-  get performanceSeries() { return governanceModule.performanceSeries; },
+  get strategyPaperResults() { return governanceModule.strategyPaperResults; },
   get watchers() { return governanceModule.watchers; },
   get decisionJournal() { return governanceModule.decisionJournal; },
   get allocationLimits() { return governanceModule.allocationLimits; },
