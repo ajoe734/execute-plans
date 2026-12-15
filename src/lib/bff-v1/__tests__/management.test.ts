@@ -4396,6 +4396,31 @@ describe("cockpit overview read model markers (FE-COCKPIT-TENANT-READ-MODEL-2026
     expect(snap?.capital?.asOf).toBe("2026-12-07T23:35:59Z");
   });
 
+  it("keeps contributor members and their own reasons alongside a legacy contributor", async () => {
+    const { adaptCockpitSnapshot } = await import("../management");
+    const raw = body({ status: "ok" });
+    const legacy = { surface: "runtime_bindings", status: "degraded", reason: "reason_not_reported" };
+    const summary = { surface: "telemetry_summaries", status: "degraded", reason: "source_unavailable" };
+    const member = {
+      persona_id: "persona-ee7112a829d38b9135ac", persona_name: "衡岳｜0050 台股 Paper 學習 R2", reason: "telemetry_summary_missing",
+    };
+    const pulse = {
+      status: "degraded", source: "bff_composed", built_at: "2026-12-15T08:16:18.225752Z",
+      degraded_contributors: [legacy, { ...summary, members: [member] }],
+    };
+    const snap = adaptCockpitSnapshot({
+      data: { ...raw.data, trading_pulse: { rankings: [] } },
+      meta: { ...raw.meta, surfaces: { ...raw.meta.surfaces, trading_pulse: pulse, management_trading_pulse: pulse } },
+    });
+    expect(snap?.sections?.trading_pulse?.degradation).toEqual({
+      reasons: [],
+      contributors: [
+        { ...legacy, members: [] },
+        { ...summary, members: [{ personaId: member.persona_id, personaName: member.persona_name, reason: member.reason }] },
+      ],
+    });
+  });
+
   it("omits the markers when the BFF sends none", async () => {
     const { adaptCockpitSnapshot } = await import("../management");
     const raw = body({ status: "ok" });

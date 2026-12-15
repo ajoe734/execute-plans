@@ -6575,7 +6575,7 @@ export default {
           paper_runtime_monitoring_sessions: "Paper trading monitoring sessions",
           paper_live_drift_reports: "Reports comparing paper and live trading",
           trading_pulse_row_health: "Data quality for each trader",
-          today: "Today’s cycle",
+          today: "Today's cycle",
           attention: "Items needing attention",
           other: "Another data source",
         },
