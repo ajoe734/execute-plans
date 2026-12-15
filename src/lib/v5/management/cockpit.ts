@@ -242,13 +242,19 @@ export interface CockpitSystemHealth {
 /** Overview sections that each carry their own built_at on meta.surfaces. */
 export type CockpitSectionName = "trading_pulse" | "today" | "attention" | "capital_snapshot";
 
+interface CockpitMember {
+  personaId: string;
+  personaName: string | null;
+  reason: string;
+}
+
 export interface CockpitDegradation {
   reasons: {
     field: string;
     reason: string;
-    members: { personaId: string; personaName: string | null; reason: string }[];
+    members: CockpitMember[];
   }[];
-  contributors: { surface: string; status: string; reason: string }[];
+  contributors: { surface: string; status: string; reason: string; members?: CockpitMember[] }[];
 }
 
 export interface CockpitSectionMeta {
@@ -344,40 +350,54 @@ const COCKPIT_REASONS = new Set([
   "missing_prior_session_valuation", "missing_session_valuation_series", "currency_mismatch", "unavailable",
   "mixed_currency_without_fx", "missing_currency", "no_admitted_trading_runtimes", "nonpositive_total_nav",
   "telemetry_unavailable", "binding_mismatch", "missing_portfolio_value", "stale_ledger_cash", "missing_ledger_cash",
+  "missing_pnl", "missing_initial_cash", "realized_pnl_unavailable", "ledger_book_unavailable",
+  "ledger_book_realized_pnl_unavailable", "ambiguous_position_currency", "currency_unverified",
+  "served_from_local_snapshot", "tenant_scope_unverified", "persona_directory_unavailable",
+  "runtime_bindings_unavailable", "binding_identity_unverified", "telemetry_summary_missing",
+  "monitoring_session_missing", "monitoring_session_ended", "drift_report_missing",
   "reason_not_reported", "cycle_owner_unconfigured", "operator_scope_unverified",
 ]);
 const CONTRIBUTORS = new Set([
-  "runtime_roster", "telemetry_summary", "paper_runtime_monitoring", "paper_live_drift",
-  "baseline_comparison", "runtime_row_health", "persona_cycle_owner", "operator_scope",
-  "incidents", "alerts", "runtime_health", "today", "attention", "trading_pulse", "capital_snapshot",
+  "runtime_bindings", "telemetry_summaries", "paper_runtime_monitoring_sessions",
+  "paper_live_drift_reports", "trading_pulse_row_health", "today", "attention",
 ]);
 
 /** Never use a backend code as a label, even for a failed refresh on an older read model. */
 export function cockpitReasonText(reason: string | null, t: TranslateFn): string {
   if (reason && COCKPIT_REASONS.has(reason)) return t(`mgmt.cockpit.capital.reason.${reason}`);
+  // The shared source_unavailable label refers specifically to performance data.
+  if (reason === "source_unavailable") return t("enumLabels.reasons.dependency_unavailable");
   if (reason === "marks_unavailable") return t("strategy.metricsReason.marks_unavailable");
   const shared = reasonCodeDisplay(reason, t);
   return shared.isKnown ? shared.text : t("mgmt.cockpit.capital.reason.other");
 }
 
-export function capitalMemberText(entry: CockpitDegradation["reasons"][number], t: TranslateFn): string {
-  return entry.members.map((member) => t("mgmt.cockpit.degraded.member", {
-    name: member.personaName ?? t("mgmt.cockpit.unnamedPersona"),
-    reason: cockpitReasonText(member.reason, t),
-  })).join(" · ");
+export function cockpitMemberText(members: CockpitMember[], t: TranslateFn, seen = new Set<string>()): string {
+  const labels: string[] = [];
+  for (const member of members) {
+    const key = JSON.stringify([member.personaId || member.personaName, member.reason]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    labels.push(t("mgmt.cockpit.degraded.member", {
+      name: member.personaName ?? t("mgmt.cockpit.unnamedPersona"),
+      reason: cockpitReasonText(member.reason, t),
+    }));
+  }
+  return labels.join(" · ");
 }
 
 export function degradationText(degradation: CockpitDegradation, t: TranslateFn): string {
+  const seen = new Set<string>();
   const fields = degradation.reasons.map((entry) => {
     const field = CAPITAL_FIELDS.get(entry.field);
     return t("mgmt.cockpit.degraded.detail", {
       name: field ? t(`mgmt.cockpit.capital.${field}`) : t("mgmt.cockpit.degraded.otherField"),
-      reason: capitalMemberText(entry, t) || cockpitReasonText(entry.reason, t),
+      reason: cockpitMemberText(entry.members, t, seen) || cockpitReasonText(entry.reason, t),
     });
   });
-  const sources = degradation.contributors.map(({ surface, reason }) => t("mgmt.cockpit.degraded.detail", {
+  const sources = degradation.contributors.map(({ surface, reason, members = [] }) => t("mgmt.cockpit.degraded.detail", {
     name: t(`mgmt.cockpit.degraded.source.${CONTRIBUTORS.has(surface) ? surface : "other"}`),
-    reason: cockpitReasonText(reason, t),
+    reason: cockpitMemberText(members, t, seen) || cockpitReasonText(reason, t),
   }));
   const details = [...fields, ...sources].join(" · ");
   return details ? t("mgmt.cockpit.degraded.notice", { details }) : t("mgmt.cockpit.degraded.noReason");

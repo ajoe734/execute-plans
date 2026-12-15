@@ -105,6 +105,128 @@ afterEach(() => {
 });
 
 describe("cockpit overview degradation", () => {
+  // Keep the wire vocabulary independent of the UI allowlists and locale files.
+  const sources = [
+    "runtime_bindings", "telemetry_summaries", "paper_runtime_monitoring_sessions",
+    "paper_live_drift_reports", "trading_pulse_row_health", "today", "attention",
+  ];
+  const contributorReasons = [
+    ["runtime_bindings", "source_unavailable"],
+    ["telemetry_summaries", "served_from_local_snapshot"],
+    ["runtime_bindings", "tenant_scope_unverified"],
+    ["runtime_bindings", "persona_directory_unavailable"],
+    ["runtime_bindings", "runtime_bindings_unavailable"],
+    ["trading_pulse_row_health", "binding_identity_unverified"],
+    ["telemetry_summaries", "telemetry_summary_missing"],
+    ["paper_runtime_monitoring_sessions", "monitoring_session_missing"],
+    ["paper_runtime_monitoring_sessions", "monitoring_session_ended"],
+    ["paper_live_drift_reports", "drift_report_missing"],
+    ["today", "cycle_owner_unavailable"],
+    ["today", "cycle_owner_unconfigured"],
+    ["attention", "operator_scope_unverified"],
+    ["runtime_bindings", "reason_not_reported"],
+  ];
+  const capitalReasons = [
+    ["pnlToday", "not_a_trading_day"],
+    ["pnlToday", "session_not_open"],
+    ["pnlToday", "no_current_session_valuation"],
+    ["pnlToday", "missing_prior_session_valuation"],
+    ["pnlToday", "missing_session_valuation_series"],
+    ["totalNav", "missing_portfolio_value"],
+    ["totalCash", "stale_ledger_cash"],
+    ["totalCash", "missing_ledger_cash"],
+    ["total_pnl", "missing_pnl"],
+    ["total_pnl", "missing_initial_cash"],
+    ["total_pnl", "realized_pnl_unavailable"],
+    ["totalCash", "ledger_book_unavailable"],
+    ["total_pnl", "ledger_book_realized_pnl_unavailable"],
+    ["totalNav", "telemetry_unavailable"],
+    ["totalNav", "binding_mismatch"],
+    ["totalNav", "source_unavailable"],
+    ["currency", "missing_currency"],
+    ["totalNav", "mixed_currency_without_fx"],
+    ["grossExposure", "ambiguous_position_currency"],
+    ["currency", "currency_unverified"],
+    ["totalNav", "no_admitted_trading_runtimes"],
+    ["leverage", "nonpositive_total_nav"],
+  ];
+
+  it.each(["zh-TW", "en-US"])("names every cockpit source and cause in %s", (lang) => {
+    const t = i18n.getFixedT(lang);
+    const labels = i18n.getResource(lang, "translation", "mgmt.cockpit.degraded.source");
+    expect(Object.keys(labels).sort()).toEqual([...sources, "other"].sort());
+    expect(new Set(Object.values(labels)).size).toBe(sources.length + 1);
+    const checkReason = (id: string, code: string) => {
+      const text = screen.getByTestId(id).textContent!.split(" — ")[1];
+      expect(text, code).not.toContain(t("mgmt.cockpit.capital.reason.other"));
+      expect(text, code).not.toMatch(/_|mgmt\.|enumLabels\.|strategy\./);
+      expect(text, code).toMatch(lang === "zh-TW" ? /[\u4e00-\u9fff]/ : /[a-z]/i);
+    };
+    for (const [surface, reason] of contributorReasons) {
+      const section = contributor(surface, reason);
+      const standalone = surface === "today" || surface === "attention";
+      const id = `${standalone ? surface : "competition"}-degraded`;
+      show(overview(standalone ? { [surface]: section } : { trading_pulse: section, management_trading_pulse: section }), lang);
+      expect(labels[surface]).not.toBe(surface);
+      expect(labels[surface]).not.toMatch(/_/);
+      expect(labels[surface]).toMatch(lang === "zh-TW" ? /[\u4e00-\u9fff]/ : /[a-z]/i);
+      expect(screen.getByTestId(id)).toHaveTextContent(`${labels[surface]} —`);
+      checkReason(id, reason);
+      if (reason === "reason_not_reported") {
+        expect(screen.getByTestId(id)).toHaveTextContent(
+          `${labels[surface]} — ${lang === "zh-TW" ? "資料來源未提供原因" : "the source gave no reason"}`,
+        );
+      }
+      cleanup();
+    }
+    for (const [field, reason] of capitalReasons) {
+      const gap = { field, reason, members: [] };
+      show(overview({ capital_snapshot: { ...degraded, degraded_reasons: [gap] } }, {
+        ...capital, [field]: null, unavailable_reasons: { ...capital.unavailable_reasons, [field]: reason },
+      }), lang);
+      checkReason("capital-degraded", reason);
+      cleanup();
+    }
+  });
+
+  it("keeps unknown source and member codes out of the competition card", () => {
+    const pulse = { ...ok, status: "degraded", degraded_contributors: [
+      { surface: "unreleased_source_xyz", status: "degraded", reason: "unreleased_reason_xyz", members: [] },
+      { surface: "telemetry_summaries", status: "degraded", reason: "source_unavailable",
+        members: [{ ...traders[0], reason: "unreleased_reason_xyz" }] },
+    ] };
+    show(overview({ trading_pulse: pulse, management_trading_pulse: pulse }), "en-US");
+    expect(screen.getByTestId("competition-degraded").textContent).toBe(
+      `Some data is incomplete. Another data source — data unavailable · Trading program activity summaries — ${traders[0].persona_name} (data unavailable)`,
+    );
+  });
+
+  it.each(["zh-TW", "en-US"])("names traders once per cause per card in %s", (lang) => {
+    const missing = { ...traders[0], reason: "monitoring_session_missing" };
+    const ended = { ...traders[1], reason: "monitoring_session_ended" };
+    const drift = { ...traders[0], reason: "drift_report_missing" };
+    const monitoring = {
+      surface: "paper_runtime_monitoring_sessions", status: "degraded", reason: "source_unavailable",
+      members: [missing, missing, ended],
+    };
+    const pulse = { ...ok, status: "degraded", degraded_contributors: [
+      monitoring,
+      { ...monitoring, surface: "trading_pulse_row_health", members: [ended, drift] },
+    ] };
+    show(overview({
+      trading_pulse: pulse, management_trading_pulse: pulse,
+      today: { ...today, status: "degraded", degraded_contributors: [{ ...monitoring, surface: "today", members: [ended] }] },
+    }), lang);
+    const zh = lang === "zh-TW";
+    const first = zh ? `${missing.persona_name}（找不到模擬交易監控紀錄）` : `${missing.persona_name} (no paper trading monitoring session was found)`;
+    const second = zh ? `${ended.persona_name}（模擬交易監控已結束）` : `${ended.persona_name} (the paper trading monitoring session has ended)`;
+    const third = zh ? `${drift.persona_name}（缺少模擬與實盤交易的差異報告）` : `${drift.persona_name} (the report comparing paper and live trading is missing)`;
+    expect(screen.getByTestId("competition-degraded").textContent).toBe(zh
+      ? `部分資料不完整。模擬交易監控紀錄 — ${first} · ${second} · 個別交易員的資料狀態 — ${third}`
+      : `Some data is incomplete. Paper trading monitoring sessions — ${first} · ${second} · Data quality for each trader — ${third}`);
+    expect(screen.getByTestId("today-degraded")).toHaveTextContent(second);
+  });
+
   it("retains the recorded 12/15 overview with one extra explanation on capital alone", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(built));
     const card = show(overview());
@@ -165,12 +287,12 @@ describe("cockpit overview degradation", () => {
   });
 
   it("names each trader's own gap in the cell and the field footer, retaining NAV and the other three causes", () => {
-    const pulse = contributor("telemetry_summary", "dependency_unavailable");
+    const pulse = contributor("telemetry_summaries", "source_unavailable");
     const card = show(overview({
       capital_snapshot: { ...degraded, degraded_reasons: [pnlGap] },
       trading_pulse: pulse, management_trading_pulse: pulse,
-      today: contributor("persona_cycle_owner", "cycle_owner_unconfigured"),
-      attention: contributor("incidents", "reason_not_reported"),
+      today: contributor("today", "cycle_owner_unconfigured"),
+      attention: contributor("attention", "reason_not_reported"),
     }));
     expect(card).toHaveTextContent("淨值（NAV）TWD 317,771.81");
     expect(card).toHaveTextContent("總損益+TWD 17,771.81");
@@ -180,9 +302,9 @@ describe("cockpit overview degradation", () => {
     expect(screen.getAllByTestId(/-degraded$/)).toHaveLength(4);
     expect(within(card).getByTestId("capital-degraded")).toHaveTextContent(`今日損益 — ${members}`);
     expect(screen.getByTestId("competition-degraded")).toHaveTextContent("交易程式運作數據 — 資料來源暫時無法使用");
-    expect(screen.getByTestId("today-degraded")).toHaveTextContent("交易員每日循環服務 — 尚未設定每日循環服務");
-    expect(screen.getByTestId("attention-degraded")).toHaveTextContent("事件紀錄 — 資料來源未提供原因");
-    expect(document.body.textContent).not.toMatch(/no_current_session_valuation|missing_prior_session_valuation|persona-ee7112|telemetry_summary|reason_not_reported/);
+    expect(screen.getByTestId("today-degraded")).toHaveTextContent("今日循環 — 尚未設定每日循環服務");
+    expect(screen.getByTestId("attention-degraded")).toHaveTextContent("待處理事項 — 資料來源未提供原因");
+    expect(document.body.textContent).not.toMatch(/no_current_session_valuation|missing_prior_session_valuation|persona-ee7112|telemetry_summar|source_unavailable|reason_not_reported/);
   });
 
   it("shows all fields and contributors in one line per card, using field reasons when members are empty", () => {
@@ -190,8 +312,8 @@ describe("cockpit overview degradation", () => {
     const card = show(overview({
       capital_snapshot: { ...degraded, degraded_reasons: [gap, { ...pnlGap, field: "pnl_today" }] },
       today: { ...today, status: "degraded", degraded_contributors: [
-        { surface: "persona_cycle_owner", status: "unavailable", reason: "cycle_owner_unavailable" },
-        { surface: "operator_scope", status: "degraded", reason: "operator_scope_unverified" },
+        { surface: "today", status: "unavailable", reason: "cycle_owner_unavailable" },
+        { surface: "runtime_bindings", status: "degraded", reason: "operator_scope_unverified" },
       ] },
       attention: { status: "degraded" },
     }, { ...capital, totalCash: null, unavailable_reasons: { ...capital.unavailable_reasons, totalCash: "currency_mismatch" } }), "en-US");
@@ -200,8 +322,8 @@ describe("cockpit overview degradation", () => {
     expect(footer).toHaveTextContent(`PnL today — ${traders[0].persona_name} (no valuation yet today)`);
     expect(within(card).getByText("PnL today").parentElement).toHaveTextContent(`${traders[1].persona_name} (no valuation for the previous trading day)`);
     const causes = screen.getByTestId("today-degraded");
-    expect(causes).toHaveTextContent("Trader daily cycle service — Cycle owner service unavailable");
-    expect(causes).toHaveTextContent("Operator access scope — operator access scope could not be verified");
+    expect(causes).toHaveTextContent("Today's cycle — Cycle owner service unavailable");
+    expect(causes).toHaveTextContent("Trader and trading program assignments — operator access scope could not be verified");
     expect(screen.getByTestId("attention-degraded")).toHaveTextContent("The source gave no reason.");
   });
 
@@ -237,9 +359,9 @@ describe("cockpit overview degradation", () => {
   it("ignores causes on ok surfaces, including an older degraded section copy", () => {
     const raw = overview({
       capital_snapshot: { ...ok, degraded_reasons: [pnlGap] },
-      today: { ...contributor("operator_scope", "operator_scope_unverified"), status: "ok" },
+      today: { ...contributor("runtime_bindings", "operator_scope_unverified"), status: "ok" },
     });
-    raw.data.today.meta.surfaces.today = contributor("persona_cycle_owner", "cycle_owner_unconfigured");
+    raw.data.today.meta.surfaces.today = contributor("today", "cycle_owner_unconfigured");
     const card = show(raw);
     expect(within(card).getByText("今日損益").parentElement).toHaveTextContent("無法計算（今日尚無估值）");
     expect(screen.queryByTestId(/-degraded$/)).not.toBeInTheDocument();
