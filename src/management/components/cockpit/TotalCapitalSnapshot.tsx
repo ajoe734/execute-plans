@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import type { CockpitSectionMeta, TradingCapital } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import { SectionFreshness } from "./TradingCompetition";
-import { capitalMemberText, cockpitReasonText, fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
+import { cockpitMemberText, cockpitReasonText, fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TotalCapitalSnapshotProps {
   capital: TradingCapital | undefined;
@@ -39,7 +39,7 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, 
           <span className="text-muted-foreground">{cockpitReasonText(v.reason, t)}</span>
         ) : (
           <span className="text-xs text-status-warning">
-            {t("mgmt.cockpit.capital.unavailable", { reason: gap?.members.length ? capitalMemberText(gap, t) : cockpitReasonText(v.reason, t) })}
+            {t("mgmt.cockpit.capital.unavailable", { reason: gap?.members.length ? cockpitMemberText(gap.members, t) : cockpitReasonText(v.reason, t) })}
           </span>
         )}
       </div>

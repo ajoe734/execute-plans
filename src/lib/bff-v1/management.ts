@@ -3679,21 +3679,26 @@ const SECTION_SURFACES: Record<CockpitSectionName, { dataKey: string; surfaceKey
   capital_snapshot: { dataKey: "portfolio_book_summary", surfaceKeys: ["capital_snapshot"] },
 };
 
+function adaptCockpitMembers(value: unknown) {
+  return firstArray<unknown>(value).filter(isObject).map((member) => ({
+    personaId: asString(member.persona_id),
+    personaName: nullableString(member.persona_name),
+    reason: asString(member.reason, "reason_not_reported"),
+  }));
+}
+
 function adaptCockpitDegradation(surface: Record<string, unknown>): CockpitDegradation {
   return {
     reasons: firstArray<unknown>(surface.degraded_reasons).filter(isObject).map((item) => ({
       field: item.field === "pnl_today" ? "pnlToday" : asString(item.field),
       reason: asString(item.reason, "reason_not_reported"),
-      members: firstArray<unknown>(item.members).filter(isObject).map((member) => ({
-        personaId: asString(member.persona_id),
-        personaName: nullableString(member.persona_name),
-        reason: asString(member.reason, "reason_not_reported"),
-      })),
+      members: adaptCockpitMembers(item.members),
     })),
     contributors: firstArray<unknown>(surface.degraded_contributors).filter(isObject).map((item) => ({
       surface: asString(item.surface),
       status: asString(item.status),
       reason: asString(item.reason, "reason_not_reported"),
+      members: adaptCockpitMembers(item.members),
     })),
   };
 }
