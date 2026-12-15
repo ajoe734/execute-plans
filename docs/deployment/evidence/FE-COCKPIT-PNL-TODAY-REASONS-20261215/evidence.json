@@ -1,0 +1,44 @@
+{
+  "task_id": "FE-COCKPIT-PNL-TODAY-REASONS-20261215",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "functional_evidence": {
+    "capture": "2026-12-15 08:16 UTC overview, _bff_management_cockpit_overview_1797322582625.json. CockpitDegradedReasons.test.tsx embeds the card inputs for all three traders and five incidents. Tests read no external fixture.",
+    "coverage": [
+      "The old response retains NAV and cash of TWD 317,771.81, zero holdings, a null PnL today with 今日尚無估值, and the per-trader amounts and timestamps. Only the degraded capital card gains a source-gave-no-reason notice.",
+      "Null daily PnL with not_a_trading_day or session_not_open has muted text in both locales. A supplied 0.0 renders TWD 0. The UI uses the BFF calendar and valuation results.",
+      "Degraded capital keeps totalNav 317771.806634. The PnL cell uses only its own members and the footer includes all fields. Unavailable, error and explicit surface.reason still trigger the separate whole-card warning.",
+      "Competition, capital, today and attention each show one cause line when degraded. Coverage includes multiple contributors, distinct member reasons, reason_not_reported, omitted metadata, ok surfaces, unknown codes and unavailable capital data.",
+      "The existing overview loader and visibility tests cover request count and the 30-second overview refresh. No new requests, polling, jobs, emitters or writers."
+    ],
+    "changed_assertions": [
+      "CockpitReadModel.test.tsx and management.test.ts each extend one strict toEqual for a degraded today surface with a failed refresh. Both retain the exact timestamp and refresh error and additionally expect degradation with two empty lists because these legacy fixtures omit both cause lists. No test removed or weakened."
+    ],
+    "checks": [
+      {
+        "command": "npm test -- src/management/components/cockpit src/management/pages/oversight/CockpitOverview.test.tsx src/lib/bff-v1/__tests__/management.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/__tests__/enumLabels.test.ts",
+        "exit": 0,
+        "result": "203 passed in 10 files, including 17 new cases and global locale parity. React Router future flags and React act warnings in the existing CockpitToday suite were nonfatal."
+      },
+      {
+        "command": "npm run typecheck",
+        "exit": 0
+      },
+      {
+        "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev...HEAD -- src)",
+        "exit": 0,
+        "result": "No errors. The same three react-refresh warnings occur on origin/dev in _core.tsx."
+      },
+      {
+        "command": "env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+        "exit": 0,
+        "result": "Read-only dev build succeeded with a Vite chunk size warning."
+      },
+      {
+        "command": "git diff --check origin/dev...HEAD",
+        "exit": 0
+      }
+    ],
+    "hosted_acceptance": "Pending coordinator verification after both FE and BFF ship. Check five fresh logins using read-only access for zero or the calendar-specific PnL message and causes on all degraded cards. No hosted verification or deployment performed by this worker."
+  }
+}
