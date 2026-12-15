@@ -5,8 +5,9 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import i18n from "@/i18n";
+import { paper0050, paper2330 } from "@/management/components/detail/__fixtures__/strategyPaperResults";
 import { StrategyDetail } from "./StrategyDetail";
 import { bffV1, managementConsoleReads, realtime, type Strategy } from "@/lib/bff-v1";
 import {
@@ -494,5 +495,54 @@ describe("StrategyDetail overview (FE-RISK-STRATEGY-RESEARCH-UI-20261120)", () =
       expect(artifactsSpy).toHaveBeenCalledTimes(1);
     });
     expect(jobsSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("strategy-scoped paper results", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("zh-TW");
+    mockRest();
+    vi.spyOn(bffV1.strategies, "get").mockImplementation(async id => ({ ...RECORDED_A81B_STRATEGY, id }));
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it.each(["成本與滑價", "績效"])("loads once only after opening %s and shares the pending response", async first => {
+    let finish: (result: typeof paper0050) => void;
+    const read = vi.spyOn(bffV1.strategyPaperResults, "get").mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderPage(paper0050.data.strategy_id);
+    const costs = await screen.findByRole("tab", { name: "成本與滑價" });
+    const performance = screen.getByRole("tab", { name: "績效" });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.mouseDown(first === "績效" ? performance : costs);
+    expect(read).toHaveBeenCalledWith(paper0050.data.strategy_id);
+    fireEvent.mouseDown(first === "績效" ? costs : performance);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => finish(paper0050));
+    fireEvent.mouseDown(costs);
+    await screen.findByText("159.57");
+    fireEvent.mouseDown(performance);
+    await screen.findByText("16.46%");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the previous account immediately and waits for the next strategy's own tab", async () => {
+    const read = vi.spyOn(bffV1.strategyPaperResults, "get")
+      .mockResolvedValueOnce(paper0050).mockResolvedValueOnce(paper2330);
+    render(
+      <MemoryRouter initialEntries={[`/management/strategies/${paper0050.data.strategy_id}`]}>
+        <Link to={`/management/strategies/${paper2330.data.strategy_id}`}>2330</Link>
+        <Routes><Route path="/management/strategies/:id" element={<StrategyDetail />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "成本與滑價" }));
+    await screen.findByText("159.57");
+    fireEvent.click(screen.getByRole("link", { name: "2330" }));
+    expect(screen.queryByText("159.57")).toBeNull();
+    const costs = await screen.findByRole("tab", { name: "成本與滑價" });
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(costs);
+    await screen.findByText("89.72");
+    expect(screen.queryByText("159.57")).toBeNull();
+    expect(read.mock.calls).toEqual([[paper0050.data.strategy_id], [paper2330.data.strategy_id]]);
   });
 });

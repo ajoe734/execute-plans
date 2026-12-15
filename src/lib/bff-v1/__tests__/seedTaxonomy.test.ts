@@ -16,7 +16,6 @@ import {
   metricFreezes,
   mutationRules,
   objectVersions,
-  performanceSeries,
   permissionMatrices,
   permissionMatrix,
   policyVersions,
@@ -27,6 +26,7 @@ import {
   research,
   routePolicies,
   strategies,
+  strategyPaperResults,
   watchers,
 } from "@/lib/bff-v1";
 import {
@@ -78,13 +78,31 @@ describe("seed taxonomy live gating", () => {
   it("does not leave BFF-CONSOL-028 adjunct decisions as pending follow-ups", () => {
     const deferredHelpers = seedTaxonomy.helpers.filter((helper) => helper.category === "deferred");
 
-    expect(deferredHelpers.length).toBe(15);
+    expect(deferredHelpers.length).toBe(14);
     for (const helper of deferredHelpers) {
       expect(helper.follow_up_tasks ?? []).not.toContain("BFF-CONSOL-025");
       expect(helper.follow_up_tasks ?? []).not.toContain("BFF-CONSOL-028");
       expect(helper.replacement?.length ?? 0).toBeGreaterThan(0);
       expect(helper.notes ?? "").toContain("strict live");
     }
+  });
+
+  it("replaces deferred performance with the strict paper results envelope", async () => {
+    stubLiveEnv();
+    for (const [category, count] of Object.entries(seedTaxonomy.category_counts)) {
+      expect(seedTaxonomy.helpers.filter(helper => helper.category === category)).toHaveLength(count);
+    }
+    expect(getSeedHelperCategory("bff.performanceSeries.forStrategy")).toBeUndefined();
+    expect(getSeedHelperCategory("bff.strategyPaperResults.get")).toBe("live_required");
+    const { paper0050 } = await import("@/management/components/detail/__fixtures__/strategyPaperResults");
+    const fetchSpy = vi.fn(() => jsonResponse(paper0050));
+    globalThis.fetch = fetchSpy;
+    await expect(strategyPaperResults.get(paper0050.data.strategy_id)).resolves.toEqual(paper0050);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/\/bff\/strategies\/strategy-rt-3b65a843\/paper-results$/),
+      expect.objectContaining({ method: "GET" }),
+    );
+    await expect(strategyPaperResults.get("different")).rejects.toThrow();
   });
 
   it("does not disable seed helpers in mock mode", async () => {
@@ -113,7 +131,6 @@ describe("seed taxonomy live gating", () => {
     await expect(policyViolations.list()).resolves.toEqual([]);
     await expect(policyViolations.forSubject("Persona", "per_quant")).resolves.toEqual([]);
     await expect(featureSets.forStrategy("stg_001")).resolves.toEqual([]);
-    await expect(performanceSeries.forStrategy("stg_001", "day")).resolves.toBeUndefined();
     await expect(allocationLimits.forPool("cp_alpha")).resolves.toEqual([]);
     await expect(poolFreezes.forPool("cp_alpha")).resolves.toEqual([]);
     await expect(promotions.forProgram("ev_001")).resolves.toEqual([]);

@@ -58,6 +58,7 @@ export const paths = {
     const query = params.toString();
     return `${BASE}/strategies${query ? `?${query}` : ""}`;
   },
+  strategyPaperResults: (id: string) => `${BASE}/strategies/${enc(id)}/paper-results`,
   strategy: (id: string) => `${BASE}/strategies/${enc(id)}`,
 
   personas: () => `${BASE}/personas`,

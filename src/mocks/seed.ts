@@ -6,7 +6,7 @@ import type {
   RoutePolicy, PolicyVersion, PermissionMatrix, MemoryUpdate, ConsultRule,
   EvolutionRun, EvolutionCandidate, FitnessFormula, MutationRule,
   AllocationSimulation,
-  PolicyViolation, EvaluationRun, ObjectVersion, FeatureSet, PerformanceSeries,
+  PolicyViolation, EvaluationRun, ObjectVersion, FeatureSet,
   Watcher, DecisionJournalEntry, AllocationLimit, PoolFreeze, DeploymentStage,
   McpSecret, PromotionRecord, MetricFreeze, RebalanceOverride,
 } from "@/lib/bff-v1";
@@ -637,23 +637,6 @@ export const featureSets: FeatureSet[] = [
   { id: "fs_002", strategyId: "stg_001", name: "vol_surface_features", upstreamDataset: "ds.options.surface_v1", freshnessMin: 30, missingPct: 1.2, owner: "research" },
   { id: "fs_003", strategyId: "stg_002", name: "mean_reversion_features", upstreamDataset: "ds.equity.intraday_v2", freshnessMin: 5, missingPct: 0.1, owner: "research" },
   { id: "fs_004", strategyId: "stg_003", name: "asia_tech_basket", upstreamDataset: "ds.equity.asia_v2", freshnessMin: 60, missingPct: 0.0, owner: "research" },
-];
-
-const buildSeries = (strategyId: string, granularity: "day" | "week" | "month", n: number, base: number, vol: number): PerformanceSeries => {
-  const points = Array.from({ length: n }, (_, i) => {
-    const drift = (i / n) * base;
-    const noise = (Math.sin(i * 1.3) + Math.cos(i * 0.7)) * vol;
-    return { ts: new Date(Date.now() - (n - i) * (granularity === "day" ? 86400_000 : granularity === "week" ? 7 * 86400_000 : 30 * 86400_000)).toISOString(), pnl: drift + noise, benchmark: drift * 0.6 + noise * 0.4 };
-  });
-  return { strategyId, granularity, points };
-};
-
-export const performanceSeries: PerformanceSeries[] = [
-  buildSeries("stg_001", "day", 30, 0.08, 0.012),
-  buildSeries("stg_001", "week", 12, 0.08, 0.018),
-  buildSeries("stg_001", "month", 6, 0.08, 0.022),
-  buildSeries("stg_002", "day", 30, 0.03, 0.02),
-  buildSeries("stg_003", "day", 30, 0.05, 0.01),
 ];
 
 export const watchers: Watcher[] = [
