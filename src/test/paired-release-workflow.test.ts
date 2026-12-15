@@ -1,6 +1,11 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs, { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { digestReleaseDist } from "../../scripts/release-candidate.mjs";
 import {
   FIXTURE_E2E_GREP_INVERT,
   FIXTURE_E2E_PROJECT,
@@ -37,7 +42,66 @@ const agoraProductJourneySpec = readFileSync(
   "utf8",
 );
 
+function stagePushFixture(cwd: string) {
+  const steps = parse(integrationWorkflow).jobs["integration-gate"].steps;
+  const stage = steps.find((s: { id?: string }) => s.id === "frontend_candidate");
+  fs.mkdirSync(resolve(cwd, "scripts"));
+  fs.copyFileSync(resolve(root, "scripts/release-candidate.mjs"), resolve(cwd, "scripts/release-candidate.mjs"));
+  const source = resolve(cwd, ".release-candidate");
+  const output = resolve(cwd, ".frontend-candidate");
+  const sha = "a".repeat(40);
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, GITHUB_SHA: sha };
+  const profiles: Record<string, { artifactDigestSha256: string }> = {};
+  for (const [profile, dir, key] of [
+    ["read-only", ".", "ARTIFACT"],
+    ["operator-live", "operator-live", "OPERATOR_LIVE"],
+    ["write-proof", "write-proof", "WRITE_PROOF"],
+  ]) {
+    const distDir = resolve(source, dir, "dist");
+    fs.mkdirSync(resolve(distDir, "assets"), { recursive: true });
+    fs.writeFileSync(resolve(distDir, "assets/app.js"), profile);
+    fs.writeFileSync(resolve(distDir, "deployment.json"), '{"bffSha":"backend"}');
+    fs.writeFileSync(resolve(distDir, "../candidate.json"), '{"releaseAdmission":{}}');
+    const { artifactDigestSha256 } = digestReleaseDist({ distDir });
+    env[`PANTHEON_EXPECTED_${key}_DIGEST`] = artifactDigestSha256;
+    profiles[profile] = { artifactDigestSha256 };
+  }
+  fs.writeFileSync(resolve(source, "pair.json"), '{"pairId":"pair"}');
+  const run = () => spawnSync("bash", ["-ec", stage.run], { cwd, env, encoding: "utf8" });
+  const result = run();
+  expect(result.status, result.stderr).toBe(0);
+  return { source, output, sha, profiles, run };
+}
+
 describe("paired Pantheon release workflow", () => {
+  it("runs the controller suite only in Branch CI on deploy tooling changes", () => {
+    expect(integrationWorkflow).not.toMatch(/deploy_controller|test:deploy-release|test-deploy-dev-vm/u);
+    expect(deployWorkflow).not.toMatch(/controller_regression|controllerRegression|test-deploy-dev-vm|test:deploy-release/u);
+    const steps = parse(branchWorkflow).jobs["component-merge"].steps;
+    const detect = steps.findIndex((s: { id?: string }) => s.id === "deploy_tooling");
+    expect(detect).toBeGreaterThan(steps.findIndex((s: { run?: string }) => s.run === "npm ci"));
+    expect(steps[detect].if).toBe("github.event_name == 'push' || github.event_name == 'pull_request'");
+    expect(steps[detect].env.BASE_SHA).toBe("${{ github.event.pull_request.base.sha || github.event.before }}");
+    expect(steps[detect].run).toContain('git diff --name-only --no-renames "$BASE_SHA" "$GITHUB_SHA" --');
+    const harness = readFileSync(resolve(root, "scripts/test-deploy-dev-vm.sh"), "utf8");
+    const inputs = [...harness.matchAll(/\$\{ROOT_DIR\}\/([\w./-]+)/gu)].map(([, file]) => file);
+    expect(inputs).toContain("docs/contracts/agora/canonical-hash-conformance-fixture.json");
+    for (const file of [
+      ...inputs, "package.json", ".github/workflows/branch-ci.yml",
+      "scripts/test-atomic-release-manifest.py", "scripts/test-atomic-symlink-cas.py",
+      "scripts/test-deploy-dev-vm.sh",
+    ]) {
+      expect(steps[detect].run).toContain(file);
+    }
+    expect(steps[detect + 1]).toMatchObject({
+      if: "steps.deploy_tooling.outputs.changed == 'true'",
+      run: "npm run test:deploy-release",
+    });
+    expect(steps[detect + 1]["continue-on-error"]).toBeUndefined();
+    expect(JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).scripts["test:deploy-release"])
+      .toBe("python3 scripts/test-atomic-symlink-cas.py && python3 scripts/test-atomic-release-manifest.py && bash scripts/test-deploy-dev-vm.sh");
+  });
+
   it("provisions the locked Chromium build before real browser regressions", () => {
     const componentJob = branchWorkflow.slice(
       branchWorkflow.indexOf("  component-merge:"),
@@ -308,7 +372,31 @@ describe("paired Pantheon release workflow", () => {
     );
     expect(upload).toContain("github.event_name == 'workflow_dispatch'");
     expect(upload).toContain("inputs.release_candidate_id != ''");
+    expect(upload).toContain("steps.release_admission.outcome == 'success'");
+    expect(upload).toContain("path: .release-candidate");
     expect(upload).not.toContain("github.event_name == 'push'");
+  });
+
+  it("exports only verified frontend assets and rejects a changed profile", () => {
+    const cwd = fs.mkdtempSync(resolve(tmpdir(), "frontend-candidate-"));
+    try {
+      const { source, output, sha, profiles, run } = stagePushFixture(cwd);
+      expect(JSON.parse(readFileSync(resolve(output, "manifest.json"), "utf8")))
+        .toEqual({ frontendSha: sha, profiles });
+      expect(fs.readdirSync(output).sort()).toEqual(["manifest.json", "operator-live", "read-only", "write-proof"]);
+      for (const profile of Object.keys(profiles)) {
+        const dir = resolve(output, profile);
+        expect(fs.readdirSync(dir, { recursive: true }).sort()).toEqual(["assets", "assets/app.js"]);
+        expect(readFileSync(resolve(dir, "assets/app.js"), "utf8")).toBe(profile);
+      }
+      fs.rmSync(output, { recursive: true });
+      fs.writeFileSync(resolve(source, "operator-live/dist/assets/app.js"), "changed");
+      const changed = run();
+      expect(changed.status).not.toBe(0);
+      expect(changed.stderr).toContain("canonical asset digest does not match");
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   it("keeps workflow dispatch within GitHub's 25-input limit without duplicate contract refs", () => {
@@ -380,9 +468,11 @@ describe("paired Pantheon release workflow", () => {
       "      - name: Enforce exact accepted Agora pair before release controller",
     );
     const compatEnd = deployWorkflow.indexOf(
-      "      - name: Run target-runner controller regression harness",
+      "      - name: Prepare verified persistent candidate profile",
       compatStart,
     );
+    expect(compatStart).toBeGreaterThan(-1);
+    expect(compatEnd).toBeGreaterThan(compatStart);
     const compat = deployWorkflow.slice(compatStart, compatEnd);
     expect(deployWorkflow).toContain(
       "- name: Checkout exact candidate source for compatibility verification",
@@ -1444,4 +1534,194 @@ describe("release controller admits newest-green (non-tip) controller", () => {
       });
     });
   }
+});
+
+describe("deploying the frontend-only dev push candidate", () => {
+  const workflow = parse(deployWorkflow);
+  const steps = workflow.jobs.deploy.steps;
+  const step = (id: string) => steps.find((entry: { id?: string }) => entry.id === id);
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  const sha = "a".repeat(40);
+  const bff = "b".repeat(40);
+  const release = "c".repeat(64);
+  const compatibility = "d".repeat(64);
+  const context = { actor: "operator", sha, repo: { owner: "ajoe734", repo: "execute-plans" } };
+  const pushRun = {
+    path: ".github/workflows/pantheon-integration-gate.yml", event: "push", head_branch: "dev",
+    repository: { full_name: "ajoe734/execute-plans" }, head_sha: sha, run_attempt: 3,
+    status: "completed", conclusion: "success",
+  };
+  const producer = { name: "integration-gate", status: "completed", conclusion: "success" };
+  const artifact = {
+    name: `pantheon-fe-frontend-candidate-${sha}-attempt-2`, id: 314, expired: false,
+    digest: `sha256:${"e".repeat(64)}`,
+  };
+  const controller = {
+    path: ".github/workflows/nonprod-deploy.yml", event: "workflow_dispatch", head_branch: "dev",
+    repository: { full_name: "ajoe734/pantheon" }, head_sha: "f".repeat(40),
+    status: "in_progress", conclusion: null, name: `Dev release ${bff} + ${sha}`,
+  };
+  type Values = Record<string, string>;
+  async function execute(script: string, env: Values, run: object, artifacts = [artifact], jobs = [producer]) {
+    const outputs: Values = {};
+    const core = {
+      setFailed: (message: string) => { throw new Error(message); },
+      setOutput: (name: string, value: string) => { outputs[name] = value; },
+    };
+    const github = { rest: {
+      git: { getRef: async () => ({ data: { object: { sha } } }) },
+      repos: { compareCommits: async () => ({ data: { status: "ahead" } }) },
+      actions: {
+        getWorkflowRun: async () => ({ data: run }),
+        listJobsForWorkflowRunAttempt: async ({ attempt_number }: { attempt_number: number }) =>
+          ({ data: { jobs: attempt_number === 2 ? jobs : [] } }),
+        listWorkflowRunArtifacts: async () => ({ data: { artifacts } }),
+      },
+    } };
+    await new AsyncFunction("github", "context", "core", "process", script)(github, context, core, { env });
+    return outputs;
+  }
+  const admit = (run = {}, artifacts = [artifact], env = {}, jobs = [producer]) =>
+    execute(step("gate").with.script, {
+      REQUESTED_GATE_RUN_ID: "731", REQUESTED_CANDIDATE_SHA: sha, REQUESTED_FRONTEND_REF: "dev",
+      RELEASE_CANDIDATE_ID: release, COMPATIBILITY_MANIFEST_SHA256: compatibility,
+      RELEASE_CONTROLLER_RUN_ID: "851", EVENT_NAME: "workflow_dispatch", RUN_ATTEMPT: "1",
+      AUTHORIZED_OPERATORS: "operator", TRIGGERING_ACTOR: "operator", ...env,
+    }, { ...pushRun, ...run }, artifacts, jobs);
+
+  it("selects the unique producing attempt and rejects other runs, jobs and artifacts", async () => {
+    expect(Object.keys(workflow.on.workflow_dispatch.inputs)).toHaveLength(25);
+    expect(await admit({}, [artifact], { DEPLOYMENT_PROFILE: "operator-live" })).toMatchObject({
+      gate_event: "push", artifact_name: artifact.name, artifact_id: "314", gate_run_attempt: "2",
+    });
+    for (const run of [
+      { head_sha: bff }, { event: "pull_request" }, { head_branch: "main" },
+      { path: "other.yml" }, { repository: { full_name: "other/repo" } },
+      { head_repository: pushRun.repository, repository: { full_name: "other/repo" } },
+      { status: "in_progress" }, { conclusion: "failure" },
+    ]) await expect(admit(run)).rejects.toThrow(/integration gate/u);
+    for (const jobs of [[], [producer, producer], [{ ...producer, conclusion: "failure" }]]) {
+      await expect(admit({}, [artifact], {}, jobs)).rejects.toThrow(/producer|producing|multiple/u);
+    }
+    for (const artifacts of [
+      [], [artifact, artifact], [{ ...artifact, expired: true }], [{ ...artifact, digest: "bad" }],
+      [{ ...artifact, name: artifact.name.replace("attempt-2", "attempt-3") }],
+      [{ ...artifact, name: "pantheon-fe-release-candidate-attempt-2" }],
+    ]) await expect(admit({}, artifacts)).rejects.toThrow(/immutable candidate artifact/u);
+  });
+
+  it("refuses proof, acknowledgement, rollback, coordinator and watchdog push paths", async () => {
+    for (const env of [
+      { DEPLOYMENT_PROFILE: "write-proof" },
+      { DEPLOYMENT_PROFILE: "write-proof", PROOF_WINDOW_ACK: "true" },
+      { PROOF_WINDOW_ACK: "true" },
+      { ROLLBACK_DRILL: "true", OVERRIDE_REASON: "authorized rollback drill" },
+    ]) await expect(admit({}, [artifact], env)).rejects.toThrow("Push gates cannot supply a paired artifact");
+    const coordinator = workflow.jobs["proof-coordinator"].steps.find(
+      (entry: { name: string }) => entry.name === "Authenticate and extract exact paired artifact",
+    );
+    const refused = spawnSync("bash", ["-ec", coordinator.run], {
+      env: { SOURCE_ARTIFACT_NAME: artifact.name }, encoding: "utf8",
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("cannot use a push candidate");
+    const watchdog = parse(watchdogWorkflow).jobs.authorize.steps[0];
+    await expect(execute(watchdog.with.script, {
+      AUTHORIZED_OPERATORS: "operator", PARENT_ACTOR: "operator", PARENT_RUN_ID: "17",
+      PARENT_RUN_ATTEMPT: "1", BINDING_ARTIFACT_ID: "42", BINDING_ARTIFACT_DIGEST: artifact.digest,
+      CANDIDATE_SHA: sha, FRONTEND_REF: "dev", SOURCE_GATE_RUN_ID: "731",
+    }, pushRun)).rejects.toThrow("cannot use a push candidate");
+  });
+
+  // Resolve the actual workflow output references so broken wiring fails the test.
+  function bindings(id: string, outputs: Record<string, Values>) {
+    const env: Values = {};
+    for (const [key, value] of Object.entries(step(id).env)) {
+      const match = String(value).match(/^\$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$/u);
+      if (match) env[key] = outputs[match[1]]?.[match[2]] ?? "";
+    }
+    return env;
+  }
+
+  it("requires the authenticated controller to name this frontend even at the backend tip", async () => {
+    const env = bindings("release_owner", { gate: await admit() });
+    for (const change of [
+      { name: "invalid" }, { name: `Dev release ${bff} + ${bff}` }, { event: "push" },
+      { path: "other.yml" }, { repository: { full_name: "other/pantheon" } },
+    ]) {
+      await expect(execute(step("release_owner").with.script, env, {
+        ...controller, head_sha: bff, ...change,
+      })).rejects.toThrow(/controller run name/u);
+    }
+  });
+
+  it("authenticates the staged zip, checks every digest, pairs and re-verifies both layouts", async () => {
+    const cwd = fs.mkdtempSync(resolve(tmpdir(), "push-pair-"));
+    try {
+      const { output, profiles } = stagePushFixture(cwd);
+      const archive = resolve(cwd, "fixture.zip");
+      const pair = resolve(cwd, ".release-candidate");
+      const zip = (dir: string) => {
+        execFileSync("python3", ["-c", 'import shutil,sys; shutil.make_archive("fixture","zip",sys.argv[1])', dir], { cwd });
+        return "sha256:" + createHash("sha256").update(readFileSync(archive)).digest("hex");
+      };
+      // Only substitute network transport. Run the real digest and safe extractor.
+      fs.writeFileSync(resolve(cwd, "curl"), '#!/bin/bash\ncp fixture.zip "${@: -1}"\n', { mode: 0o755 });
+      const outputs: Record<string, Values> = {};
+      const shell = (id: string, error?: RegExp) => {
+        const result = spawnSync("bash", ["-ec", step(id).run], { cwd, encoding: "utf8", env: {
+          PATH: cwd + ":" + process.env.PATH, GH_TOKEN: "", GITHUB_OUTPUT: resolve(cwd, id),
+          GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "ajoe734/execute-plans",
+          GITHUB_API_URL: "https://api.github.com", GITHUB_RUN_ID: "12", GITHUB_RUN_ATTEMPT: "1",
+          RUNNER_TEMP: cwd, PANTHEON_AUDIT_OUT_DIR: cwd, PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+          ...bindings(id, outputs),
+        } });
+        if (error) {
+          expect(result.status).not.toBe(0);
+          expect(result.stderr).toMatch(error);
+          expect(fs.existsSync(pair)).toBe(false);
+        } else expect(result.status, result.stderr).toBe(0);
+      };
+      outputs.gate = await admit({}, [{ ...artifact, digest: zip(output) }]);
+      outputs.release_owner = await execute(step("release_owner").with.script, bindings("release_owner", outputs), controller);
+      expect(outputs.release_owner.bff_sha).toBe(bff);
+      const archiveBytes = fs.statSync(archive).size;
+      fs.appendFileSync(archive, "corrupt");
+      shell("artifact_transport", /archive digest mismatch/u);
+      fs.truncateSync(archive, archiveBytes);
+      shell("artifact_transport");
+      const manifest = resolve(output, "manifest.json");
+      fs.writeFileSync(manifest, JSON.stringify({ frontendSha: bff, profiles }));
+      shell("push_pair", /frontendSha mismatch/u);
+      fs.writeFileSync(manifest, JSON.stringify({ frontendSha: sha, profiles: {} }));
+      shell("push_pair", /Invalid push manifest digest/u);
+      for (const profile of Object.keys(profiles)) {
+        fs.writeFileSync(manifest, JSON.stringify({ frontendSha: sha, profiles: {
+          ...profiles, [profile]: { artifactDigestSha256: release },
+        } }));
+        shell("push_pair", /canonical asset digest does not match/u);
+      }
+      fs.writeFileSync(manifest, JSON.stringify({ frontendSha: sha, profiles }));
+      shell("push_pair");
+      shell("pair");
+      const built = JSON.parse(readFileSync(resolve(pair, "pair.json"), "utf8"));
+      expect(built).toMatchObject({
+        frontendSha: sha, bffSha: bff, bffBaseUrl: "https://api.dev.mvl-cap.tw",
+        gate: { runId: "731", runUrl: "https://github.com/ajoe734/execute-plans/actions/runs/731" },
+        releaseAdmission: { releaseCandidateId: release, compatibilityManifestSha256: compatibility, controller: { runId: "851" } },
+      });
+      const dispatched = { event: "workflow_dispatch", head_sha: bff, display_title: `Release candidate ${release}` };
+      const pairedArtifact = { ...artifact, name: "pantheon-fe-release-candidate-attempt-2", digest: zip(pair) };
+      await expect(admit({ ...dispatched, display_title: "different" }, [pairedArtifact])).rejects.toThrow(/integration gate/u);
+      outputs.gate = await admit(dispatched, [pairedArtifact]);
+      expect(outputs.gate.gate_event).toBe("workflow_dispatch");
+      shell("artifact_transport");
+      expect(readFileSync(resolve(cwd, "artifact_transport"), "utf8")).toBe(`bff_sha=${bff}\n`);
+      outputs.artifact_transport = { bff_sha: bff };
+      await execute(step("release_owner").with.script, bindings("release_owner", outputs), controller);
+      shell("pair");
+    } finally {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 30000);
 });

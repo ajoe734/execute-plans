@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TradingRoomWorkspace } from "@/lib/bff-v1/agora/tradingRoomTypes";
 import type { TradingDecisionEvent } from "@/lib/bff-v1/agora/tradingRoom";
 import { patchTradingRoomWorkspaceLayout, rollbackTradingRoomWorkspaceVersion } from "@/lib/bff-v1/agora/tradingRoom";
+import { makeVegaWidgetSpec } from "@/agora/library/fixtures/libraryContractFixtures";
+import { chartSpecPrimaryKind, chartSpecSummary } from "./workspaceChartSpec";
 import { PLUGIN_CATALOG } from "@/agora/plugins/catalog";
 import { AGORA_WIDGET_CONTRACT_HASHES } from "@/agora/widgets/registry";
 import { FACTOR_EVALUATOR_SEMANTICS_VERSION } from "@/agora/widgets/WidgetDataResolver";
@@ -1050,6 +1052,37 @@ describe("resolveWidgetPluginPin", () => {
       });
       expect(await screen.findByTestId("chart-renderer-echarts")).toBeTruthy();
       expect(screen.queryByTestId("workspace-widget-widget-factor-v3-validation")).toBeNull();
+    });
+
+    it("rejects bad 2.2 records before data access without inheriting missing pins", async () => {
+      const { queryTradingData } = await import("@/lib/bff-v1/agora/tradingRoom");
+      vi.mocked(queryTradingData).mockClear();
+      const widget = makeVegaWidgetSpec();
+      const context = { ...dummyWorkspace, registryVersion: "widget_registry.v3", registryChecksum: V3_CHECKSUM };
+      const pins = widget.dependency_pins;
+      expect(chartSpecPrimaryKind(widget.chartSpec)).toBeNull();
+      expect(chartSpecSummary(widget.chartSpec)).toBe("layer(line+area)");
+      const invalid = [
+        { specVersion: "2.1" },
+        { specVersion: "9.9", spec_version: "9.9" },
+        { registryVersion: "widget_registry.v4" },
+        { registryChecksum: undefined, registry_checksum: undefined },
+        { registryVersion: undefined, registry_version: undefined },
+        { dependencyPins: undefined, dependency_pins: undefined },
+        { dependencyPins: { registry: pins.registry } },
+        { dependency_pins: { ...pins, vega: { ...pins.vega, vega: "latest" } } },
+        { rendererAdapter: "echarts" },
+        { chartSpec: { ...widget.chartSpec, spec_version: "2.0" } },
+        { chartSpec: { ...widget.chartSpec, spec_version: "2.9" } },
+      ].map((patch, n) => JSON.parse(JSON.stringify({ ...widget, ...patch, id: "invalid-" + n })));
+      for (const record of invalid) {
+        expect(validateTradingRoomWidgetSpec(record, context).ok).toBe(false);
+      }
+      render(<WorkspaceGridEditor initialEtag="etag" initialWorkspace={{
+        ...context, views: [{ ...context.views[0], widgets: invalid }],
+      }} />);
+      expect(screen.getAllByTestId(/workspace-widget-invalid-.*-validation/)).toHaveLength(invalid.length);
+      expect(queryTradingData).not.toHaveBeenCalled();
     });
 
     it("admits Registry-approved Vega layer composition without top-level .kind and reaches VegaLiteChartAdapter (FE-1.2)", async () => {

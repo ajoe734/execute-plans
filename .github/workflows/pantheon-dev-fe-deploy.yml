@@ -15,7 +15,7 @@ on:
         default: "dev"
         type: string
       gate_run_id:
-        description: "Successful controller-dispatched Pantheon FE-BFF Integration Gate run."
+        description: "Successful dev push or controller-dispatched Pantheon FE-BFF Integration Gate run."
         required: true
         default: ""
         type: string
@@ -207,6 +207,33 @@ jobs:
           echo "PANTHEON_AUDIT_OUT_DIR=$audit_dir" >> "$GITHUB_ENV"
           echo "path=$audit_root" >> "$GITHUB_OUTPUT"
 
+      # The always-run audit writer needs the trusted pruning script even on gate rejection.
+      - name: Checkout trusted controller from exact current dev
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck trusted controller identity at runner
+        id: controller
+        shell: bash
+        env:
+          TRUSTED_CONTROLLER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          checkout_sha="$(git rev-parse HEAD)"
+          if [[ "$checkout_sha" != "$TRUSTED_CONTROLLER_SHA" ]]; then
+            echo "Trusted controller checkout mismatch: expected $TRUSTED_CONTROLLER_SHA, got $checkout_sha" >&2
+            exit 1
+          fi
+          current_dev_sha="$(git ls-remote --exit-code origin refs/heads/dev | awk '{print $1}')"
+          git fetch --no-tags origin "$current_dev_sha"
+          git merge-base --is-ancestor "$TRUSTED_CONTROLLER_SHA" "$current_dev_sha" || {
+            echo "Trusted controller is outside protected dev history" >&2
+            exit 1
+          }
+
       - name: Validate exact gate run and immutable artifact
         id: gate
         uses: actions/github-script@v7
@@ -279,6 +306,17 @@ jobs:
               core.setFailed("frontend deployment requires an exact controller workflow_dispatch");
               return;
             }
+            const gateRunId = Number(gateRunIdText);
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: gateRunId,
+            });
+            const push = run.event === "push";
+            if (push && (deploymentProfile === "write-proof" || proofWindowAck || rollbackDrill)) {
+              core.setFailed("Push gates cannot supply a paired artifact for write-proof, proof_window_ack or rollback_drill");
+              return;
+            }
             if (deploymentProfile === "write-proof") {
               if (eventName !== "workflow_dispatch" || !proofWindowAck) {
                 core.setFailed("write-proof requires an explicit acknowledged workflow_dispatch");
@@ -333,12 +371,6 @@ jobs:
               return;
             }
 
-            const gateRunId = Number(gateRunIdText);
-            const { data: run } = await github.rest.actions.getWorkflowRun({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              run_id: gateRunId,
-            });
             const { data: sourceRef } = await github.rest.git.getRef({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -349,11 +381,14 @@ jobs:
             const validRun =
               runPath === ".github/workflows/pantheon-integration-gate.yml" &&
               runRepo.toLowerCase() === `${context.repo.owner}/${context.repo.repo}`.toLowerCase() &&
-              run.event === "workflow_dispatch" &&
               run.head_branch === "dev" &&
               run.status === "completed" &&
               run.conclusion === "success" &&
-              String(run.display_title || "") === `Release candidate ${releaseCandidateId}`;
+              (push
+                ? run.head_sha === requestedSha &&
+                  (!run.repository || run.repository.full_name?.toLowerCase() === runRepo.toLowerCase())
+                : run.event === "workflow_dispatch" &&
+                  String(run.display_title || "") === `Release candidate ${releaseCandidateId}`);
             const sourceRefMatches = String(sourceRef.object?.sha || "").toLowerCase() === requestedSha;
             let sourceAdmitted = sourceRefMatches;
             if (!sourceAdmitted && requestedFrontendRef === "dev") {
@@ -364,7 +399,7 @@ jobs:
               sourceAdmitted = ["ahead", "identical"].includes(ancestry.status);
             }
             if (!validRun || !sourceAdmitted) {
-              core.setFailed(`run ${gateRunId} is not the successful controller-dispatched integration gate for ${requestedSha}`);
+              core.setFailed(`run ${gateRunId} is not a successful dev push or controller-dispatched integration gate for ${requestedSha}`);
               return;
             }
 
@@ -385,6 +420,10 @@ jobs:
                 attempt_number: attempt,
                 per_page: 100,
               });
+              if (jobsPage.total_count > jobsPage.jobs.length) {
+                core.setFailed("Cannot establish a unique integration-gate producer from a partial job list");
+                return;
+              }
               const producers = jobsPage.jobs.filter((job) => job.name === "integration-gate");
               if (producers.length > 1) {
                 core.setFailed(`run ${gateRunId} attempt ${attempt} exposed multiple integration-gate jobs`);
@@ -404,7 +443,9 @@ jobs:
               core.setFailed(`run ${gateRunId} did not expose a successful integration-gate producer attempt`);
               return;
             }
-            const artifactName = `pantheon-fe-release-candidate-attempt-${producerAttempt}`;
+            const artifactName = push
+              ? `pantheon-fe-frontend-candidate-${requestedSha}-attempt-${producerAttempt}`
+              : `pantheon-fe-release-candidate-attempt-${producerAttempt}`;
             const { data: artifactPage } = await github.rest.actions.listWorkflowRunArtifacts({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -413,9 +454,10 @@ jobs:
               per_page: 100,
             });
             const artifacts = artifactPage.artifacts.filter(
-              (artifact) => artifact.name === artifactName && !artifact.expired,
+              (artifact) => artifact.name === artifactName && artifact.expired === false,
             );
-            if (artifacts.length !== 1 || !digestPattern.test(String(artifacts[0]?.digest || ""))) {
+            if (artifactPage.total_count > artifactPage.artifacts.length ||
+                artifacts.length !== 1 || !digestPattern.test(String(artifacts[0]?.digest || ""))) {
               core.setFailed(`run ${gateRunId} must expose one unexpired immutable candidate artifact with a SHA-256 digest`);
               return;
             }
@@ -442,6 +484,7 @@ jobs:
               core.setFailed(`integration gate ${gateRunId} is outside protected dev history`);
               return;
             }
+            core.setOutput("gate_event", run.event);
             core.setOutput("ref_drift", String(!sourceRefMatches || run.head_sha !== currentDevSha));
             core.setOutput("candidate_sha", requestedSha);
             core.setOutput("frontend_ref", requestedFrontendRef);
@@ -461,32 +504,6 @@ jobs:
             core.setOutput("compatibility_manifest_sha256", compatibilityManifestSha256);
             core.setOutput("release_controller_run_id", releaseControllerRunId);
 
-      - name: Checkout trusted controller from exact current dev
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.gate.outputs.current_dev_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Recheck trusted controller identity at runner
-        id: controller
-        shell: bash
-        env:
-          TRUSTED_CONTROLLER_SHA: ${{ steps.gate.outputs.current_dev_sha }}
-        run: |
-          set -euo pipefail
-          checkout_sha="$(git rev-parse HEAD)"
-          if [[ "$checkout_sha" != "$TRUSTED_CONTROLLER_SHA" ]]; then
-            echo "Trusted controller checkout mismatch: expected $TRUSTED_CONTROLLER_SHA, got $checkout_sha" >&2
-            exit 1
-          fi
-          current_dev_sha="$(git ls-remote --exit-code origin refs/heads/dev | awk '{print $1}')"
-          git fetch --no-tags origin "$current_dev_sha"
-          git merge-base --is-ancestor "$TRUSTED_CONTROLLER_SHA" "$current_dev_sha" || {
-            echo "Trusted controller is outside protected dev history" >&2
-            exit 1
-          }
-
       - name: Checkout exact candidate source for compatibility verification
         uses: actions/checkout@v4
         with:
@@ -500,6 +517,7 @@ jobs:
         id: artifact_transport
         shell: bash
         env:
+          GATE_EVENT: ${{ steps.gate.outputs.gate_event }}
           ARTIFACT_ID: ${{ steps.gate.outputs.artifact_id }}
           ARTIFACT_NAME: ${{ steps.gate.outputs.artifact_name }}
           EXPECTED_ARCHIVE_DIGEST: ${{ steps.gate.outputs.github_artifact_digest }}
@@ -509,7 +527,7 @@ jobs:
           archive="${RUNNER_TEMP%/}/pantheon-fe-release-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
           extract_dir="${RUNNER_TEMP%/}/pantheon-fe-release-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.extract"
           rm -f "$archive"
-          rm -rf "$extract_dir" .release-candidate
+          rm -rf "$extract_dir" .release-candidate .frontend-candidate
           mkdir -p "$extract_dir"
 
           curl --fail-with-body --silent --show-error --location \
@@ -575,7 +593,14 @@ jobs:
                       shutil.copyfileobj(source, target, length=1024 * 1024)
           PY
 
-          if [[ -f "$extract_dir/candidate.json" && -d "$extract_dir/dist" && \
+          if [[ "$GATE_EVENT" == push ]]; then
+            if [[ ! -f "$extract_dir/manifest.json" || ! -d "$extract_dir/read-only" ||
+                  ! -d "$extract_dir/operator-live" || ! -d "$extract_dir/write-proof" ]]; then
+              echo "Authenticated push artifact is missing the frontend manifest or profiles." >&2
+              exit 1
+            fi
+            mv "$extract_dir" .frontend-candidate
+          elif [[ -f "$extract_dir/candidate.json" && -d "$extract_dir/dist" && \
                 -f "$extract_dir/pair.json" && -f "$extract_dir/write-proof/candidate.json" && \
                 -d "$extract_dir/write-proof/dist" && \
                 -f "$extract_dir/operator-live/candidate.json" && \
@@ -598,8 +623,17 @@ jobs:
           python3 - "$PANTHEON_AUDIT_OUT_DIR/artifact-transport.json" \
             "$ARTIFACT_ID" "$ARTIFACT_NAME" "$expected_archive_digest" "$actual_archive_digest" <<'PY'
           import json
+          import os
           import pathlib
+          import re
           import sys
+
+          if os.environ["GATE_EVENT"] == "workflow_dispatch":
+              backend = json.loads(pathlib.Path(".release-candidate/pair.json").read_text())["bffSha"]
+              if not re.fullmatch("[0-9a-fA-F]{40}", backend):
+                  raise SystemExit("Invalid paired backend SHA")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
+                  print(f"bff_sha={backend.lower()}", file=outputs)
 
           output = pathlib.Path(sys.argv[1])
           output.write_text(json.dumps({
@@ -616,6 +650,161 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
+
+      - name: Validate Pantheon release controller owns the exact pair
+        id: release_owner
+        uses: actions/github-script@v7
+        env:
+          REF_DRIFT: ${{ steps.gate.outputs.ref_drift }}
+          FRONTEND_REF: ${{ steps.gate.outputs.frontend_ref }}
+          RELEASE_CONTROLLER_RUN_ID: ${{ steps.gate.outputs.release_controller_run_id }}
+          EXPECTED_FRONTEND_SHA: ${{ steps.gate.outputs.candidate_sha }}
+          EXPECTED_BACKEND_SHA: ${{ steps.artifact_transport.outputs.bff_sha }}
+          GATE_EVENT: ${{ steps.gate.outputs.gate_event }}
+          BOOTSTRAP_PREDECESSOR: ${{ inputs.bootstrap_predecessor }}
+          DEPLOYMENT_PROFILE: ${{ inputs.deployment_profile }}
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              owner: "ajoe734",
+              repo: "pantheon",
+              run_id: Number(process.env.RELEASE_CONTROLLER_RUN_ID),
+            });
+            const path = String(run.path || "").split("@")[0];
+            const repository = String(
+              run.head_repository?.full_name || run.repository?.full_name || "",
+            ).toLowerCase();
+            const trustedControllerIdentity =
+              path === ".github/workflows/nonprod-deploy.yml" &&
+              repository === "ajoe734/pantheon" &&
+              run.event === "workflow_dispatch" &&
+              run.head_branch === "dev";
+            // The controller head is the dev tip at dispatch time, so a newest-green
+            // deploy of an older dev commit has head_sha != backend. Admit that only
+            // when the trusted nonprod-deploy workflow's own run-name ("Dev release
+            // <backend> + <frontend>") names exactly this backend and the backend is
+            // the controller head or an ancestor of it on Pantheon dev.
+            const namedPair = /^Dev release ([0-9a-f]{40}) \+ ([0-9a-f]{40})$/.exec(String(run.name || ""));
+            const push = process.env.GATE_EVENT === "push";
+            if (push && (!trustedControllerIdentity || !namedPair || namedPair[2] !== process.env.EXPECTED_FRONTEND_SHA)) {
+              core.setFailed("Push gate requires an authenticated Dev release <bff> + <candidate_sha> controller run name");
+              return;
+            }
+            const expectedBackend = push ? namedPair[1] : String(process.env.EXPECTED_BACKEND_SHA || "").toLowerCase();
+            const controllerHead = String(run.head_sha || "").toLowerCase();
+            let controllerDeploysBackend = controllerHead === expectedBackend;
+            if (!controllerDeploysBackend && trustedControllerIdentity &&
+                /^[0-9a-f]{40}$/.test(expectedBackend) && /^[0-9a-f]{40}$/.test(controllerHead) &&
+                namedPair?.[1] === expectedBackend) {
+              const { data: ancestry } = await github.rest.repos.compareCommits({
+                owner: "ajoe734", repo: "pantheon", base: expectedBackend, head: controllerHead,
+              });
+              controllerDeploysBackend = ["ahead", "identical"].includes(ancestry.status);
+            }
+            const trustedController = trustedControllerIdentity && controllerDeploysBackend;
+            const activeController = run.status === "in_progress" && run.conclusion == null;
+            const overallSuccess = run.status === "completed" && run.conclusion === "success";
+            const failedParent = run.status === "completed" && run.conclusion === "failure";
+            const bootstrapPredecessor = String(process.env.BOOTSTRAP_PREDECESSOR || "false") === "true";
+            const deploymentProfile = String(process.env.DEPLOYMENT_PROFILE || "read-only");
+            let activeBootstrapParent = false;
+            let completedExactPairCoordination = false;
+
+            // Empty-host bootstrap runs are dispatched by the Pantheon parent
+            // before its normal coordinator job can be scheduled. Admit only
+            // an explicitly marked read-only bootstrap while the trusted
+            // parent run is active. The parent run itself is the transaction
+            // owner; querying its jobs here is racy because GitHub may expose
+            // the workflow run before the parent job has been indexed.
+            if (!push && trustedControllerIdentity && bootstrapPredecessor && activeController &&
+                deploymentProfile === "read-only" &&
+                String(run.head_sha || "").toLowerCase() !== process.env.EXPECTED_BACKEND_SHA) {
+              activeBootstrapParent = true;
+            }
+
+            // Pair verification below independently binds the candidate and
+            // admission digest before any preparation or switch. A failed
+            // parent may still own that exact admitted pair when an unrelated
+            // post-deploy smoke fails, but only its one successful coordinator
+            // job may establish that completed transaction.
+            if (trustedController && failedParent) {
+              if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
+                core.setFailed("Pantheon controller returned an invalid run attempt");
+                return;
+              }
+              const { data: jobsPage } = await github.rest.actions.listJobsForWorkflowRunAttempt({
+                owner: "ajoe734",
+                repo: "pantheon",
+                run_id: Number(process.env.RELEASE_CONTROLLER_RUN_ID),
+                attempt_number: run.run_attempt,
+                per_page: 100,
+              });
+              const exactPairCoordination = jobsPage.jobs.filter(
+                (job) => job.name === "Admit and switch exact FE/BFF release",
+              );
+              completedExactPairCoordination =
+                exactPairCoordination.length === 1 &&
+                exactPairCoordination[0].status === "completed" &&
+                exactPairCoordination[0].conclusion === "success";
+            }
+            if ((!trustedController && !activeBootstrapParent) ||
+                (!activeController && !overallSuccess &&
+                 !(failedParent && completedExactPairCoordination)) &&
+                !activeBootstrapParent) {
+              core.setFailed("Pantheon controller does not own an active or accepted exact-pair transaction");
+              return;
+            }
+            if (process.env.REF_DRIFT === "true" && !activeController) {
+              core.setFailed("A completed controller cannot replay a superseded pair");
+              return;
+            }
+            core.setOutput("bff_sha", expectedBackend);
+            core.setOutput("admitted_dev_pair", String(
+              trustedController && activeController && process.env.FRONTEND_REF === "dev"
+            ));
+
+      - name: Pair verified push profiles with the authenticated backend
+        id: push_pair
+        if: steps.gate.outputs.gate_event == 'push'
+        shell: bash
+        env:
+          FRONTEND_SHA: ${{ steps.gate.outputs.candidate_sha }}
+          BFF_SHA: ${{ steps.release_owner.outputs.bff_sha }}
+          GATE_RUN_ID: ${{ steps.gate.outputs.gate_run_id }}
+          RELEASE_CANDIDATE_ID: ${{ steps.gate.outputs.release_candidate_id }}
+          COMPATIBILITY_MANIFEST_SHA256: ${{ steps.gate.outputs.compatibility_manifest_sha256 }}
+          RELEASE_CONTROLLER_RUN_ID: ${{ steps.gate.outputs.release_controller_run_id }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { execFileSync } from "node:child_process";
+          const manifest = JSON.parse(fs.readFileSync(".frontend-candidate/manifest.json", "utf8"));
+          if (manifest.frontendSha !== process.env.FRONTEND_SHA) throw new Error("Push manifest frontendSha mismatch");
+          for (const profile of ["read-only", "operator-live", "write-proof"]) {
+            const digest = manifest.profiles?.[profile]?.artifactDigestSha256;
+            if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+              throw new Error(`Invalid push manifest digest for ${profile}`);
+            }
+            execFileSync(process.execPath, ["scripts/release-candidate.mjs", "digest",
+              "--dist-dir", `.frontend-candidate/${profile}`, "--expected-artifact-digest", digest],
+              { stdio: "inherit" });
+          }
+          NODE
+          node scripts/release-candidate.mjs prepare-pair \
+            --read-only-dist-dir .frontend-candidate/read-only \
+            --operator-live-dist-dir .frontend-candidate/operator-live \
+            --write-proof-dist-dir .frontend-candidate/write-proof \
+            --output-dir .release-candidate \
+            --frontend-sha "$FRONTEND_SHA" \
+            --bff-sha "$BFF_SHA" \
+            --gate-run-id "$GATE_RUN_ID" \
+            --gate-run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GATE_RUN_ID" \
+            --bff-base-url "$PANTHEON_BFF_BASE_URL" \
+            --release-candidate-id "$RELEASE_CANDIDATE_ID" \
+            --compatibility-manifest-sha256 "$COMPATIBILITY_MANIFEST_SHA256" \
+            --controller-run-id "$RELEASE_CONTROLLER_RUN_ID"
 
       - name: Verify authenticated paired candidate identity
         id: pair
@@ -688,112 +877,6 @@ jobs:
             `${Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n")}\n`, "utf8");
           NODE
 
-      - name: Validate Pantheon release controller owns the exact pair
-        id: release_owner
-        uses: actions/github-script@v7
-        env:
-          REF_DRIFT: ${{ steps.gate.outputs.ref_drift }}
-          FRONTEND_REF: ${{ steps.gate.outputs.frontend_ref }}
-          RELEASE_CONTROLLER_RUN_ID: ${{ steps.pair.outputs.release_controller_run_id }}
-          EXPECTED_BACKEND_SHA: ${{ steps.pair.outputs.bff_sha }}
-          EXPECTED_RELEASE_CANDIDATE_ID: ${{ steps.pair.outputs.release_candidate_id }}
-          EXPECTED_COMPATIBILITY_MANIFEST_SHA256: ${{ steps.pair.outputs.compatibility_manifest_sha256 }}
-          BOOTSTRAP_PREDECESSOR: ${{ inputs.bootstrap_predecessor }}
-          DEPLOYMENT_PROFILE: ${{ inputs.deployment_profile }}
-        with:
-          github-token: ${{ github.token }}
-          script: |
-            const { data: run } = await github.rest.actions.getWorkflowRun({
-              owner: "ajoe734",
-              repo: "pantheon",
-              run_id: Number(process.env.RELEASE_CONTROLLER_RUN_ID),
-            });
-            const path = String(run.path || "").split("@")[0];
-            const repository = String(
-              run.head_repository?.full_name || run.repository?.full_name || "",
-            ).toLowerCase();
-            const trustedControllerIdentity =
-              path === ".github/workflows/nonprod-deploy.yml" &&
-              repository === "ajoe734/pantheon" &&
-              run.event === "workflow_dispatch" &&
-              run.head_branch === "dev";
-            // The controller head is the dev tip at dispatch time, so a newest-green
-            // deploy of an older dev commit has head_sha != backend. Admit that only
-            // when the trusted nonprod-deploy workflow's own run-name ("Dev release
-            // <backend> + <frontend>") names exactly this backend and the backend is
-            // the controller head or an ancestor of it on Pantheon dev.
-            const expectedBackend = String(process.env.EXPECTED_BACKEND_SHA || "").toLowerCase();
-            const controllerHead = String(run.head_sha || "").toLowerCase();
-            let controllerDeploysBackend = controllerHead === expectedBackend;
-            if (!controllerDeploysBackend && trustedControllerIdentity &&
-                /^[0-9a-f]{40}$/.test(expectedBackend) && /^[0-9a-f]{40}$/.test(controllerHead) &&
-                new RegExp(`^Dev release ${expectedBackend} \\+ [0-9a-f]{40}$`).test(String(run.name || ""))) {
-              const { data: ancestry } = await github.rest.repos.compareCommits({
-                owner: "ajoe734", repo: "pantheon", base: expectedBackend, head: controllerHead,
-              });
-              controllerDeploysBackend = ["ahead", "identical"].includes(ancestry.status);
-            }
-            const trustedController = trustedControllerIdentity && controllerDeploysBackend;
-            const activeController = run.status === "in_progress" && run.conclusion == null;
-            const overallSuccess = run.status === "completed" && run.conclusion === "success";
-            const failedParent = run.status === "completed" && run.conclusion === "failure";
-            const bootstrapPredecessor = String(process.env.BOOTSTRAP_PREDECESSOR || "false") === "true";
-            const deploymentProfile = String(process.env.DEPLOYMENT_PROFILE || "read-only");
-            let activeBootstrapParent = false;
-            let completedExactPairCoordination = false;
-
-            // Empty-host bootstrap runs are dispatched by the Pantheon parent
-            // before its normal coordinator job can be scheduled. Admit only
-            // an explicitly marked read-only bootstrap while the trusted
-            // parent run is active. The parent run itself is the transaction
-            // owner; querying its jobs here is racy because GitHub may expose
-            // the workflow run before the parent job has been indexed.
-            if (trustedControllerIdentity && bootstrapPredecessor && activeController &&
-                deploymentProfile === "read-only" &&
-                String(run.head_sha || "").toLowerCase() !== process.env.EXPECTED_BACKEND_SHA) {
-              activeBootstrapParent = true;
-            }
-
-            // The authenticated release candidate and its admission digest were
-            // independently bound by the preceding pair verification. A failed
-            // parent may still own that exact admitted pair when an unrelated
-            // post-deploy smoke fails, but only its one successful coordinator
-            // job may establish that completed transaction.
-            if (trustedController && failedParent) {
-              if (!Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
-                core.setFailed("Pantheon controller returned an invalid run attempt");
-                return;
-              }
-              const { data: jobsPage } = await github.rest.actions.listJobsForWorkflowRunAttempt({
-                owner: "ajoe734",
-                repo: "pantheon",
-                run_id: Number(process.env.RELEASE_CONTROLLER_RUN_ID),
-                attempt_number: run.run_attempt,
-                per_page: 100,
-              });
-              const exactPairCoordination = jobsPage.jobs.filter(
-                (job) => job.name === "Admit and switch exact FE/BFF release",
-              );
-              completedExactPairCoordination =
-                exactPairCoordination.length === 1 &&
-                exactPairCoordination[0].status === "completed" &&
-                exactPairCoordination[0].conclusion === "success";
-            }
-            if ((!trustedController && !activeBootstrapParent) ||
-                (!activeController && !overallSuccess &&
-                 !(failedParent && completedExactPairCoordination)) &&
-                !activeBootstrapParent) {
-              core.setFailed("Pantheon controller does not own an active or accepted exact-pair transaction");
-              return;
-            }
-            if (process.env.REF_DRIFT === "true" && !activeController) {
-              core.setFailed("A completed controller cannot replay a superseded pair");
-              return;
-            }
-            core.setOutput("admitted_dev_pair", String(
-              trustedController && activeController && process.env.FRONTEND_REF === "dev"
-            ));
-
       - name: Checkout protected Pantheon Agora gate controller
         uses: actions/checkout@v4
         with:
@@ -849,13 +932,6 @@ jobs:
           }
           NODE
           echo "evidence_path=${evidence_path}" >> "$GITHUB_OUTPUT"
-
-      - name: Run target-runner controller regression harness
-        id: controller_regression
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash scripts/test-deploy-dev-vm.sh 2>&1 | tee "$PANTHEON_AUDIT_OUT_DIR/target-runner-controller-regression.log"
 
       - name: Prepare verified persistent candidate profile
         id: prepare
@@ -969,7 +1045,6 @@ jobs:
           ARTIFACT_TRANSPORT_OUTCOME: ${{ steps.artifact_transport.outcome }}
           PAIR_OUTCOME: ${{ steps.pair.outcome }}
           AGORA_COMPAT_OUTCOME: ${{ steps.agora_compat.outcome }}
-          CONTROLLER_REGRESSION_OUTCOME: ${{ steps.controller_regression.outcome }}
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           DEPLOYMENT_PROFILE: ${{ steps.gate.outputs.deployment_profile }}
           PAIR_ID: ${{ steps.pair.outputs.pair_id }}
@@ -1027,7 +1102,6 @@ jobs:
                   "artifactTransport": os.environ.get("ARTIFACT_TRANSPORT_OUTCOME", ""),
                   "pair": os.environ.get("PAIR_OUTCOME", ""),
                   "agoraCompatibility": os.environ.get("AGORA_COMPAT_OUTCOME", ""),
-                  "controllerRegression": os.environ.get("CONTROLLER_REGRESSION_OUTCOME", ""),
                   "deploy": os.environ.get("DEPLOY_OUTCOME", ""),
               },
           }
@@ -1132,6 +1206,9 @@ jobs:
           sudo install -d -o root -g root -m 750 "$durable_root" "$durable_dir"
           sudo rsync -a --delete --chown=root:root --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
             "$PANTHEON_AUDIT_RUN_ROOT/" "$durable_dir/"
+          if [[ "${{ steps.controller.outcome }}" == "success" ]]; then
+            bash scripts/deploy-dev-vm.sh --prune-evidence
+          fi
           echo "Durable evidence: $durable_dir" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload deploy evidence
@@ -1173,7 +1250,6 @@ jobs:
             echo "- read-only digest: \`${READ_ONLY_DIGEST}\`"
             echo "- operator-live digest: \`${OPERATOR_LIVE_DIGEST}\`"
             echo "- write-proof digest: \`${WRITE_PROOF_DIGEST}\`"
-            echo "- target-runner controller regression: \`${{ steps.controller_regression.outcome || 'not-attempted' }}\`"
             echo "- deployment outcome: \`${{ steps.deploy.outcome || 'not-attempted' }}\`"
             echo "- FE: ${PANTHEON_DEV_FE_HOST}"
             echo "- BFF: ${PANTHEON_BFF_BASE_URL}"
@@ -1257,6 +1333,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ ! "$SOURCE_ARTIFACT_NAME" =~ ^pantheon-fe-release-candidate-attempt-[1-9][0-9]*$ ]]; then
+            echo "Proof coordinator requires a dispatch pair and cannot use a push candidate." >&2
+            exit 1
+          fi
           archive="${RUNNER_TEMP%/}/pint-proof-pair-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.zip"
           extract_dir="${RUNNER_TEMP%/}/pint-proof-pair-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.extract"
           rm -f "$archive"

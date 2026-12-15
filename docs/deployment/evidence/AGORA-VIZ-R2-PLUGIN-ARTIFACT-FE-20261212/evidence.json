@@ -1,0 +1,198 @@
+{
+  "task_id": "AGORA-VIZ-R2-PLUGIN-ARTIFACT-FE-20261212",
+  "owner": "Codex",
+  "reviewer": "Antigravity2",
+  "target_repo": "ajoe734/execute-plans",
+  "scope": "Local candidate for independent D1 review. No release, admission, deployment or hosted acceptance.",
+  "base_branch": "dev",
+  "base_sha": "53a0df641a175eee5bae795a2d539153d8aff79a",
+  "source_commit": "e37b3ab1c5f995a683000cb541d7dbc7c9f730cf",
+  "dependencies": {
+    "execute-plans#1213": "2f004ecb41c9e0ee854def1c7468b245e7aa5901",
+    "execute-plans#1222": "08933480e0df4b027f4e2cf99792fb6da029c2c0"
+  },
+  "pantheon": {
+    "dev": "9d37dcf7db26d77805a6a84e4ca71864379087e8",
+    "reference": "Pantheon #8847 063c145171c329092aadc686bb846bede2f561cd §§4.2, 6–8 and SD_FREEZE_PLUGIN_RUNTIME §§2–3",
+    "local_validator_runtime": "9d5a15f95dd3597165acf354c09ceb285a6dfda4",
+    "matched_dev_blobs": {
+      "services/control-plane/bff/agora/trading_data/adapters.py": "68be61c81fd99d1f84f3cfc4974f57ee45dd4f62",
+      "services/control-plane/bff/agora/widget_runtime_records.py": "1f8a08365b6e33e78d5a2caf4e514e3f2b6a1ed1"
+    }
+  },
+  "reproduction": "ChartSpecRenderer → PluginWidgetHost on widget_registry.v4 with the 1.1.0 pin reaches ready but renders no buttons for rowsFromWidgetData({funnel:[{status:'discovered',count:3}]}). Historical modules require stage and emit retired type/payload which the Host drops.",
+  "candidate": {
+    "inputs": [
+      {
+        "path": "package-lock.json",
+        "bytes": 598874,
+        "sha256": "9c854178f30c9774e5d89d3e0a5d8ed5ef635f12202b92e35f1561b2f133699c"
+      },
+      {
+        "path": "package.json",
+        "bytes": 5550,
+        "sha256": "7ceb6d8ecdf8701faa622e601f8f54e4ca1ff39e5894e76d2b3f429a595bf2a6"
+      },
+      {
+        "path": "scripts/generate-plugin-manifest.mjs",
+        "bytes": 17987,
+        "sha256": "36b1e5e830900581246157d26f00333b1bb607d7ea9797c8bc0a27fb3f11db95"
+      },
+      {
+        "path": "src/agora/plugins/candidateArtifact.test.ts",
+        "bytes": 12278,
+        "sha256": "e150b31b92656462e50eefafe101129ce8be81b690a5526b89be1bc59a5e766d"
+      },
+      {
+        "path": "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts",
+        "bytes": 2767,
+        "sha256": "d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012"
+      },
+      {
+        "path": "src/agora/plugins/hostApi.ts",
+        "bytes": 3483,
+        "sha256": "049af8f784f1974a2add0c336fab89ac8e2639eb59eef306c6b15b414add2981"
+      },
+      {
+        "path": "src/agora/widgets/WidgetDataResolver.ts",
+        "bytes": 14201,
+        "sha256": "f60c9c9723e09f0010627dead333f80d22ce3451805ddedad60b6cde76c443ba"
+      },
+      {
+        "path": "vite.config.ts",
+        "bytes": 10866,
+        "sha256": "24cf5b654f9652d9242cd3bd153166f78c4c223a29b0526d5e3e25e5402682e7"
+      }
+    ],
+    "artifact": {
+      "manifest_version": "1.0",
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.2.0",
+      "host_api_version": "1.0.0",
+      "source_digest": "sha256:d2fdaa65c8695eb024b7cbe5a5a02b608f5674671a49ef505dcf31be91a3032a",
+      "build_recipe_digest": "sha256:0357f067df60e6d0a7c926f325369f6715eb86d77bbdfa0be5079414190e3fcb",
+      "entry": "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js",
+      "files": [
+        {
+          "path": "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js",
+          "kind": "js",
+          "bytes": 1566,
+          "sha256": "69af1d24f00afbd59e526a35c760384ea39c91b1f1f8a6c45714917afa8ca8e6"
+        }
+      ]
+    },
+    "artifact_digest": "sha256:050d52475f2a2ef2f834bc1c5456dd9710875f8dad3b8549313429ab8e925152",
+    "loader_sha256": "b8951e12dac58f33efb35b6ad6e1c2da69d42123b1838149170614413a6c4ac9",
+    "integrity": {
+      "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js": "sha384-st2JXqmXwj0lOZ6b14qHX39Av23dLHhyJzyfa9fPtMQtM2rlVMOrLPhBpUuADcKk"
+    },
+    "loader_key": "candidate-funnel-bars@1.2.0",
+    "canonical_manifest_bytes": 522,
+    "build": "The test uses the WP7 Vite literal-loader entry in isolated temporary directories with production mode and configFile=false. It shares the graph emitter, recipe, loader generator and parity checks with the app. One graph pass precedes two clean pinned builds. Both manifests, loader sources and emitted loader bytes agree.",
+    "identity": "source_digest covers the sorted inputs array including the isolated build recipe, Host and resolver types, app configuration and lockfile. artifact_digest covers only the closed PluginArtifactManifestV1 in artifact. Both use sorted object keys, compact UTF-8 JSON and no newline. Entry SHA-256 and loader SHA-256 are separate.",
+    "interaction": {
+      "event_version": "1.0",
+      "kind": "filter_workspace",
+      "params": {
+        "fields": [
+          "status"
+        ],
+        "values": [
+          "screened"
+        ]
+      }
+    },
+    "boundary": "The generated loader imports the actual emitted candidate into a detached jsdom container. It uses the event services observed on an independent, unchanged 1.1.0 Host mount with a local status response double. The candidate receives no catalog entry or status. This verifies event mediation before admission. Production resolvePluginPin returns missing for 1.2.0.",
+    "controls": [
+      "Reject missing or duplicate manifests, older version, wrong ABI, source or graph digest, extra graph member and modified JS (SHA-256 and SRI). The production parity checker rejects candidate output.",
+      "Ignore legacy stage rows and invalid counts. Clear unavailable data. Emit once at 119999 ms after update, theme and resize. No group or extra row keys leave the module. Workspace owns the declared group.",
+      "Host rechecks each click. At 120000 ms, unavailable status, blocked_revoked, wrong ABI, older version or wrong digest, no event is delivered and listeners are removed. Existing tests cover missing status, failed refresh, retired events and denied data."
+    ]
+  },
+  "production": {
+    "manifest_sha256": "db2e1019c7f49fcfeb5799b825bee6c94d1f25c832cbbb72a57837cd11b2913e",
+    "historic": [
+      {
+        "version": "1.0.0",
+        "pin": "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+        "entry_sha256": "5421e4504dc61a78b2667d50289f5e6e89d5e55e7e006f6a7fce237136c88324"
+      },
+      {
+        "version": "1.1.0",
+        "pin": "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+        "entry_sha256": "fb3e18b7c88a7c336de31ef31968f3d276c503598993b46518281b9d4ed33db8"
+      }
+    ],
+    "unchanged_sha256": {
+      "src/agora/plugins/loaderMap.generated.ts": "885b6cc17bca85ded8c5d781a99a7d2fc626545242558c7d23f6e96ac3d9c787",
+      "docs/contracts/agora/widget-plugin-catalog.v1.json": "f3a9ec35def04dd73e144f384e9649b89c8ef5b9acb4093bb8fe0f189096c1af",
+      "src/agora/widgets/widget_registry.v4.json": "6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc"
+    },
+    "cleanup": "Keep both supported immutable sources and their source-only pins for existing installations. The retired emit type exists for compilation only. No stage fallback, legacy event translation, new production loader entry, Registry change or runtime switch.",
+    "operations": "No persistent writer, cache, request, job, service or dependency added. One tracked listener per candidate instance and one current snapshot under the existing 10000-row cap. Test directories are removed after each suite. The normal build rewrites one dist manifest per build and adds zero candidate bytes to production.",
+    "limits": "Candidate graph has one 1566-byte JS file and 522 bytes of canonical metadata against 256 files, 8 MiB and 128 KiB. Existing shared status polling remains 30 s with 10 s retry, 5 s request timeout and 120 s maximum lease. Release retention and revocation stay with WP7."
+  },
+  "validation": {
+    "environment": {
+      "node": "v22.23.2",
+      "npm": "10.9.8",
+      "vite": "5.4.21",
+      "rollup": "4.24.0",
+      "vitest": "3.2.7"
+    },
+    "install": "timeout 180 npm ci --prefer-offline --no-audit --no-fund",
+    "reproduction": {
+      "command": "timeout 100 npx --no-install vitest run src/agora/widgets/ChartSpecRenderer.plugin.test.tsx src/agora/plugins/PluginRuntime.test.ts",
+      "passed": 33,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "overlap": "Included in regression totals."
+    },
+    "regression": {
+      "command": "PRINT_PLUGIN_PROOF=1 timeout 240 npm run test -- src/agora/plugins src/agora/widgets/ChartSpecRenderer.plugin.test.tsx src/agora/widgets/WidgetDataResolver.test.ts src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+      "files": 9,
+      "passed": 113,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "counts": {
+        "candidateArtifact": 9,
+        "PluginRuntime": 28,
+        "PluginWidgetHost": 4,
+        "PluginWidgetHost_lifecycle": 7,
+        "pluginManifest": 5,
+        "revocationPolling": 9,
+        "ChartSpecRenderer_plugin": 5,
+        "WidgetDataResolver": 15,
+        "WorkspaceGridEditor": 31
+      },
+      "notes": "React act and jsdom canvas warnings in the existing UI suites. PRINT_PLUGIN_PROOF=1 emits the reproducible input, graph and loader record to stdout."
+    },
+    "production_build": {
+      "command": "export VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false\nset -e\nfor n in 1 2; do timeout 360 npm run build; node scripts/generate-plugin-manifest.mjs --check dist; cp dist/plugin-manifest.json \"/tmp/AGORA-VIZ-R2-PLUGIN-ARTIFACT-FE-20261212-build-$n.json\"; sha256sum dist/plugin-manifest.json dist/assets/candidateFunnelBars*.js; done\ncmp /tmp/AGORA-VIZ-R2-PLUGIN-ARTIFACT-FE-20261212-build-{1,2}.json",
+      "builds_passed": 2,
+      "parity_passed": 2,
+      "comparison": "identical",
+      "skipped": 0,
+      "notes": "Vite warned about app chunks over 500 kB."
+    },
+    "checks": [
+      "timeout 420 npm run typecheck:app",
+      "timeout 45 npx --no-install eslint scripts/generate-plugin-manifest.mjs src/agora/plugins/candidateArtifact.test.ts src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts src/agora/widgets/ChartSpecRenderer.plugin.test.tsx",
+      "git diff --exit-code origin/dev -- src/agora/plugins/reviewed src/agora/plugins/loaderMap.generated.ts docs/contracts/agora/widget-plugin-catalog.v1.json src/agora/widgets/widget_registry.v4.json",
+      "git diff --check origin/dev..HEAD"
+    ],
+    "checks_result": "4 passed, 0 failed, 0 skipped",
+    "backend_parity": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=\"$PANTHEON_COMMAND_ROOT/services/control-plane:$PANTHEON_COMMAND_ROOT\" timeout 30 python3 -c 'import sys,json;from bff.agora.widget_runtime_records import compute_artifact_digest,canonicalize_artifact_manifest;p=json.load(open(sys.argv[1]))[\"candidate\"];assert compute_artifact_digest(p[\"artifact\"])==p[\"artifact_digest\"];assert len(canonicalize_artifact_manifest(p[\"artifact\"]))==p[\"canonical_manifest_bytes\"]' docs/deployment/evidence/AGORA-VIZ-R2-PLUGIN-ARTIFACT-FE-20261212/evidence.json",
+      "result": "Canonical schema, graph digest and size match. 1 passed, 0 failed, 0 skipped."
+    }
+  },
+  "release_handoff": {
+    "review": "Independent D1 review must bind the source commit, inputs, exact Host ABI, artifact manifest, digest and emitted bytes. Task PR review alone grants no release status.",
+    "next": "The existing release owner must verify that the final graph and literal loader match this digest before release. Current historical catalog and Host compare source pins. Do not copy a source pin into an artifact slot or activate 1.2.0 using that path. A changed graph requires fresh independent review. Publish through the immutable Registry successor and existing release mechanism only.",
+    "hosted_owner": "AGORA-VIZ-R2-PROGRAM-HOSTED-ACCEPTANCE-20261208",
+    "remaining": "Real provider data, candidate-specific authorized status, activation, reopen and revoke require the same served FE/BFF pair with release, profile, before/after identities, digest and verdicts. No hosted access or writes in this task."
+  }
+}

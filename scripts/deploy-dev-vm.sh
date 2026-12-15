@@ -59,6 +59,66 @@ EXPECTED_PREDECESSOR_PAIR_ID="${PANTHEON_DEPLOY_EXPECTED_PREDECESSOR_PAIR_ID:-${
 EXPECTED_PREDECESSOR_ARTIFACT_DIGEST="${PANTHEON_DEPLOY_EXPECTED_PREDECESSOR_ARTIFACT_DIGEST:-${PANTHEON_EXPECTED_PREDECESSOR_ARTIFACT_DIGEST:-}}"
 PREPARED_SUCCESS=false
 PREPARED_REPLAY=false
+# Keep the newest direct children by mtime within each family, then exempt
+# protected targets and live receipts. Run one privileged pass even on the
+# initial backlog, since the runner cannot read the root-owned evidence.
+prune_store() {
+  sudo "$(command -v node)" --input-type=module - "$1" "$2" "${KEEP_RELEASES}" "${@:3}" <<'NODE'
+import fs from "node:fs";
+import path from "node:path";
+const [store, root, keep, ...protectedTargets] = process.argv.slice(2);
+if (!fs.existsSync(root)) process.exit(0);
+if (root === "/" || fs.realpathSync(root) !== root) throw new Error("Unsafe retention root");
+const families = store === "releases" ? [
+  { match: /^(?!\.pantheon-safe-locators$)/, limit: Number(keep), receipt: ".prepared-receipt.json" },
+] : [
+  { match: /^run-\d+-attempt-\d+$/, limit: 50 },
+  { match: /^run-\d+-attempt-\d+-[A-Za-z0-9._-]+$/, limit: 50 },
+  { match: /^\d{8}T\d{6}Z-[a-f0-9]{12}-gate-\d+-[A-Za-z0-9._-]+$/, limit: Number(keep), receipt: "prepared-receipt.json" },
+];
+const entries = fs.readdirSync(root, { withFileTypes: true })
+  .filter(entry => entry.isDirectory())
+  .map(({ name }) => {
+    const dir = path.join(root, name);
+    return { name, dir, mtime: fs.lstatSync(dir).mtimeMs };
+  })
+  .sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name));
+for (const { match, limit, receipt } of families) {
+  if (!Number.isSafeInteger(limit) || limit < 2) continue;
+  for (const { dir } of entries.filter(entry => match.test(entry.name)).slice(limit)) {
+    if (protectedTargets.includes(dir)) continue;
+    try {
+      if (!fs.lstatSync(dir).isDirectory()) continue;
+      if (receipt) {
+        const file = path.join(dir, receipt);
+        const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+        if (stat) {
+          if (!stat.isFile()) continue;
+          const expiry = Date.parse(JSON.parse(fs.readFileSync(file, "utf8")).expiresAt);
+          if (!Number.isFinite(expiry) || expiry > Date.now()) continue;
+        } else if (store === "evidence") {
+          continue; // Cannot establish that this is an expired preparation.
+        }
+      }
+      fs.rmSync(dir, { recursive: true });
+    } catch (error) {
+      console.warn(`Warning: unable to prune ${dir}: ${error.message}`);
+    }
+  }
+}
+NODE
+}
+
+prune_evidence() {
+  prune_store evidence "${DURABLE_EVIDENCE_ROOT}" || echo "Warning: evidence pruning failed." >&2
+}
+
+# The workflow seals its own audit after the deploy process has exited.
+if [[ "${1:-}" == "--prune-evidence" ]]; then
+  prune_store evidence /var/lib/pantheon-dev-fe-deploy-evidence
+  exit 0
+fi
+
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 CONTROLLER_SHA="$(git rev-parse HEAD)"
 SHA="${PANTHEON_DEPLOY_CANDIDATE_SHA:-${GITHUB_SHA:-${CONTROLLER_SHA}}}"
@@ -272,6 +332,7 @@ persist_durable_evidence() {
     return 1
   fi
   DURABLE_EVIDENCE_PERSISTED=true
+  prune_evidence
 }
 
 persist_prepared_evidence() {
@@ -2400,6 +2461,7 @@ if [[ "${DEPLOY_ACTION}" == "restore-sealed" ]]; then
   fi
   LOCK_ACQUIRED=true
   restore_sealed_release
+  prune_evidence
   exit 0
 fi
 if [[ ! "${SHA}" =~ ^[0-9a-f]{40}$ || "${SOURCE_REF}" != "${SHA}" ]]; then
@@ -3245,6 +3307,7 @@ NODE
   finalize_evidence prepared_success
   persist_durable_evidence
   persist_prepared_evidence "${RELEASE_DIR}"
+  prune_evidence
   PREPARED_SUCCESS=true
   echo "OK: prepared candidate ${SHA} (${ARTIFACT_DIGEST}) in ${RELEASE_DIR}; incumbent ${PREVIOUS_TARGET:-none} untouched."
   exit 0
@@ -3391,40 +3454,7 @@ EOF
 
 accept_deployment
 
-if [[ "${KEEP_RELEASES}" =~ ^[0-9]+$ && "${KEEP_RELEASES}" -gt 1 ]]; then
-  mapfile -d '' release_entries < <(
-    sudo find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d \
-      ! -name '.pantheon-safe-locators' -printf '%T@ %p\0' | sort -z -n || true
-  )
-  remove_count=$((${#release_entries[@]} - KEEP_RELEASES))
-  if [[ "${remove_count}" -gt 0 ]]; then
-    for ((release_index = 0; release_index < remove_count; release_index += 1)); do
-      old_release="${release_entries[${release_index}]#* }"
-      if [[ "${old_release}" == "${RELEASE_DIR}" || \
-            "${old_release}" == "${PREVIOUS_TARGET}" || \
-            "${old_release}" == "${SAFE_RELEASE_DIR}" || \
-            ( -n "${ORIGINAL_PREDECESSOR_TARGET:-}" && "${old_release}" == "${ORIGINAL_PREDECESSOR_TARGET}" ) ]]; then
-        continue
-      fi
-      if [[ -f "${old_release}/.prepared-receipt.json" ]]; then
-        if node --input-type=module - "${old_release}/.prepared-receipt.json" <<'NODE' 2>/dev/null;
-import fs from "node:fs";
-const receipt = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const exp = new Date(receipt.expiresAt || 0).getTime();
-if (Date.now() < exp) process.exit(0);
-process.exit(1);
-NODE
-        then
-          continue
-        fi
-      fi
-      case "${old_release}" in
-        "${RELEASES_DIR}"/*)
-          sudo rm -rf -- "${old_release}" || echo "Warning: unable to prune ${old_release}." >&2
-          ;;
-      esac
-    done
-  fi
-fi
+prune_store releases "${RELEASES_DIR}" "${RELEASE_DIR}" "${PREVIOUS_TARGET}" \
+  "${SAFE_RELEASE_DIR}" "${ORIGINAL_PREDECESSOR_TARGET:-}" || echo "Warning: release pruning failed." >&2
 
 echo "OK: deployed gated candidate ${SHA} (${ARTIFACT_DIGEST}) to ${FE_HOST}"

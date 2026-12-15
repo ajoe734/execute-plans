@@ -7,6 +7,7 @@ import { vegaWidgetCopy, vegaWidgetErrorToCopyKey } from "@/agora/i18n";
 import {
   compileChartSpecToVegaLite,
   HOST_DATASET_NAME,
+  type CompileToVegaLiteOptions,
   type CompiledSelectionBinding,
   type VegaCompileFailure,
   type VegaCompileSuccess,
@@ -30,7 +31,8 @@ export interface VegaRenderTelemetry {
   projectedMarks: number;
 }
 
-export interface VegaLiteChartAdapterProps extends ChartAdapterProps {
+export interface VegaLiteChartAdapterProps extends Omit<ChartAdapterProps, "spec"> {
+  spec: CompileToVegaLiteOptions["spec"];
   onTelemetry?: (telemetry: VegaRenderTelemetry) => void;
 }
 
@@ -649,7 +651,7 @@ export function VegaLiteChartAdapter({
  * tooltip pipeline as `<VegaLiteChartAdapter>`.
  */
 export async function mountCspSafeVegaView(options: {
-  spec: ChartAdapterProps["spec"];
+  spec: CompileToVegaLiteOptions["spec"];
   rows: ChartAdapterProps["rows"];
   container: HTMLElement;
   width: number;

@@ -166,4 +166,36 @@ describe("useWidgetData", () => {
     expect(denied.result.current.reason).toBe("DATASET_NOT_ENTITLED");
     expect(query).toHaveBeenCalledTimes(1);
   });
+
+  it("distinguishes omitted params from explicit null in both directions", async () => {
+    const query = vi.fn(async () => ({
+      widget_type: "candidate_ranking_table",
+      status: "ok" as const,
+      source: "agora.candidate.members",
+      as_of: "2026-12-08T00:00:00Z",
+      cutoff: "2026-12-08T00:00:00Z",
+      lineage: [],
+      data: { candidates: [{ candidate_id: "c1" }] },
+      unavailable_reason: null,
+    }));
+    const resolver = new WidgetDataResolver(query as never);
+    const { result, rerender } = renderHook(
+      ({ params }: { params?: Record<string, unknown> | null }) =>
+        useWidgetData({
+          widgetType: "candidate_ranking_table",
+          registryVersion: "widget_registry.v2",
+          registryChecksum: V2_CHECKSUM,
+          params: params as never,
+          resolver,
+        }),
+      { initialProps: {} as { params?: Record<string, unknown> | null } },
+    );
+    await waitFor(() => expect(result.current.state).toBe("ok"));
+    rerender({ params: null });
+    await waitFor(() => expect(result.current.reason).toBe("INVALID_REQUEST"));
+    expect(result.current.rows).toEqual([]);
+    rerender({});
+    await waitFor(() => expect(result.current.state).toBe("ok"));
+    expect(query).toHaveBeenCalledTimes(2); // null never reached transport; omitted refetched once
+  });
 });

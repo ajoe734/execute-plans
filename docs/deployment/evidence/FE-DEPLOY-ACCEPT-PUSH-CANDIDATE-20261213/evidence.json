@@ -1,0 +1,110 @@
+{
+  "task_id": "FE-DEPLOY-ACCEPT-PUSH-CANDIDATE-20261213",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "616688209c9eabd14bb31e9da398547fe061779d",
+  "source_commit": "e31796d8a29ee80b9d4c56c15a2de59eb71d0396",
+  "scope": "RC1 WP1.6 step 4b. FED still has 25 dispatch inputs. The verified gate event selects the archive layout. The Pantheon controller still supplies a dispatch gate until step 4c.",
+  "admission": {
+    "shared": "Require the integration workflow, repository, dev branch, completed success, protected history and one successful producer. Resolve skipped rerun attempts backwards. Require one matching unexpired artifact with a SHA-256 digest, download by immutable ID and check the archive digest before the common safe extractor.",
+    "dispatch": "Require the existing Release candidate <id> title and paired artifact. Read bffSha from the authenticated pair for controller ownership. The three verify-pair calls still validate identity and admission before Agora, prepare and activate.",
+    "push": "Require head_sha equal to candidate_sha and pantheon-fe-frontend-candidate-<sha>-attempt-<producer>. The trusted Pantheon controller must name the same frontend even at its backend tip. A non-tip backend requires ancestry. Check manifest.frontendSha and run digest --expected-artifact-digest on all three profile trees before prepare-pair. The push run ID and URL, authenticated backend, BFF URL, release ID, compatibility digest and controller ID bind the pair.",
+    "profiles": "Read-only and authorized operator-live are eligible. Reject write-proof, proof_window_ack and rollback_drill on push before emitting gate outputs.",
+    "later_work": "Step 4d owns live BFF drift during push 49033673741 and skipped read-only probe credentials on newer dispatch tips such as gate 49035990360. Steps 4d and 4e own Agora removal. All existing Agora checks remain required."
+  },
+  "paired_archive_consumers": [
+    {
+      "workflow": "pantheon-dev-fe-deploy.yml",
+      "path": "deploy / artifact_transport",
+      "handling": "One download, digest and extractor. A push artifact is paired locally before the existing verify-pair step."
+    },
+    {
+      "workflow": "pantheon-dev-fe-deploy.yml",
+      "path": "proof-coordinator / Authenticate and extract exact paired artifact",
+      "handling": "Requires successful write-proof deployment. Also refuses a non-dispatch artifact name before download. A push cannot create the parent binding or dispatch a proof."
+    },
+    {
+      "workflow": "pantheon-proof-watchdog.yml",
+      "path": "authorize / Download and authenticate source pair before arming and restore / Download and authenticate exact source pair",
+      "handling": "Authorize checks the source run event before either download and verifies the parent binding including gate ID, artifact ID and digest. Restore requires successful authorization even when watch fails."
+    },
+    {
+      "workflow": "pantheon-integration-gate.yml",
+      "path": "Hosted PINT proof source validation and download",
+      "handling": "Existing dispatch-only run, title and paired artifact checks reject push. FED cannot start this child from a push deployment."
+    }
+  ],
+  "local_replay": {
+    "historical_root_run_id": 49032308140,
+    "frontend_sha": "1808c9ce5017d1315a236e2d2e6ad1d1cbf82013",
+    "backend_sha": "c52328684ad01d83c5929ede5da9b8a36586d3cd",
+    "method": "Read historical run, producer job, artifact metadata, refs and ancestry from GitHub. Replay the FED scripts locally with downloaded archives. Confirm the completed controller is refused on ref drift, then simulate its active status and null conclusion. No switch or hosted write.",
+    "push": {
+      "run_id": 49022123046,
+      "artifact_id": 16638520107,
+      "archive_sha256": "b23b257bb2a18c9f3dbd315c289cbc38df12b85a545753c0786b2a8e1336ac30",
+      "pair_id": "d69f42e8a029ecda1908f0e270f91617c9b5aa92101c013dc4114dcdf243b1d9"
+    },
+    "dispatch": {
+      "run_id": 49035990360,
+      "artifact_id": 16642514385,
+      "archive_sha256": "79bbfb041e8f99495ee05d8328cb22104fc9e3562bf69e45dedddd5e1b1555e8",
+      "pair_id": "7dd196be7107a6b3a54d46714535a67dd45b507affbfb6537e2202104fd5a76f"
+    },
+    "matching_digests": {
+      "read-only": "22d3605205dbb2315f1f7f1f0656fa41466142f6572573969c205076f84c6bac",
+      "operator-live": "5d9d357ffe24db6876fd6070dab460fb46aa0b870fc4655aa8565432ffb1181a",
+      "write-proof": "f77e1894488834ef6ed13938177e36fabc79da660659d861c2b9ce4343b76a66"
+    },
+    "result": "Both archives passed verification. The only differences in pair.json were gate and pairId."
+  },
+  "runtime_budget": {
+    "baseline": "Hosted inventory supplied with the 2026-12-13 decision, 809 directories and 248 MB. Plan with 0.33 MB per directory.",
+    "runs_source": "GitHub Actions pantheon-dev-fe-deploy.yml runs created from 2026-12-06 through 2026-12-12 UTC inclusive",
+    "daily_run_counts": [5, 5, 6, 2, 2, 2, 5],
+    "runs_per_day": 3.86,
+    "typical_directories_written_per_run": 3,
+    "gross_mb_per_day": 3.82,
+    "first_cleanup": "Expect about 700 removals. An isolated 809-directory fixture with 270 FED, 270 DVM and 269 expired preparations retained 50, 50 and 8 after --prune-evidence. A second pass retained the same 108. The actual mix and receipt ages determine hosted removals.",
+    "register_target": "Pantheon docs/operations/storage-manifest.json runtime_budgets, for the register owner",
+    "runtime_budgets": [
+      {
+        "name": "/var/lib/pantheon-dev-fe-deploy-evidence",
+        "kind": "dev_vm_deployment_evidence",
+        "owner": "execute-plans dev frontend delivery",
+        "register_class": "RC1",
+        "task": "FE-DEPLOY-ACCEPT-PUSH-CANDIDATE-20261213",
+        "writer": "ajoe734/execute-plans .github/workflows/pantheon-dev-fe-deploy.yml durable_evidence and scripts/deploy-dev-vm.sh persist_durable_evidence and persist_prepared_evidence",
+        "bound_status": "bounded",
+        "cadence": "On each deploy and restore. About 3 directories per deploy and 27 runs in 7 days.",
+        "size": "Approximately 0.33 MB per directory at observed scale",
+        "cap": "Newest 50 FED and 50 DVM directories plus KEEP_RELEASES preparations (default 8). At 108 directories expect 35.64 MB, budget about 40 MB. A count limit, with additional transient live receipts and in-flight writes.",
+        "growth_per_day": "0 net MB/day after saturation at a stable average size and cadence",
+        "cleanup": "One writer-side prune_store pass per persistence point, newest direct directories by mtime within family. Preserve unexpired prepared receipts even outside KEEP_RELEASES. Skip symlinks, unmanaged names and unreadable or malformed receipt evidence. Investigate skipped entries if hosted counts exceed the rule.",
+        "readers": [
+          "scripts/deploy-dev-vm.sh verify_prepared_receipt reads the immutable prepared copy during activation and replay",
+          "No runtime reader of the sealed FED and DVM run directories"
+        ]
+      }
+    ]
+  },
+  "validation": [
+    {"command": "npm ci --no-audit --no-fund --prefer-offline", "exit": 0},
+    {"command": "npm run test -- src/test/{aggregate-release-gate-*,paired-release-workflow,deploy-safe-defaults,admitted-dev-pair,release-candidate}.test.ts", "suites": 8, "passed": 185, "exit": 0},
+    {"command": "node_modules/.bin/eslint src/test/paired-release-workflow.test.ts", "exit": 0},
+    {"command": "npm run typecheck:app", "exit": 0},
+    {"command": "python3 scripts/test-atomic-symlink-cas.py", "passed": 7, "exit": 0},
+    {"command": "python3 scripts/test-atomic-release-manifest.py", "passed": 5, "exit": 0},
+    {"command": "PANTHEON_TEST_FILTER='evidence retention' bash scripts/test-deploy-dev-vm.sh", "passed": 1, "exit": 0}
+  ],
+  "delivery": {
+    "merged": false,
+    "deployed": false,
+    "accepted": false,
+    "root_run_id": null,
+    "hosted_counts": null,
+    "pending": "Check Branch CI Gate on the PR head and merge commit. Record the first post-merge Root using the existing dispatch switch, its acceptance and read-only counts in the closeout record. Require at most 51 per run family and KEEP_RELEASES plus protected receipts for preparations. Hosted use of push is step 4c."
+  }
+}

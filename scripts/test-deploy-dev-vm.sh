@@ -46,13 +46,13 @@ import sys
 deploy = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 watchdog = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 deploy_gate = deploy.index("Enforce exact accepted Agora pair before release controller")
-deploy_harness = deploy.index("Run target-runner controller regression harness")
+deploy_prepare = deploy.index("Prepare verified persistent candidate profile")
 deploy_switch = deploy.index("Deploy verified persistent candidate profile")
 write_gate = deploy.index("Revalidate exact Agora pair before write activation")
 write_switch = deploy.index("Activate bounded write-proof profile after watchdog is durable")
 restore_gate = watchdog.index("Revalidate exact Agora pair before restore")
 restore_switch = watchdog.index("Restore exact pair before any mutable successor action")
-if not (deploy_gate < deploy_harness < deploy_switch and write_gate < write_switch):
+if not (deploy_gate < deploy_prepare < deploy_switch and write_gate < write_switch):
     raise SystemExit("frontend deploy workflow does not gate every candidate switch")
 if not restore_gate < restore_switch:
     raise SystemExit("watchdog restore workflow does not gate its switch")
@@ -1559,6 +1559,52 @@ NODE
     --log "${durable}/evidence.jsonl" \
     --summary "${durable}/evidence.json" \
     --root "${durable}" >/dev/null
+}
+
+test_evidence_retention() {
+  setup_case evidence-retention
+  # Backdate each family independently. The oldest prepared snapshot still
+  # belongs to a live receipt, outside the newest two slots.
+  python3 - "${CASE_DURABLE}" <<'PYTHON'
+import json
+import os
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+root.mkdir(exist_ok=True)
+for i in range(1, 53):
+    for suffix in ("", "-example-1"):
+        entry = root / f"run-{i}-attempt-1{suffix}"
+        entry.mkdir()
+        os.utime(entry, (i, i))
+for i in range(1, 5):
+    entry = root / f"20261212T000000Z-aaaaaaaaaaaa-gate-731-{i}"
+    entry.mkdir()
+    expiry = "2099-01-01T00:00:00Z" if i == 1 else "2000-01-01T00:00:00Z"
+    (entry / "prepared-receipt.json").write_text(json.dumps({"expiresAt": expiry}))
+    os.utime(entry, (i, i))
+(root / "unmanaged").mkdir()
+(root / "run-99-attempt-1").symlink_to(root / "unmanaged")
+PYTHON
+  run_deploy PANTHEON_DEPLOY_ACTION=prepare PANTHEON_DEV_FE_KEEP_RELEASES=2
+  [[ "${RUN_STATUS}" -eq 0 ]] || show_deploy_failure "retention prepare failed"
+  verify_evidence_pair
+  python3 - "${CASE_DURABLE}" <<'PYTHON' || die "unexpected durable evidence retention"
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+expected = {f"run-{i}-attempt-1" for i in range(3, 53)}
+expected.update(f"run-{i}-attempt-1-example-1" for i in range(4, 53))
+expected.update({"run-9001-attempt-1-evidence-retention", "unmanaged", "run-99-attempt-1"})
+expected.update(f"20261212T000000Z-aaaaaaaaaaaa-gate-731-{i}" for i in (1, 4))
+prepared = (root / "run-9001-attempt-1-evidence-retention" / "prepared-release-dir").read_text().strip()
+expected.add(pathlib.Path(prepared).name)
+actual = {child.name for child in root.iterdir()}
+assert (root / "run-99-attempt-1").is_symlink()
+assert expected == actual, (expected - actual, actual - expected)
+PYTHON
 }
 
 test_valid_candidate_success() {
@@ -3760,6 +3806,7 @@ run_test() {
   fi
 }
 
+run_test "evidence retention bounds both run families and protects unexpired preparations" test_evidence_retention
 run_test "valid candidate succeeds and evidence hashes verify" test_valid_candidate_success
 run_test "origin/dev lookup retries a transient git failure" test_origin_dev_lookup_retries_transient_failure
 run_test "switch origin/dev lookup retries a transient git failure" test_origin_dev_switch_lookup_retries_transient_failure

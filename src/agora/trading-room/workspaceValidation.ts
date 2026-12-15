@@ -1,14 +1,15 @@
 import type {
   TradingRoomWidgetSpec,
+  TradingRoomDependencyPins,
   TradingRoomWorkspace,
   TradingRoomWorkspaceProposal,
 } from "@/lib/bff-v1/agora/tradingRoomTypes";
-import type { ChartSpecV1, ChartSpecV2, WidgetSpecV2, WidgetSpecV2_1 } from "@/lib/bff-v1/agora/types";
+import type { WidgetSpecV2 } from "@/lib/bff-v1/agora/types";
 import {
   loadWidgetRegistry,
   resolveWidgetRegistryPin,
   validateWidgetSpecAgainstRegistry,
-  validateWidgetSpecV2_1AgainstRegistry,
+  validatePinnedWidgetSpec,
   WIDGET_REGISTRY_VERSION,
   type AnyWidgetRegistryEntry,
   type WidgetRegistryLoadFailure,
@@ -90,6 +91,23 @@ export function safeWarningText(value: string): string {
     .replace(/direct\s*orders?/giu, "交易執行");
 }
 
+function conflicts(a: unknown, b: unknown): boolean {
+  return a !== undefined && b !== undefined && a !== b;
+}
+
+// Pin records contain only scalar identity fields. Compare without depending on JSON key order.
+function sameDependencyPins(a: TradingRoomDependencyPins, b: TradingRoomDependencyPins): boolean {
+  if (a === b) return true;
+  if (!a || !b || Object.keys(a).length !== Object.keys(b).length) return false;
+  return (["registry", "vega", "plugin"] as const).every((key) => {
+    const left = a[key];
+    const right = b[key];
+    if (left === right) return true;
+    return left && right && Object.keys(left).length === Object.keys(right).length &&
+      Object.entries(left).every(([field, value]) => right[field] === value);
+  });
+}
+
 /**
  * Resolve the record's pinned `(registryVersion, registryChecksum)` BEFORE
  * validating any widget fields. Falls back to `widget_registry.v1` only when
@@ -100,6 +118,43 @@ export function resolveRecordRegistryPin(
   widget: TradingRoomWidgetSpec,
   context?: RecordRegistryPinContext,
 ): ResolvedRecordRegistryPin {
+  // An installed widget can have a different release from its workspace.
+  // A 2.2 widget must carry both pins itself, including after a JSON reopen.
+  if (widget.spec_version === "2.2" || widget.specVersion === "2.2") {
+    const version = widget.registry_version ?? widget.registryVersion;
+    const checksum = widget.registry_checksum ?? widget.registryChecksum;
+    const resolved = resolveWidgetRegistryPin(version, checksum);
+    if (resolved.ok === false) {
+      return { ok: false, code: resolved.code, state: resolved.state,
+        version: resolved.requested_version, message: resolved.message };
+    }
+    const pins = widget.dependency_pins ?? widget.dependencyPins;
+    if (
+      conflicts(widget.spec_version, widget.specVersion) ||
+      conflicts(widget.registry_version, widget.registryVersion) ||
+      conflicts(widget.registry_checksum, widget.registryChecksum) ||
+      conflicts(widget.render_mode, widget.renderMode) ||
+      conflicts(widget.renderer_adapter, widget.rendererAdapter) ||
+      pins?.registry?.version !== version || pins.registry.checksum !== checksum ||
+      (widget.dependency_pins !== undefined && widget.dependencyPins !== undefined &&
+        !sameDependencyPins(widget.dependency_pins, widget.dependencyPins))
+    ) {
+      return {
+        ok: false,
+        code: "PIN_MISMATCH",
+        version,
+        message: "WidgetSpec 2.2 requires matching versions, adapters and dependency pins.",
+      };
+    }
+    return {
+      ok: true,
+      version: resolved.version,
+      checksum: resolved.checksum,
+      explicitChecksum: true,
+      entry: resolved.entriesByType.get(widget.widgetType),
+    };
+  }
+
   const directVersion = nonEmptyString(widget.registry_version ?? widget.registryVersion);
   const depVersion = nonEmptyString(
     widget.dependency_pins?.registry?.version ?? widget.dependencyPins?.registry?.version,
@@ -182,8 +237,7 @@ export function resolveRecordRegistryPin(
  * Single pin-aware canonical WidgetSpec + Registry validator for all Workspace
  * surfaces (WorkspaceGridEditor, WorkspaceProposalPreview, RevisionDrawer).
  * Resolves the record's pinned `(registryVersion, registryChecksum)` first and
- * delegates exclusively to `registry.ts` canonical validators (`validateWidgetSpecV2_1AgainstRegistry`
- * / `validateWidgetSpecAgainstRegistry`).
+ * delegates to the version-aware registry validators.
  */
 export function validateTradingRoomWidgetSpec(
   widget: TradingRoomWidgetSpec,
@@ -209,80 +263,39 @@ export function validateTradingRoomWidgetSpec(
   const rendererAdapter = widget.renderer_adapter ?? widget.rendererAdapter;
   const hasPlugin = widget.plugin !== undefined && widget.plugin !== null;
   const chartSpec = widget.chartSpec;
-  const chartSpecVersion = (chartSpec as { spec_version?: unknown } | undefined)?.spec_version;
+  if (specVersion !== undefined && specVersion !== "2.0" && specVersion !== "2.1" && specVersion !== "2.2") {
+    return { ok: false, title: entryTitle, code: "SPEC_VERSION_UNSUPPORTED",
+      state: "compatibility_unavailable", messages: [`Unsupported WidgetSpec version "${specVersion}".`] };
+  }
 
-  const useCanonicalV2_1 =
-    specVersion === "2.1" ||
-    specVersion === "2.2" ||
-    chartSpecVersion === "2.0" ||
-    renderMode === "plugin" ||
-    hasPlugin ||
-    chartSpec === undefined;
-
-  if (useCanonicalV2_1) {
-    const effectiveRenderMode =
-      renderMode ?? (hasPlugin ? "plugin" : pin.entry?.renderer ?? "chart_spec");
-    const depPlugin = widget.dependency_pins?.plugin ?? widget.dependencyPins?.plugin;
-    const canonicalV2_1: WidgetSpecV2_1 = {
-      spec_version: "2.1",
-      widget_id: widget.id,
+  // Only unversioned historical records may infer their reader from the chart.
+  const version = specVersion ?? (chartSpec?.spec_version === "2.0" ||
+    renderMode === "plugin" || hasPlugin || chartSpec === undefined ? "2.1" : "2.0");
+  if (version !== "2.0") {
+    const pins = widget.dependency_pins ?? widget.dependencyPins;
+    const legacy = version === "2.1";
+    const inferredMode = hasPlugin ? "plugin" : pin.entry?.renderer ?? "chart_spec";
+    const result = validatePinnedWidgetSpec({
+      spec_version: version,
       widget_type: widget.widgetType,
-      title: widget.title,
-      description: widget.purpose,
-      why_this_widget: widget.whyIncluded,
       data_source_id: widget.dataSource,
-      query: {
-        filters: widget.query?.filters ?? {},
-        ...(widget.query ?? {}),
-      } as WidgetSpecV2_1["query"],
-      registry_version: pin.version as WidgetSpecV2_1["registry_version"],
+      query: widget.query,
+      registry_version: pin.version,
       registry_checksum: pin.checksum,
-      render_mode: effectiveRenderMode,
-      ...(rendererAdapter !== undefined ? { renderer_adapter: rendererAdapter } : {}),
-      ...(chartSpec !== undefined ? { chart_spec: chartSpec as ChartSpecV2 } : {}),
-      ...(hasPlugin && widget.plugin
-        ? {
-            plugin: {
-              plugin_id: widget.plugin.plugin_id,
-              plugin_version: widget.plugin.plugin_version,
-              artifact_digest: widget.plugin.artifact_digest,
-              host_api_version: widget.plugin.host_api_version,
-              config: widget.plugin.config ?? {},
-            },
-          }
-        : {}),
-      dependency_pins: {
-        registry: {
-          version: pin.version as WidgetSpecV2_1["dependency_pins"]["registry"]["version"],
-          checksum: pin.checksum,
-        },
-        ...(depPlugin
-          ? {
-              plugin: {
-                plugin_id: depPlugin.plugin_id,
-                plugin_version: depPlugin.plugin_version,
-                artifact_digest: depPlugin.artifact_digest,
-                host_api_version: depPlugin.host_api_version,
-              },
-            }
-          : {}),
-      },
-      interactions: (widget.interactions ?? []) as WidgetSpecV2_1["interactions"],
+      render_mode: renderMode ?? (legacy ? inferredMode : undefined),
+      renderer_adapter: rendererAdapter,
+      chart_spec: chartSpec,
+      plugin: legacy && widget.plugin
+        ? { ...widget.plugin, config: widget.plugin.config ?? {} }
+        : widget.plugin ?? undefined,
+      dependency_pins: legacy
+        ? { ...pins, registry: { version: pin.version, checksum: pin.checksum } }
+        : pins,
+      interactions: widget.interactions,
       sensitivity: widget.sensitivity,
-      can_export: widget.sensitivity === "public_market" || widget.sensitivity === "user_private",
-      layout_constraints: {
-        min_w: widget.placement.minWidth,
-        min_h: widget.placement.minHeight,
-        ...(widget.placement.maxWidth !== undefined ? { max_w: widget.placement.maxWidth } : {}),
-        ...(widget.placement.maxHeight !== undefined ? { max_h: widget.placement.maxHeight } : {}),
-      },
-      version: 1,
-      created_at: "1970-01-01T00:00:00Z",
-    };
-
-    const result = validateWidgetSpecV2_1AgainstRegistry(canonicalV2_1);
-    if (!result.ok) {
-      const failure = result as WidgetRegistryValidationFailure;
+    }, widget);
+    if (result.ok === false) {
+      const failure = result;
       return {
         ok: false,
         title: entryTitle,
@@ -294,18 +307,12 @@ export function validateTradingRoomWidgetSpec(
         messages: [failure.message],
       };
     }
-    const okResult = result as {
-      ok: true;
-      entry: AnyWidgetRegistryEntry;
-      registry_version: WidgetRegistryVersion;
-      registry_checksum: `sha256:${string}`;
-    };
     return {
       ok: true,
-      title: okResult.entry.display_name,
-      registryVersion: okResult.registry_version,
-      registryChecksum: okResult.registry_checksum,
-      entry: okResult.entry,
+      title: result.entry.display_name,
+      registryVersion: result.registry_version,
+      registryChecksum: result.registry_checksum,
+      entry: result.entry,
       messages: [],
     };
   }
@@ -344,6 +351,10 @@ export function validateTradingRoomWidgetSpec(
     };
   }
 
+  if (chartSpec?.spec_version !== "1.0" || hasPlugin) {
+    return { ok: false, title: entryTitle, code: "CHART_VERSION_MISMATCH",
+      messages: ["WidgetSpec 2.0 requires ChartSpec 1.0 without a plugin."] };
+  }
   const canonicalV2: WidgetSpecV2 = {
     spec_version: "2.0",
     widget_id: widget.id,
@@ -359,7 +370,7 @@ export function validateTradingRoomWidgetSpec(
       ...(widget.query?.window !== undefined ? { window: widget.query.window } : {}),
     },
     registry_version: pin.version as WidgetSpecV2["registry_version"],
-    chart_spec: chartSpec as ChartSpecV1,
+    chart_spec: chartSpec,
     interactions: (widget.interactions ?? []) as WidgetSpecV2["interactions"],
     sensitivity: widget.sensitivity,
     can_export: widget.sensitivity === "public_market" || widget.sensitivity === "user_private",

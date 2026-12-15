@@ -35,7 +35,8 @@ export function useWidgetData(opts: UseWidgetDataOptions): WidgetDataResult {
     enabled = true,
   } = opts;
   const resolver = opts.resolver ?? widgetDataResolver;
-  const paramsKey = serializeWidgetParams(params ?? null);
+  // Omitted params (defaults apply) must not share a key with explicit null (rejected).
+  const paramsKey = params === undefined ? "omitted" : serializeWidgetParams(params);
   const { bffSession } = useAuth();
   // Prefer the BFF session identity (works for dev cookie sessions where the
   // auth provider is cleared); fall back to the provider for bearer flows.

@@ -1,0 +1,42 @@
+{
+  "task_id": "FE-PORTFOLIO-POSITIONS-REASON-FIX-20261210",
+  "owner": "Antigravity2",
+  "reviewer": "Claude2",
+  "register_class": "RC6 WP6.3",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent review pending; PR remains OPEN; hosted acceptance (acceptance 6) pending coordinator release and read-only probe",
+  "base_sha": "453e04844f673ecfb2b306f6d9fe89e288409c8e",
+  "verified_source_sha256": {
+    "src/management/lib/portfolioSourceReason.ts": "2d2f34a2d56461f935f7141a5204dee0b6937ebdb40d18ca4ebce543f2d9e71c",
+    "src/management/lib/portfolioSourceReason.test.ts": "ac77bf604f678bc9e50321ccf7cd7303377afe91091424f843109737aa69ef07",
+    "src/management/pages/oversight/PortfolioBook.test.tsx": "8d166983be9909541ed12f2c8053ba2b5728c977a8c06ddd5b25c62cabe0f1d8",
+    "src/i18n/locales/zh-TW.ts": "9fac6a5fd74444b56596a930b441c15723da9b6b3b2905d61ccb20a77aa1e23f",
+    "src/i18n/locales/en-US.ts": "c1bb90f05a4d7d23d2b02dfcc7babaaad07b8190100d068795ff3a254d8dd844"
+  },
+  "fixture_provenance": "PortfolioBook.test.tsx embeds verbatim the recorded hosted GET /bff/management/portfolio-book/holdings response captured 2026-12-10T08:27:12Z (1 real 2330.TW holding row + 3 withheld placeholder rows for rt-3252fa75, rt-ad81501b, rt-3b65a843 + 3 POSITIONS_UNAVAILABLE incidents with paper_account_history_page_timeout). Source file: ~/claude-evidence/portfolio-positions-unavailable-20261203/hit-20261210T0827Z/holdings.json (verified exact JSON equality with embedded RECORDED_WITHHELD_20261210T0827Z).",
+  "acceptance_evidence": {
+    "1_reason_mapping": "formatPositionsReason maps only the 5 missing-fill-data codes to positionsReasonRebuild; maps all 10 history-read-did-not-finish codes (including paper_account_history_page_timeout and paper_account_history_byte_limit) to positionsReasonLoading; maps the 3 identity mismatch codes to positionsReasonIdentity; maps fill_event_gap to positionsReasonProjection; maps paper_account_position_row_limit to positionsReasonRowLimit; maps the 5 official ledger refusal codes (paper_ledger_load_error, paper_ledger_binding_error, paper_ledger_persist_error, paper_ledger_restore_error, paper_ledger_book_unsaved) to positionsReasonLedgerRefused; passes through any paper_account_ code carried inside a refusal text; and falls back to the neutral positionsReasonUnknown for every unmapped paper_account_ or paper_ledger_ code without guessing a cause.",
+    "2_reading_sentence_wording": "positionsReasonLoading updated in both locales to describe an unfinished read without promising self-recovery: en-US 'Fill history read did not finish (timed out, exceeded a read limit, or was unavailable)'; zh-TW '成交歷史讀取未完成（讀取逾時、超過上限或暫時無法讀取）'.",
+    "3_no_internal_prefix_leak": "formatPositionsReason never interpolates any string containing paper_account_ or paper_ledger_ into positionsReasonOther; table tests and page tests assert neither paper_account_ nor paper_ledger_ appears in formatted output or rendered DOM in en-US and zh-TW.",
+    "4_tests": "src/management/lib/portfolioSourceReason.test.ts table-tests every listed code across all 6 groups plus bare forms, invented paper_account_ and paper_ledger_ codes, and refusal texts carrying paper_account_ codes in en-US and zh-TW (39 tests). src/management/pages/oversight/PortfolioBook.test.tsx renders the verbatim recorded 2026-12-10T08:27:12Z hosted response in both en-US and zh-TW, asserting the 1 real 2330.TW holding row, the reading sentence in all 3 incident cards and all 3 placeholder rows, absence of the wrong rebuild sentence and 'still loading'/'仍在載入', and absence of paper_account_/paper_ledger_/POSITIONS_UNAVAILABLE (47 tests).",
+    "5_scope_discipline": "No new helper file created; no changes to status, severity, risk, or issue wording; PortfolioBook.tsx untouched; only the 5 scoped source/test/locale files plus this evidence manifest are changed.",
+    "6_hosted_acceptance": "Pending: PR is OPEN (not merged, not deployed). Per task brief and hard rules, no VM/SSH access was performed; hosted acceptance stays pending a coordinator release containing this task and the coordinator's read-only holdings probe.",
+    "7_existing_tests": "No existing test was weakened or deleted. All 3 updated expectations reflect the required bug fix (AC1) and updated reading wording (AC2) and are itemized in changed_existing_assertions."
+  },
+  "changed_existing_assertions": {
+    "justification": "Only assertions that explicitly pinned the old buggy fallback (unknown paper_account_ -> rebuild) or the old 'still loading' / '仍在載入' reading sentence forbidden by AC2 were updated; all were strengthened to exact full-sentence assertions in both en-US and zh-TW.",
+    "list": [
+      "src/management/lib/portfolioSourceReason.test.ts: history_page_limit and durable_history_read_failed expected text updated from 'still loading' to exact AC2 reading sentence in en-US and zh-TW.",
+      "src/management/lib/portfolioSourceReason.test.ts: paper_account_something_new expected text updated from 'rebuild incomplete' (the root-cause bug) to the neutral sentence ('Positions are unavailable for now' / '持倉暫時無法取得') per AC1.",
+      "src/management/pages/oversight/PortfolioBook.test.tsx: paper_account_history_deadline expected text updated from 'still loading or exceeded a read limit' / '仍在載入' to the exact AC2 reading sentence in en-US and zh-TW; additional recorded-row cases added for paper_account_position_row_limit, paper_ledger_load_error, paper_ledger_book_unsaved, and invented paper_account_/paper_ledger_ codes."
+    ]
+  },
+  "verification": [
+    "npm run typecheck: pass (0 errors)",
+    "npm run typecheck:agora: pass (0 errors)",
+    "npx eslint src/management/lib/portfolioSourceReason.ts src/management/lib/portfolioSourceReason.test.ts src/management/pages/oversight/PortfolioBook.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts: pass (0 errors, 0 warnings)",
+    "npx vitest run src/management/lib/portfolioSourceReason.test.ts src/management/pages/oversight/PortfolioBook.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/agora/i18n.guard.test.ts src/lib/bff-v1/__tests__/management-pm12.test.ts: 5 files passed, 134 passed (39 + 47 + 17 + 9 + 22)",
+    "python3 scripts/git/check_generated_files.py <6 scoped paths>: pass"
+  ]
+}
