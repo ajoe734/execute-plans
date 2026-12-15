@@ -10,6 +10,12 @@ const taipei = new Intl.DateTimeFormat("sv-SE", {
 });
 const money = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+function bookingTime(value: string | null, missing: string) {
+  if (!value) return missing;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? taipei.format(date) : missing;
+}
+
 export function StrategyCostsTab({ load }: { load: PaperLoader }) {
   const t = useT();
   const location = useLocation();
@@ -22,7 +28,7 @@ export function StrategyCostsTab({ load }: { load: PaperLoader }) {
   const amount = (value: number | null) => value == null ? missing : money.format(value);
   const noRecordedCosts = costs && costs.fills_without_cost_count === costs.history_fill_count;
   const columns = ["trade", "booked", "product", "side", "qty", "price", "fee", "tax", "journey"];
-  const metrics = costs ? [
+  const metrics: ReadonlyArray<readonly [string, number | null]> = costs ? [
     ["cost", costs.cost_total],
     ["fees", costs.fee_total],
     ["taxes", costs.securities_tax_total + costs.futures_tax_total + costs.other_tax_total],
@@ -30,11 +36,17 @@ export function StrategyCostsTab({ load }: { load: PaperLoader }) {
     ["futures", costs.futures_tax_total],
     ...(costs.other_tax_total ? [["other", costs.other_tax_total] as const] : []),
     ["avg", costs.avg_fee_bps],
-  ] as const : [];
+  ] : [];
 
   return (
     <div className="min-w-0 space-y-3 text-sm">
       {data.slippage.status === "not_modeled" && <p className="text-muted-foreground">{label("slippage")}</p>}
+      {costs?.matches_ledger === false && (
+        <p role="alert" className="text-status-warning">{t("strategyDetail.paperResults.mismatch", {
+          history: amount(costs.cost_total), fills: costs.history_fill_count,
+          ledger: amount(costs.ledger_total_costs), countLedger: costs.ledger_fill_count,
+        })}</p>
+      )}
       {!fills || !costs ? (
         <Card className="p-5" role="status">{unavailable(surfaces?.paper_account_history?.reason ?? data.reason)}</Card>
       ) : !fills.length ? (
@@ -63,6 +75,7 @@ export function StrategyCostsTab({ load }: { load: PaperLoader }) {
               <span className="text-xs text-muted-foreground">{data.account?.currency}</span>
               {data.fills_truncated && <p>{t("strategyDetail.paperResults.truncated", { n: fills.length })}</p>}
             </div>
+            <p className="px-4 pb-3 text-xs text-muted-foreground lg:hidden">{label("scroll")}</p>
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("strategyDetail.costsTab")}>
               <table className="w-full whitespace-nowrap text-left tabular-nums [&_td]:px-3 [&_td]:py-3 [&_th]:p-3">
                 <thead className="bg-muted text-xs text-muted-foreground">
@@ -76,7 +89,7 @@ export function StrategyCostsTab({ load }: { load: PaperLoader }) {
                   {fills.map((fill, index) => (
                     <tr className="border-t hover:bg-muted/40" key={`${fill.journey_id}-${index}`}>
                       <td>{fill.trade_session ?? missing}</td>
-                      <td>{fill.booked_at ? taipei.format(new Date(fill.booked_at)) : missing}</td>
+                      <td>{bookingTime(fill.booked_at, missing)}</td>
                       <td title={fill.instrument_id ?? undefined}>
                         {fill.symbol?.split(".")[0]} {paperInstrumentLabel(fill.instrument_kind, t)}
                         {fill.contract_month && ` ${fill.contract_month.replace(/^(\d{4})(\d{2})$/, "$1-$2")}`}
@@ -99,12 +112,6 @@ export function StrategyCostsTab({ load }: { load: PaperLoader }) {
             </div>
           </Card>
         </>
-      )}
-      {costs?.matches_ledger === false && (
-        <p role="alert" className="text-status-warning">{t("strategyDetail.paperResults.mismatch", {
-          history: amount(costs.cost_total), fills: costs.history_fill_count,
-          ledger: amount(costs.ledger_total_costs), countLedger: costs.ledger_fill_count,
-        })}</p>
       )}
     </div>
   );

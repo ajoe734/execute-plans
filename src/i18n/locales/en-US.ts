@@ -5682,6 +5682,7 @@ export default {
       mismatch: "Costs do not match the ledger. Fill history {{history}} ({{fills}} fills), ledger {{ledger}} ({{countLedger}} fills).",
       unverified: "Cannot reconcile with the ledger. {{reason}}",
       fills: "Fills · {{n}}",
+      scroll: "Scroll sideways to see fees, tax and trade journeys.",
       truncated: "Showing the latest {{n}} fills. Totals cover all fills.",
       trade: "Trade date",
       booked: "Booked (Taipei)",

@@ -5661,6 +5661,7 @@ export default {
       mismatch: "成交成本與帳本不符。成交紀錄 {{history}}（{{fills}} 筆），帳本 {{ledger}}（{{countLedger}} 筆）。",
       unverified: "無法核對帳本。{{reason}}",
       fills: "成交明細 · {{n}} 筆",
+      scroll: "左右捲動可查看手續費、稅額與交易歷程。",
       truncated: "僅列出最近 {{n}} 筆，總額涵蓋全部成交。",
       trade: "交易日",
       booked: "入帳時間（台北）",

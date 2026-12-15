@@ -16,7 +16,6 @@ import {
   metricFreezes,
   mutationRules,
   objectVersions,
-  strategyPaperResults,
   permissionMatrices,
   permissionMatrix,
   policyVersions,
@@ -27,6 +26,7 @@ import {
   research,
   routePolicies,
   strategies,
+  strategyPaperResults,
   watchers,
 } from "@/lib/bff-v1";
 import {
@@ -89,6 +89,9 @@ describe("seed taxonomy live gating", () => {
 
   it("replaces deferred performance with the strict paper results envelope", async () => {
     stubLiveEnv();
+    for (const [category, count] of Object.entries(seedTaxonomy.category_counts)) {
+      expect(seedTaxonomy.helpers.filter(helper => helper.category === category)).toHaveLength(count);
+    }
     expect(getSeedHelperCategory("bff.performanceSeries.forStrategy")).toBeUndefined();
     expect(getSeedHelperCategory("bff.strategyPaperResults.get")).toBe("live_required");
     const { paper0050 } = await import("@/management/components/detail/__fixtures__/strategyPaperResults");

@@ -15,6 +15,7 @@ type Period = typeof periods[number];
 function periodKey(session: string, period: Period) {
   if (period === "month") return session.slice(0, 7);
   const date = new Date(session);
+  if (!Number.isFinite(date.getTime())) return session;
   date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
   return date.toISOString().slice(0, 10);
 }
@@ -57,7 +58,7 @@ function EquityChart({ rows, currency }: { rows: StrategyEquityPoint[]; currency
               <YAxis unit="%" width={58} domain={["dataMin - 0.5", "dataMax + 0.5"]}
                 tickFormatter={v => String(+v.toFixed(2))} axisLine={false} tickLine={false} />
               <Tooltip filterNull={false} content={({ active, payload }) => {
-                const point = payload?.[0]?.payload;
+                const point: typeof points[number] | undefined = payload?.[0]?.payload;
                 if (!active || !point) return null;
                 return (
                   <Card className="space-y-1 p-3 text-xs tabular-nums">
@@ -72,8 +73,8 @@ function EquityChart({ rows, currency }: { rows: StrategyEquityPoint[]; currency
                   </Card>
                 );
               }} />
-              <Line type="linear" dataKey="percent" stroke="hsl(var(--primary))" strokeWidth={2.5}
-                dot={{ r: 3, fill: "hsl(var(--primary))" }} connectNulls={false} isAnimationActive={false} />
+              <Line type="linear" dataKey="percent" stroke="hsl(var(--accent))" strokeWidth={2.5}
+                dot={{ r: 3, fill: "hsl(var(--accent))" }} connectNulls={false} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>

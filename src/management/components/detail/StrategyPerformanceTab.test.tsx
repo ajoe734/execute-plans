@@ -82,6 +82,23 @@ describe("daily account equity", () => {
     await screen.findByText("此策略沒有模擬交易帳戶。");
   });
 
+  it("distinguishes an unvalued series from an empty account", async () => {
+    const response: StrategyPaperResults = structuredClone(paper0050);
+    const equity = response.data.equity;
+    for (const row of equity.series) {
+      Object.assign(row, { equity: null, pnl: null, return_on_initial_cash: null, null_reason: "no_known_owner_valuation" });
+    }
+    equity.valued_row_count = 0;
+    equity.unvalued_row_count = equity.series.length;
+    response.data.status = "partial";
+    response.meta.surfaces.paper_equity_series = {
+      status: "unavailable", source: "telemetry_runtime_summaries", reason: "no_known_owner_valuation",
+    };
+    mount(response);
+    await screen.findByText(/暫時無法顯示。帳戶缺少可用的權益估值/);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
   it("states a failed read in English without substituting a benchmark", async () => {
     await i18n.changeLanguage("en-US");
     render(<StrategyPerformanceTab load={async () => { throw new Error("503"); }} />);
