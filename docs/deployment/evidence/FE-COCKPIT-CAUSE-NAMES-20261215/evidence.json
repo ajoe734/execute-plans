@@ -1,0 +1,43 @@
+{
+  "task_id": "FE-COCKPIT-CAUSE-NAMES-20261215",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "functional_evidence": {
+    "scope": "Local functional verification against the 2026-12-15 08:16 UTC overview fixture in CockpitDegradedReasons.test.tsx. The recorded three traders, their balances, rankings, cycles and five incidents are exercised with the specified BFF degradation rows.",
+    "coverage": [
+      "Both locales render 7 named sources, 14 contributor or member reasons and 22 capital reasons. The table checks exact source keys, distinct translated labels and specific reason text. The shared daily cycle label and the shared general data source label avoid attributing all failures to performance.",
+      "Before the paired BFF change, runtime_bindings with reason_not_reported and no members shows 交易員與交易程式的配對 — 資料來源未提供原因 or Trader and trading program assignments — the source gave no reason.",
+      "The adapter reads persona_id, persona_name and reason for each member. The card notice prints a trader and reason once across repeated rows and sources, preserves a different reason for that trader, and starts over on each card. Missing or empty lists retain the contributor's reason. The existing daily PnL cell and field footer both retain their own member detail.",
+      "Unknown sources and reasons use plain fallback text. The recorded overview without cause fields still retains its amounts and freshness times. Existing request-count and refresh tests pass with no changes to fetching or polling."
+    ],
+    "changed_assertions": [
+      "CockpitDegradedReasons.test.tsx now uses telemetry_summaries with source_unavailable, today with cycle_owner_unconfigured and attention with reason_not_reported in the four-card case. The previous singular telemetry, cycle service and incidents source names are outside the BFF vocabulary. Exact Chinese source labels follow the new inputs. The raw-code exclusion covers both telemetry spellings and source_unavailable.",
+      "The English multiple-contributor case now expects Today's cycle and Trader and trading program assignments for today and runtime_bindings. The cycle_owner_unavailable and operator_scope_unverified reason assertions remain intact. The ok-surface precedence case uses these same real source keys without changing its assertions. No tests were removed."
+    ],
+    "checks": [
+      {
+        "command": "npm test -- src/management/components/cockpit src/management/pages/oversight/CockpitOverview.test.tsx src/lib/bff-v1/__tests__/management.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/__tests__/enumLabels.test.ts",
+        "exit": 0,
+        "result": "209 tests passed in 10 files. React Router future flags and existing CockpitToday act warnings were nonfatal."
+      },
+      {
+        "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev...HEAD -- src)",
+        "exit": 0
+      },
+      {
+        "command": "git diff --check origin/dev...HEAD",
+        "exit": 0
+      },
+      {
+        "command": "npm run typecheck",
+        "exit": 0
+      },
+      {
+        "command": "env VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build -- --outDir \"$(mktemp -d)\"",
+        "exit": 0,
+        "result": "Built into a fresh temporary directory with real writes disabled. Vite reported large chunks and the external output directory."
+      }
+    ],
+    "hosted_acceptance": "Pending the cockpit coordinator's read-only browser check after the release containing both FE and BFF tasks. In five fresh logins, all four cards must show neither generic other-source labels nor raw codes. No hosted verification or deployment was performed by this worker."
+  }
+}
