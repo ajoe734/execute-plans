@@ -6622,6 +6622,11 @@ export default {
         reason: {
           not_a_trading_day: "Market closed today",
           session_not_open: "Market hasn’t opened yet",
+          telemetry_unavailable: "runtime telemetry is unavailable",
+          binding_mismatch: "data does not match the current runtime binding",
+          missing_portfolio_value: "portfolio value is missing",
+          stale_ledger_cash: "the ledger cash balance does not reflect the latest fills",
+          missing_ledger_cash: "the ledger cash balance is missing",
           missing_prior_session_valuation: "no valuation for the previous trading day",
           missing_session_valuation_series: "no valuation history for the session",
           mixed_currency_without_fx: "no exchange rate for converting currencies",

@@ -343,6 +343,7 @@ const COCKPIT_REASONS = new Set([
   "not_a_trading_day", "session_not_open", "no_current_session_valuation", "no_valued_ledger_sample",
   "missing_prior_session_valuation", "missing_session_valuation_series", "currency_mismatch", "unavailable",
   "mixed_currency_without_fx", "missing_currency", "no_admitted_trading_runtimes", "nonpositive_total_nav",
+  "telemetry_unavailable", "binding_mismatch", "missing_portfolio_value", "stale_ledger_cash", "missing_ledger_cash",
   "reason_not_reported", "cycle_owner_unconfigured", "operator_scope_unverified",
 ]);
 const CONTRIBUTORS = new Set([
@@ -354,6 +355,7 @@ const CONTRIBUTORS = new Set([
 /** Never use a backend code as a label, even for a failed refresh on an older read model. */
 export function cockpitReasonText(reason: string | null, t: TranslateFn): string {
   if (reason && COCKPIT_REASONS.has(reason)) return t(`mgmt.cockpit.capital.reason.${reason}`);
+  if (reason === "marks_unavailable") return t("strategy.metricsReason.marks_unavailable");
   const shared = reasonCodeDisplay(reason, t);
   return shared.isKnown ? shared.text : t("mgmt.cockpit.capital.reason.other");
 }

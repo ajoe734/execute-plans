@@ -6599,6 +6599,11 @@ export default {
         reason: {
           not_a_trading_day: "今日休市",
           session_not_open: "尚未開盤",
+          telemetry_unavailable: "無法取得交易程式的運作數據",
+          binding_mismatch: "資料與目前的交易程式綁定不符",
+          missing_portfolio_value: "缺少投資組合淨值",
+          stale_ledger_cash: "帳本現金餘額尚未反映最新成交",
+          missing_ledger_cash: "缺少帳本現金餘額",
           missing_prior_session_valuation: "缺少前一交易日的估值",
           missing_session_valuation_series: "缺少交易時段的估值紀錄",
           mixed_currency_without_fx: "缺少換算不同幣別所需的匯率",
