@@ -17,10 +17,6 @@ Conflict resolution order: **v3 (here) → v2 → v1 base spec**.
 | `capitalPoolMandate.ts` | §9 Capital Pool Mandate Schema | G16 |
 | `rankingMatrix.ts` | §10 Ranking Formula / Metric Matrix | G17, G31 |
 | `rebalanceWorkflow.ts` | §11 Quarterly Rebalance Workflow | G18, G32, G68 |
-| `evolutionSchemas.ts` | §12 Evolution Constraints / Alerts / Approvals | G19 |
-| `pageTabs.ts` | §13 Management Page Tab Corrections | G28, G29, G30 |
-| `routes.ts` | §14 Canonical Routes | G33 |
-| `processMapping.ts` | §3 Process-to-Surface Mapping | G13 |
 | `medium-low/` | Pack B §1–§45 (G06–G92 M/L) | 64 M/L gaps |
 
 ## Usage
