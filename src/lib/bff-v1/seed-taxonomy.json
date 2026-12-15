@@ -18,7 +18,7 @@
     "deferred": "No safe direct live replacement. In strict live the helper must be hidden, disabled, or return an explicit empty/unavailable state unless a later task adds a canonical BFF route or parent DTO."
   },
   "category_counts": {
-    "live_required": 64,
+    "live_required": 63,
     "mock_only_dev": 4,
     "deprecated": 2,
     "deferred": 14

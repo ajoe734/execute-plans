@@ -2494,3 +2494,39 @@ export function formatLocalizedIncidentTimelineNote(
 
   return sanitizeRawText(entry.summary) || sanitizeRawText(entry.note) || "";
 }
+
+// The paper results route carries owner codes, including a typed transport suffix.
+export function paperInstrumentLabel(kind: string | null, t: TranslateFn) {
+  if (kind === "cash_share" || kind === "stock_future") return t(`strategyDetail.paperResults.${kind}`);
+  return t("strategyDetail.paperResults.unknownProduct");
+}
+
+export function paperSideLabel(side: string | null, t: TranslateFn) {
+  if (side === "BUY" || side === "SELL") return t(`strategyDetail.paperResults.${side}`);
+  return t("strategyDetail.paperResults.unrecorded");
+}
+
+export function paperReasonLabel(code: string | null | undefined, t: TranslateFn) {
+  const key = (name: string) => t(`strategyDetail.paperResults.reasons.${name}`);
+  switch (code) {
+    case "no_admitted_binding":
+    case "not_paper_binding": return key("noAccount");
+    case "runtime_truth_unavailable":
+    case "runtime_bindings_unavailable": return key("bindings");
+    case "owner_read_failed:TimeoutError": return key("timeout");
+    case "paper_account_history_page_limit": return key("limit");
+    case "paper_account_history_unavailable": return key("history");
+    case "runtime_summary_not_current": return key("stale");
+    case "runtime_summary_unavailable":
+    case "telemetry_summaries_refused":
+    case "paper_runtime_summary_unavailable": return key("summary");
+    case "paper_ledger_persist_error":
+    case "ledger_replay_failed":
+    case "ledger_account_facts_missing": return key("ledger");
+    case "pool_risk_snapshots_missing": return key("snapshots");
+    case "initial_cash_missing": return key("initial");
+    case "equity_missing":
+    case "no_known_owner_valuation": return key("valuation");
+    default: return key("read");
+  }
+}
