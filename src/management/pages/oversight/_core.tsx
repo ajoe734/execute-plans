@@ -323,7 +323,7 @@ export const OneRingCockpitPage = () => {
           failed={!building && !capital && !!capitalError}
           reason={!capital ? (overviewServed ? (building ? undefined : overviewCapitalReason) : errorReason(capitalError) ?? errorReason(modelError)) : undefined}
           stale={!!capital && !!capitalError}
-          sectionMeta={capital && overviewServed ? shown?.sections?.capital_snapshot : undefined}
+          sectionMeta={overviewServed && !building ? shown?.sections?.capital_snapshot : undefined}
           fallbackBuiltAt={capital && overviewServed ? builtFallback : null}
         />
         <CockpitToday

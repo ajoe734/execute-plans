@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import type { CockpitSectionMeta, CompetitionRow } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { reasonCodeDisplay, reasonCodeLabel, type TranslateFn } from "@/lib/enumLabels";
-import { ageText, fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
+import { reasonCodeDisplay, type TranslateFn } from "@/lib/enumLabels";
+import { ageText, cockpitReasonText, degradationText, fmtPercent, fmtSignedMoney, fmtTaipei, toneClass } from "@/lib/v5/management/cockpit";
 
 // FE-COCKPIT-TENANT-READ-MODEL-20261209 — per-card "updated at" line, plain failed-refresh note and optional last-fill line,
 // shared by the four overview cards.
@@ -46,11 +46,16 @@ export const SectionFreshness = ({ testId, meta, fallbackBuiltAt, lastFillAt }: 
       {lastFill && (
         <p className="text-xs text-muted-foreground" data-testid={`${testId}-last-fill`}>{t("mgmt.cockpit.lastFill", { time: lastFill })}</p>
       )}
+      {meta?.degradation && (
+        <p className="mt-1 text-xs text-status-warning" data-testid={`${testId}-degraded`}>
+          {degradationText(meta.degradation, t)}
+        </p>
+      )}
       {failure && (
         <p className="mt-1 text-xs text-status-warning" data-testid={`${testId}-refresh-failed`}>
           {since
-            ? t("mgmt.cockpit.refreshFailed", { reason: reasonCodeLabel(failure.reason, t), age: since })
-            : t("mgmt.cockpit.refreshFailedNoAge", { reason: reasonCodeLabel(failure.reason, t) })}
+            ? t("mgmt.cockpit.refreshFailed", { reason: cockpitReasonText(failure.reason, t), age: since })
+            : t("mgmt.cockpit.refreshFailedNoAge", { reason: cockpitReasonText(failure.reason, t) })}
         </p>
       )}
     </>

@@ -2,11 +2,10 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
-import type { CockpitSectionMeta, TradingCapital, TradingCapitalValue } from "@/lib/v5/management/cockpit";
+import type { CockpitSectionMeta, TradingCapital } from "@/lib/v5/management/cockpit";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
-import { reasonCodeDisplay } from "@/lib/enumLabels";
 import { SectionFreshness } from "./TradingCompetition";
-import { fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
+import { capitalMemberText, cockpitReasonText, fmtMoney, fmtSignedMoney, toneClass } from "@/lib/v5/management/cockpit";
 
 export interface TotalCapitalSnapshotProps {
   capital: TradingCapital | undefined;
@@ -21,26 +20,27 @@ export interface TotalCapitalSnapshotProps {
   reason?: string;
 }
 
-const KNOWN_REASONS = new Set(["no_current_session_valuation", "no_valued_ledger_sample", "currency_mismatch", "unavailable"]);
-
 export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, sectionMeta, fallbackBuiltAt }: TotalCapitalSnapshotProps) => {
   const { t } = useTranslation();
-  // Capital-specific codes keep their wording; any other code the shared reason labels know (for example
-  // read_model_building) uses them; anything else is the generic unavailable label. Never the raw code.
-  const reasonText = (reason: string | null) => {
-    if (reason && KNOWN_REASONS.has(reason)) return t(`mgmt.cockpit.capital.reason.${reason}`);
-    const shared = reason ? reasonCodeDisplay(reason, t) : null;
-    return shared?.isKnown ? shared.text : t("mgmt.cockpit.capital.reason.other");
-  };
-  const cell = (label: string, v: TradingCapitalValue, signed = false) => {
+  const cell = (field: "nav" | "cash" | "holdings" | "pnlToday" | "totalPnl") => {
+    if (!capital) return null;
+    const v = capital[field];
+    const label = t(`mgmt.cockpit.capital.${field}`);
+    const signed = field === "pnlToday" || field === "totalPnl";
+    const expectedGap = field === "pnlToday" && (v.reason === "not_a_trading_day" || v.reason === "session_not_open");
+    const gap = field === "pnlToday" ? sectionMeta?.degradation?.reasons.find((item) => item.field === field) : undefined;
     const text = signed ? fmtSignedMoney(v.value, capital?.currency ?? null) : fmtMoney(v.value, capital?.currency ?? null);
     return (
       <div className="flex justify-between gap-2 text-sm" key={label}>
-        <span className="text-muted-foreground">{label}</span>
+        <span className="shrink-0 text-muted-foreground">{label}</span>
         {text !== null ? (
           <span className={`font-mono ${signed ? toneClass(v.value) : "text-foreground"}`}>{text}</span>
+        ) : expectedGap ? (
+          <span className="text-muted-foreground">{cockpitReasonText(v.reason, t)}</span>
         ) : (
-          <span className="text-xs text-status-warning">{t("mgmt.cockpit.capital.unavailable", { reason: reasonText(v.reason) })}</span>
+          <span className="text-xs text-status-warning">
+            {t("mgmt.cockpit.capital.unavailable", { reason: gap?.members.length ? capitalMemberText(gap, t) : cockpitReasonText(v.reason, t) })}
+          </span>
         )}
       </div>
     );
@@ -61,14 +61,14 @@ export const TotalCapitalSnapshot = ({ capital, loading, failed, stale, reason, 
         <div className="space-y-1">
           {capital.unavailableReason != null && (
             <p className="text-xs text-status-warning" data-testid="cockpit-capital-unavailable">
-              {t("mgmt.cockpit.capital.snapshotUnavailable", { reason: reasonText(capital.unavailableReason) })}
+              {t("mgmt.cockpit.capital.snapshotUnavailable", { reason: cockpitReasonText(capital.unavailableReason, t) })}
             </p>
           )}
-          {cell(t("mgmt.cockpit.capital.nav"), capital.nav)}
-          {cell(t("mgmt.cockpit.capital.cash"), capital.cash)}
-          {cell(t("mgmt.cockpit.capital.holdings"), capital.holdings)}
-          {cell(t("mgmt.cockpit.capital.pnlToday"), capital.pnlToday, true)}
-          {cell(t("mgmt.cockpit.capital.totalPnl"), capital.totalPnl, true)}
+          {cell("nav")}
+          {cell("cash")}
+          {cell("holdings")}
+          {cell("pnlToday")}
+          {cell("totalPnl")}
           {capital.personas.length > 0 && (
             <ul className="mt-2 space-y-0.5 border-t border-border pt-2 text-xs" data-testid="cockpit-capital-personas">
               {capital.personas.map((p) => (
