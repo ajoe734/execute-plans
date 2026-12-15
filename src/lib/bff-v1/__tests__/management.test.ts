@@ -4386,7 +4386,10 @@ describe("cockpit overview read model markers (FE-COCKPIT-TENANT-READ-MODEL-2026
     const snap = adaptCockpitSnapshot(body({ status: "degraded", built_at: "2026-12-09T02:25:00Z", last_refresh_error: { at: "2026-12-09T02:30:00Z", reason: "build_deadline_exceeded" } }));
     expect(snap?.readModel).toEqual({ builtAt: "2026-12-09T02:30:05Z", status: "refreshing" });
     expect(snap?.sections).toEqual({
-      today: { builtAt: "2026-12-09T02:25:00Z", refreshError: { at: "2026-12-09T02:30:00Z", reason: "build_deadline_exceeded" } },
+      today: {
+        builtAt: "2026-12-09T02:25:00Z", refreshError: { at: "2026-12-09T02:30:00Z", reason: "build_deadline_exceeded" },
+        degradation: { reasons: [], contributors: [] },
+      },
       capital_snapshot: { builtAt: "2026-12-09T02:29:40Z", refreshError: null },
     });
     expect(snap?.capital?.lastFillAt).toBe("2026-12-07T23:35:59Z");

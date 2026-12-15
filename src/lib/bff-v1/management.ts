@@ -25,7 +25,7 @@ import { liveWriteGated } from "./writeGate";
 import {
   composeCockpit, defaultCockpitSeed, type CockpitModel,
   type CockpitTradingSections, type CockpitTodayItem, type CockpitAttentionItem,
-  type CockpitCycleStatus, type CompetitionRow, type TradingCapital,
+  type CockpitCycleStatus, type CompetitionRow, type TradingCapital, type CockpitDegradation,
   type TradingCapitalValue, type CockpitDataSourceSummary, type CockpitSectionMetas, type CockpitSectionName, type CockpitReadModel,
 } from "@/lib/v5/management/cockpit";
 import {
@@ -3679,7 +3679,26 @@ const SECTION_SURFACES: Record<CockpitSectionName, { dataKey: string; surfaceKey
   capital_snapshot: { dataKey: "portfolio_book_summary", surfaceKeys: ["capital_snapshot"] },
 };
 
-/** Each overview section's surface built_at and last_refresh_error (meta.surfaces, then the section's own meta). */
+function adaptCockpitDegradation(surface: Record<string, unknown>): CockpitDegradation {
+  return {
+    reasons: firstArray<unknown>(surface.degraded_reasons).filter(isObject).map((item) => ({
+      field: item.field === "pnl_today" ? "pnlToday" : asString(item.field),
+      reason: asString(item.reason, "reason_not_reported"),
+      members: firstArray<unknown>(item.members).filter(isObject).map((member) => ({
+        personaId: asString(member.persona_id),
+        personaName: nullableString(member.persona_name),
+        reason: asString(member.reason, "reason_not_reported"),
+      })),
+    })),
+    contributors: firstArray<unknown>(surface.degraded_contributors).filter(isObject).map((item) => ({
+      surface: asString(item.surface),
+      status: asString(item.status),
+      reason: asString(item.reason, "reason_not_reported"),
+    })),
+  };
+}
+
+/** Prefer the overview surface over the section's own copy, including an explicit ok status. */
 function adaptCockpitSectionMetas(data: Record<string, unknown>, meta: Record<string, unknown>): CockpitSectionMetas | undefined {
   const out: CockpitSectionMetas = {};
   for (const name of Object.keys(SECTION_SURFACES) as CockpitSectionName[]) {
@@ -3688,9 +3707,11 @@ function adaptCockpitSectionMetas(data: Record<string, unknown>, meta: Record<st
     const sectionMeta = isObject(section.meta) ? section.meta : {};
     let builtAt: string | null = null;
     let refreshError: { at: string | null; reason: string } | null = null;
+    let statusSurface: Record<string, unknown> | undefined;
     for (const surfaces of [meta.surfaces, sectionMeta.surfaces].filter(isObject)) {
       for (const key of surfaceKeys) {
         const surface = isObject(surfaces[key]) ? surfaces[key] : {};
+        if (!statusSurface && surface.status) statusSurface = surface;
         if (builtAt === null) builtAt = nullableString(surface.built_at);
         if (refreshError === null && isObject(surface.last_refresh_error)) {
           refreshError = {
@@ -3700,7 +3721,11 @@ function adaptCockpitSectionMetas(data: Record<string, unknown>, meta: Record<st
         }
       }
     }
-    if (builtAt !== null || refreshError !== null) out[name] = { builtAt, refreshError };
+    if (statusSurface?.status === "degraded") {
+      out[name] = { builtAt, refreshError, degradation: adaptCockpitDegradation(statusSurface) };
+    } else if (builtAt !== null || refreshError !== null) {
+      out[name] = { builtAt, refreshError };
+    }
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -3778,18 +3803,18 @@ export function adaptTradingCapital(raw: unknown): TradingCapital | null {
   if (!isObject(data)) return null;
   if (!("totalNav" in data) && !("unavailable_reasons" in data) && !Array.isArray(data.persona_breakdown)) return null;
   const reasons = isObject(data.unavailable_reasons) ? data.unavailable_reasons : {};
-  const val = (value: unknown, key: string): TradingCapitalValue => {
+  const val = (value: unknown, reason: unknown): TradingCapitalValue => {
     const n = asNullableNumber(value);
-    return { value: n, reason: n === null ? (nullableString(reasons[key]) ?? "unavailable") : null };
+    return { value: n, reason: n === null ? (nullableString(reason) ?? "unavailable") : null };
   };
   const gross = asNullableNumber(data.grossExposure ?? data.gross_exposure);
   const lines = Array.isArray(data.persona_breakdown) ? data.persona_breakdown.filter(isObject) : [];
   return {
-    nav: val(data.totalNav ?? data.total_nav, "totalNav"),
-    cash: val(data.totalCash ?? data.total_cash, "totalCash"),
-    holdings: val(gross, "grossExposure"),
-    pnlToday: val(data.pnlToday ?? data.pnl_today, "pnlToday"),
-    totalPnl: val(data.total_pnl ?? data.totalPnl, "total_pnl"),
+    nav: val(data.totalNav ?? data.total_nav, reasons.totalNav),
+    cash: val(data.totalCash ?? data.total_cash, reasons.totalCash),
+    holdings: val(gross, reasons.grossExposure),
+    pnlToday: val(data.pnlToday ?? data.pnl_today, reasons.pnlToday ?? reasons.pnl_today),
+    totalPnl: val(data.total_pnl ?? data.totalPnl, reasons.total_pnl),
     currency: nullableString(data.currency),
     asOf: nullableString(data.as_of),
     lastFillAt: nullableString(data.last_fill_at),

@@ -126,7 +126,7 @@ describe("cockpit adapter read model markers", () => {
     const failed = { at: "2026-12-09T02:31:00Z", reason: "build_deadline_exceeded" };
     const snap = adaptCockpitSnapshot(overview({ built: { today: BUILT, trading_pulse: "2026-12-09T02:29:00Z" }, failed: { today: failed } }));
     expect(snap?.readModel).toEqual({ builtAt: BUILT, status: "current" });
-    expect(snap?.sections?.today).toEqual({ builtAt: BUILT, refreshError: failed });
+    expect(snap?.sections?.today).toEqual({ builtAt: BUILT, refreshError: failed, degradation: { reasons: [], contributors: [] } });
     expect(snap?.sections?.trading_pulse).toEqual({ builtAt: "2026-12-09T02:29:00Z", refreshError: null });
     expect(snap?.sections).not.toHaveProperty("attention");
   });

@@ -241,10 +241,20 @@ export interface CockpitSystemHealth {
 /** Overview sections that each carry their own built_at on meta.surfaces. */
 export type CockpitSectionName = "trading_pulse" | "today" | "attention" | "capital_snapshot";
 
-/** BFF-COCKPIT-TENANT-READ-MODEL-20261209: when a section's value was computed and why its latest refresh failed, if it did. */
+export interface CockpitDegradation {
+  reasons: {
+    field: string;
+    reason: string;
+    members: { personaId: string; personaName: string | null; reason: string }[];
+  }[];
+  contributors: { surface: string; status: string; reason: string }[];
+}
+
 export interface CockpitSectionMeta {
   builtAt: string | null;
   refreshError: { at: string | null; reason: string } | null;
+  /** Present only for degraded surfaces. Older responses supply neither list. */
+  degradation?: CockpitDegradation;
 }
 
 export type CockpitSectionMetas = Partial<Record<CockpitSectionName, CockpitSectionMeta>>;
