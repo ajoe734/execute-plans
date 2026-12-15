@@ -1,0 +1,51 @@
+{
+  "task_id": "FE-EVOLUTION-JOURNAL-POLICY-APPROVAL-20261215",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "functional_evidence": {
+    "scope": "Display only. The existing journal list and detail read decision or its record fallback. No changes to requests, permissions, write logic, localization files or BFF.",
+    "coverage": [
+      "The latest approved review step must have decision_mode paper_auto_policy and the approved record must have metadata.paper_only strictly true. A later human approval supersedes an older automatic approval.",
+      "Both locales show the approval, initial hold reason and original request label. Unknown reasons retain their original code. Detail adds the step timestamp in browser local time and the actor ID.",
+      "Tests cover the three BFF copies with neutral IDs, reverse ordering, a non-approval step, missing mode, mutation review alone, pending and rejected states, false and string paper flags, and unchanged button behavior. All existing tests retained."
+    ],
+    "checks": [
+      {
+        "command": "npm test -- src/management/pages/oversight/EvolutionJournalPage.test.tsx src/lib/bff-v1/__tests__/management.test.ts",
+        "exit": 0,
+        "result": "131 passed in 2 files, including 49 journal cases. Existing React Router future flags and pool version test act warning."
+      },
+      {"command": "npm run typecheck", "exit": 0},
+      {
+        "command": "node_modules/.bin/eslint src/management/pages/oversight/{EvolutionJournalPage.test.tsx,paperPolicyApproval.ts,_core.tsx}",
+        "exit": 0,
+        "result": "Zero errors and three existing react-refresh warnings in _core.tsx."
+      },
+      {
+        "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+        "exit": 0,
+        "result": "Read-only dev build passed with Vite chunk size warning."
+      },
+      {"command": "git diff --check origin/dev...HEAD", "exit": 0}
+    ],
+    "browser": {
+      "command": "CAP=/var/tmp/pantheon-evidence/FE-EVOLUTION-JOURNAL-POLICY-APPROVAL-20261215 SAMPLE=<absolute path to recorded history JSON> VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false node /var/tmp/pantheon-evidence/FE-EVOLUTION-JOURNAL-POLICY-APPROVAL-20261215/capture.mjs",
+      "exit": 0,
+      "environment": "Local Vite preview, Playwright Chromium 159.0.8154.6, 1440x950, zh-TW, Asia/Taipei. All BFF calls intercepted locally. Two application auth refresh attempts were blocked. No journal writes or page errors.",
+      "replay": "2026-12-15 api-_bff_management_evolution_journal_view_history.json replayed in memory. All three policy rows and their opened details showed 由紙上交易政策自動核准 and 風險審查要求由操作人決定. Each detail had an approval time. One history GET per page load, including the separate neutral fixture run. No recording committed.",
+      "screenshots": [
+        {
+          "view": "History card with neutral IDs before opening",
+          "path": "/var/tmp/pantheon-evidence/FE-EVOLUTION-JOURNAL-POLICY-APPROVAL-20261215/list-zh-TW.png",
+          "sha256": "a5fc93898753f41e73e6beeadc9bf2c6e56d540542754d396a9aa1e6699cbdb0"
+        },
+        {
+          "view": "Decision detail with neutral IDs, policy-1 and 2026-12-15T10:04:38Z displayed as 18:04:38 in Taipei",
+          "path": "/var/tmp/pantheon-evidence/FE-EVOLUTION-JOURNAL-POLICY-APPROVAL-20261215/detail-zh-TW.png",
+          "sha256": "81d6395f53c6553298bcc203750fb800523258b4c19cc3e13bd11fe2514bfecb"
+        }
+      ]
+    },
+    "hosted_acceptance": "Pending coordinator verification after delivery. Check the three 2026-12-15 decisions in hosted history for the policy sentence and initial hold reason before closing the remaining POOL-PAPER-OPERATOR-DECISION-AUTO-POLICY-20261212 clause."
+  }
+}
