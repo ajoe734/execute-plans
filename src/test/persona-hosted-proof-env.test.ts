@@ -95,13 +95,6 @@ describe("hosted Persona proof prerequisites", () => {
     expect(spec).toContain("EXPECTED_BFF_SHA");
     expect(spec).toContain("PANTHEON_EXPECTED_BFF_SHA");
 
-    const agoraWorkflow = readFileSync(
-      resolve(process.cwd(), ".github/workflows/agora-hosted-acceptance.yml"),
-      "utf8",
-    );
-    expect(agoraWorkflow).toContain("PANTHEON_BFF_SHA: ${{ inputs.expected_bff_sha }}");
-    expect(agoraWorkflow).toContain("EXPECTED_BFF_SHA: ${{ inputs.expected_bff_sha }}");
-
     const pfgAgoraWorkflow = readFileSync(
       resolve(process.cwd(), ".github/workflows/pfg-agora-journey-e2e-hosted-acceptance.yml"),
       "utf8",

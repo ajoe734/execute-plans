@@ -1,0 +1,338 @@
+{
+  "record_id": "FE-DEAD-CODE-CLEANUP-R2-20261215",
+  "status": "SOURCE_COMPLETE_PENDING_REVIEW_MERGE",
+  "date_timezone": "2026-12-15 Asia/Taipei",
+  "repository": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_commit": "ec0eef45c033d7c2f9e5f6a740f1bd884bd3000b",
+  "local_branch": "task/FE-DEAD-CODE-CLEANUP-R2-20261215",
+  "authorization": "User requested detailed taskization, duplicate-flow inspection and actual removal of unused code.",
+  "method": {
+    "tracked_js_ts_files_before": 1096,
+    "app_reachable_modules_before": 517,
+    "initial_zero_inbound_non_test_source_modules": 37,
+    "graph_scope": "TypeScript compiler API imports/exports, literal dynamic imports, require, import types, @ alias and bundler module resolution over all tracked JS/TS; supplemented by repository-wide config/workflow/script/docs reference searches and explicit Vite alias checks.",
+    "source_modules_deleted": 40,
+    "zero_inbound_deleted": 30,
+    "cascade_deleted": 10,
+    "remaining_known_importers_of_deleted_modules": 0,
+    "review_note": "Static orphan count alone was not used as permission to delete. Candidate proof and filesystem aliases were retained for concrete consumers.",
+    "full_prechange_graph_sha256": "2af02a3f05542ad63e7bff087706f4cd7edfaf6e98a1fa4c9118d966e6d12c34"
+  },
+  "deleted_modules": {
+    "unused component scaffolds and their private helper chain": {
+      "no_importer_before": [
+        "src/components/NavLink.tsx",
+        "src/components/ai-elements/tool.tsx",
+        "src/components/ui/alert-dialog.tsx",
+        "src/components/ui/aspect-ratio.tsx",
+        "src/components/ui/avatar.tsx",
+        "src/components/ui/calendar.tsx",
+        "src/components/ui/carousel.tsx",
+        "src/components/ui/chart.tsx",
+        "src/components/ui/context-menu.tsx",
+        "src/components/ui/drawer.tsx",
+        "src/components/ui/form.tsx",
+        "src/components/ui/input-otp.tsx",
+        "src/components/ui/menubar.tsx",
+        "src/components/ui/navigation-menu.tsx",
+        "src/components/ui/pagination.tsx",
+        "src/components/ui/radio-group.tsx",
+        "src/components/ui/resizable.tsx",
+        "src/components/ui/sidebar.tsx"
+      ],
+      "imported_only_by_other_deleted_modules": {
+        "src/components/ai-elements/code-block.tsx": [
+          "src/components/ai-elements/tool.tsx"
+        ],
+        "src/components/ui/collapsible.tsx": [
+          "src/components/ai-elements/tool.tsx"
+        ],
+        "src/hooks/use-mobile.tsx": [
+          "src/components/ui/sidebar.tsx"
+        ]
+      }
+    },
+    "unused legacy singleton state machine; entity stateMachines remain": {
+      "no_importer_before": [
+        "src/lib/stateMachine.ts"
+      ],
+      "imported_only_by_other_deleted_modules": {}
+    },
+    "unused export barrel or private cascading v3 helper": {
+      "no_importer_before": [
+        "src/lib/v3/index.ts",
+        "src/lib/v3/medium-low/index.ts",
+        "src/lib/v5/management/index.ts",
+        "src/management/components/ooda/index.ts"
+      ],
+      "imported_only_by_other_deleted_modules": {
+        "src/lib/v3/evolutionSchemas.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/pageTabs.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/processMapping.ts": [
+          "src/lib/v3/index.ts"
+        ],
+        "src/lib/v3/routes.ts": [
+          "src/lib/v3/index.ts"
+        ]
+      }
+    },
+    "unused normative duplicate helper; active v4 runtime modules remain": {
+      "no_importer_before": [
+        "src/lib/v4/mandateBreachDefaults.ts",
+        "src/lib/v4/stateConflictToast.ts"
+      ],
+      "imported_only_by_other_deleted_modules": {}
+    },
+    "unmounted legacy Cockpit components and their private anomaly chain": {
+      "no_importer_before": [
+        "src/management/components/cockpit/CriticalAnomalyPanel.tsx",
+        "src/management/components/cockpit/LoopFlowMap.tsx",
+        "src/management/components/cockpit/PersonaOodaMatrix.tsx"
+      ],
+      "imported_only_by_other_deleted_modules": {
+        "src/management/components/anomaly/AnomalyBadge.tsx": [
+          "src/management/components/anomaly/AnomalyCard.tsx"
+        ],
+        "src/management/components/anomaly/AnomalyCard.tsx": [
+          "src/management/components/anomaly/AnomalyList.tsx"
+        ],
+        "src/management/components/anomaly/AnomalyList.tsx": [
+          "src/management/components/cockpit/CriticalAnomalyPanel.tsx"
+        ]
+      }
+    },
+    "unmounted legacy Evolution runs UI; current EvolutionDetail remains": {
+      "no_importer_before": [
+        "src/management/components/detail/EvolutionRunsPanel.tsx"
+      ],
+      "imported_only_by_other_deleted_modules": {}
+    },
+    "unmounted legacy live/mock banner; current LiveStatusBanner remains": {
+      "no_importer_before": [
+        "src/platform/components/LiveBffBanner.tsx"
+      ],
+      "imported_only_by_other_deleted_modules": {}
+    }
+  },
+  "deleted_retired_dispatch_workflows": [
+    {
+      "path": ".github/workflows/agora-hosted-acceptance.yml",
+      "before_sha256": "9eb3fffb7ba9c41dc33a6f417c90fe6ee14565a807acb30f373fca7fa87f4c5e",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    },
+    {
+      "path": ".github/workflows/ppl-alloc-009-hosted-acceptance.yml",
+      "before_sha256": "c30e1f807c493e7ca012e9978dabf6f7d81b4cbb3e724739d6ef9389f3837d9e",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    },
+    {
+      "path": ".github/workflows/srcm-p1-mgmt-ui-hosted-acceptance.yml",
+      "before_sha256": "e60f6723394a0f19323d3f3f22cf2a5961685ce1617b22c580bf399be5147282",
+      "reason": "workflow_dispatch-only wrapper defaults and restricts targets to retired 35.201.204.12 sslip hosts; not workflow_call; unique acceptance algorithms retained and continuation documented."
+    }
+  ],
+  "dependencies_removed": [
+    "@radix-ui/react-alert-dialog",
+    "@radix-ui/react-aspect-ratio",
+    "@radix-ui/react-avatar",
+    "@radix-ui/react-collapsible",
+    "@radix-ui/react-context-menu",
+    "@radix-ui/react-menubar",
+    "@radix-ui/react-navigation-menu",
+    "@radix-ui/react-radio-group",
+    "embla-carousel-react",
+    "input-otp",
+    "react-day-picker",
+    "react-hook-form",
+    "react-resizable-panels",
+    "shiki",
+    "vaul",
+    "date-fns"
+  ],
+  "lockfile": {
+    "removed_nodes": 39,
+    "added_nodes": 0,
+    "changed_retained_nodes": [],
+    "changed_surviving_direct_versions": []
+  },
+  "preserved_concrete_consumers": [
+    {
+      "path": "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts",
+      "reason": "candidateArtifact test/builder and pending D1 formal admission"
+    },
+    {
+      "path": "src/mocks/strictLiveFixtureUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockAdaptersUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockMutationsUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockRegistryUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveMockScenariosUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    },
+    {
+      "path": "src/mocks/strictLiveWriteOverlayUnavailable.ts",
+      "reason": "explicit filesystem alias in vite.config.ts strict-live build"
+    }
+  ],
+  "preserved_canonical_workflows": [
+    {
+      "path": ".github/workflows/pantheon-integration-gate.yml",
+      "sha256_before_and_after": "588c9e7ff527c18be5e67e8bae1a4f02c771028c4a1d4c0d95eb33310af2b604"
+    },
+    {
+      "path": ".github/workflows/pantheon-dev-fe-deploy.yml",
+      "sha256_before_and_after": "144d17e6d4d7d9c80f5c4bfdcc637a22695380a8418cb055432f74b7b630c0b0"
+    },
+    {
+      "path": ".github/workflows/pantheon-proof-watchdog.yml",
+      "sha256_before_and_after": "7339ffaf074d9960154e035d68bd7f674cf1d8000087752b5910ea381e063b18"
+    },
+    {
+      "path": ".github/workflows/pfg-agora-journey-e2e-hosted-acceptance.yml",
+      "sha256_before_and_after": "22562bc2f7e262d2bc408046efd0d9640fa74fa23fb3c92caf4afc926b5d5c04"
+    },
+    {
+      "path": ".github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml",
+      "sha256_before_and_after": "e90eb2434d51755947271eb4b6a0cb0374dcb31a65ed3341c89d96d6f8a3dbe5"
+    }
+  ],
+  "preserved_plugin_contracts": [
+    {
+      "path": "src/agora/plugins/reviewed/candidateFunnelBars.1.0.0.ts",
+      "sha256_before_and_after": "ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d"
+    },
+    {
+      "path": "src/agora/plugins/reviewed/candidateFunnelBars.1.1.0.ts",
+      "sha256_before_and_after": "f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f"
+    },
+    {
+      "path": "src/agora/plugins/candidates/candidateFunnelBars.1.2.0.ts",
+      "sha256_before_and_after": "d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012"
+    },
+    {
+      "path": "src/agora/plugins/loaderMap.generated.ts",
+      "sha256_before_and_after": "885b6cc17bca85ded8c5d781a99a7d2fc626545242558c7d23f6e96ac3d9c787"
+    },
+    {
+      "path": "docs/contracts/agora/widget-plugin-catalog.v1.json",
+      "sha256_before_and_after": "f3a9ec35def04dd73e144f384e9649b89c8ef5b9acb4093bb8fe0f189096c1af"
+    }
+  ],
+  "all_e2e_files_byte_identical_to_base": true,
+  "e2e_files_checked": 71,
+  "test_source_adjustments": [
+    {
+      "path": "src/test/persona-hosted-proof-env.test.ts",
+      "change": "Removed two expect calls that read the deleted legacy Agora wrapper; existing E2E source and current PFG workflow checks retained; no test case removed."
+    },
+    {
+      "path": "src/test/srcm-p1-mgmt-ui-hosted-source-contract.test.ts",
+      "change": "Removed two test cases (11 expect calls) that asserted the text of the deleted wrapper, including its --grep isolation and checkout-SHA binding; the spec/session/pair/status/evidence/mock-isolation test cases are retained. Nothing asserts the wrapper-level guards any more; they are listed as G1-G5 in the maintenance record."
+    }
+  ],
+  "verification": [
+    {
+      "command": "npm ci && npm run typecheck",
+      "exit": 0,
+      "scope": "this delivery, after the date-fns removal"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build && node scripts/generate-plugin-manifest.mjs --check dist",
+      "exit": 0,
+      "scope": "this delivery; production bundle and emitted artifact graph parity"
+    },
+    {
+      "command": "CI=1 npm run test -- <11 focused suites plus src/lib/v3, deploy-safe-defaults and paired-release-workflow>",
+      "exit": 0,
+      "files_passed": 14,
+      "tests_passed": 265,
+      "scope": "this delivery; unmodified repository config with Chromium installed. No hosted verification claim."
+    },
+    {
+      "command": "npm run typecheck",
+      "exit": 0,
+      "scope": "source patch #1240: tsc -p tsconfig.app.json --noEmit; after all dependency changes"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit": 0,
+      "scope": "source patch #1240: production bundle, 39.05s; existing large-chunk warning observed"
+    },
+    {
+      "command": "node scripts/generate-plugin-manifest.mjs --check dist",
+      "exit": 0,
+      "scope": "source patch #1240: emitted artifact graph parity OK"
+    },
+    {
+      "command": "CI=1 npm run test -- <focused cleanup suites>",
+      "exit": 1,
+      "tests_executed": 0,
+      "scope": "source patch #1240: Blocked in existing globalSetup: chromium-1255 and chromium_headless_shell-1255 executables absent; no CDN failure claimed"
+    },
+    {
+      "command": "CI=1 npx --no-install vitest run --config <external-jsdom-config> --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/components/layout/LiveStatusBanner.test.tsx src/lib/stateMachines src/management/components/cockpit/__tests__/ControlRoomSlimViews.test.tsx src/management/pages/oversight/CockpitOverview.test.tsx src/management/pages/EvolutionDetail.test.tsx src/management/navigation/managementRouteManifest.test.ts src/routes/agora.test.tsx src/test/persona-hosted-proof-env.test.ts src/test/srcm-p1-mgmt-ui-hosted-source-contract.test.ts src/test/ppl-alloc-009-hosted-auth-source-contract.test.ts",
+      "exit": 0,
+      "files_passed": 11,
+      "tests_passed": 152,
+      "scope": "source patch #1240: External config imports original vitest.config.ts and preserves environment, setupFiles, transforms and aliases; overrides only test.globalSetup=[] for selected jsdom suites. No browser/hosted verification claim. React Router/act warnings observed."
+    },
+    {
+      "command": "git diff --check",
+      "exit": 0,
+      "scope": "source patch #1240: whitespace validation; repeated after maintenance/evidence files generated"
+    }
+  ],
+  "continuations": {
+    "F01": "formal Plugin1.2 admission/graph/ABI; candidate and immutable prior releases retained",
+    "F02": "Library pin/lifecycle frontend seam; depends on G01 shared BE resolver for same-pair positive proof",
+    "F03": "Library10/program13 hosted closure; ordinary cases parallel, Plugin/Factor/budget cases stage-specific dependencies",
+    "F04": "unique retired-wrapper acceptance obligations, PPL current-host/auth migration, still-called proposal probe target repair",
+    "F05": "StrategyPerformancePage.healthClass confirmed false-green bug; separate functional task",
+    "F06": "this source cleanup; see the pull request for review and merge state"
+  },
+  "boundaries": [
+    "This evidence records local source validation only. Publication/review/merge status is determined by the associated PR. No canonical TaskStore mutation, deployment or hosted write was performed.",
+    "No production UI behavior change or new feature implemented; confirmed unreferenced modules and obsolete wrapper entrypoints only.",
+    "No historical evidence or immutable release bytes modified.",
+    "No full Vitest suite, real browser or hosted acceptance success claimed.",
+    "Canonical integration/deploy/watchdog and their RC1 step4 orchestration remain untouched.",
+    "PPL unique spec and proposal probe remain because they have acceptance obligations / live callers; their retired-host source assumptions are taskized, not silently broadened."
+  ],
+  "acceptance_without_a_workflow_runner": [
+    "e2e/agora-winner-branch-hosted.spec.ts",
+    "e2e/agora-narrow-responsive-hosted.spec.ts",
+    "e2e/persona-interaction-cross-repo-hosted.spec.ts (@mobile-basic case only)",
+    "e2e/30-management-data-source-control.spec.ts (unmocked hosted case only)",
+    "e2e/ppl-alloc-009-cross-repo-hosted.spec.ts"
+  ],
+  "task_id": "FE-DEAD-CODE-CLEANUP-R2-20261215",
+  "source_patch": {
+    "pull_request": "https://github.com/ajoe734/execute-plans/pull/1240",
+    "head_sha": "9e69899afeb570baf3e5cbfd6df20fd63946d96a",
+    "note": "This delivery carries the same deletions and adds the corrections below; it replaces that pull request."
+  },
+  "changes_after_source_patch": [
+    "removed the direct dependency date-fns and its lock node",
+    "removed four rows for deleted files from src/lib/v3/README.md",
+    "listed the five acceptances and five wrapper-level guards that no workflow runs any more",
+    "described the removed test assertions exactly",
+    "stated when the SRCM hosted case checks the deployment pair and when it skips"
+  ],
+  "deleted_modules_note": "40 modules; none has an importer left after the cleanup. File content before deletion is at base_commit."
+}
