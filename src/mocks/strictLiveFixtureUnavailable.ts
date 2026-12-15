@@ -49,7 +49,6 @@ export const policyViolations = unavailableList("policyViolations");
 export const evaluationRuns = unavailableList("evaluationRuns");
 export const objectVersions = unavailableList("objectVersions");
 export const featureSets = unavailableList("featureSets");
-export const performanceSeries = unavailableList("performanceSeries");
 export const watchers = unavailableList("watchers");
 export const decisionJournal = unavailableList("decisionJournal");
 export const allocationLimits = unavailableList("allocationLimits");

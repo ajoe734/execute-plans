@@ -1638,16 +1638,76 @@ export interface FeatureSet {
   owner: string;
 }
 
-export interface PerformancePoint {
-  ts: string;
-  pnl: number;
-  benchmark: number;
+export interface StrategyPaperFill {
+  trade_session: string | null;
+  booked_at: string | null;
+  side: string | null;
+  symbol: string | null;
+  instrument_id: string | null;
+  instrument_kind: string | null;
+  contract_month: string | null;
+  quantity: number | null;
+  price: number | null;
+  multiplier: number | null;
+  notional: number | null;
+  fee: number | null;
+  tax: number | null;
+  cost_recorded: boolean;
+  journey_id: string | null;
 }
 
-export interface PerformanceSeries {
-  strategyId: string;
-  granularity: "day" | "week" | "month";
-  points: PerformancePoint[];
+export interface StrategyEquityPoint {
+  session: string;
+  equity: number | null;
+  pnl: number | null;
+  return_on_initial_cash: number | null;
+  null_reason: string | null;
+}
+
+export interface StrategyPaperResults {
+  data: {
+    strategy_id: string;
+    status: "ok" | "partial" | "unavailable" | "empty";
+    reason: string | null;
+    account: {
+      initial_cash: number | null;
+      cash: number | null;
+      realized_pnl: number | null;
+      total_costs: number | null;
+      fill_count: number | null;
+      currency: string | null;
+    } | null;
+    fills: StrategyPaperFill[] | null;
+    fills_total: number | null;
+    fills_truncated: boolean | null;
+    costs: {
+      fee_total: number;
+      securities_tax_total: number;
+      futures_tax_total: number;
+      other_tax_total: number;
+      cost_total: number;
+      fills_without_cost_count: number;
+      avg_fee_bps: number | null;
+      matches_ledger: boolean | null;
+      history_fill_count: number;
+      ledger_total_costs: number | null;
+      ledger_fill_count: number | null;
+    } | null;
+    slippage: { status: "not_modeled"; value_bps: null; reason: string };
+    equity: {
+      series: StrategyEquityPoint[];
+      series_start: string | null;
+      series_start_reason: string;
+      excluded_row_count: number;
+      invalid_row_count: number;
+      valued_row_count: number;
+      unvalued_row_count: number;
+    } | null;
+  };
+  meta: {
+    surfaces: Record<string, { status: string; source: string; reason?: string }>;
+    [key: string]: unknown;
+  };
 }
 
 export interface Watcher {
