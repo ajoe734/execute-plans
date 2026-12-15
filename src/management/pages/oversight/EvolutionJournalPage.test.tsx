@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -193,6 +193,130 @@ describe("Evolution journal paper gate decisions", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Evolution journal paper policy approvals", () => {
+  const sentence = "Approved automatically by the paper trading policy";
+  const step = {
+    step_type: "approved", actor_role: "evolution_controller", actor_id: "policy-1",
+    timestamp: "2026-12-15T10:04:38Z", decision_mode: "paper_auto_policy",
+  };
+  function historyRow({
+    reason = "risk_persona_requires_operator", status = "approved", paperOnly = true,
+    chain = [step],
+  }: { reason?: string; status?: string; paperOnly?: unknown; chain?: Partial<typeof step>[] } = {}) {
+    const summary = `Paper envelope publication of strategy pool v2 needs an operator decision: ${reason}`;
+    const common = {
+      decision_id: "decision-1", decision_state: status, action_type: "flag_for_review",
+      metadata: { decision_kind: "pool_envelope_publication", paper_only: paperOnly, operator_required: true, reason },
+    };
+    const record = { ...common, status, rationale: summary, review_chain: chain };
+    return {
+      id: "evolution_decision:decision-1", source_id: common.decision_id, entry_type: "evolution_decision",
+      title: "Flag For Review decision", action_type: common.action_type, summary, status,
+      decision: { ...record }, record,
+      mutation_review: {
+        ...common,
+        review_chain: chain.map(({ step_type, actor_id, actor_role, timestamp }) => ({
+          action: step_type, actor_id, actor_role, acted_at: timestamp,
+        })),
+      },
+    };
+  }
+  function show(row: Partial<ReturnType<typeof historyRow>>) {
+    mocks.useV5Live.mockImplementation((loader) => ({
+      data: String(loader).includes("evolutionJournal") ? { data: { items: [row] } } : [], loading: false,
+    }));
+    renderJournal("/management/evolution-journal?view=history");
+    return screen.getByRole("button", { name: "Flag For Review decision" });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("VITE_BFF_REAL_WRITES", "false");
+    mocks.useAuth.mockReturnValue({ bffSession: { identity: { roles: ["operator"] } } });
+    mocks.decideEvolutionReview.mockReset();
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await act(async () => { await i18n.changeLanguage("en-US"); });
+  });
+
+  it.each([
+    ["risk_persona_requires_operator", "The risk review required an operator decision.", "風險審查要求由操作人決定"],
+    ["panel_conditions_require_operator", "The consultation panel’s conditions required an operator decision.", "會診附帶條件需要操作人決定"],
+    ["unmapped_gate", "unmapped_gate", "unmapped_gate"],
+  ])("explains %s in both languages before and after opening the decision", async (reason, en, zh) => {
+    const row = historyRow({ reason });
+    const card = show(row);
+    function check(container: HTMLElement, chinese: boolean) {
+      const view = within(container);
+      expect(view.getByText(chinese ? "由紙上交易政策自動核准" : sentence)).toBeVisible();
+      expect(view.getByText(chinese ? "當初暫緩決策的原因" : "Why the decision was initially held")).toBeVisible();
+      expect(view.getByText(chinese ? zh : en)).toBeVisible();
+      expect(view.getByText(chinese ? "提出決策請求時的原文" : "Original request text")).toBeVisible();
+      expect(view.getByText(row.summary)).toBeVisible();
+    }
+    check(card, false);
+    expect(within(card).queryByText(step.actor_id)).toBeNull();
+    await act(async () => { await i18n.changeLanguage("zh-TW"); });
+    check(card, true);
+    fireEvent.click(card);
+    const dialog = screen.getByRole("dialog");
+    check(dialog, true);
+    expect(dialog).toHaveTextContent("核准時間");
+    expect(dialog.querySelector("time")).toHaveAttribute("datetime", step.timestamp);
+    expect(dialog).toHaveTextContent(new Date(step.timestamp).toLocaleString());
+    expect(dialog).toHaveTextContent("政策 ID policy-1");
+    await act(async () => { await i18n.changeLanguage("en-US"); });
+    check(dialog, false);
+    expect(within(dialog).queryByRole("button", { name: /Approve|Reject/ })).toBeNull();
+    expect(mocks.decideEvolutionReview).not.toHaveBeenCalled();
+  });
+
+  it("uses record when decision is absent and finds the latest approval even in reverse order", () => {
+    const row = historyRow({ chain: [
+      { ...step, step_type: "comment", timestamp: "2026-12-15T11:00:00Z", decision_mode: "manual" },
+      step,
+      { ...step, timestamp: "2026-12-15T09:00:00Z", decision_mode: "manual" },
+    ] });
+    const card = show({ ...row, decision: undefined });
+    expect(within(card).getByText(sentence)).toBeVisible();
+  });
+
+  it("never infers policy approval from the mutation review copy alone", () => {
+    const card = show({ ...historyRow(), decision: undefined, record: undefined });
+    expect(within(card).queryByText(sentence)).toBeNull();
+    fireEvent.click(card);
+    expect(within(screen.getByRole("dialog")).queryByText(sentence)).toBeNull();
+  });
+
+  it.each([
+    ["missing mode", historyRow({ chain: [{ ...step, decision_mode: undefined }] })],
+    ["newer human approval", historyRow({ chain: [
+      step, { ...step, actor_id: "operator-1", decision_mode: "manual", timestamp: "2026-12-15T10:05:00Z" },
+    ] })],
+    ["pending", historyRow({ status: "pending" })],
+    ["rejected", historyRow({ status: "rejected" })],
+    ["non-paper", historyRow({ paperOnly: false })],
+    ["string paper flag", historyRow({ paperOnly: "true" })],
+    ["no approval step", historyRow({ chain: [{ ...step, step_type: "requested" }] })],
+  ] as const)("keeps the original request and actions for %s", (_, row) => {
+    const card = show(row);
+    expect(within(card).queryByText(sentence)).toBeNull();
+    expect(within(card).getByText(row.summary)).toBeVisible();
+    fireEvent.click(card);
+    const detail = within(screen.getByRole("dialog"));
+    expect(detail.queryByText(sentence)).toBeNull();
+    expect(detail.getByText("Rationale")).toBeVisible();
+    expect(detail.getByText("Gate reason")).toBeVisible();
+    expect(detail.getByText(row.decision.metadata.reason)).toBeVisible();
+    for (const name of ["Approve", "Reject"]) {
+      const button = detail.queryByRole("button", { name });
+      if (row.status === "pending") expect(button).toBeDisabled();
+      else expect(button).toBeNull();
+    }
+    expect(mocks.decideEvolutionReview).not.toHaveBeenCalled();
   });
 });
 
