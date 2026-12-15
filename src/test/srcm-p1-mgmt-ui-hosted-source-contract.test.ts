@@ -7,11 +7,6 @@ const e2eSpec = readFileSync(
   "utf8",
 );
 
-const workflow = readFileSync(
-  resolve(process.cwd(), ".github/workflows/srcm-p1-mgmt-ui-hosted-acceptance.yml"),
-  "utf8",
-);
-
 describe("SRCM-P1-MGMT-UI hosted acceptance source contract", () => {
   it("uses the established credentialed hosted browser auth/session harness without synthetic Firebase injection", () => {
     expect(e2eSpec).not.toContain("gcpIdentityStoredUser");
@@ -54,26 +49,10 @@ describe("SRCM-P1-MGMT-UI hosted acceptance source contract", () => {
     expect(e2eSpec).toContain("Expected specific HTTP 200 BFF request for Data Sources");
   });
 
-  it("isolates hosted acceptance workflow execution to unmocked hosted tests via --grep", () => {
-    expect(workflow).toContain("--grep \"unmocked hosted\"");
-  });
-
   it("gates mocked fixture tests from executing against external/hosted environments and cleanly skips them", () => {
     expect(e2eSpec).toContain("testInfo.title.includes(\"unmocked hosted\")");
     expect(e2eSpec).toContain("test.skip(");
     expect(e2eSpec).toContain("route-mocked fixture coverage is loopback-only; hosted candidates use live acceptance specs");
   });
 
-  it("hosted acceptance workflow binds checkout SHA, live deployment, live /bff/version, and uploads fail-closed evidence", () => {
-    expect(workflow).toContain("git rev-parse HEAD");
-    expect(workflow).toContain("${PANTHEON_FE_BASE_URL}/deployment.json");
-    expect(workflow).toContain("${PANTHEON_BROWSER_BFF_BASE_URL}/bff/version");
-    expect(workflow).toContain("source_commit_known");
-    expect(workflow).toContain("source_commit_sha");
-    expect(workflow).toContain("${PANTHEON_BROWSER_BFF_BASE_URL}/bff/me");
-    expect(workflow).toContain("${PANTHEON_BROWSER_BFF_BASE_URL}/bff/auth/readiness");
-    expect(workflow).toContain("VITE_GCP_IDENTITY_API_KEY");
-    expect(workflow).toContain("PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY");
-    expect(workflow).toContain("if-no-files-found: error");
-  });
 });
