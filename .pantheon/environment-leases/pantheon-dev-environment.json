@@ -1,8 +1,8 @@
 {
   "acquiredAt": "2026-12-17T16:49:29Z",
   "branch": "environment-coordination",
-  "expiresAt": "2026-12-17T16:54:29Z",
-  "heartbeatAt": "2026-12-17T16:49:29Z",
+  "expiresAt": "2026-12-17T16:55:31Z",
+  "heartbeatAt": "2026-12-17T16:50:31Z",
   "leaseId": "8eb53d34-4d56-445d-b50e-9f28cc297531",
   "mode": "deployment",
   "owner": "pantheon:ajoe734/pantheon:50105702038:1",
