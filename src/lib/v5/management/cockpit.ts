@@ -2,6 +2,7 @@
 // Pure composition; no React, no env reads. Replaces ad-hoc card data in
 // src/management/pages/oversight/_core.tsx::OneRingCockpitPage.
 
+import { reasonCodeDisplay, type TranslateFn } from "@/lib/enumLabels";
 import type { ManagementAnomaly } from "./anomaly";
 import { sortAnomaliesBySeverity } from "./anomaly";
 import { buildLinkSet, type ManagementLinkSet } from "./links";
@@ -241,10 +242,26 @@ export interface CockpitSystemHealth {
 /** Overview sections that each carry their own built_at on meta.surfaces. */
 export type CockpitSectionName = "trading_pulse" | "today" | "attention" | "capital_snapshot";
 
-/** BFF-COCKPIT-TENANT-READ-MODEL-20261209: when a section's value was computed and why its latest refresh failed, if it did. */
+interface CockpitMember {
+  personaId: string;
+  personaName: string | null;
+  reason: string;
+}
+
+export interface CockpitDegradation {
+  reasons: {
+    field: string;
+    reason: string;
+    members: CockpitMember[];
+  }[];
+  contributors: { surface: string; status: string; reason: string; members?: CockpitMember[] }[];
+}
+
 export interface CockpitSectionMeta {
   builtAt: string | null;
   refreshError: { at: string | null; reason: string } | null;
+  /** Present only for degraded surfaces. Older responses supply neither list. */
+  degradation?: CockpitDegradation;
 }
 
 export type CockpitSectionMetas = Partial<Record<CockpitSectionName, CockpitSectionMeta>>;
@@ -322,6 +339,69 @@ export interface CockpitDataSourceSummary {
 // Shared cockpit formatters.
 // Money is TWD with a stated currency; times are Asia/Taipei; a missing value is
 // never rendered as a bare dash that could be mistaken for zero.
+
+const CAPITAL_FIELDS = new Map([
+  ["totalNav", "nav"], ["totalCash", "cash"], ["grossExposure", "holdings"],
+  ["pnlToday", "pnlToday"], ["total_pnl", "totalPnl"], ["totalPnl", "totalPnl"],
+  ["unrealizedPnl", "unrealizedPnl"], ["leverage", "leverage"], ["currency", "currency"],
+]);
+const COCKPIT_REASONS = new Set([
+  "not_a_trading_day", "session_not_open", "no_current_session_valuation", "no_valued_ledger_sample",
+  "missing_prior_session_valuation", "missing_session_valuation_series", "currency_mismatch", "unavailable",
+  "mixed_currency_without_fx", "missing_currency", "no_admitted_trading_runtimes", "nonpositive_total_nav",
+  "telemetry_unavailable", "binding_mismatch", "missing_portfolio_value", "stale_ledger_cash", "missing_ledger_cash",
+  "missing_pnl", "missing_initial_cash", "realized_pnl_unavailable", "ledger_book_unavailable",
+  "ledger_book_realized_pnl_unavailable", "ambiguous_position_currency", "currency_unverified",
+  "served_from_local_snapshot", "tenant_scope_unverified", "persona_directory_unavailable",
+  "runtime_bindings_unavailable", "binding_identity_unverified", "telemetry_summary_missing",
+  "monitoring_session_missing", "monitoring_session_ended", "drift_report_missing",
+  "reason_not_reported", "cycle_owner_unconfigured", "operator_scope_unverified",
+]);
+const CONTRIBUTORS = new Set([
+  "runtime_bindings", "telemetry_summaries", "paper_runtime_monitoring_sessions",
+  "paper_live_drift_reports", "trading_pulse_row_health", "today", "attention",
+]);
+
+/** Never use a backend code as a label, even for a failed refresh on an older read model. */
+export function cockpitReasonText(reason: string | null, t: TranslateFn): string {
+  if (reason && COCKPIT_REASONS.has(reason)) return t(`mgmt.cockpit.capital.reason.${reason}`);
+  // The shared source_unavailable label refers specifically to performance data.
+  if (reason === "source_unavailable") return t("enumLabels.reasons.dependency_unavailable");
+  if (reason === "marks_unavailable") return t("strategy.metricsReason.marks_unavailable");
+  const shared = reasonCodeDisplay(reason, t);
+  return shared.isKnown ? shared.text : t("mgmt.cockpit.capital.reason.other");
+}
+
+export function cockpitMemberText(members: CockpitMember[], t: TranslateFn, seen = new Set<string>()): string {
+  const labels: string[] = [];
+  for (const member of members) {
+    const key = JSON.stringify([member.personaId || member.personaName, member.reason]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    labels.push(t("mgmt.cockpit.degraded.member", {
+      name: member.personaName ?? t("mgmt.cockpit.unnamedPersona"),
+      reason: cockpitReasonText(member.reason, t),
+    }));
+  }
+  return labels.join(" · ");
+}
+
+export function degradationText(degradation: CockpitDegradation, t: TranslateFn): string {
+  const seen = new Set<string>();
+  const fields = degradation.reasons.map((entry) => {
+    const field = CAPITAL_FIELDS.get(entry.field);
+    return t("mgmt.cockpit.degraded.detail", {
+      name: field ? t(`mgmt.cockpit.capital.${field}`) : t("mgmt.cockpit.degraded.otherField"),
+      reason: cockpitMemberText(entry.members, t, seen) || cockpitReasonText(entry.reason, t),
+    });
+  });
+  const sources = degradation.contributors.map(({ surface, reason, members = [] }) => t("mgmt.cockpit.degraded.detail", {
+    name: t(`mgmt.cockpit.degraded.source.${CONTRIBUTORS.has(surface) ? surface : "other"}`),
+    reason: cockpitMemberText(members, t, seen) || cockpitReasonText(reason, t),
+  }));
+  const details = [...fields, ...sources].join(" · ");
+  return details ? t("mgmt.cockpit.degraded.notice", { details }) : t("mgmt.cockpit.degraded.noReason");
+}
 
 const TAIPEI = "Asia/Taipei";
 

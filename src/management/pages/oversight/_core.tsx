@@ -126,6 +126,7 @@ import {
   normalizeEvolutionJournalView,
   type EvolutionJournalView,
 } from "./evolutionJournalFocus";
+import { paperPolicyApproval } from "./paperPolicyApproval";
 import { safeDateTime } from "@/lib/utils";
 import { markRoutePrimaryReady } from "@/platform/routePrimaryReady";
 
@@ -323,7 +324,7 @@ export const OneRingCockpitPage = () => {
           failed={!building && !capital && !!capitalError}
           reason={!capital ? (overviewServed ? (building ? undefined : overviewCapitalReason) : errorReason(capitalError) ?? errorReason(modelError)) : undefined}
           stale={!!capital && !!capitalError}
-          sectionMeta={capital && overviewServed ? shown?.sections?.capital_snapshot : undefined}
+          sectionMeta={overviewServed && !building ? shown?.sections?.capital_snapshot : undefined}
           fallbackBuiltAt={capital && overviewServed ? builtFallback : null}
         />
         <CockpitToday
@@ -4152,6 +4153,41 @@ function journalDecisionId(entry: EvolutionEntry): string {
     .replace(/^(evolution_decision|mutation_review):/, "").trim();
 }
 
+function PaperPolicySummary({ approval, request, detail = false }: {
+  approval: NonNullable<ReturnType<typeof paperPolicyApproval>>;
+  request?: string;
+  detail?: boolean;
+}) {
+  const { i18n } = useTranslation();
+  const text = (en: string, tw: string) => i18n.resolvedLanguage?.startsWith("zh") ? tw : en;
+  const { reason, timestamp, policyId } = approval;
+  const heldReason = reason === "risk_persona_requires_operator"
+    ? text("The risk review required an operator decision.", "風險審查要求由操作人決定")
+    : reason === "panel_conditions_require_operator"
+      ? text("The consultation panel’s conditions required an operator decision.", "會診附帶條件需要操作人決定")
+      : reason;
+
+  return (
+    <div className="space-y-2 text-sm [overflow-wrap:anywhere]">
+      <p className="font-medium text-status-success">
+        {text("Approved automatically by the paper trading policy", "由紙上交易政策自動核准")}
+      </p>
+      {detail && <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+        {timestamp && <span>{text("Approved at", "核准時間")} <time dateTime={timestamp} title={timestamp}>{safeDateTime(timestamp)}</time></span>}
+        {policyId && <span>{text("Policy ID", "政策 ID")} <span className="font-mono">{policyId}</span></span>}
+      </div>}
+      {heldReason && <div>
+        <p className="text-xs text-muted-foreground">{text("Why the decision was initially held", "當初暫緩決策的原因")}</p>
+        <p>{heldReason}</p>
+      </div>}
+      {request && <div className="text-muted-foreground">
+        <p className="text-xs">{text("Original request text", "提出決策請求時的原文")}</p>
+        <p>{request}</p>
+      </div>}
+    </div>
+  );
+}
+
 function EvolutionJournalDecisionDetail({ entry, onClose, onSaved }: {
   entry: EvolutionEntry;
   onClose: () => void;
@@ -4178,6 +4214,7 @@ function EvolutionJournalDecisionDetail({ entry, onClose, onSaved }: {
   const [submitted, setSubmitted] = useState(false);
   const inFlight = useRef(false);
   const rationale = cleanJournalFieldText(record.rationale ?? entry.rationale ?? entry.summary);
+  const approval = paperPolicyApproval(entry);
   const refs = record.evidence_refs ?? entry.evidence_refs ?? [];
   const consultationId = cleanJournalFieldText(metadata.consultation_decision_id);
   const reason = cleanJournalFieldText(metadata.reason);
@@ -4214,9 +4251,10 @@ function EvolutionJournalDecisionDetail({ entry, onClose, onSaved }: {
         <div className="mt-4 space-y-4 text-sm [overflow-wrap:anywhere]">
           <Badge variant="outline">{status || text("Unknown status", "狀態未知")}</Badge>
           {metadata.paper_only === true && <Badge variant="outline">{text("Paper only", "僅限紙上")}</Badge>}
+          {approval && <PaperPolicySummary approval={approval} request={rationale} detail />}
           <dl className="space-y-3">
-            <div><dt className="font-medium">{text("Rationale", "決策理由")}</dt><dd>{rationale || "—"}</dd></div>
-            {reason && <div><dt className="font-medium">{text("Gate reason", "關卡原因")}</dt><dd>{reason}</dd></div>}
+            {!approval && <div><dt className="font-medium">{text("Rationale", "決策理由")}</dt><dd>{rationale || "—"}</dd></div>}
+            {!approval && reason && <div><dt className="font-medium">{text("Gate reason", "關卡原因")}</dt><dd>{reason}</dd></div>}
             <div><dt className="font-medium">{text("Consultation decision ID", "會診決策 ID")}</dt><dd>{consultationId || "—"}</dd></div>
             <div><dt className="font-medium">{text("Evidence references", "證據參照")}</dt>
               <dd><pre className="whitespace-pre-wrap text-xs">{JSON.stringify(refs, null, 2)}</pre></dd></div>
@@ -4854,6 +4892,7 @@ export const EvolutionJournalPage = () => {
             </Card>
           );
         }
+        const approval = isFormalEntry && paperPolicyApproval(e);
         const subjectClass = e.subject_class && e.subject_class !== "strategy" ? e.subject_class : undefined;
         const plainTitle =
           entryType && PLAIN_TITLE_ENTRY_TYPES.has(entryType)
@@ -4921,7 +4960,9 @@ export const EvolutionJournalPage = () => {
               <div className="text-xs text-muted-foreground">{t("mgmt.evolution.unclassifiedNote")}</div>
             )}
             <div className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">{e.id}</div>
-            {e.summary && <p className="text-sm text-muted-foreground">{e.summary}</p>}
+            {approval
+              ? <PaperPolicySummary approval={approval} request={e.summary} />
+              : e.summary && <p className="text-sm text-muted-foreground">{e.summary}</p>}
             <dl className="mt-1 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
               {hasMetrics && (
                 <>

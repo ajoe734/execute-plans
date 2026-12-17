@@ -6,7 +6,7 @@ import type {
   FeatureSet,
   MemoryUpdate,
   ObjectVersion,
-  PerformanceSeries,
+  StrategyPaperResults,
   PermissionMatrix,
   PolicyVersion,
   PolicyViolation,
@@ -277,11 +277,19 @@ export async function getFeatureSetsForStrategy(_id: string): Promise<FeatureSet
   return [];
 }
 
-export async function getPerformanceSeriesForStrategy(
-  _id: string,
-  _granularity: "day" | "week" | "month",
-): Promise<PerformanceSeries | undefined> {
-  return undefined;
+// Keep meta.surfaces alongside data. History and daily valuations can fail independently.
+export function getStrategyPaperResults(id: string): Promise<StrategyPaperResults> {
+  return strictLiveRead(
+    "bff.strategyPaperResults.get",
+    { method: "GET", path: paths.strategyPaperResults(id) },
+    (body) => {
+      const result = body as StrategyPaperResults;
+      if (result?.data?.strategy_id !== id || !result.meta?.surfaces) {
+        throw new Error("Invalid strategy paper results");
+      }
+      return result;
+    },
+  );
 }
 
 export async function getWatchersForSubject(_kind: string, _id: string): Promise<Watcher[]> {
@@ -372,9 +380,7 @@ export const featureSets = {
   forStrategy: getFeatureSetsForStrategy,
 };
 
-export const performanceSeries = {
-  forStrategy: getPerformanceSeriesForStrategy,
-};
+export const strategyPaperResults = { get: getStrategyPaperResults };
 
 export const watchers = {
   forSubject: getWatchersForSubject,

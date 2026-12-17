@@ -17,6 +17,9 @@ import {
   BFF_STATUS_VALUES,
   GOVERNANCE_DECISION_STATES,
   actionLabel,
+  paperInstrumentLabel,
+  paperSideLabel,
+  paperReasonLabel,
   deriveGovernanceDecisionState,
   governanceDecisionStateLabel,
   isNanLike,
@@ -633,4 +636,14 @@ describe("meetingReviewOutcomeDisplay (FE-MEETING-REVIEW-OUTCOME-LABEL-20261201)
       "Chair conclusion unreadable; awaiting operator disposition",
     );
   });
+});
+
+it("uses plain paper instrument, side and reason labels in both languages", () => {
+  expect(paperInstrumentLabel("stock_future", tZh)).toBe("股票期貨");
+  expect(paperInstrumentLabel("cash_share", tEn)).toBe("Stock");
+  expect(paperSideLabel("BUY", tZh)).toBe("買進");
+  expect(paperSideLabel("SELL", tEn)).toBe("Sell");
+  expect(paperReasonLabel("owner_read_failed:TimeoutError", tZh)).toContain("逾時");
+  expect(paperReasonLabel("initial_cash_missing", tEn)).toContain("Initial cash");
+  expect(paperReasonLabel("unexpected_code", tZh)).toContain("請稍後再試");
 });

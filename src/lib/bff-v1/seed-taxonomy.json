@@ -21,7 +21,7 @@
     "live_required": 63,
     "mock_only_dev": 4,
     "deprecated": 2,
-    "deferred": 15
+    "deferred": 14
   },
   "helpers": [
     {
@@ -1004,14 +1004,11 @@
       "notes": "BFF-CONSOL-028 decision: strict live returns explicit empty/unavailable until a canonical BFF route or parent DTO exists. Strategy data-features tab is seed-only today."
     },
     {
-      "name": "bff.performanceSeries.forStrategy",
-      "category": "deferred",
-      "seed_source": "seed.performanceSeries",
-      "live_routes": [],
-      "replacement": "Add strategy performance route or map to a canonical telemetry route before strict live.",
-      "follow_up_tasks": [],
+      "name": "bff.strategyPaperResults.get",
+      "category": "live_required",
+      "live_routes": ["GET /bff/strategies/{strategy_id}/paper-results"],
       "priority": "P1",
-      "notes": "BFF-CONSOL-028 decision: strict live returns explicit empty/unavailable until a canonical BFF route or parent DTO exists. Operator performance charts must not show seed as live."
+      "notes": "Recorded fills and daily equity share one read. No generated performance series."
     },
     {
       "name": "bff.watchers.forSubject",

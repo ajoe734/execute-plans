@@ -45,6 +45,8 @@ import {
 import { deriveStrategyTriple, lifecycleOf } from "@/lib/v4/strategyTripleDerive";
 import { explainTripleViolation, validateStrategyTriple } from "@/lib/v4/strategyInvariants";
 import { StrategyDataFeaturesTab } from "@/management/components/detail/StrategyDataFeaturesTab";
+import { StrategyCostsTab } from "@/management/components/detail/StrategyCostsTab";
+import { usePaperLoader } from "@/management/components/detail/useStrategyPaperResults";
 import { StrategyPerformanceTab } from "@/management/components/detail/StrategyPerformanceTab";
 import { StrategyPaperLiveTab } from "@/management/components/detail/StrategyPaperLiveTab";
 import { LinkedBlock } from "@/management/components/detail/LinkedBlock";
@@ -138,6 +140,11 @@ function isStrategyPayloadUnavailable(strat: Strategy | null | undefined): boole
 
 export const StrategyDetail = () => {
   const { id } = useParams();
+  return <StrategyDetailPage key={id} id={id} />;
+};
+
+function StrategyDetailPage({ id }: { id: string }) {
+  const loadPaper = usePaperLoader(id);
   const t = useT();
   const nav = useNavigate();
   const location = useLocation();
@@ -621,7 +628,7 @@ export const StrategyDetail = () => {
   };
 
   return (
-    <>
+    <div className="min-w-0 [overflow-wrap:anywhere] [&_[role=tablist]]:h-auto [&_[role=tablist]]:flex-wrap [&_[role=tablist]]:justify-start">
       {loadErrors.length > 0 && <div role="alert" className="px-6 py-3 text-sm text-status-warning">Some strategy data could not be loaded: {loadErrors.join(", ")}.</div>}
       <ObjectDetailLayout
         object={headerObject}
@@ -1057,7 +1064,7 @@ export const StrategyDetail = () => {
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-2">
                     <Field label={t("strategyDetail.universe")} value={universeDisplay} />
                     <Field label={t("strategyDetail.execMode")} value={execModeDisplay} />
-                    <Field label={t("strategyDetail.benchmark")} value={benchmarkName || noData} />
+                    <Field label={t("strategyDetail.benchmark")} value={benchmarkName || t("strategyDetail.paperResults.noBenchmark")} />
                   </div>
                 </Section>
                 <StrategySpecTab strategy={s} />
@@ -1066,24 +1073,14 @@ export const StrategyDetail = () => {
           },
           { value: "dataFeatures", label: t("phase13.strategy.data.tab"), content: <StrategyDataFeaturesTab strategyId={s.id} /> },
 
-          // ── v3 §13 — Costs & Slippage ──
           {
-            value: "costs", label: t("strategyDetail.costsTab", { defaultValue: "Costs & Slippage" }),
-            content: (
-              <Section title={t("strategyDetail.costsTab", { defaultValue: "Costs & Slippage" })}>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <StatCard label="Avg fee (bps)" value="—" />
-                  <StatCard label="Avg slippage (bps)" value="—" />
-                  <StatCard label="Funding (30d)" value="—" />
-                  <StatCard label="Borrow cost (30d)" value="—" />
-                </div>
-                <p className="text-xs text-muted-foreground mt-3">
-                  {t("common.awaitingData", { defaultValue: "No data yet" })}
-                </p>
-              </Section>
-            ),
+            value: "costs", label: t("strategyDetail.costsTab"),
+            content: <StrategyCostsTab load={loadPaper} />,
           },
-          { value: "performance", label: t("phase13.strategy.perf.tab"), content: <StrategyPerformanceTab strategyId={s.id} benchmarkName={benchmarkName || undefined} /> },
+          {
+            value: "performance", label: t("phase13.strategy.perf.tab"),
+            content: <StrategyPerformanceTab load={loadPaper} benchmarkName={benchmarkName} />,
+          },
 
           // ── 3. Experiments ──
           {
@@ -1489,6 +1486,6 @@ export const StrategyDetail = () => {
           />
         );
       })()}
-    </>
+    </div>
   );
-};
+}
