@@ -1,0 +1,19 @@
+{
+  "reviewer": "/root/latest_data_factor_audit",
+  "review_type": "publication copy and evidence accuracy",
+  "model_family": "OpenAI; same family as author",
+  "reviewed_on": "2026-12-08",
+  "status": "content approved; companion commit pin and publication manifests required before BE publication",
+  "checks": [
+    "Formal JUnit and Vitest JSON totals and unique test identities",
+    "Report and FE/BE README statements, source pins and evidence boundaries",
+    "Known fixed old findings correctly withdrawn",
+    "21:43 hosted transition not called final failure or acceptance",
+    "Existing owner chains, retirement obligations and no duplicate authority"
+  ],
+  "not_a_claim_of": [
+    "cross-family product code review",
+    "canonical TaskStore registration or review proof",
+    "hosted acceptance"
+  ]
+}

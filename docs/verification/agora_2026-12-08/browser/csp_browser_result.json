@@ -1,0 +1,103 @@
+{
+  "backend_sha": "a4a7056ff533d9b5af655055971ddd13cdb5eabd",
+  "frontend_sha": "3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b",
+  "firebase_version": "12.16.0",
+  "browser_version": "158.0.8127.0",
+  "execution": "Real local Chromium and exact installed Firebase SDK; all external network intercepted; no hosted or real OAuth claim.",
+  "cases": [
+    {
+      "environment_policy": "dev",
+      "source": "deploy/caddy/dev.Caddyfile.tmpl",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.audit.invalid wss://api.audit.invalid https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://*.web.app; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "response_status": 200,
+      "actual_sdk_result": {
+        "bundleLoaded": true,
+        "violations": [
+          {
+            "blockedURI": "https://apis.google.com/js/api.js?onload=__iframefcb660269",
+            "effectiveDirective": "script-src-elem",
+            "violatedDirective": "script-src-elem"
+          }
+        ],
+        "popupError": {
+          "code": "auth/internal-error",
+          "message": "Firebase: Error (auth/internal-error)."
+        }
+      },
+      "gapi_blocked_by_browser_csp": true,
+      "external_requests_intercepted": [],
+      "console_errors": [
+        "Loading the script 'https://apis.google.com/js/api.js?onload=__iframefcb660269' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    },
+    {
+      "environment_policy": "staging",
+      "source": "deploy/staging/Caddyfile.staging.tmpl",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.audit.invalid wss://api.audit.invalid https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://*.web.app; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "response_status": 200,
+      "actual_sdk_result": {
+        "bundleLoaded": true,
+        "violations": [
+          {
+            "blockedURI": "https://apis.google.com/js/api.js?onload=__iframefcb773420",
+            "effectiveDirective": "script-src-elem",
+            "violatedDirective": "script-src-elem"
+          }
+        ],
+        "popupError": {
+          "code": "auth/internal-error",
+          "message": "Firebase: Error (auth/internal-error)."
+        }
+      },
+      "gapi_blocked_by_browser_csp": true,
+      "external_requests_intercepted": [],
+      "console_errors": [
+        "Loading the script 'https://apis.google.com/js/api.js?onload=__iframefcb773420' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    },
+    {
+      "environment_policy": "production",
+      "source": "deploy/production/Caddyfile",
+      "policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.audit.invalid wss://api.audit.invalid https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://*.web.app; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "response_status": 200,
+      "actual_sdk_result": {
+        "bundleLoaded": true,
+        "violations": [
+          {
+            "blockedURI": "https://apis.google.com/js/api.js?onload=__iframefcb828291",
+            "effectiveDirective": "script-src-elem",
+            "violatedDirective": "script-src-elem"
+          }
+        ],
+        "popupError": {
+          "code": "auth/internal-error",
+          "message": "Firebase: Error (auth/internal-error)."
+        }
+      },
+      "gapi_blocked_by_browser_csp": true,
+      "external_requests_intercepted": [],
+      "console_errors": [
+        "Loading the script 'https://apis.google.com/js/api.js?onload=__iframefcb828291' violates the following Content Security Policy directive: \"script-src 'self'\". Note that 'script-src-elem' was not explicitly set, so 'script-src' is used as a fallback. The action has been blocked."
+      ]
+    },
+    {
+      "environment_policy": "positive_control_script_admission",
+      "source": "test-only control; no repository change",
+      "policy": "default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://api.audit.invalid wss://api.audit.invalid https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://*.web.app; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "response_status": 200,
+      "actual_sdk_result": {
+        "bundleLoaded": true,
+        "violations": [],
+        "popupError": null,
+        "gapiScriptAdmitted": true
+      },
+      "gapi_blocked_by_browser_csp": false,
+      "external_requests_intercepted": [
+        "https://apis.google.com/js/api.js?onload=__iframefcb84116"
+      ],
+      "console_errors": []
+    }
+  ],
+  "production_policies_block_existing_google_popup": true,
+  "positive_control_script_admitted": true
+}

@@ -1,0 +1,11 @@
+# Management Console Bundle-Size Budget
+
+Date: 2026-12-08T13:28:40.116Z
+FE commit: 1f228445b716
+
+| Chunk | File | Gzip | Budget | Pass |
+|---|---|---:|---:|---|
+| Initial management entry | index-bxhe-ExY.js | 418768 | 819200 | true |
+| Evidence route chunk | evidence-mx0VjVem.js | 48105 | 153600 | true |
+
+Overall pass: true

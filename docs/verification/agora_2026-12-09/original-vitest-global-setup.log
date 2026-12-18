@@ -1,0 +1,32 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit5_fe
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+No test files found, exiting with code 1
+
+filter: src/agora/plugins/revocationPolling.test.ts
+include: src/**/*.{test,spec}.{ts,tsx}
+exclude:  **/node_modules/**, **/dist/**, **/cypress/**, **/.{idea,git,cache,output,temp}/**, **/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,eslint,prettier}.config.*
+
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: Playwright browser executable(s) missing: /home/agent/.cache/ms-playwright/chromium-1255 (chromium executable), /home/agent/.cache/ms-playwright/chromium_headless_shell-1255 (chrome-headless-shell executable). Install them in a workflow step before `npm run test` (npx --no-install playwright install chromium chromium-headless-shell).
+ ❯ Object.setup src/test/playwright-browsers.global-setup.ts:76:15
+     72|     );
+     73|   }
+     74| }
+       |  ^
+     75| 
+ ❯ TestProject._initializeGlobalSetup node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:7084:50
+ ❯ Vitest.initializeGlobalSetup node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:9734:35
+ ❯ node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:9646:5
+ ❯ Vitest.runFiles node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:9676:10
+ ❯ Vitest.start node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:9564:18
+ ❯ startVitest node_modules/vitest/dist/chunks/cli-api.DVe0nWUx.js:10520:8
+ ❯ start node_modules/vitest/dist/chunks/cac.BfaZ95xE.js:1414:15
+ ❯ CAC.run node_modules/vitest/dist/chunks/cac.BfaZ95xE.js:1393:2
+
+
+
+

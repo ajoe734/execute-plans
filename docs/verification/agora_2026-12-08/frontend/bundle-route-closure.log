@@ -1,0 +1,31 @@
+{
+  "feCommit": "3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b",
+  "nodeVersion": "v24.22.3",
+  "zlibVersion": "1.3.2.1-motley-285e94b",
+  "method": "Sum per-file Node gzip(level:9) JS bytes across Vite manifest static imports closure. Excludes dynamicImports, CSS, browser cache, HTTP headers, execution/render time. Production strict-live dev-password profile. Not a hosted network/latency measurement.",
+  "entry": {
+    "fileCount": 1,
+    "rawBytes": 1358607,
+    "gzipBytes": 418723,
+    "gzipKiB": 408.91
+  },
+  "agoraRouteChunk": {
+    "fileCount": 1,
+    "rawBytes": 2000667,
+    "gzipBytes": 590867,
+    "gzipKiB": 577.02
+  },
+  "agoraRouteIncrementalStaticClosure": {
+    "fileCount": 38,
+    "rawBytes": 2671836,
+    "gzipBytes": 790555,
+    "gzipKiB": 772.03
+  },
+  "freshAgoraStaticClosure": {
+    "fileCount": 39,
+    "rawBytes": 4030443,
+    "gzipBytes": 1209278,
+    "gzipKiB": 1180.94
+  },
+  "reference800KiBBytes": 819200
+}

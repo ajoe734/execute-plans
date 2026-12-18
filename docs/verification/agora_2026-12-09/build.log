@@ -1,0 +1,15 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> vite_react_shadcn_ts@0.0.0 build
+> vite build
+
+failed to load config from /workspace/scratch/cf851ce4a273/audit5_fe/vite.config.ts
+error during build:
+Error: VITE_GCP_IDENTITY_API_KEY is required public browser configuration for GCP Identity Platform
+    at required (file:///workspace/scratch/cf851ce4a273/audit5_fe/vite.config.ts.timestamp-1796820926247-039a24e6511588.mjs:21:10)
+    at validatePublicGcpIdentityConfig (file:///workspace/scratch/cf851ce4a273/audit5_fe/vite.config.ts.timestamp-1796820926247-039a24e6511588.mjs:27:11)
+    at file:///workspace/scratch/cf851ce4a273/audit5_fe/vite.config.ts.timestamp-1796820926247-039a24e6511588.mjs:434:26
+    at loadConfigFromFile (file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:66822:62)
+    at async resolveConfig (file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:66416:24)
+    at async build (file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:65503:18)
+    at async CAC.<anonymous> (file:///workspace/scratch/cf851ce4a273/audit5_fe/node_modules/vite/dist/node/cli.js:829:5)

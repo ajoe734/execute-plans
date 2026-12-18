@@ -1,0 +1,341 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+ RUN  v3.2.7 /workspace/scratch/cf851ce4a273/audit5_fe
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts (16 tests | 12 failed) 80ms
+   ✓ Current Workspace admission: actual production entry point > control: ChartSpec 2.0 layered Vega is now admitted on Registry v3 4ms
+   ✓ Current Workspace admission: actual production entry point > control: ChartSpec 2.0 Factor is now admitted on Registry v3 1ms
+   × Current Workspace admission: actual production entry point > published ChartSpec 2.1 vega reaches Workspace admission 9ms
+     → {"ok":false,"title":"價格與分點流量","code":"SPEC_VERSION_UNSUPPORTED","state":"compatibility_unavailable","registryVersion":"widget_registry.v3","registryChecksum":"sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f","entry":{"widget_type":"branch_flow_price_overlay","display_name":"價格與分點流量","description":"價格與累積分點流量","category":"winner_branch","renderer":"chart_spec","allowed_chart_kinds":["line","area"],"allowed_data_sources":["winner_branch.branch_flow_daily","market.ohlcv"],"required_fields":["trade_date","close","cumulative_net_value"],"optional_fields":[],"allowed_transforms":["filter","sort","top_k","aggregate","window","rolling_mean","percent_change","rank","percentile","normalize","winsorize","zscore","bucket","time_bucket","join_by_key"],"allowed_interactions":["open_candidate","cross_highlight","request_widget_revision"],"sensitivity":"user_private","phase":"any","status":"active","allowed_renderer_adapters":["echarts","vega_lite"],"allowed_composition":{"layer":true,"facet":false,"concat":false},"allowed_selections":[{"type":"interval","fields":["trade_date"],"resolve":["global"]}],"release":{"state":"active"}},"messages":["Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."]}: expected false to be true // Object.is equality
+   × Current Workspace admission: actual production entry point > published ChartSpec 2.1 factor reaches Workspace admission 1ms
+     → {"ok":false,"title":"因子序列","code":"SPEC_VERSION_UNSUPPORTED","state":"compatibility_unavailable","registryVersion":"widget_registry.v3","registryChecksum":"sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f","entry":{"widget_type":"factor_series","display_name":"因子序列","description":"受治理的唯讀因子時間序列（PIT、null 不補零）","category":"generic","renderer":"chart_spec","allowed_chart_kinds":["line"],"allowed_data_sources":["agora.factor.series"],"required_fields":["timestamp","value"],"optional_fields":[],"allowed_transforms":["filter","sort","top_k","aggregate","window","rolling_mean","percent_change","rank","percentile","normalize","winsorize","zscore","bucket","time_bucket"],"allowed_interactions":["request_widget_revision"],"sensitivity":"user_private","phase":"any","status":"active","allowed_renderer_adapters":["echarts","vega_lite"],"allowed_composition":{"layer":false,"facet":false,"concat":false},"allowed_selections":[],"release":{"state":"active"},"vega":{"subset":"vega_lite_subset.v1","explicit_adapter_required":true,"fallback":"none"}},"messages":["Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."]}: expected false to be true // Object.is equality
+   × Current Workspace admission: actual production entry point > published WidgetSpec 2.2 vega reaches canonical Registry validator 1ms
+     → {"ok":false,"state":"compatibility_unavailable","code":"SPEC_VERSION_UNSUPPORTED","message":"Unsupported WidgetSpec version \"2.2\". Supported WidgetSpec versions: 2.0, 2.1."}: expected false to be true // Object.is equality
+   × Current Workspace admission: actual production entry point > published WidgetSpec 2.2 factor reaches canonical Registry validator 1ms
+     → {"ok":false,"state":"compatibility_unavailable","code":"SPEC_VERSION_UNSUPPORTED","message":"Unsupported WidgetSpec version \"2.2\". Supported WidgetSpec versions: 2.0, 2.1."}: expected false to be true // Object.is equality
+   ✓ Current Workspace admission: actual production entry point > negative control: Library's claimed reviewed plugin fixture is correctly rejected by the real Workspace 1ms
+   ✓ Current Workspace admission: actual production entry point > Registry v3 contains no plugin renderer descriptor 1ms
+   × Real reviewed bundled plugins, without replacing their loader or module > bundled 1.0.0 renders canonical Registry status/count rows 18ms
+     → expected +0 to be 2 // Object.is equality
+   × Real reviewed bundled plugins, without replacing their loader or module > paired control: bundled 1.0.0 renders old stage rows and should deliver canonical click 17ms
+     → expected "spy" to be called with arguments: [ { event_version: '1.0', …(2) } ]
+
+Number of calls: 0
+
+   × Real reviewed bundled plugins, without replacing their loader or module > bundled 1.1.0 renders canonical Registry status/count rows 12ms
+     → expected +0 to be 2 // Object.is equality
+   × Real reviewed bundled plugins, without replacing their loader or module > paired control: bundled 1.1.0 renders old stage rows and should deliver canonical click 7ms
+     → expected "spy" to be called with arguments: [ { event_version: '1.0', …(2) } ]
+
+Number of calls: 0
+
+   × Data V2 closed query must fail closed, not silently rewrite an invalid query > 'factor_unknown_field' remains invalid instead of issuing a normalized successful request 3ms
+     → invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.factor.series",
+        "query": Object {
+          "dataset_ref": "tw_price_daily",
+          "evaluator_semantics_version": "factor_rule_eval.v2",
+          "frequency": "1d",
+          "instrument": "2330.TW",
+          "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "rule_ref": "factor_momentum_20d",
+          "window": Object {
+            "end": "2026-12-08T00:00:00Z",
+            "start": "2026-11-01T00:00:00Z",
+          },
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "factor_series",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+   × Data V2 closed query must fail closed, not silently rewrite an invalid query > 'factor_non_string_semantics' remains invalid instead of issuing a normalized successful request 1ms
+     → invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.factor.series",
+        "query": Object {
+          "dataset_ref": "tw_price_daily",
+          "evaluator_semantics_version": "factor_rule_eval.v2",
+          "frequency": "1d",
+          "instrument": "2330.TW",
+          "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "rule_ref": "factor_momentum_20d",
+          "window": Object {
+            "end": "2026-12-08T00:00:00Z",
+            "start": "2026-11-01T00:00:00Z",
+          },
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "factor_series",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+   × Data V2 closed query must fail closed, not silently rewrite an invalid query > 'ordinary_unknown_filter' remains invalid instead of issuing a normalized successful request 1ms
+     → invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.candidate.members",
+        "query": Object {
+          "strategy_id": "s1",
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "candidate_ranking_table",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+   × Data V2 closed query must fail closed, not silently rewrite an invalid query > 'ordinary_invalid_limit' remains invalid instead of issuing a normalized successful request 1ms
+     → invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.candidate.members",
+        "query": Object {
+          "strategy_id": "s1",
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "candidate_ranking_table",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 12 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Current Workspace admission: actual production entry point > published ChartSpec 2.1 vega reaches Workspace admission
+AssertionError: {"ok":false,"title":"價格與分點流量","code":"SPEC_VERSION_UNSUPPORTED","state":"compatibility_unavailable","registryVersion":"widget_registry.v3","registryChecksum":"sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f","entry":{"widget_type":"branch_flow_price_overlay","display_name":"價格與分點流量","description":"價格與累積分點流量","category":"winner_branch","renderer":"chart_spec","allowed_chart_kinds":["line","area"],"allowed_data_sources":["winner_branch.branch_flow_daily","market.ohlcv"],"required_fields":["trade_date","close","cumulative_net_value"],"optional_fields":[],"allowed_transforms":["filter","sort","top_k","aggregate","window","rolling_mean","percent_change","rank","percentile","normalize","winsorize","zscore","bucket","time_bucket","join_by_key"],"allowed_interactions":["open_candidate","cross_highlight","request_widget_revision"],"sensitivity":"user_private","phase":"any","status":"active","allowed_renderer_adapters":["echarts","vega_lite"],"allowed_composition":{"layer":true,"facet":false,"concat":false},"allowed_selections":[{"type":"interval","fields":["trade_date"],"resolve":["global"]}],"release":{"state":"active"}},"messages":["Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."]}: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:49:47
+     47|     const widget = { ...workspaceFactory(), chartSpec: canonical.chart…
+     48|     const result = record(`workspace_${name}_2_1`, validateTradingRoom…
+     49|     expect(result.ok, JSON.stringify(result)).toBe(true);
+       |                                               ^
+     50|   });
+     51|   it.each([
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Current Workspace admission: actual production entry point > published ChartSpec 2.1 factor reaches Workspace admission
+AssertionError: {"ok":false,"title":"因子序列","code":"SPEC_VERSION_UNSUPPORTED","state":"compatibility_unavailable","registryVersion":"widget_registry.v3","registryChecksum":"sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f","entry":{"widget_type":"factor_series","display_name":"因子序列","description":"受治理的唯讀因子時間序列（PIT、null 不補零）","category":"generic","renderer":"chart_spec","allowed_chart_kinds":["line"],"allowed_data_sources":["agora.factor.series"],"required_fields":["timestamp","value"],"optional_fields":[],"allowed_transforms":["filter","sort","top_k","aggregate","window","rolling_mean","percent_change","rank","percentile","normalize","winsorize","zscore","bucket","time_bucket"],"allowed_interactions":["request_widget_revision"],"sensitivity":"user_private","phase":"any","status":"active","allowed_renderer_adapters":["echarts","vega_lite"],"allowed_composition":{"layer":false,"facet":false,"concat":false},"allowed_selections":[],"release":{"state":"active"},"vega":{"subset":"vega_lite_subset.v1","explicit_adapter_required":true,"fallback":"none"}},"messages":["Unsupported ChartSpec version \"2.1\". Supported ChartSpec versions: 1.0, 2.0."]}: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:49:47
+     47|     const widget = { ...workspaceFactory(), chartSpec: canonical.chart…
+     48|     const result = record(`workspace_${name}_2_1`, validateTradingRoom…
+     49|     expect(result.ok, JSON.stringify(result)).toBe(true);
+       |                                               ^
+     50|   });
+     51|   it.each([
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Current Workspace admission: actual production entry point > published WidgetSpec 2.2 vega reaches canonical Registry validator
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Current Workspace admission: actual production entry point > published WidgetSpec 2.2 factor reaches canonical Registry validator
+AssertionError: {"ok":false,"state":"compatibility_unavailable","code":"SPEC_VERSION_UNSUPPORTED","message":"Unsupported WidgetSpec version \"2.2\". Supported WidgetSpec versions: 2.0, 2.1."}: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:56:47
+     54|   ] as const)("published WidgetSpec 2.2 %s reaches canonical Registry …
+     55|     const result = record(`canonical_${name}_2_2`, validateWidgetSpecA…
+     56|     expect(result.ok, JSON.stringify(result)).toBe(true);
+       |                                               ^
+     57|   });
+     58|   it("negative control: Library's claimed reviewed plugin fixture is c…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Real reviewed bundled plugins, without replacing their loader or module > bundled 1.0.0 renders canonical Registry status/count rows
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Real reviewed bundled plugins, without replacing their loader or module > bundled 1.1.0 renders canonical Registry status/count rows
+AssertionError: expected +0 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 0
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:99:23
+     97|         record(`plugin_${entry.plugin_version}_canonical_rows`, { stat…
+     98|         expect(state).toEqual({ status: "ready" });
+     99|         expect(count).toBe(2);
+       |                       ^
+    100|       } finally { host.dispose(); }
+    101|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Real reviewed bundled plugins, without replacing their loader or module > paired control: bundled 1.0.0 renders old stage rows and should deliver canonical click
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Real reviewed bundled plugins, without replacing their loader or module > paired control: bundled 1.1.0 renders old stage rows and should deliver canonical click
+AssertionError: expected "spy" to be called with arguments: [ { event_version: '1.0', …(2) } ]
+
+Number of calls: 0
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:111:31
+    109|         buttons[0].click();
+    110|         record(`plugin_${entry.plugin_version}_legacy_row_control_and_…
+    111|         expect(onInteraction).toHaveBeenCalledWith({ event_version: "1…
+       |                               ^
+    112|       } finally { host.dispose(); }
+    113|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Data V2 closed query must fail closed, not silently rewrite an invalid query > 'factor_unknown_field' remains invalid instead of issuing a normalized successful request
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Data V2 closed query must fail closed, not silently rewrite an invalid query > 'factor_non_string_semantics' remains invalid instead of issuing a normalized successful request
+AssertionError: invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.factor.series",
+        "query": Object {
+          "dataset_ref": "tw_price_daily",
+          "evaluator_semantics_version": "factor_rule_eval.v2",
+          "frequency": "1d",
+          "instrument": "2330.TW",
+          "rule_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "rule_ref": "factor_momentum_20d",
+          "window": Object {
+            "end": "2026-12-08T00:00:00Z",
+            "start": "2026-11-01T00:00:00Z",
+          },
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "factor_series",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:134:132
+    132|     const out = await new WidgetDataResolver(queryFn).resolve(scope, {…
+    133|     record(name, { input: query, wireRequests: queryFn.mock.calls.map(…
+    134|     expect(queryFn, "invalid fields must cause validation failure befo…
+       |                                                                                                                                    ^
+    135|     expect(out.state).toBe("unavailable");
+    136|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/12]⎯
+
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Data V2 closed query must fail closed, not silently rewrite an invalid query > 'ordinary_unknown_filter' remains invalid instead of issuing a normalized successful request
+ FAIL  src/agora/audit5_current_progress.probe.test.ts > Data V2 closed query must fail closed, not silently rewrite an invalid query > 'ordinary_invalid_limit' remains invalid instead of issuing a normalized successful request
+AssertionError: invalid fields must cause validation failure before query; silently deleting them hides INVALID_REQUEST: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      Object {
+        "data_source_id": "agora.candidate.members",
+        "query": Object {
+          "strategy_id": "s1",
+        },
+        "registry_checksum": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+        "registry_version": "widget_registry.v3",
+        "request_version": "2.0",
+        "widget_type": "candidate_ranking_table",
+      },
+      Object {
+        "signal": undefined,
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/agora/audit5_current_progress.probe.test.ts:134:132
+    132|     const out = await new WidgetDataResolver(queryFn).resolve(scope, {…
+    133|     record(name, { input: query, wireRequests: queryFn.mock.calls.map(…
+    134|     expect(queryFn, "invalid fields must cause validation failure befo…
+       |                                                                                                                                    ^
+    135|     expect(out.state).toBe("unavailable");
+    136|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/12]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  12 failed | 4 passed (16)
+   Start at  20:57:19
+   Duration  1.36s (transform 454ms, setup 229ms, collect 415ms, tests 80ms, environment 319ms, prepare 81ms)
+
+JSON report written to /workspace/scratch/cf851ce4a273/audit5_evidence/frontend/targeted-probes.json
+JUNIT report written to /workspace/scratch/cf851ce4a273/audit5_evidence/frontend/targeted-probes.xml

@@ -1,0 +1,16 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> vite_react_shadcn_ts@0.0.0 probe:bundle-budget
+> node scripts/bundle-budget-check.mjs
+
+# Management Console Bundle-Size Budget
+
+Date: 2026-12-08T03:54:40.127Z
+FE commit: 3bf4cc664485e9dd58732f770bfc4c3a6b5bf01b
+
+| Chunk | File | Gzip | Budget | Pass |
+|---|---|---:|---:|---|
+| Initial management entry | index-n-nA98Zw.js | 418723 | 819200 | true |
+| Evidence route chunk | evidence-DVdDfafi.js | 47376 | 153600 | true |
+
+Overall pass: true
