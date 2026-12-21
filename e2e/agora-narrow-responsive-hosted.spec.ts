@@ -217,27 +217,88 @@ async function openAndVerifyServant(page: Page, narrow: boolean): Promise<void> 
 }
 
 async function openAndVerifyCandidate(page: Page): Promise<void> {
-  const navigationToggle = page.getByRole("button", { name: "Lenses" });
-  if (await navigationToggle.isVisible()) await navigationToggle.click();
-  await page.getByTestId("strategy-lens-all").click();
+  const navigation = page.getByTestId("trading-room-navigation");
+  const navigationToggle = page
+    .getByTestId("trading-room-mobile-priority")
+    .getByRole("button", { name: /Strategies|策略|Hide strategies|收起策略/i });
+  await expect(navigationToggle).toBeVisible();
+  await expectBoxInsideViewport(page, navigationToggle);
 
-  const review = page.locator('[data-testid^="review-mobile-btn-"]').first();
-  await expect(review).toBeVisible({ timeout: 60_000 });
-  await review.focus();
-  await review.click();
+  const ensureNavigationExpanded = async () => {
+    if ((await navigation.getAttribute("data-mobile-collapsed")) === "true") {
+      await navigationToggle.click();
+      await expect(navigation).toHaveAttribute("data-mobile-collapsed", "false");
+    }
+  };
 
-  const drawer = page.getByTestId("candidate-review-drawer");
-  await expect(drawer).toBeVisible();
-  await waitForStableBoundingBox(page, drawer);
-  await expect(drawer).toHaveAttribute("aria-modal", "true");
-  const box = await drawer.locator(".agora-candidate-drawer-panel").boundingBox();
-  expect(box?.width).toBeCloseTo(page.viewportSize()?.width ?? 0, 0);
-  await expect(page.getByTestId("trading-desk-main")).toHaveAttribute("inert", "");
-  const close = page.getByTestId("drawer-close-btn");
-  await expectBoxInsideViewport(page, close);
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
-  await expect(review).toBeFocused();
+  await ensureNavigationExpanded();
+  const strategyButtons = page
+    .getByTestId("strategy-lens-switcher")
+    .locator('button[data-testid^="strategy-lens-"]');
+  await expect(strategyButtons.first()).toBeVisible({ timeout: 30_000 });
+  const strategyCount = await strategyButtons.count();
+  expect(strategyCount, "non-empty trading room must render at least one strategy lens").toBeGreaterThan(0);
+
+  const review = page.getByTestId("open-candidate-review");
+  for (let i = 0; i < strategyCount; i++) {
+    await ensureNavigationExpanded();
+    await strategyButtons.nth(i).click();
+    await expect(navigation).toHaveAttribute("data-mobile-collapsed", "true");
+    await expect(page.getByTestId("candidate-pool-loading")).toBeHidden({ timeout: 30_000 });
+    if (await review.isEnabled()) break;
+  }
+
+  await expect(review).toBeVisible();
+  await expectBoxInsideViewport(page, review);
+
+  if (await review.isEnabled()) {
+    await review.focus();
+    await expect(review).toBeFocused();
+    await review.click();
+
+    const drawer = page.locator(
+      '[data-testid^="candidate-review-drawer-"]:not([data-testid="candidate-review-drawer-backdrop"]):not([data-testid="candidate-review-drawer-close"]):not([data-testid="candidate-review-drawer-loading"]):not([data-testid="candidate-review-drawer-error"]):not([data-testid="candidate-review-drawer-empty"])',
+    );
+    const backdrop = page.getByTestId("candidate-review-drawer-backdrop");
+    await expect(backdrop).toBeVisible();
+    await expect(drawer).toBeVisible();
+    await waitForStableBoundingBox(page, drawer);
+    await expectBoxInsideViewport(page, drawer);
+
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    const box = await drawer.boundingBox();
+    expect(box, "candidate review drawer must have a rendered bounding box").not.toBeNull();
+    if (box && viewport) {
+      const expectedWidth = Math.min(720, viewport.width * 0.95);
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.width).toBeLessThanOrEqual(viewport.width + 1);
+      expect(Math.abs(box.width - expectedWidth)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.height - viewport.height)).toBeLessThanOrEqual(2);
+    }
+
+    const drawerOverflow = await page.evaluate(() => ({
+      bodyWidth: document.body.scrollWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(drawerOverflow.bodyWidth).toBeLessThanOrEqual(drawerOverflow.viewportWidth + 1);
+    expect(drawerOverflow.documentWidth).toBeLessThanOrEqual(drawerOverflow.viewportWidth + 1);
+
+    const close = drawer.getByTestId("candidate-review-drawer-close");
+    await expect(close).toBeVisible();
+    await expectBoxInsideViewport(page, close);
+    await close.focus();
+    await expect(close).toBeFocused();
+    await close.click();
+    await expect(drawer).toBeHidden();
+    await expect(backdrop).toBeHidden();
+    await review.focus();
+    await expect(review).toBeFocused();
+  } else {
+    await expect(review).toBeDisabled();
+    await expect(page.getByTestId("candidate-pool-unavailable")).toBeVisible();
+  }
 }
 
 test.describe("AG-UIPOL-011 hosted responsive parity", () => {

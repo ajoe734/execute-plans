@@ -27,6 +27,11 @@ on:
         required: true
         default: "tenant-dev"
         type: string
+      srcm_readonly_only:
+        description: "F04 (SRCM): run only the read-only Management Data Source Control Center unmocked hosted spec (requires read-only deployment profile)"
+        required: false
+        default: false
+        type: boolean
       ppl_allocation_mode:
         description: "F04 (PPL-ALLOC-009): none runs Mgmt/Mgmt-AI/SRCM; diagnostic runs read-only PPL browser audit; full runs governed PPL allocation"
         required: false
@@ -91,6 +96,7 @@ jobs:
       DEV_LOGIN_CLIENT_ID: ${{ vars.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID || 'pantheon-dev-operator-a-v1' }}
       DEV_LOGIN_CLIENT_SECRET: ${{ secrets.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET }}
       PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY: ${{ vars.VITE_GCP_IDENTITY_API_KEY }}
+      SRCM_READONLY_ONLY_E2E: ${{ inputs.srcm_readonly_only && '1' || '0' }}
       PPL_ALLOCATION_MODE: ${{ inputs.ppl_allocation_mode || 'none' }}
       PPL_ALLOC_009_FE_BASE_URL: ${{ inputs.fe_base_url }}
       PPL_ALLOC_009_BFF_BASE_URL: ${{ inputs.bff_base_url }}
@@ -108,9 +114,6 @@ jobs:
       PPL_ALLOC_009_OPERATOR_CLIENT_SECRET: ${{ secrets.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET }}
       PPL_ALLOC_009_APPROVER_CLIENT_ID: ${{ vars.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_ID || 'pantheon-dev-approver-v1' }}
       PPL_ALLOC_009_APPROVER_CLIENT_SECRET: ${{ secrets.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_SECRET }}
-      PPL_ALLOC_009_GCP_IDENTITY_API_KEY: ${{ vars.VITE_GCP_IDENTITY_API_KEY }}
-      PPL_ALLOC_009_GCP_IDENTITY_EMAIL: ${{ secrets.PFG_AGORA_JOURNEY_E2E_GCP_EMAIL }}
-      PPL_ALLOC_009_GCP_IDENTITY_PASSWORD: ${{ secrets.PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD }}
     steps:
       - name: Checkout dispatched revision
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -128,6 +131,10 @@ jobs:
             echo "::error::DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET is not provisioned; refusing to run an unauthenticated hosted journey." >&2
             exit 1
           fi
+          if [[ "${SRCM_READONLY_ONLY_E2E:-0}" == "1" && "${PPL_ALLOCATION_MODE:-none}" != "none" ]]; then
+            echo "::error::srcm_readonly_only and ppl_allocation_mode are mutually exclusive." >&2
+            exit 1
+          fi
           case "${PPL_ALLOCATION_MODE:-none}" in
             none) ;;
             diagnostic|full)
@@ -139,17 +146,15 @@ jobs:
                 echo "::error::ppl_run_key must be an explicit non-local identifier." >&2
                 exit 1
               }
-              [[ "${PPL_ALLOC_009_GCP_IDENTITY_API_KEY:-}" =~ ^AIza[A-Za-z0-9_-]{35}$ ]] || {
-                echo "::error::VITE_GCP_IDENTITY_API_KEY must be a valid GCP Identity API key for PPL browser sign-in." >&2
+              [[ -n "${PPL_ALLOC_009_OPERATOR_CLIENT_ID:-}" && -n "${PPL_ALLOC_009_OPERATOR_CLIENT_SECRET:-}" ]] || {
+                echo "::error::Governed dev-login operator client credentials are required for PPL browser sign-in." >&2
                 exit 1
               }
-              [[ -n "${PPL_ALLOC_009_GCP_IDENTITY_EMAIL:-}" && -n "${PPL_ALLOC_009_GCP_IDENTITY_PASSWORD:-}" ]] || {
-                echo "::error::GCP Identity credentials are required for PPL browser sign-in." >&2
-                exit 1
-              }
-              if [[ "${PPL_ALLOCATION_MODE}" == "full" && -z "${PPL_ALLOC_009_APPROVER_CLIENT_SECRET:-}" ]]; then
-                echo "::error::DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_SECRET is required for full PPL allocation acceptance." >&2
-                exit 1
+              if [[ "${PPL_ALLOCATION_MODE}" == "full" ]]; then
+                [[ -n "${PPL_ALLOC_009_APPROVER_CLIENT_ID:-}" && -n "${PPL_ALLOC_009_APPROVER_CLIENT_SECRET:-}" ]] || {
+                  echo "::error::DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_ID and DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_SECRET are required for full PPL allocation acceptance." >&2
+                  exit 1
+                }
               fi
               if [[ "${PPL_ALLOCATION_MODE}" == "diagnostic" ]]; then
                 [[ -n "${PPL_ALLOC_009_DIAGNOSTIC_PERSONA_ID:-}" && -n "${PPL_ALLOC_009_DIAGNOSTIC_POOL_ID:-}" && -n "${PPL_ALLOC_009_DIAGNOSTIC_REBALANCE_ID:-}" ]] || {
@@ -165,6 +170,7 @@ jobs:
           esac
 
       - name: Bind expected identity to the live served deployment
+        id: live_binding
         shell: bash
         run: |
           set -euo pipefail
@@ -199,9 +205,22 @@ jobs:
               echo "PPL acceptance requires accepted read-only deployment with false write flags; got profile=${served_profile:-missing} state=${deployment_state:-missing} real_writes=${real_writes:-missing} stub_writes=${stub_writes:-missing}" >&2
               exit 1
             fi
-          elif [[ "${served_profile}" != "read-only" && "${served_profile}" != "write-proof" ]]; then
-            echo "Management/SRCM journey requires read-only or write-proof deployment; got profile=${served_profile:-missing}" >&2
+          elif [[ "${SRCM_READONLY_ONLY_E2E:-0}" == "1" ]]; then
+            if [[ "${served_profile}" != "read-only" || "${real_writes}" != "false" || "${stub_writes}" != "false" ]]; then
+              echo "SRCM unmocked hosted read-only proof requires read-only deployment with false write flags; got profile=${served_profile:-missing} real_writes=${real_writes:-missing} stub_writes=${stub_writes:-missing}" >&2
+              exit 1
+            fi
+          elif [[ "${served_profile}" == "read-only" ]]; then
+            if [[ "${real_writes}" != "false" || "${stub_writes}" != "false" ]]; then
+              echo "read-only Management journey requires false write flags; got real_writes=${real_writes:-missing} stub_writes=${stub_writes:-missing}" >&2
+              exit 1
+            fi
+          elif [[ "${served_profile}" != "write-proof" ]]; then
+            echo "Management journey requires read-only or write-proof deployment; got profile=${served_profile:-missing}" >&2
             exit 1
+          fi
+          if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+            echo "served_profile=${served_profile}" >> "${GITHUB_OUTPUT}"
           fi
 
           bff_version_res="$(curl -fsS "${PANTHEON_BROWSER_BFF_BASE_URL}/bff/version")"
@@ -232,7 +251,7 @@ jobs:
           echo "::add-mask::${token}"
           echo "BFF_AUTH_TOKEN=${token}" >> "${GITHUB_ENV}"
           me="$(curl -fsS "${PANTHEON_BROWSER_BFF_BASE_URL}/bff/me" -H "Authorization: Bearer ${token}" -H "X-Tenant-Id: ${PANTHEON_BFF_TENANT_ID}")"
-          node -e 'const r=JSON.parse(process.argv[1]); const d=r.data ?? r; if (!Array.isArray(d.roles) || !d.roles.includes("operator")) process.exit(1)' "${me}"
+          node -e 'const r=JSON.parse(process.argv[1]); const d=r.data ?? r; const tenant=String(d.tenant?.id ?? d.tenant_id ?? d.tenantId ?? "").trim(); if (!Array.isArray(d.roles) || !d.roles.includes("operator") || tenant !== process.env.PANTHEON_BFF_TENANT_ID) process.exit(1)' "${me}"
           readiness="$(curl -fsS "${PANTHEON_BROWSER_BFF_BASE_URL}/bff/auth/readiness" -H "Authorization: Bearer ${token}" -H "X-Tenant-Id: ${PANTHEON_BFF_TENANT_ID}")"
           node -e 'const r=JSON.parse(process.argv[1]); const d=r.data ?? r; if (d.ready !== true || d.authReady !== true) process.exit(1)' "${readiness}"
 
@@ -249,7 +268,7 @@ jobs:
         run: npx playwright install chromium --with-deps
 
       - name: Run real Management + Management AI product journey hosted specs
-        if: inputs.ppl_allocation_mode == 'none'
+        if: inputs.ppl_allocation_mode == 'none' && !inputs.srcm_readonly_only
         run: |
           set -euo pipefail
           npx playwright test \
@@ -261,7 +280,7 @@ jobs:
             --trace=off
 
       - name: Run real Management Data Source Control Center unmocked hosted spec
-        if: inputs.ppl_allocation_mode == 'none'
+        if: inputs.ppl_allocation_mode == 'none' && (inputs.srcm_readonly_only || steps.live_binding.outputs.served_profile == 'read-only')
         run: |
           set -euo pipefail
           mkdir -p "${PANTHEON_AUDIT_OUT_DIR}"
@@ -290,11 +309,24 @@ jobs:
         if: inputs.ppl_allocation_mode != 'none'
         run: |
           set -euo pipefail
+          case "${PPL_ALLOCATION_MODE}" in
+            diagnostic)
+              ppl_grep="audits all hosted browser routes without mutations or cross-route aborts"
+              ;;
+            full)
+              ppl_grep="correlates governed B1 and proves the same identity on desktop and 393px mobile"
+              ;;
+            *)
+              echo "::error::Unsupported ppl_allocation_mode: ${PPL_ALLOCATION_MODE}" >&2
+              exit 1
+              ;;
+          esac
           mkdir -p "${PPL_ALLOC_009_EVIDENCE_DIR}"
           results_file="${PPL_ALLOC_009_EVIDENCE_DIR}/ppl-alloc-009-results.json"
           PLAYWRIGHT_JSON_OUTPUT_FILE="${results_file}" \
           npx playwright test e2e/ppl-alloc-009-cross-repo-hosted.spec.ts \
             --project=chromium \
+            --grep "${ppl_grep}" \
             --retries=0 \
             --reporter=list,json \
             --trace=off

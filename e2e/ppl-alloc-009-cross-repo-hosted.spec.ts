@@ -1,12 +1,11 @@
 /**
  * PPL-ALLOC-009 exact-pair hosted acceptance.
  *
- * The governed API chain uses strict dev-login identities. Browser proof signs
- * in through the hosted GCP Identity Platform UI with a dedicated dev account;
- * it never injects a synthetic Firebase session. Tokens, passwords, and client
- * secrets remain in memory. Persisted evidence contains linked resource/request
- * identities, browser network metadata, console results, and accessibility
- * summaries only.
+ * The governed API chain and browser proof use strict governed dev-login
+ * client credentials; it never injects a synthetic Firebase session. Tokens,
+ * passwords, and client secrets remain in memory. Persisted evidence contains
+ * linked resource/request identities, browser network metadata, console
+ * results, and accessibility summaries only.
  */
 import AxeBuilder from "@axe-core/playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -17,8 +16,10 @@ import {
   type APIResponse,
   type Browser,
   type Page,
+  type Response,
   type TestInfo,
 } from "@playwright/test";
+import { installHostedDevLogin } from "./helpers/auth";
 import { bindPplAlloc009PromotionSubmission } from "./helpers/pplAlloc009PromotionSubmission";
 import { bindPplAlloc009RebalanceProposal } from "./helpers/pplAlloc009RebalanceResume";
 import { bindPplAlloc009RecommendationSnapshot } from "./helpers/pplAlloc009Recommendation";
@@ -47,22 +48,6 @@ const EXPECTED_BFF_SHA = String(
     ?? process.env.PANTHEON_BFF_SHA
     ?? "",
 ).trim().toLowerCase();
-const GCP_IDENTITY_API_KEY = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_API_KEY
-    ?? process.env.PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY
-    ?? process.env.VITE_GCP_IDENTITY_API_KEY
-    ?? "",
-).trim();
-const GCP_IDENTITY_EMAIL = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_EMAIL
-    ?? process.env.PFG_AGORA_JOURNEY_E2E_GCP_EMAIL
-    ?? "",
-).trim();
-const GCP_IDENTITY_PASSWORD = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_PASSWORD
-    ?? process.env.PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD
-    ?? "",
-);
 const TENANT_ID = String(
   process.env.PPL_ALLOC_009_TENANT_ID
     ?? process.env.PANTHEON_BFF_TENANT_ID
@@ -154,6 +139,7 @@ type StrictIdentity = {
   mfaVerified: boolean;
   operatorId: string;
   roles: string[];
+  tenantId: string;
   token: string;
 };
 
@@ -305,8 +291,13 @@ async function devLogin(
     `${input.expectedIdentity} operator id`,
   );
   const claims = bearerClaims(token);
+  const tenantId = requiredString(
+    record(me.tenant).id ?? me.tenant_id ?? me.tenantId,
+    `${input.expectedIdentity} tenant id`,
+  );
   expect(String(claims.sub ?? "")).toBe(operatorId);
-  expect(session.authenticated).not.toBe(false);
+  expect(session.authenticated).toBe(true);
+  expect(tenantId).toBe(TENANT_ID);
   expect(record(me.environment).auth_mode).toBe("strict");
   if (input.expectedIdentity === "operator_a") expect(roles).toContain("operator");
   if (input.expectedIdentity === "approver") expect(roles).toContain("approver");
@@ -321,6 +312,7 @@ async function devLogin(
     ),
     operatorId,
     roles,
+    tenantId,
     token,
   };
 }
@@ -377,16 +369,18 @@ async function assertExactPair(
 }
 
 async function installHostedSession(page: Page, fromRoute: string): Promise<void> {
-  expect(GCP_IDENTITY_API_KEY).toMatch(/^AIza[A-Za-z0-9_-]{35}$/u);
-  expect(GCP_IDENTITY_EMAIL).not.toBe("");
-  expect(GCP_IDENTITY_PASSWORD).not.toBe("");
+  expect(OPERATOR_CLIENT_ID).not.toBe("");
+  expect(OPERATOR_CLIENT_SECRET).not.toBe("");
+  expect(TENANT_ID).toBe("tenant-dev");
+  await installHostedDevLogin(page, {
+    clientId: OPERATOR_CLIENT_ID,
+    clientSecret: OPERATOR_CLIENT_SECRET,
+    tenantId: TENANT_ID,
+  });
   await page.goto(
-    `${FE_BASE}/auth?from=${encodeURIComponent(fromRoute)}`,
+    `${FE_BASE}${fromRoute}`,
     { waitUntil: "domcontentloaded", timeout: 60_000 },
   );
-  await page.getByPlaceholder("Email").fill(GCP_IDENTITY_EMAIL);
-  await page.getByPlaceholder("Password").fill(GCP_IDENTITY_PASSWORD);
-  await page.getByRole("button", { exact: true, name: "Sign in" }).click();
   await page.waitForURL((url) => {
     return url.origin === FE_BASE
       && `${url.pathname}${url.search}` === fromRoute;
@@ -445,7 +439,7 @@ async function waitForRouteResponses(
   page: Page,
   expectedPaths: string[],
   navigate: () => Promise<void>,
-): Promise<void> {
+): Promise<Response[]> {
   const pending = expectedPaths.map((expectedPath) => page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.protocol === "https:"
@@ -460,6 +454,7 @@ async function waitForRouteResponses(
       .toBeLessThan(400);
     expect(await response.finished()).toBeNull();
   }
+  return responses;
 }
 
 async function inspectIsolatedRoute(
@@ -473,7 +468,26 @@ async function inspectIsolatedRoute(
   navigate: () => Promise<void>,
 ): Promise<JsonRecord> {
   const observed = observeBrowserDiagnostic(page);
-  await waitForRouteResponses(page, input.expectedBffPaths, navigate);
+  const responses = await waitForRouteResponses(
+    page,
+    ["/bff/me", ...input.expectedBffPaths],
+    navigate,
+  );
+  const meResponse = responses[0];
+  expect(meResponse.status(), "browser /bff/me status").toBe(200);
+  const mePayload = record(await meResponse.json());
+  const me = Object.keys(responseData(mePayload)).length > 0 ? responseData(mePayload) : mePayload;
+  const meSession = record(me.session);
+  const meTenantId = requiredString(
+    record(me.tenant).id ?? me.tenant_id ?? me.tenantId,
+    `${input.routeName} browser tenant id`,
+  );
+  const meRoles = Array.isArray(me.roles)
+    ? me.roles.filter((role): role is string => typeof role === "string").map((role) => role.toLowerCase())
+    : [];
+  expect(meSession.authenticated, `${input.routeName} browser session authenticated`).toBe(true);
+  expect(meTenantId, `${input.routeName} browser tenant id`).toBe(TENANT_ID);
+  expect(meRoles, `${input.routeName} browser roles`).toContain("operator");
   await expect(page).toHaveURL(`${FE_BASE}${input.route}`);
   await expect(page.locator("h1").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("tablist").first()).toBeVisible({ timeout: 30_000 });
@@ -515,6 +529,10 @@ async function inspectIsolatedRoute(
     requestFailures: observed.requestFailures.map((entry) => ({ ...entry })),
     route: input.route,
     routeName: input.routeName,
+    verifiedIdentity: {
+      roles: meRoles,
+      tenantId: meTenantId,
+    },
     verdict: {
       axePassed: seriousOrCritical.length === 0,
       consolePassed: observed.consoleErrors.length === 0,
@@ -612,11 +630,22 @@ async function runIsolatedBrowserDiagnostic(
   }
 
   await context.close();
+  const firstVerified = routeEvidence
+    .map((entry) => record(entry.verifiedIdentity))
+    .find((identity) => typeof identity.tenantId === "string" && Array.isArray(identity.roles));
+  const observedRoles = firstVerified && Array.isArray(firstVerified.roles)
+    ? firstVerified.roles.filter((role): role is string => typeof role === "string")
+    : ["operator"];
+  const observedTenantId = firstVerified && typeof firstVerified.tenantId === "string"
+    ? firstVerified.tenantId
+    : TENANT_ID;
   return {
     identity: {
-      provider: "gcp_identity_platform",
-      sessionBootstrap: "hosted_firebase_email_password_sign_in",
+      provider: "pantheon_bff_dev_login",
+      roles: observedRoles,
+      sessionBootstrap: "governed_dev_login_client_credentials",
       syntheticSession: false,
+      tenantId: observedTenantId,
     },
     routes: routeEvidence,
     viewport: input.viewport,
@@ -864,9 +893,6 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
         realWritesEnabled: false,
       },
     });
-    expect(GCP_IDENTITY_API_KEY).toMatch(/^AIza[A-Za-z0-9_-]{35}$/u);
-    expect(GCP_IDENTITY_EMAIL).not.toBe("");
-    expect(GCP_IDENTITY_PASSWORD).not.toBe("");
     expect(OPERATOR_CLIENT_ID).not.toBe("");
     expect(OPERATOR_CLIENT_SECRET).not.toBe("");
     expect(APPROVER_CLIENT_ID).not.toBe("");
@@ -1368,7 +1394,7 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
     writeEvidenceFile({
       acceptance: {
         B1: "passed_governed_paper_only_chain",
-        B3: "in_progress_real_gcp_identity_browser",
+        B3: "in_progress_governed_dev_login_browser",
         realLiveCapitalAuthority: "disabled",
       },
       capturedAt: new Date().toISOString(),
@@ -1471,12 +1497,14 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
           mfaVerified: approver.mfaVerified,
           operatorId: approver.operatorId,
           roles: approver.roles,
+          tenantId: approver.tenantId,
         },
         applyOperator: {
           identityClass: operator.identityClass,
           mfaVerified: operator.mfaVerified,
           operatorId: operator.operatorId,
           roles: operator.roles,
+          tenantId: operator.tenantId,
         },
         distinctApprovalAndApply: approver.operatorId !== operator.operatorId,
       },

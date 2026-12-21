@@ -260,9 +260,11 @@ async function assertDeploymentPair(request: APIRequestContext): Promise<{
   expect(String(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN ?? "false")).toBe("false");
   const deploymentProfile = String(deployment.deploymentProfile ?? deployment.profile ?? "");
   expect(
-    ["read-only", "write-proof"],
-    `Management journey must run only against read-only or bounded write-proof, got ${deploymentProfile || "missing"}`,
-  ).toContain(deploymentProfile);
+    deploymentProfile,
+    `SRCM unmocked hosted read-only proof requires read-only deployment, got ${deploymentProfile || "missing"}`,
+  ).toBe("read-only");
+  expect(String(buildMode.VITE_BFF_REAL_WRITES ?? "false")).toBe("false");
+  expect(String(buildMode.VITE_BFF_ALLOW_DEV_STUB_WRITES ?? "false")).toBe("false");
 
   const bffVersionResponse = await request.get(`${BFF_BASE_URL}/bff/version`);
   expect(bffVersionResponse.ok(), `/bff/version returned ${bffVersionResponse.status()}`).toBe(true);
