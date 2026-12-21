@@ -224,16 +224,35 @@ jobs:
           fi
 
           bff_version_res="$(curl -fsS "${PANTHEON_BROWSER_BFF_BASE_URL}/bff/version")"
-          live_bff_sha="$(node -e 'const v=JSON.parse(process.argv[1]); process.stdout.write(v.source_commit_sha || v.commit || "")' "${bff_version_res}")"
-          live_bff_known="$(node -e 'const v=JSON.parse(process.argv[1]); process.stdout.write(String(v.source_commit_known ?? ""))' "${bff_version_res}")"
-          if [[ "${live_bff_known}" != "true" ]]; then
-            echo "live BFF /bff/version source_commit_known is not true" >&2
-            exit 1
-          fi
-          if [[ "${live_bff_sha}" != "${EXPECTED_BFF_SHA}" ]]; then
-            echo "live BFF /bff/version source_commit_sha ${live_bff_sha} does not match expected ${EXPECTED_BFF_SHA}" >&2
-            exit 1
-          fi
+          live_bff_sha="$(node - "${bff_version_res}" <<'NODE'
+          const expected = String(process.env.EXPECTED_BFF_SHA || "").trim();
+          const parsed = JSON.parse(process.argv[2]);
+          const data =
+            parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
+            parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+              ? parsed.data
+              : parsed;
+          if (!data || typeof data !== "object" || Array.isArray(data)) {
+            console.error("live BFF /bff/version response is not a JSON object");
+            process.exit(1);
+          }
+          if (data.source_commit_known !== true) {
+            console.error(`live BFF /bff/version source_commit_known must be boolean true, got ${JSON.stringify(data.source_commit_known)}`);
+            process.exit(1);
+          }
+          const sha =
+            typeof data.source_commit_sha === "string"
+              ? data.source_commit_sha
+              : typeof data.commit === "string"
+                ? data.commit
+                : "";
+          if (sha !== expected) {
+            console.error(`live BFF /bff/version source_commit_sha ${sha} does not match expected ${expected}`);
+            process.exit(1);
+          }
+          process.stdout.write(sha);
+          NODE
+          )"
           echo "verified exact SHA bindings: checkout=${checkout_sha}, live FE=${served_fe}, live /bff/version=${live_bff_sha}"
 
       - name: Mint a short-lived operator bearer token via governed dev-login

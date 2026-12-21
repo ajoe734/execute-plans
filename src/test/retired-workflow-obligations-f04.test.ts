@@ -16,15 +16,28 @@ import {
   DeploymentRuntimeConfigError,
   resolveDeploymentRuntimeConfig,
 } from "@/config/deploymentRuntime";
+import { ResearchPlanPanel } from "@/agora/pages/strategy-workshop/ResearchPlanPanel";
 import {
   getCandidatePoolScore,
   listCandidatePoolMembers,
 } from "@/lib/bff-v1/agora/candidatePool";
+import { bffFetch } from "@/lib/bff-v1/client";
+import { assertHostedWriteCandidatePreflight } from "../../e2e/helpers/auth";
 
 vi.mock("@/lib/bff-v1/agora/candidatePool", () => ({
   getCandidatePoolScore: vi.fn(),
   listCandidatePoolMembers: vi.fn(),
   reviewCandidateMember: vi.fn(),
+}));
+vi.mock("@/agora/useAgoraWriteAccess", () => ({
+  useAgoraWriteAccess: () => ({
+    loading: false,
+    writeAllowed: true,
+    writeDisabledReason: "Writes are disabled",
+  }),
+}));
+vi.mock("@/lib/bff-v1/client", () => ({
+  bffFetch: vi.fn(),
 }));
 
 const root = process.cwd();
@@ -58,6 +71,7 @@ type WorkflowDoc = {
       steps?: Array<{
         name?: string;
         if?: string;
+        "continue-on-error"?: boolean;
         run?: string;
         uses?: string;
         with?: Record<string, unknown>;
@@ -583,6 +597,40 @@ describe("F04 retired workflow obligations and host boundary", () => {
     expect((await checkWithServer(mgmtBind, goodReadOnlyDeployment, { ...goodVersion, source_commit_sha: wrongSha }, {
       PPL_ALLOCATION_MODE: "none",
     })).status).not.toBe(0);
+
+    // Round-3 Finding (3): strict boolean source_commit_known === true and string SHA in both PFG bind scripts
+    const writeProofDeploymentForBind = {
+      ...goodReadOnlyDeployment,
+      deploymentProfile: "write-proof",
+      buildMode: {
+        VITE_BFF_REAL_WRITES: "true",
+        VITE_BFF_ALLOW_DEV_STUB_WRITES: "false",
+        VITE_BFF_EMBEDDED_BEARER_TOKEN: "false",
+      },
+    };
+    const bindTargets = [
+      { label: "agora-readonly", script: agoraBind, deployment: goodReadOnlyDeployment, env: { NARROW_RESPONSIVE_READONLY_E2E: "1" } },
+      { label: "agora-writeproof", script: agoraBind, deployment: writeProofDeploymentForBind, env: { NARROW_RESPONSIVE_READONLY_E2E: "0" } },
+      { label: "mgmt-readonly", script: mgmtBind, deployment: goodReadOnlyDeployment, env: { PPL_ALLOCATION_MODE: "none" } },
+    ];
+    const invalidVersions: Array<{ label: string; payload: Record<string, unknown> }> = [
+      { label: "string-true", payload: { source_commit_known: "true", source_commit_sha: bffSha } },
+      { label: "bool-false", payload: { source_commit_known: false, source_commit_sha: bffSha } },
+      { label: "number-1", payload: { source_commit_known: 1, source_commit_sha: bffSha } },
+      { label: "null", payload: { source_commit_known: null, source_commit_sha: bffSha } },
+      { label: "array-true", payload: { source_commit_known: ["true"], source_commit_sha: bffSha } },
+      { label: "object", payload: { source_commit_known: {}, source_commit_sha: bffSha } },
+      { label: "omitted", payload: { source_commit_sha: bffSha } },
+      { label: "non-string-sha", payload: { source_commit_known: true, source_commit_sha: 12345 } },
+    ];
+    for (const target of bindTargets) {
+      const okRes = await checkWithServer(target.script, target.deployment, goodVersion, target.env);
+      expect(okRes.status, `${target.label} valid boolean true failed: ${okRes.stderr}`).toBe(0);
+      for (const bad of invalidVersions) {
+        const badRes = await checkWithServer(target.script, target.deployment, bad.payload, target.env);
+        expect(badRes.status, `${target.label} must reject ${bad.label}`).not.toBe(0);
+      }
+    }
 
     // Finding 4: profile-aware binding preserves write-proof Mgmt path and binds SRCM to read-only
     const writeProofDeployment = {
@@ -1361,6 +1409,339 @@ test("boots real app via installHostedDevLogin cookie flow", async ({ page }) =>
         }, 5_000);
       });
       await new Promise<void>((resolveClose) => mockBff.close(() => resolveClose()));
+    }
+  }, 60_000);
+
+  it("aligns Agora product journey with ResearchPlanPanel and dev-login evidence and keeps A1 winner gate reachable without weakening", async () => {
+    const agoraJourneyRaw = readRepoFile("e2e/agora-product-journey.spec.ts");
+    for (const removed of [
+      "cmd-research-btn",
+      "/research-runs",
+      "PFG_AGORA_JOURNEY_E2E_GCP_",
+      'getByPlaceholder("Email")',
+      "gcp_email_password_login",
+      "gcp_identity_platform",
+      "pantheon.e2e.realWrites",
+    ]) {
+      expect(agoraJourneyRaw, `agora-product-journey should remove ${removed}`).not.toContain(removed);
+    }
+    for (const required of [
+      "research-plan-panel",
+      "research-plan-create",
+      "research-plan-approve",
+      "research-plan-dispatch",
+      "/research-plans",
+      "/approve",
+      "/runs",
+      "governed_dev_login",
+      "assertHostedWriteCandidatePreflight",
+    ]) {
+      expect(agoraJourneyRaw, `agora-product-journey should include ${required}`).toContain(required);
+    }
+    for (const staleSecret of ["PFG_AGORA_JOURNEY_E2E_GCP_EMAIL", "PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD"]) {
+      expect(pfgAgoraRaw, `pfg-agora should not bind ${staleSecret}`).not.toContain(staleSecret);
+      expect(integrationRaw, `integration gate should not bind ${staleSecret}`).not.toContain(staleSecret);
+    }
+
+    // Preserve A1 workflow gate ordering and strict condition without continue-on-error or bypasses.
+    const agoraSteps = pfgAgora.jobs?.["hosted-acceptance"]?.steps ?? [];
+    const productIdx = agoraSteps.findIndex((s) => s.name === "Run real Agora product journey hosted spec");
+    const winnerIdx = agoraSteps.findIndex((s) => s.name === "Run real Agora winner branch live hosted spec");
+    expect(productIdx).toBeGreaterThan(-1);
+    expect(winnerIdx).toBe(productIdx + 1);
+    expect(agoraSteps[productIdx].if).toBe("!inputs.workshop_persistence_only && !inputs.narrow_responsive_readonly");
+    expect(agoraSteps[winnerIdx].if).toBe("!inputs.workshop_persistence_only && !inputs.narrow_responsive_readonly");
+    expect(agoraSteps[productIdx]["continue-on-error"]).toBeUndefined();
+    expect(agoraSteps[winnerIdx]["continue-on-error"]).toBeUndefined();
+    expect(String(agoraSteps[winnerIdx].if)).not.toMatch(/always\(\)|failure\(\)/u);
+
+    // Exercise real ResearchPlanPanel -> real research.ts client contract (create -> approve -> dispatch with If-Match).
+    const mockBffFetch = vi.mocked(bffFetch);
+    let planStatus: "absent" | "draft" | "approved" | "running" = "absent";
+    let runs: Array<Record<string, unknown>> = [];
+    const recordedPosts: Array<{ path: string; headers?: Record<string, string> }> = [];
+    const planSnapshotEnvelope = () => {
+      if (planStatus === "draft") {
+        return {
+          data: { plan_id: "plan-f04", status: "draft", stages: [{ stage_type: "prototype_backtest" }] },
+          meta: { etag: 'W/"research-plan:plan-f04:v1"' },
+          allowedActions: { approve: true, dispatch: false, cancel: true },
+        };
+      }
+      if (planStatus === "approved") {
+        return {
+          data: { plan_id: "plan-f04", status: "approved", stages: [{ stage_type: "prototype_backtest" }] },
+          meta: { etag: 'W/"research-plan:plan-f04:v2"' },
+          allowedActions: { approve: false, dispatch: true, cancel: true },
+        };
+      }
+      return {
+        data: { plan_id: "plan-f04", status: "running", stages: [{ stage_type: "prototype_backtest" }] },
+        meta: { etag: 'W/"research-plan:plan-f04:v3"' },
+        allowedActions: { approve: false, dispatch: false, cancel: true },
+      };
+    };
+    mockBffFetch.mockImplementation(async (req: unknown) => {
+      const r = req as { method: string; path: string; headers?: Record<string, string> };
+      if (r.method === "POST") {
+        recordedPosts.push({ path: r.path, headers: r.headers });
+      }
+      if (r.method === "GET" && r.path === "/bff/agora/workshops/ws-f04/research-plans") {
+        return { items: planStatus === "absent" ? [] : [planSnapshotEnvelope().data] };
+      }
+      if (r.method === "POST" && r.path === "/bff/agora/workshops/ws-f04/research-plans") {
+        planStatus = "draft";
+        return planSnapshotEnvelope();
+      }
+      if (r.method === "GET" && r.path === "/bff/agora/research-plans/plan-f04") {
+        return planSnapshotEnvelope();
+      }
+      if (r.method === "POST" && r.path === "/bff/agora/research-plans/plan-f04/approve") {
+        expect(r.headers?.["If-Match"]).toBe('W/"research-plan:plan-f04:v1"');
+        planStatus = "approved";
+        return { status: "completed", data: { plan_id: "plan-f04", status: "approved" }, meta: { etag: 'W/"research-plan:plan-f04:v2"' } };
+      }
+      if (r.method === "POST" && r.path === "/bff/agora/research-plans/plan-f04/runs") {
+        expect(r.headers?.["If-Match"]).toBe('W/"research-plan:plan-f04:v2"');
+        planStatus = "running";
+        runs = [{ run_id: "run-f04", execution_status: "queued", outcome: "pending", progress: { phase: "queued", percent: 0, updated_at: "2026-12-21T00:00:00Z" } }];
+        return { status: "queued", data: { run_id: "run-f04", plan_id: "plan-f04" }, meta: {} };
+      }
+      if (r.method === "GET" && r.path === "/bff/agora/research-plans/plan-f04/runs") {
+        return { items: runs };
+      }
+      throw new Error(`Unexpected bffFetch call: ${r.method} ${r.path}`);
+    });
+
+    render(
+      React.createElement(ResearchPlanPanel, {
+        workshopId: "ws-f04",
+        strategySpec: { strategyId: "strat-f04", registryId: "reg-f04" },
+      }),
+    );
+    fireEvent.click(await screen.findByTestId("research-plan-create"));
+    const planCard = await screen.findByTestId("research-plan-plan-f04");
+    expect(planCard).toBeDefined();
+    await waitFor(() => expect(screen.getByTestId("research-plan-approve")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("research-plan-approve"));
+    await waitFor(() => expect(screen.getByTestId("research-plan-dispatch")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("research-plan-dispatch"));
+    expect(await screen.findByTestId("research-run-run-f04")).toBeDefined();
+    expect(recordedPosts.map((p) => p.path)).toEqual([
+      "/bff/agora/workshops/ws-f04/research-plans",
+      "/bff/agora/research-plans/plan-f04/approve",
+      "/bff/agora/research-plans/plan-f04/runs",
+    ]);
+
+    // Verify A1 winner spec collects 1 test and workflow validator enforces zero-skip non-empty result.
+    const listRes = spawnSync(
+      "npx",
+      [
+        "--no-install",
+        "playwright",
+        "test",
+        "e2e/agora-winner-branch-hosted.spec.ts",
+        "--project=chromium",
+        "--list",
+        "--reporter=json",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(listRes.status, listRes.stderr).toBe(0);
+    const listed = JSON.parse(listRes.stdout) as { suites?: Array<{ specs?: unknown[]; suites?: unknown[] }> };
+    const countSpecs = (suites: Array<{ specs?: unknown[]; suites?: unknown[] }> | undefined): number =>
+      (suites ?? []).reduce(
+        (sum, s) => sum + (s.specs?.length ?? 0) + countSpecs(s.suites as Array<{ specs?: unknown[]; suites?: unknown[] }> | undefined),
+        0,
+      );
+    expect(countSpecs(listed.suites)).toBe(1);
+
+    const a1Run = agoraSteps[winnerIdx].run ?? "";
+    const validatorMatch = a1Run.match(/<<'NODE'\n([\s\S]*?)\nNODE/);
+    expect(validatorMatch, "A1 zero-skip node validator").not.toBeNull();
+    const valDir = mkdtempSync(join(tmpdir(), "f04-a1-val-"));
+    tempDirs.push(valDir);
+    const runValidator = (stats: Record<string, number>, name: string) => {
+      const file = join(valDir, name);
+      writeFileSync(file, JSON.stringify({ stats }));
+      return spawnSync(process.execPath, ["--input-type=module", "-", file], {
+        cwd: root,
+        encoding: "utf8",
+        input: validatorMatch![1],
+      });
+    };
+    expect(runValidator({ expected: 1, skipped: 0, unexpected: 0, flaky: 0 }, "pass.json").status).toBe(0);
+    expect(runValidator({ expected: 0, skipped: 0, unexpected: 0, flaky: 0 }, "empty.json").status).not.toBe(0);
+    expect(runValidator({ expected: 1, skipped: 1, unexpected: 0, flaky: 0 }, "skip.json").status).not.toBe(0);
+  }, 60_000);
+
+  it("rejects incompatible profiles, mismatched SHAs, and invalid BFF versions in Agora write preflight with zero auth or mutation calls", async () => {
+    const feSha = "a".repeat(40);
+    const bffSha = "b".repeat(40);
+    const wrongSha = "c".repeat(40);
+
+    const makeClient = (
+      deploymentPayload: Record<string, unknown>,
+      versionPayload: Record<string, unknown>,
+    ) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        request: {
+          get: async (url: string) => {
+            calls.push(url);
+            if (url.includes("/deployment.json")) {
+              return { ok: () => true, status: () => 200, json: async () => deploymentPayload };
+            }
+            if (url.includes("/bff/version")) {
+              return { ok: () => true, status: () => 200, json: async () => versionPayload };
+            }
+            throw new Error(`Unexpected preflight call: ${url}`);
+          },
+        },
+      };
+    };
+
+    const baseBuildMode = {
+      VITE_BFF_MODE: "live",
+      VITE_BFF_FALLBACK: "strict",
+      VITE_BFF_EMBEDDED_BEARER_TOKEN: "false",
+      VITE_BFF_REAL_WRITES: "true",
+    };
+    const goodWriteProof = {
+      commit: feSha,
+      bffCommit: bffSha,
+      deploymentProfile: "write-proof",
+      profile: "write-proof",
+      buildMode: baseBuildMode,
+    };
+    const goodOperatorLive = {
+      ...goodWriteProof,
+      deploymentProfile: "operator-live",
+      profile: "operator-live",
+    };
+    const goodVersion = { source_commit_known: true, source_commit_sha: bffSha };
+    const baseOpts = {
+      feBaseUrl: "https://app.dev.mvl-cap.tw",
+      bffBaseUrl: "https://api.dev.mvl-cap.tw",
+      expectedFeSha: feSha,
+      expectedBffSha: bffSha,
+      tenantId: "tenant-dev",
+      taskId: "PFG-AGORA-JOURNEY-E2E-20260820",
+    };
+
+    // Valid write-proof & operator-live pass with only deployment.json + /bff/version
+    for (const dep of [goodWriteProof, goodOperatorLive]) {
+      const client = makeClient(dep, goodVersion);
+      const res = await assertHostedWriteCandidatePreflight({ ...baseOpts, request: client.request });
+      expect(res.servedFeSha).toBe(feSha);
+      expect(res.servedBffSha).toBe(bffSha);
+      expect(res.liveBffSha).toBe(bffSha);
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[0]).toContain("/deployment.json");
+      expect(client.calls[1]).toContain("/bff/version");
+    }
+
+    // Zero-request validation failures (bad hosts, tenant, or SHAs)
+    for (const badOpts of [
+      { ...baseOpts, feBaseUrl: "http://app.dev.mvl-cap.tw" },
+      { ...baseOpts, feBaseUrl: "https://evil.example.test" },
+      { ...baseOpts, bffBaseUrl: "https://pantheon-lupin-dev-bff.34.81.75.241.sslip.io" },
+      { ...baseOpts, tenantId: "pantheon-dev" },
+      { ...baseOpts, expectedFeSha: "" },
+      { ...baseOpts, expectedFeSha: "deadbeef" },
+      { ...baseOpts, expectedFeSha: "0".repeat(40) },
+      { ...baseOpts, expectedBffSha: "" },
+      { ...baseOpts, expectedBffSha: "0".repeat(40) },
+    ]) {
+      const client = makeClient(goodWriteProof, goodVersion);
+      await expect(assertHostedWriteCandidatePreflight({ ...badOpts, request: client.request })).rejects.toThrow();
+      expect(client.calls).toEqual([]);
+    }
+
+    // Incompatible deployment profiles, mismatched flags, or mismatched deployment.json SHAs fail BEFORE /bff/version
+    for (const badDep of [
+      { ...goodWriteProof, deploymentProfile: "read-only", profile: "read-only", buildMode: { ...baseBuildMode, VITE_BFF_REAL_WRITES: "false" } },
+      { ...goodWriteProof, deploymentProfile: "read-only-restore", profile: "read-only-restore", buildMode: { ...baseBuildMode, VITE_BFF_REAL_WRITES: "false" } },
+      { ...goodWriteProof, deploymentProfile: "write-proof", profile: "read-only" },
+      { ...goodWriteProof, buildMode: { ...baseBuildMode, VITE_BFF_REAL_WRITES: "false" } },
+      { ...goodWriteProof, commit: wrongSha },
+      { ...goodWriteProof, bffCommit: wrongSha },
+    ]) {
+      const client = makeClient(badDep, goodVersion);
+      await expect(assertHostedWriteCandidatePreflight({ ...baseOpts, request: client.request })).rejects.toThrow();
+      expect(client.calls).toHaveLength(1);
+      expect(client.calls[0]).toContain("/deployment.json");
+    }
+
+    // Invalid /bff/version payloads fail before any auth or mutation calls
+    for (const badVer of [
+      { source_commit_known: false, source_commit_sha: bffSha },
+      { source_commit_known: "true", source_commit_sha: bffSha },
+      { source_commit_known: 1, source_commit_sha: bffSha },
+      { source_commit_known: null, source_commit_sha: bffSha },
+      { source_commit_sha: bffSha },
+      { source_commit_known: true, source_commit_sha: 12345 },
+      { source_commit_known: true, source_commit_sha: wrongSha },
+    ]) {
+      const client = makeClient(goodWriteProof, badVer);
+      await expect(assertHostedWriteCandidatePreflight({ ...baseOpts, request: client.request })).rejects.toThrow();
+      expect(client.calls).toHaveLength(2);
+      expect(client.calls[0]).toContain("/deployment.json");
+      expect(client.calls[1]).toContain("/bff/version");
+    }
+
+    // Offline Playwright execution on agora-product-journey.spec.ts rejects wrong host and empty SHAs with zero requests
+    let counter = 0;
+    const server = http.createServer((_req, res) => {
+      counter += 1;
+      res.statusCode = 500;
+      res.end("{}");
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const wrongUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const runJourney = (env: Record<string, string>) =>
+        spawnSync(
+          "npx",
+          ["--no-install", "playwright", "test", "e2e/agora-product-journey.spec.ts", "--project=chromium", "--retries=0", "--reporter=line"],
+          {
+            cwd: root,
+            encoding: "utf8",
+            env: {
+              PATH: process.env.PATH ?? "",
+              HOME: process.env.HOME ?? "",
+              TMPDIR: process.env.TMPDIR ?? tmpdir(),
+              PFG_AGORA_JOURNEY_E2E: "1",
+              PANTHEON_TENANT_ID: "tenant-dev",
+              PANTHEON_BFF_TENANT_ID: "tenant-dev",
+              ...env,
+            },
+          },
+        );
+
+      const wrongHostRes = runJourney({
+        PANTHEON_FE_BASE_URL: wrongUrl,
+        PANTHEON_BFF_BASE_URL: wrongUrl,
+        PANTHEON_BROWSER_BFF_BASE_URL: wrongUrl,
+        EXPECTED_FE_SHA: feSha,
+        EXPECTED_BFF_SHA: bffSha,
+      });
+      expect(wrongHostRes.status).not.toBe(0);
+      expect(counter).toBe(0);
+
+      const missingShaRes = runJourney({
+        PANTHEON_FE_BASE_URL: "https://app.dev.mvl-cap.tw",
+        PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+        PANTHEON_BROWSER_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+        EXPECTED_FE_SHA: "",
+        EXPECTED_BFF_SHA: "",
+      });
+      expect(missingShaRes.status).not.toBe(0);
+      expect(`${missingShaRes.stdout}\n${missingShaRes.stderr}`).toContain("expected FE SHA");
+      expect(counter).toBe(0);
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
   }, 60_000);
 });

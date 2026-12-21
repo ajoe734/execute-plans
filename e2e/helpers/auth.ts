@@ -721,3 +721,186 @@ export async function installContainedLoopbackAuthAuthority(
 
 export const installDevOidcLogin = installOidcDevLogin;
 export const devLogin = installOidcDevLogin;
+
+const CANONICAL_DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const CANONICAL_DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const CANONICAL_DEV_TENANT_ID = "tenant-dev";
+const FULL_HEX_SHA_RE = /^(?!0{40}$)[0-9a-f]{40}$/u;
+const WRITE_CAPABLE_PROFILES = new Set(["operator-live", "write-proof"]);
+
+export type PreflightHttpResponse = {
+  ok: () => boolean;
+  status: () => number;
+  json: () => Promise<unknown>;
+};
+
+export type PreflightHttpClient = {
+  get: (url: string) => Promise<PreflightHttpResponse>;
+};
+
+export type HostedWriteCandidatePreflightOptions = {
+  feBaseUrl: string;
+  bffBaseUrl: string;
+  expectedFeSha: string;
+  expectedBffSha: string;
+  tenantId: string;
+  taskId: string;
+  request: PreflightHttpClient;
+};
+
+export type HostedWriteCandidatePreflightResult = {
+  profile: "operator-live" | "write-proof";
+  servedFeSha: string;
+  servedBffSha: string;
+  liveBffSha: string;
+};
+
+function plainRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export async function assertHostedWriteCandidatePreflight(
+  options: HostedWriteCandidatePreflightOptions,
+): Promise<HostedWriteCandidatePreflightResult> {
+  const feBaseUrl = options.feBaseUrl.replace(/\/+$/, "");
+  const bffBaseUrl = options.bffBaseUrl.replace(/\/+$/, "");
+  const feUrl = new URL(feBaseUrl);
+  const bffUrl = new URL(bffBaseUrl);
+  if (feUrl.protocol !== "https:" || feUrl.hostname !== CANONICAL_DEV_FE_HOST) {
+    throw new Error(
+      `Refusing hosted write preflight for non-canonical FE origin: ${options.feBaseUrl}`,
+    );
+  }
+  if (bffUrl.protocol !== "https:" || bffUrl.hostname !== CANONICAL_DEV_BFF_HOST) {
+    throw new Error(
+      `Refusing hosted write preflight for non-canonical BFF origin: ${options.bffBaseUrl}`,
+    );
+  }
+  if (options.tenantId !== CANONICAL_DEV_TENANT_ID) {
+    throw new Error(
+      `Refusing hosted write preflight outside ${CANONICAL_DEV_TENANT_ID}: ${options.tenantId}`,
+    );
+  }
+
+  const expectedFeSha = options.expectedFeSha.trim().toLowerCase();
+  const expectedBffSha = options.expectedBffSha.trim().toLowerCase();
+  if (!FULL_HEX_SHA_RE.test(expectedFeSha)) {
+    throw new Error(
+      `Hosted write preflight requires a non-zero 40-hex expected FE SHA; got "${expectedFeSha}"`,
+    );
+  }
+  if (!FULL_HEX_SHA_RE.test(expectedBffSha)) {
+    throw new Error(
+      `Hosted write preflight requires a non-zero 40-hex expected BFF SHA; got "${expectedBffSha}"`,
+    );
+  }
+
+  const ts = Date.now();
+  const taskParam = encodeURIComponent(options.taskId);
+  const deploymentRes = await options.request.get(
+    `${feBaseUrl}/deployment.json?task=${taskParam}&preflight=${ts}`,
+  );
+  if (!deploymentRes.ok()) {
+    throw new Error(
+      `deployment.json must be readable before auth or writes (HTTP ${deploymentRes.status()})`,
+    );
+  }
+  const deployment = plainRecord(await deploymentRes.json());
+  const buildMode = plainRecord(deployment.buildMode);
+
+  if (
+    deployment.deploymentProfile !== undefined
+    && deployment.profile !== undefined
+    && String(deployment.deploymentProfile) !== String(deployment.profile)
+  ) {
+    throw new Error(
+      `deployment.json profile mismatch: deploymentProfile=${String(deployment.deploymentProfile)} profile=${String(deployment.profile)}`,
+    );
+  }
+  const profile = String(deployment.deploymentProfile ?? deployment.profile ?? "").trim();
+  if (!WRITE_CAPABLE_PROFILES.has(profile)) {
+    throw new Error(
+      `Hosted write journey refuses incompatible deployment profile "${profile || "missing"}"; expected operator-live or write-proof`,
+    );
+  }
+  if (buildMode.VITE_BFF_MODE !== "live") {
+    throw new Error(`deployment.json VITE_BFF_MODE must be "live", got ${JSON.stringify(buildMode.VITE_BFF_MODE)}`);
+  }
+  if (buildMode.VITE_BFF_FALLBACK !== "strict") {
+    throw new Error(`deployment.json VITE_BFF_FALLBACK must be "strict", got ${JSON.stringify(buildMode.VITE_BFF_FALLBACK)}`);
+  }
+  if (buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN !== "false") {
+    throw new Error(
+      `deployment.json VITE_BFF_EMBEDDED_BEARER_TOKEN must be "false", got ${JSON.stringify(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN)}`,
+    );
+  }
+  if (buildMode.VITE_BFF_REAL_WRITES !== "true") {
+    throw new Error(
+      `deployment.json VITE_BFF_REAL_WRITES must be "true" for ${profile}, got ${JSON.stringify(buildMode.VITE_BFF_REAL_WRITES)}`,
+    );
+  }
+
+  const servedFeSha = String(
+    deployment.commit
+    ?? deployment.frontendSha
+    ?? plainRecord(deployment.frontend).commitSha
+    ?? "",
+  ).trim().toLowerCase();
+  const servedBffSha = String(
+    deployment.bffCommit
+    ?? deployment.bffSourceCommitSha
+    ?? plainRecord(deployment.bff).sourceCommitSha
+    ?? "",
+  ).trim().toLowerCase();
+  if (servedFeSha !== expectedFeSha) {
+    throw new Error(
+      `deployment.json FE commit mismatch: served=${servedFeSha || "missing"} expected=${expectedFeSha}`,
+    );
+  }
+  if (servedBffSha !== expectedBffSha) {
+    throw new Error(
+      `deployment.json BFF commit mismatch: served=${servedBffSha || "missing"} expected=${expectedBffSha}`,
+    );
+  }
+
+  const versionRes = await options.request.get(
+    `${bffBaseUrl}/bff/version?task=${taskParam}&preflight=${ts}`,
+  );
+  if (!versionRes.ok()) {
+    throw new Error(
+      `/bff/version must be readable before auth or writes (HTTP ${versionRes.status()})`,
+    );
+  }
+  const versionRaw = await versionRes.json();
+  const versionRoot = plainRecord(versionRaw);
+  const versionData =
+    versionRoot.data && typeof versionRoot.data === "object" && !Array.isArray(versionRoot.data)
+      ? (versionRoot.data as Record<string, unknown>)
+      : versionRoot;
+  if (versionData.source_commit_known !== true) {
+    throw new Error(
+      `live BFF /bff/version source_commit_known must be boolean true, got ${JSON.stringify(versionData.source_commit_known)}`,
+    );
+  }
+  const rawLiveBffSha =
+    typeof versionData.source_commit_sha === "string"
+      ? versionData.source_commit_sha
+      : typeof versionData.commit === "string"
+        ? versionData.commit
+        : "";
+  const liveBffSha = rawLiveBffSha.trim().toLowerCase();
+  if (liveBffSha !== expectedBffSha) {
+    throw new Error(
+      `live BFF /bff/version source_commit_sha mismatch: live=${liveBffSha || "missing"} expected=${expectedBffSha}`,
+    );
+  }
+
+  return {
+    profile: profile as "operator-live" | "write-proof",
+    servedFeSha,
+    servedBffSha,
+    liveBffSha,
+  };
+}
