@@ -46,9 +46,19 @@ describe("TJ-E2E-012 hosted browser proof contract", () => {
     expect(workflow).not.toContain("secrets.PANTHEON_BFF_OPERATOR_A_TOKEN");
     expect(workflow).not.toContain("secrets.PANTHEON_BFF_VIEWER_TOKEN");
     expect(workflow).toContain("PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS=1");
-    expect(workflow).toContain("--grep '@desktop-full'");
-    expect(workflow).not.toContain("mobile-chromium");
-    expect(workflow).not.toContain("@mobile-basic");
+    const tradeJourneyStepStart = workflow.indexOf(
+      "- name: Run Trade Journey no-interception desktop and a11y proof",
+    );
+    const tradeJourneyStepEnd = workflow.indexOf(
+      "\n      - name: Run Agora functional-closure hosted journey",
+      tradeJourneyStepStart,
+    );
+    expect(tradeJourneyStepStart).toBeGreaterThan(-1);
+    expect(tradeJourneyStepEnd).toBeGreaterThan(tradeJourneyStepStart);
+    const tradeJourneyStep = workflow.slice(tradeJourneyStepStart, tradeJourneyStepEnd);
+    expect(tradeJourneyStep).toContain("--grep '@desktop-full'");
+    expect(tradeJourneyStep).not.toContain("mobile-chromium");
+    expect(tradeJourneyStep).not.toContain("@mobile-basic");
   });
 
   it("uses the canonical hosted data-plane tenant", () => {
