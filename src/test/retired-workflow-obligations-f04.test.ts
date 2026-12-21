@@ -1760,7 +1760,8 @@ test("boots real app via installHostedDevLogin cookie flow", async ({ page }) =>
     const closeIdx = agoraJourneyRaw.indexOf('page.getByTestId("candidate-review-drawer-close").click()');
     const drawerHiddenIdx = agoraJourneyRaw.indexOf('page.getByTestId(`candidate-review-drawer-${poolId}`),\n      ).toBeHidden');
     const backdropHiddenIdx = agoraJourneyRaw.indexOf('page.getByTestId("candidate-review-drawer-backdrop"),\n      ).toBeHidden');
-    const eventRowClickIdx = agoraJourneyRaw.indexOf("page.getByTestId(`event-row-${decisionEventId}`).click()");
+    // consultThenDecide performs the event-row click.
+    const eventRowClickIdx = agoraJourneyRaw.indexOf("await consultThenDecide(page");
     expect(closeIdx).toBeGreaterThan(-1);
     expect(drawerHiddenIdx).toBeGreaterThan(closeIdx);
     expect(backdropHiddenIdx).toBeGreaterThan(drawerHiddenIdx);
@@ -2422,4 +2423,296 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
   }, 60_000);
+
+  it("round-5: runs the consult/decision and performance receipt flows on real components and blocks workspace writes", async () => {
+    const narrow = readRepoFile("e2e/agora-narrow-responsive-hosted.spec.ts");
+    expect(narrow.indexOf("await blockHostedBffWrites(page)")).toBeGreaterThan(-1);
+    expect(narrow.indexOf("await blockHostedBffWrites(page)")).toBeLessThan(
+      narrow.indexOf("await installHostedDevLogin(page"),
+    );
+    const journey = readRepoFile("e2e/agora-product-journey.spec.ts");
+    expect(journey).toContain("await consultThenDecide(page");
+    expect(journey).toContain("await completePerformanceReceiptFlow(page");
+
+    // Stateful offline BFF. `preselected` decides whether the fresh strategy is
+    // the default row; the other strategy deliberately shares its title.
+    let preselected = true;
+    let returned = false;
+    const writes: string[] = [];
+    const suggestion = () => ({
+      suggestion_id: "suggestion-1",
+      strategy_id: "strat-fresh",
+      period: "latest",
+      status: returned ? "returned_to_workshop" : "proposed",
+      version: returned ? 2 : 1,
+      title: "Threshold review",
+      rationale: "offline",
+      expected_effect: null,
+      expected_risk: null,
+      provenance: { source_id: "run-1", source_type: "servant_analysis", evidence_refs: [] },
+      as_of: "2026-12-21T00:00:00Z",
+      updated_at: null,
+      no_order_route_proof: "agora_suggestion_state_only",
+    });
+    const receipt = () => ({
+      receipt_id: "receipt-1",
+      strategy_id: "strat-fresh",
+      suggestion_id: "suggestion-1",
+      action: "return_to_workshop",
+      status: "returned_to_workshop",
+      version: 2,
+      audit_event_id: "audit-1",
+      recorded_at: "2026-12-21T00:00:00Z",
+      execution_authority: "none",
+      no_order_route_proof: "agora_suggestion_state_only",
+      authoritative_readback: suggestion(),
+    });
+    const availability = { status: "available", as_of: "2026-12-21T00:00:00Z", source_ids: [], reason: null };
+    const projection = (strategyId: string) => ({
+      strategy_id: strategyId,
+      period: "latest",
+      environment: "paper",
+      availability: "available",
+      freshness: { status: "available", unavailable_sources: [], source_watermarks: {} },
+      compliance: { availability, metrics: [] },
+      interventions: { availability, items: [] },
+      execution_history: { availability, items: [] },
+      warnings: { availability, items: [] },
+      adjustment_suggestions: { availability, items: strategyId === "strat-fresh" ? [suggestion()] : [] },
+      no_order_route_proof: "agora_performance_read_only",
+    });
+    const mockBff = http.createServer((req, res) => {
+      const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      const send = (body: unknown, status = 200) => {
+        res.writeHead(status, { "Content-Type": "application/json", ETag: '"etag-1"' });
+        res.end(JSON.stringify(body));
+      };
+      if (path === "/bff/__control") {
+        const query = new URL(req.url ?? "/", "http://127.0.0.1").searchParams;
+        if (query.has("preselected")) {
+          preselected = query.get("preselected") === "true";
+          returned = false;
+          writes.length = 0;
+        }
+        return send({ writes });
+      }
+      if (req.method !== "GET") writes.push(`${req.method} ${path}`);
+      if (path === "/bff/agora/trading-room") {
+        const entry = (strategy_id: string) => ({
+          strategy_id,
+          strategy_spec_registry_id: `reg-${strategy_id}`,
+          title: "Breakout Alpha",
+          readiness_state: "ready",
+          monitoring_state: "monitoring",
+          pending_event_counts: { add: 0, entry: 0, exit: 0, reduce: 0, review: 0 },
+        });
+        return send({ data: { strategies: [entry("strat-other"), entry("strat-fresh")] } });
+      }
+      if (path.endsWith("/performance-attribution/by-strategy")) {
+        const row = (strategyId: string, rank: number) => ({
+          id: `row-${strategyId}`,
+          dimension: "strategy",
+          // The fresh strategy is linked through source_refs only.
+          dimension_key: strategyId === "strat-fresh" ? "bucket-7" : strategyId,
+          source_refs: { strategy_ids: [strategyId] },
+          label: "Breakout Alpha",
+          rank,
+          metrics: {},
+        });
+        return send({
+          data: {
+            items: [row("strat-fresh", preselected ? 1 : 2), row("strat-other", preselected ? 2 : 1)],
+            period: "latest",
+            summary: { period: "latest", returned_row_count: 2, row_count: 2 },
+          },
+          meta: {},
+          page_info: {},
+        });
+      }
+      const detail = path.match(/trading-room\/strategies\/([^/]+)\/performance$/);
+      if (detail) return send({ data: projection(detail[1]), meta: {} });
+      if (path.endsWith("/suggestions/suggestion-1/actions")) {
+        returned = true;
+        return send({ data: receipt(), meta: {} });
+      }
+      if (path === "/bff/agora/performance/action-receipts/receipt-1") {
+        return send({ data: receipt(), meta: {} });
+      }
+      if (path.endsWith("/trading-room/workspace")) {
+        return send({ error: { code: "NOT_FOUND", message: "no saved workspace" } }, 404);
+      }
+      return send({ data: { items: [] } });
+    });
+    await new Promise<void>((done) => mockBff.listen(0, "127.0.0.1", done));
+    const bffUrl = `http://127.0.0.1:${(mockBff.address() as AddressInfo).port}`;
+    const vitePort = await getFreePort();
+    const viteUrl = `http://127.0.0.1:${vitePort}`;
+
+    const harness = `
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, useLocation } from "react-router-dom";
+import "/src/index.css";
+import i18n from "/src/i18n/index.ts";
+import { StrategyPerformancePage } from "/src/agora/pages/strategy-performance/StrategyPerformancePage.tsx";
+import { TradeDecisionCard } from "/src/agora/components/TradeDecisionCard.tsx";
+import { TradingRoomWorkspace } from "/src/agora/pages/trading-room/TradingRoomWorkspace.tsx";
+const h = React.createElement;
+const event = { spec_version: "1.0", decision_event_id: "evt-1", event_kind: "entry", origin: "strategy_signal",
+  strategy_id: "strat-fresh", strategy_spec_registry_id: "reg-1", subject: { symbol: "AAPL", asset_class: "equity" },
+  state: "pending_review", triggered_at: "2026-12-21T00:00:00Z", confidence: { value: 0.5, basis: "model", calibration_state: "calibrated", sample_size: 1 },
+  probability: { value: 0.5, target_outcome: "up", horizon: "1d", ci_lower: 0.4, ci_upper: 0.6 },
+  expected_value: { horizon: "1d", unit: "pct_return", gross: 0, cost: 0, net: 0, downside: 0 }, rationale: [], risk_notes: [], evidence_refs: [], invalidation: { current_state: "valid", conditions: [] },
+  suggested_action: "enter", no_order_route_proof: "proof", etag: "etag-1" };
+function Card() {
+  const [open, setOpen] = useState(false);
+  return h("div", null,
+    h("button", { "data-testid": "event-row-evt-1", onClick: () => setOpen(true) }, "event"),
+    open ? h(TradeDecisionCard, { event }) : null);
+}
+const strategy = { strategy_id: "strat-001", strategy_spec_registry_id: "reg-001", title: "No workspace",
+  readiness_state: "ready", monitoring_state: "monitoring", pending_event_counts: {} };
+function App() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith("/agora/strategy-performance")) return h(StrategyPerformancePage);
+  if (pathname.startsWith("/agora/strategy-workshop"))
+    return h("div", { "data-testid": "consultation-context-banner" }, sessionStorage.getItem("consulted"));
+  if (pathname === "/agora/trading-room")
+    return h(TradingRoomWorkspace, { strategyId: "strat-001", strategy, aggregate: { strategies: [strategy], risk_summary: { alerts: [], state: "normal" }, queue_summary: {} },
+      events: [], eventsLoading: false, eventsEtag: null });
+  return h(Card);
+}
+i18n.changeLanguage("zh-TW").then(() => createRoot(document.getElementById("root")).render(h(BrowserRouter, null, h(App))));
+`;
+    const stubs: Record<string, string> = {
+      "virtual:f04-harness": harness,
+      "virtual:f04-access": `export const useAgoraWriteAccess = () => ({ actorId: "op", agoraCapabilities: [], capabilities: [],
+        roles: ["operator"], loading: false, interactionAllowed: true, interactionDisabledReason: null,
+        writeAllowed: true, writeDisabledReason: null });`,
+      "virtual:f04-write-gate": `export const liveWriteGated = async () => true;`,
+      "virtual:f04-interaction": `export const interaction = {
+        resolveContext: async (body) => { sessionStorage.setItem("consulted", body.context_refs[1].id);
+          return { data: { workshop_id: "ws-1", context_refs: body.context_refs } }; },
+        participants: async () => ({ data: { included: [{ persona_id: "p-1", recommended: true }] } }),
+        submit: async () => { await fetch("/bff/agora/interactions", { method: "POST" });
+          return { data: { execution_authority: "none" } }; } };`,
+    };
+    const viteChild = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { createServer } from "vite";
+const stubs = ${JSON.stringify(stubs)};
+const server = await createServer({
+  logLevel: "silent",
+  define: { "import.meta.env.VITE_BFF_MODE": '"live"', "import.meta.env.VITE_BFF_BASE_URL": '""' },
+  resolve: { alias: [
+    { find: /^@\\/agora\\/useAgoraWriteAccess$/, replacement: "virtual:f04-access" },
+    { find: /^(@\\/lib\\/bff-v1|\\.\\.)\\/writeGate$/, replacement: "virtual:f04-write-gate" },
+    { find: /^@\\/lib\\/bff-v1\\/agora\\/interaction$/, replacement: "virtual:f04-interaction" },
+  ] },
+  plugins: [{
+    name: "f04-flows",
+    resolveId: (id) => (id in stubs ? "\\0" + id : undefined),
+    load: (id) => (id.startsWith("\\0") ? stubs[id.slice(1)] : undefined),
+    configureServer(srv) {
+      srv.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith("/agora/")) return next();
+        res.setHeader("Content-Type", "text/html");
+        res.end(await srv.transformIndexHtml(req.url,
+          '<!doctype html><div id="root"></div><script type="module">import "virtual:f04-harness";</script>'));
+      });
+    },
+  }],
+  server: { host: "127.0.0.1", port: ${vitePort}, strictPort: true,
+    proxy: { "/bff": { target: ${JSON.stringify(bffUrl)} } } },
+});
+await server.listen();
+console.log("VITE_READY");
+process.on("SIGTERM", () => process.exit(0));`,
+      ],
+      { cwd: root, env: { ...process.env, VITE_BFF_MODE: "live", VITE_BFF_BASE_URL: "" }, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let viteOutput = "";
+    viteChild.stderr.on("data", (chunk) => { viteOutput += String(chunk); });
+
+    const dir = mkdtempSync(join(tmpdir(), "f04-flows-"));
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, "playwright.config.mjs"),
+      `export default { testDir: ${JSON.stringify(dir)}, timeout: 90000, workers: 1, projects: [{ name: "chromium" }] };\n`,
+    );
+    writeFileSync(
+      join(dir, "flows.spec.ts"),
+      `import { test, expect } from ${JSON.stringify(resolve(root, "node_modules/@playwright/test/index.mjs"))};
+import { blockHostedBffWrites, completePerformanceReceiptFlow, consultThenDecide } from ${JSON.stringify(resolve(root, "e2e/helpers/auth.ts"))};
+const url = ${JSON.stringify(viteUrl)};
+const writes = async (page) => (await (await page.request.get(url + "/bff/__control")).json()).writes;
+
+for (const preselected of [true, false]) {
+  test("performance receipt survives reload, preselected=" + preselected, async ({ page }) => {
+    await page.request.get(url + "/bff/__control?preselected=" + preselected);
+    const result = await completePerformanceReceiptFlow(page, {
+      feBaseUrl: url, bffBaseUrl: url, strategyId: "strat-fresh", headers: {},
+    });
+    expect(result).toMatchObject({ receiptId: "receipt-1", suggestionId: "suggestion-1" });
+    expect(await writes(page)).toEqual(["POST /bff/agora/trading-room/strategies/strat-fresh/performance/suggestions/suggestion-1/actions"]);
+  });
+}
+
+test("consults then decides the same event", async ({ page }) => {
+  await page.request.get(url + "/bff/__control?preselected=true");
+  await page.goto(url + "/agora/trading-room/strat-fresh");
+  await consultThenDecide(page, { feBaseUrl: url, strategyId: "strat-fresh", eventId: "evt-1", question: "q" });
+  expect(await writes(page)).toEqual([
+    "POST /bff/agora/interactions",
+    "POST /bff/agora/trading-room/decision-events/evt-1/decisions",
+  ]);
+});
+
+const proposal = "POST /bff/agora/strategies/strat-001/trading-room/proposals";
+for (const guarded of [false, true]) {
+  test("missing saved workspace, guarded=" + guarded, async ({ page }) => {
+    await page.request.get(url + "/bff/__control?preselected=true");
+    const blocked = guarded ? await blockHostedBffWrites(page) : [];
+    const attempted = page.waitForRequest((request) => request.method() === "POST");
+    await page.goto(url + "/agora/trading-room");
+    await attempted;
+    if (guarded) {
+      await expect.poll(() => blocked).toContain(proposal);
+      expect(await writes(page)).toEqual([]);
+    } else {
+      await expect.poll(() => writes(page)).toContain(proposal);
+    }
+  });
+}
+`,
+    );
+
+    try {
+      await new Promise<void>((ready, fail) => {
+        viteChild.stdout.on("data", (chunk) => { if (String(chunk).includes("VITE_READY")) ready(); });
+        viteChild.once("exit", (code) => fail(new Error(`Vite exited ${code}: ${viteOutput}`)));
+      });
+      const run = await new Promise<{ status: number | null; output: string }>((done, fail) => {
+        const child = spawn(
+          "npx",
+          ["--no-install", "playwright", "test", "--config", join(dir, "playwright.config.mjs"), "--retries=0", "--reporter=line"],
+          { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+        );
+        let output = "";
+        child.stdout.on("data", (chunk) => { output += String(chunk); });
+        child.stderr.on("data", (chunk) => { output += String(chunk); });
+        child.on("error", fail);
+        child.on("close", (status) => done({ status, output }));
+      });
+      expect(run.status, `${run.output}\n${viteOutput}`).toBe(0);
+      expect(run.output).toContain("5 passed");
+    } finally {
+      viteChild.kill("SIGKILL");
+      mockBff.closeAllConnections();
+      await new Promise<void>((done) => mockBff.close(() => done()));
+    }
+  }, 240_000);
 });

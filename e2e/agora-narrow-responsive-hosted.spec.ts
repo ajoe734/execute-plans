@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { devLoginSession, installHostedDevLogin } from "./helpers/auth";
+import { blockHostedBffWrites, devLoginSession, installHostedDevLogin } from "./helpers/auth";
 
 const FE_BASE_URL = (
   process.env.AG_UIPOL_011_FE_BASE_URL ||
@@ -313,6 +313,9 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
       await page.setViewportSize({ height: viewport.height, width: viewport.width });
       const deployment = await deploymentGate(page);
       expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
+      // Installed before login: the post-login redirect can already open a
+      // Trading Room that has no saved workspace and would POST a proposal.
+      const blockedWrites = await blockHostedBffWrites(page);
       await installHostedDevLogin(page, {
         authPath: "/agora/auth",
         clientId: DEV_LOGIN_CLIENT_ID,
@@ -404,7 +407,7 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
       const readbackPath = `${EVIDENCE_DIR}/ag-uipol-011-${EXPECTED_FE_SHA.slice(0, 12)}-${viewport.name}.json`;
       writeFileSync(
         readbackPath,
-        JSON.stringify({ budgets, captures, deployment, expectedFeSha: EXPECTED_FE_SHA, viewport }, null, 2),
+        JSON.stringify({ blockedWrites, budgets, captures, deployment, expectedFeSha: EXPECTED_FE_SHA, viewport }, null, 2),
       );
       await testInfo.attach(`ag-uipol-011-${viewport.name}-readback`, {
         contentType: "application/json",

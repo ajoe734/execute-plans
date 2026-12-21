@@ -1055,3 +1055,207 @@ export function assertAgoraWinnerRequiredNetwork(
     }
   }
 }
+
+function pathnameOf(url: string): string {
+  return new URL(url).pathname;
+}
+
+/**
+ * Abort every mutating BFF request (dev-login excepted) before it leaves the
+ * browser. Requests are aborted, never fulfilled, so no response is synthesized.
+ * Returns the live list of blocked "METHOD /path" entries.
+ */
+export async function blockHostedBffWrites(page: Pick<Page, "route">): Promise<string[]> {
+  const blocked: string[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/bff/"),
+    async (route) => {
+      const request = route.request();
+      const method = request.method();
+      const path = pathnameOf(request.url());
+      if (
+        ["GET", "HEAD", "OPTIONS"].includes(method)
+        || (method === "POST" && path === "/bff/auth/dev-login")
+      ) {
+        await route.fallback();
+        return;
+      }
+      blocked.push(`${method} ${path}`);
+      await route.abort("blockedbyclient");
+    },
+  );
+  return blocked;
+}
+
+/**
+ * Consult on a decision event, then decide the same event. A recorded decision
+ * removes the consult button from TradeDecisionCard, so consultation goes first.
+ */
+export async function consultThenDecide(
+  page: Page,
+  options: {
+    feBaseUrl: string;
+    strategyId: string;
+    eventId: string;
+    question: string;
+    onConsultation?: () => Promise<void>;
+  },
+) {
+  const { eventId, strategyId } = options;
+  const openEvent = async () => {
+    await page.getByTestId(`event-row-${eventId}`).click();
+    await page.getByTestId(`trade-decision-card-${eventId}`).waitFor({ timeout: 30_000 });
+  };
+  const post = (path: string) =>
+    page.waitForResponse(
+      (response) => response.request().method() === "POST" && pathnameOf(response.url()) === path,
+      { timeout: 60_000 },
+    );
+
+  await openEvent();
+  await page.getByTestId(`ask-personas-${eventId}`).click();
+  await page.getByTestId(`consult-panel-${eventId}`).locator("textarea").fill(options.question);
+  const consultationResponse = post("/bff/agora/interactions");
+  await page.getByTestId(`consult-panel-submit-${eventId}`).click();
+  const consultation = await consultationResponse;
+  await page.waitForURL(/\/agora\/strategy-workshop\/[^/]+\?mode=consult/, { timeout: 60_000 });
+  await page
+    .getByTestId("consultation-context-banner")
+    .filter({ hasText: eventId })
+    .waitFor({ timeout: 60_000 });
+  await options.onConsultation?.();
+
+  await page.goto(`${options.feBaseUrl}/agora/trading-room/${encodeURIComponent(strategyId)}`);
+  await openEvent();
+  const decisionResponse = post(
+    `/bff/agora/trading-room/decision-events/${encodeURIComponent(eventId)}/decisions`,
+  );
+  await page.getByTestId(`decide-approve-${eventId}`).click();
+  const decision = await decisionResponse;
+  await page.getByTestId("detail-decision-confirmed").waitFor({ timeout: 30_000 });
+  return { consultation, decision };
+}
+
+type LooseRecord = Record<string, unknown>;
+
+function looseRecord(value: unknown): LooseRecord {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as LooseRecord) : {};
+}
+
+function looseList(value: unknown): LooseRecord[] {
+  return Array.isArray(value) ? value.map(looseRecord) : [];
+}
+
+/**
+ * Return one fresh strategy's suggestion to the workshop on Strategy
+ * Performance, reload, and read back the same strategy, suggestion and receipt.
+ */
+export async function completePerformanceReceiptFlow(
+  page: Page,
+  options: {
+    feBaseUrl: string;
+    bffBaseUrl: string;
+    strategyId: string;
+    headers: Record<string, string>;
+  },
+) {
+  const { strategyId } = options;
+  const performancePath = `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance`;
+  const get = (matches: (path: string) => boolean) =>
+    page.waitForResponse(
+      (response) => response.request().method() === "GET" && matches(pathnameOf(response.url())),
+      { timeout: 60_000 },
+    );
+
+  // The pane and table both list titles that need not be unique; the table row's
+  // formal-attribution link is the only place the strategy id is rendered.
+  const selectStrategy = async (title: string) => {
+    const param = new URLSearchParams({ strategy: strategyId }).toString();
+    const link = `a[href*="${param}&"], a[href$="${param}"]`;
+    await page
+      .locator("tr")
+      .filter({ has: page.locator(link) })
+      .getByRole("button", { name: title, exact: true })
+      .click();
+  };
+
+  // Registered before navigation: a preselected strategy is fetched on load,
+  // any other strategy only after it is clicked.
+  const aggregateResponse = get((path) => path === "/bff/agora/trading-room");
+  const attributionResponse = get(
+    (path) => path === "/bff/agora/trading-room/performance-attribution/by-strategy",
+  );
+  const detailResponse = get((path) => path === performancePath);
+  await page.goto(`${options.feBaseUrl}/agora/strategy-performance`);
+
+  const aggregateBody = looseRecord(await (await aggregateResponse).json());
+  const attributionBody = looseRecord(await (await attributionResponse).json());
+  const attribution = looseList(looseRecord(attributionBody.data).items).find((row) => {
+    const linked = looseRecord(row.source_refs).strategy_ids;
+    return row.dimension_key === strategyId || (Array.isArray(linked) && linked.includes(strategyId));
+  });
+  if (!attribution) {
+    throw new Error("the fresh strategy must appear in its authenticated performance attribution");
+  }
+  const aggregate = looseRecord(aggregateBody.data ?? aggregateBody);
+  const strategy = looseList(aggregate.strategies).find((item) => item.strategy_id === strategyId);
+  const title = String(
+    strategy
+      ? strategy.title || strategyId
+      : attribution.label || attribution.dimension_key,
+  ).trim();
+
+  await selectStrategy(title);
+  if (!(await detailResponse).ok()) throw new Error("strategy performance detail request failed");
+
+  const returnName = /^(Return to workshop|送回策略工坊)$/;
+  const returnButton = page.getByRole("button", { name: returnName });
+  const proposed = page
+    .locator('[data-testid^="performance-suggestion-"]')
+    .filter({ has: returnButton })
+    .first();
+  await proposed.waitFor({ timeout: 60_000 });
+  const suggestionTestId = String(await proposed.getAttribute("data-testid"));
+  const suggestionId = suggestionTestId.slice("performance-suggestion-".length);
+
+  const actionResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST"
+      && pathnameOf(response.url())
+        === `${performancePath}/suggestions/${encodeURIComponent(suggestionId)}/actions`,
+    { timeout: 60_000 },
+  );
+  const readbackResponse = get((path) => path.startsWith("/bff/agora/performance/action-receipts/"));
+  await proposed.getByRole("button", { name: returnName }).click();
+  const action = await actionResponse;
+  const receiptId = String(looseRecord(looseRecord(await action.json()).data).receipt_id ?? "");
+  const readback = looseRecord(looseRecord(await (await readbackResponse).json()).data);
+  if (!receiptId || readback.receipt_id !== receiptId) {
+    throw new Error("performance POST and receipt GET must bind the same canonical receipt");
+  }
+  await page.getByTestId(`performance-receipt-${receiptId}`).waitFor({ timeout: 30_000 });
+
+  const reloadedDetail = get((path) => path === performancePath);
+  await page.reload();
+  await selectStrategy(title);
+  if (!(await reloadedDetail).ok()) throw new Error("reloaded strategy performance detail failed");
+  await page
+    .getByTestId(suggestionTestId)
+    .filter({ hasText: /Returned to workshop|已送回策略工坊/ })
+    .waitFor({ timeout: 60_000 });
+
+  const reread = await page.request.get(
+    `${options.bffBaseUrl}/bff/agora/performance/action-receipts/${encodeURIComponent(receiptId)}`,
+    { headers: options.headers },
+  );
+  const stored = looseRecord(looseRecord(reread.ok() ? await reread.json() : {}).data);
+  if (
+    stored.receipt_id !== receiptId
+    || stored.strategy_id !== strategyId
+    || stored.suggestion_id !== suggestionId
+    || stored.status !== "returned_to_workshop"
+  ) {
+    throw new Error("reloaded receipt readback must bind the same strategy, suggestion and receipt");
+  }
+  return { action, receiptId, suggestionId };
+}

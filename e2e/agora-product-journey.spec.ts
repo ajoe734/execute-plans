@@ -23,6 +23,8 @@ import {
   assertAgoraStrictLiveTraffic,
   assertHostedWriteCandidatePreflight,
   installHostedDevLogin,
+  completePerformanceReceiptFlow,
+  consultThenDecide,
   roleTokenFromEnv,
   targetsExternalE2eEnvironment,
 } from "./helpers/auth";
@@ -1206,146 +1208,49 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
         "decision event",
       );
       expect(decisionEventId, "Decision event ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      await page.getByTestId(`event-row-${decisionEventId}`).click();
-      await expect(
-        page.getByTestId(`trade-decision-card-${decisionEventId}`),
-      ).toBeVisible({ timeout: 30_000 });
-      const decision = waitForResponse(
-        page,
-        "POST",
-        `/bff/agora/trading-room/decision-events/${encodeURIComponent(decisionEventId)}/decisions`,
-      );
-      await page.getByTestId(`decide-approve-${decisionEventId}`).click();
-      mutations.push(
-        await recordedMutationForKnownTarget(
-          await decision,
-          "Trading Room decision",
-          decisionEventId,
-        ),
-      );
-      await expect(page.getByTestId("detail-decision-confirmed")).toBeVisible({
-        timeout: 30_000,
+      const { consultation, decision } = await consultThenDecide(page, {
+        feBaseUrl: FE_BASE_URL,
+        strategyId,
+        eventId: decisionEventId,
+        question: `Review the governed decision ${decisionEventId} for journey ${runMarker}.`,
+        onConsultation: async () => {
+          screenshots.push(
+            await captureEvidenceScreenshot(page, runMarker, "04-consultation-workshop"),
+          );
+        },
       });
-
-      await page.getByTestId(`ask-personas-${decisionEventId}`).click();
-      const consultPanel = page.getByTestId(`consult-panel-${decisionEventId}`);
-      await consultPanel
-        .locator("textarea")
-        .fill(
-          `Review the governed decision ${decisionEventId} for journey ${runMarker}.`,
-        );
-      const consultation = waitForResponse(
-        page,
-        "POST",
-        "/bff/agora/interactions",
-      );
-      await page.getByTestId(`consult-panel-submit-${decisionEventId}`).click();
       const consultationMutation = await recordedMutation(
-        await consultation,
+        consultation,
         ["interaction_id", "consultation_id", "session_id"],
         "Decision consultation",
       );
       mutations.push(consultationMutation);
       interactionId = consultationMutation.id;
       expect(interactionId, "Interaction ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      await expect(page).toHaveURL(
-        new RegExp(`/agora/strategy-workshop/[^/]+\\?mode=consult`),
-        { timeout: 60_000 },
-      );
-      await expect(
-        page.getByTestId("consultation-context-banner"),
-      ).toContainText(decisionEventId, { timeout: 60_000 });
-      screenshots.push(
-        await captureEvidenceScreenshot(page, runMarker, "04-consultation-workshop"),
+      mutations.push(
+        await recordedMutationForKnownTarget(
+          decision,
+          "Trading Room decision",
+          decisionEventId,
+        ),
       );
     });
 
     await test.step("verify performance receipt persistence after reload", async () => {
-      const attribution = waitForResponse(
-        page,
-        "GET",
-        "/bff/agora/trading-room/performance-attribution/by-strategy",
-      );
-      await page.goto(`${FE_BASE_URL}/agora/strategy-performance`);
-      await expect(page.getByTestId("strategy-performance-page")).toBeVisible({
-        timeout: 60_000,
-      });
-      const attributionBody = await jsonBody(await attribution);
-      const strategyRecord = recordWithId(
-        attributionBody,
-        "strategy_id",
+      const performance = await completePerformanceReceiptFlow(page, {
+        feBaseUrl: FE_BASE_URL,
+        bffBaseUrl: BFF_BASE_URL,
         strategyId,
-      );
-      expect(
-        strategyRecord,
-        "the fresh strategy must appear in its authenticated performance attribution",
-      ).toBeTruthy();
-      const strategyTitle = requiredId(
-        strategyRecord,
-        "performance strategy title",
-        ["title", "strategy_title", "display_name"],
-      );
-      const performance = waitForResponse(
-        page,
-        "GET",
-        `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance`,
-      );
-      await page
-        .getByTestId("performance-strategy-pane")
-        .getByRole("button", { name: strategyTitle, exact: true })
-        .click();
-      await expect(await performance).toBeOK();
-      const selectedSuggestion = page
-        .locator('[data-testid^="performance-suggestion-"]')
-        .first();
-      await expect(selectedSuggestion).toBeVisible({ timeout: 60_000 });
-      const suggestionId = await idFromTestId(
-        page,
-        "performance-suggestion-",
-        "performance suggestion",
-      );
-      const action = waitForResponse(
-        page,
-        "POST",
-        `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance/suggestions/${encodeURIComponent(suggestionId)}/actions`,
-      );
-      const receiptReadback = page.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          responsePath(response).startsWith(
-            "/bff/agora/performance/action-receipts/",
-          ),
-      );
-      await selectedSuggestion
-        .getByRole("button", { name: /return to workshop|返回.*工坊/i })
-        .click();
+        headers: { Authorization: `Bearer ${token}`, "X-Tenant-Id": TENANT_ID },
+      });
       const performanceAction = await recordedMutation(
-        await action,
+        performance.action,
         ["receipt_id"],
         "Performance learning action",
       );
       mutations.push(performanceAction);
       performanceReceiptId = performanceAction.id;
       expect(performanceReceiptId, "Performance receipt ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      const receiptId = requiredId(
-        await jsonBody(await receiptReadback),
-        "performance receipt readback",
-        ["receipt_id"],
-      );
-      expect(
-        receiptId,
-        "performance POST and receipt GET must bind the same canonical receipt",
-      ).toBe(performanceAction.id);
-      await expect(
-        page.getByTestId(`performance-receipt-${receiptId}`),
-      ).toBeVisible({ timeout: 30_000 });
-      await page.reload();
-      await expect(page.getByTestId("strategy-performance-page")).toBeVisible({
-        timeout: 60_000,
-      });
-      await expect(
-        page.getByTestId(`performance-suggestion-${suggestionId}`),
-      ).not.toContainText(/proposed|提議中/i, { timeout: 60_000 });
       screenshots.push(
         await captureEvidenceScreenshot(page, runMarker, "05-performance-reload-readback"),
       );
