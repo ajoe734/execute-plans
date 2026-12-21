@@ -16,6 +16,8 @@ import {
   makeCanonicalPluginWidgetSpecV2_2,
   makeCanonicalFactorWidgetSpecV2_2,
 } from "@/agora/library/fixtures/libraryContractFixtures";
+import { PLUGIN_CATALOG } from "@/agora/plugins/catalog";
+import { resolvePluginPin } from "@/agora/plugins/PluginRuntime";
 import contractSnapshot from "@/lib/bff-v1/agora/contract-snapshot.json";
 
 import {
@@ -41,6 +43,9 @@ import {
   WIDGET_REGISTRY_V4,
   WIDGET_REGISTRY_V4_ENTRY_COUNT,
   WIDGET_REGISTRY_V4_VERSION,
+  WIDGET_REGISTRY_V5,
+  WIDGET_REGISTRY_V5_ENTRY_COUNT,
+  WIDGET_REGISTRY_V5_VERSION,
   chartRendererForKind,
   decodeLegacyChartSpecV1,
   getActiveWidgetTypes,
@@ -62,6 +67,7 @@ const registryV1Path = path.resolve(process.cwd(), "src/agora/widgets/widget_reg
 const registryV2Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v2.json");
 const registryV3Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v3.json");
 const registryV4Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v4.json");
+const registryV5Path = path.resolve(process.cwd(), "src/agora/widgets/widget_registry.v5.json");
 const releaseManifestPath = path.resolve(process.cwd(), "src/agora/widgets/registry.release.json");
 
 function sha256(filePath: string): string {
@@ -282,6 +288,93 @@ describe("Agora widget registry", () => {
     ).toMatchObject({ ok: false, code: "REGISTRY_CHECKSUM_MISMATCH" });
   });
 
+  it("loads the exact v5 successor and rejects cross-version registry pins", () => {
+    const version = WIDGET_REGISTRY_V5_VERSION;
+    const checksum = `sha256:${sha256(registryV5Path)}`;
+    expect(sha256(registryV5Path)).toBe(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV5);
+    expect(AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV5Schema).toBe(
+      "9b8cb148426d3f027775dab1b9ef5c064e451565c0b4bec466ed721cd6e6705c",
+    );
+    expect(WIDGET_REGISTRY_RELEASE_MANIFEST.releases).toContainEqual(
+      expect.objectContaining({ registry_version: version, sha256: checksum, state: "active" }),
+    );
+    expect(loadWidgetRegistry(version)).toMatchObject({
+      ok: true, version, checksum, registry: { supersedes: WIDGET_REGISTRY_V4_VERSION },
+    });
+    expect(WIDGET_REGISTRY_V5.entries).toHaveLength(WIDGET_REGISTRY_V5_ENTRY_COUNT);
+    expect(getActiveWidgetTypes(version).sort()).toEqual(getActiveWidgetTypes(WIDGET_REGISTRY_V4_VERSION).sort());
+    for (const entry of WIDGET_REGISTRY_V5.entries) {
+      if (entry.widget_type === "candidate_funnel") continue;
+      expect(entry).toEqual(getWidgetRegistryEntry(entry.widget_type, WIDGET_REGISTRY_V4_VERSION));
+    }
+    expect(getWidgetRegistryEntryForPin("candidate_funnel", version, checksum)).toMatchObject({
+      ok: true, version, checksum, entry: { renderer: "plugin", plugin: { plugin_version: "1.2.0" } },
+    });
+    const v4Checksum = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV4}`;
+    for (const result of [
+      resolveWidgetRegistryPin(version, v4Checksum),
+      resolveWidgetRegistryPin(WIDGET_REGISTRY_V4_VERSION, checksum),
+    ]) {
+      expect(result).toMatchObject({ ok: false, code: "REGISTRY_CHECKSUM_MISMATCH" });
+    }
+  });
+
+  it("pins the D1 catalog artifact on v5 and retains exact rollback, ABI and revocation checks", () => {
+    const version = WIDGET_REGISTRY_V5_VERSION;
+    const checksum = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV5}`;
+    const descriptor = getWidgetRegistryEntry("candidate_funnel", version)!.plugin!;
+    const previous = getWidgetRegistryEntry("candidate_funnel", WIDGET_REGISTRY_V4_VERSION)!.plugin!;
+    const pin = {
+      plugin_id: "candidate-funnel-bars",
+      plugin_version: "1.2.0",
+      artifact_digest: "sha256:0fc949f7f1b312367af0b0a7d4674c0309855ddf940e11b48357a89fd828dd45",
+      host_api_version: "1.0.0",
+    };
+    const source_digest = "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381";
+    expect(descriptor).toMatchObject({ ...pin, source_digest });
+    expect(descriptor.approved_versions).toEqual([
+      ...previous.approved_versions!,
+      {
+        plugin_version: pin.plugin_version,
+        artifact_digest: pin.artifact_digest,
+        host_api_version: pin.host_api_version,
+        source_digest,
+      },
+    ]);
+    expect(resolvePluginPin(pin, "candidate_funnel")).toMatchObject({
+      ok: true,
+      entry: { ...pin, source_digest, review: { gate: "D1", ref: "FE-PLUGIN-120-RELEASE-CATALOG-20261221" } },
+    });
+    expect(resolvePluginPin(pin, "candidate_funnel", {
+      ...PLUGIN_CATALOG,
+      plugins: PLUGIN_CATALOG.plugins.map((entry) =>
+        entry.plugin_id === pin.plugin_id && entry.plugin_version === pin.plugin_version
+          ? { ...entry, status: "revoked" } : entry),
+    })).toEqual({ ok: false, reason: "revoked" });
+
+    const base = makeCanonicalPluginWidgetSpecV2_2();
+    const validate = (plugin: typeof pin, registry: typeof base.dependency_pins.registry = { version, checksum }) =>
+      validateWidgetSpecAgainstRegistry({
+        ...base,
+        registry_version: registry.version,
+        registry_checksum: registry.checksum,
+        plugin: { ...plugin, config: {} },
+        dependency_pins: { registry, plugin },
+      });
+    for (const release of previous.approved_versions!) {
+      expect(validate({ plugin_id: pin.plugin_id, ...release }).ok).toBe(true);
+    }
+    expect(validate(pin).ok).toBe(true);
+    expect(validate({ ...pin, plugin_version: "1.3.0" })).toMatchObject({ ok: false, code: "PIN_MISMATCH" });
+    expect(validate({ ...pin, host_api_version: "1.0.1" })).toMatchObject({ ok: false, code: "PIN_MISMATCH" });
+    for (const artifact_digest of [source_digest, previous.artifact_digest]) {
+      expect(validate({ ...pin, artifact_digest })).toMatchObject({ ok: false, code: "PLUGIN_DIGEST_MISMATCH" });
+    }
+    expect(validate(pin, base.dependency_pins.registry)).toMatchObject({
+      ok: false, code: "PLUGIN_DIGEST_MISMATCH",
+    });
+  });
+
   it("admits only exact approved plugin releases for a v4-pinned candidate_funnel", () => {
     const checksum = `sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV4}` as const;
     const descriptor = getWidgetRegistryEntry("candidate_funnel", WIDGET_REGISTRY_V4_VERSION)!
@@ -459,7 +552,7 @@ describe("Agora widget registry", () => {
       expect(v3.checksum).toBe(`sha256:${AGORA_WIDGET_CONTRACT_HASHES.widgetRegistryV3}`);
     }
 
-    for (const invalid of ["latest", "widget_registry.v5", ""]) {
+    for (const invalid of ["latest", "widget_registry.v6", ""]) {
       expect(loadWidgetRegistry(invalid)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
@@ -538,7 +631,7 @@ describe("Agora widget registry", () => {
     });
 
     // latest / unsupported versions fail closed
-    for (const badVersion of ["latest", "widget_registry.v5", ""]) {
+    for (const badVersion of ["latest", "widget_registry.v6", ""]) {
       expect(resolveWidgetRegistryPin(badVersion, v3Pin)).toMatchObject({
         ok: false,
         state: "compatibility_unavailable",
@@ -957,71 +1050,32 @@ describe("Agora widget registry", () => {
     try {
       const widgetsDir = path.join(tmpRoot, "src/agora/widgets");
       fs.mkdirSync(widgetsDir, { recursive: true });
-      const v1Bytes = fs.readFileSync(registryV1Path);
-      const v2Bytes = fs.readFileSync(registryV2Path);
-      const v3Bytes = fs.readFileSync(registryV3Path);
-      const v4Bytes = fs.readFileSync(registryV4Path);
       const manifestBytes = fs.readFileSync(releaseManifestPath);
-      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v4.json"), v4Bytes);
-      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v1.json"), v1Bytes);
-      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v2.json"), v2Bytes);
-      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v3.json"), v3Bytes);
-      fs.writeFileSync(path.join(widgetsDir, "registry.release.json"), manifestBytes);
-
+      const manifestPath = path.join(widgetsDir, "registry.release.json");
+      fs.writeFileSync(manifestPath, manifestBytes);
       const expected = {
         releaseManifest: {
           source_path: "services/control-plane/specs/agora/widget_registry.release.json",
           fe_path: "src/agora/widgets/registry.release.json",
           bytes: manifestBytes,
         },
-        releaseFiles: [
-          {
-            version: "widget_registry.v1",
-            sourceRel: "services/control-plane/specs/agora/widget_registry.v1.json",
-            feRel: "src/agora/widgets/widget_registry.v1.json",
-            sha256: `sha256:${sha256(registryV1Path)}`,
-            bytes: v1Bytes,
-          },
-          {
-            version: "widget_registry.v2",
-            sourceRel: "services/control-plane/specs/agora/widget_registry.v2.json",
-            feRel: "src/agora/widgets/widget_registry.v2.json",
-            sha256: `sha256:${sha256(registryV2Path)}`,
-            bytes: v2Bytes,
-          },
-          {
-            version: "widget_registry.v3",
-            sourceRel: "services/control-plane/specs/agora/widget_registry.v3.json",
-            feRel: "src/agora/widgets/widget_registry.v3.json",
-            sha256: `sha256:${sha256(registryV3Path)}`,
-            bytes: v3Bytes,
-          },
-          {
-            version: "widget_registry.v4",
-            sourceRel: "services/control-plane/specs/agora/widget_registry.v4.json",
-            feRel: "src/agora/widgets/widget_registry.v4.json",
-            sha256: `sha256:${sha256(registryV4Path)}`,
-            bytes: v4Bytes,
-          },
-        ],
+        releaseFiles: WIDGET_REGISTRY_RELEASE_MANIFEST.releases.map(({ registry_version, file, sha256 }) => {
+          const feRel = `src/agora/widgets/${file}`;
+          const bytes = fs.readFileSync(feRel);
+          fs.writeFileSync(path.join(tmpRoot, feRel), bytes);
+          return { version: registry_version, sourceRel: `services/control-plane/specs/agora/${file}`, feRel, sha256, bytes };
+        }),
       };
 
       expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).not.toThrow();
-
-      // Tamper 1 byte in widget_registry.v2.json -> must fail closed
-      fs.writeFileSync(
-        path.join(widgetsDir, "widget_registry.v2.json"),
-        Buffer.concat([v2Bytes, Buffer.from(" ")]),
-      );
-      expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow(/drifted/i);
-
-      // Restore v2, tamper 1 byte in widget_registry.v3.json -> must fail closed
-      fs.writeFileSync(path.join(widgetsDir, "widget_registry.v2.json"), v2Bytes);
-      fs.writeFileSync(
-        path.join(widgetsDir, "widget_registry.v3.json"),
-        Buffer.concat([v3Bytes, Buffer.from(" ")]),
-      );
-      expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow(/drifted/i);
+      for (const { feRel, bytes } of expected.releaseFiles) {
+        const file = path.join(tmpRoot, feRel);
+        fs.appendFileSync(file, " ");
+        expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow(`${feRel} drifted`);
+        fs.writeFileSync(file, bytes);
+      }
+      fs.appendFileSync(manifestPath, " ");
+      expect(() => assertWidgetRegistryProjection(tmpRoot, expected)).toThrow("registry.release.json drifted");
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

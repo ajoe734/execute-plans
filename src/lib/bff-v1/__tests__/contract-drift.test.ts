@@ -152,10 +152,10 @@ describe("BFF v1 contract drift", () => {
     }
   });
 
-  it("Agora generated types carry the canonical v1.17 (v2.3) bundle snapshot without supplemental schema lists", () => {
-    expect(AGORA_CONTRACT_SNAPSHOT.bundleVersion).toBe("1.17");
+  it("Agora generated types carry the canonical v1.18 (v2.3) bundle snapshot without supplemental schema lists", () => {
+    expect(AGORA_CONTRACT_SNAPSHOT.bundleVersion).toBe("1.18");
     expect(AGORA_CONTRACT_SNAPSHOT.sourceBundle).toBe(
-      "services/control-plane/specs/agora/bundle_index.v1_17.json",
+      "services/control-plane/specs/agora/bundle_index.v1_18.json",
     );
     expect(AGORA_SCHEMA_FILES).toContain("specs/agora/trading_room_workspace.schema.json");
     expect(AGORA_SCHEMA_FILES).toEqual(
@@ -171,6 +171,7 @@ describe("BFF v1 contract drift", () => {
         "specs/agora/v3_1/widget_registry_v2.schema.json",
         "specs/agora/v3_1/widget_registry_v3.schema.json",
         "specs/agora/v3_1/widget_registry_v4.schema.json",
+        "specs/agora/v3_1/widget_registry_v5.schema.json",
       ]),
     );
     expect(AGORA_CAPABILITIES.map((capability) => capability.name)).toEqual(
@@ -190,7 +191,7 @@ describe("BFF v1 contract drift", () => {
     );
     expect(AGORA_CONTRACT_SNAPSHOT.files["openapi/agora_v1_14.openapi.yaml"]).toMatch(/^[0-9a-f]{64}$/);
     expect(AGORA_CONTRACT_SNAPSHOT.files["specs/agora/trading_room_workspace.schema.json"]).toMatch(/^[0-9a-f]{64}$/);
-    expect(contractSnapshot.contract_version).toBe("1.17");
+    expect(contractSnapshot.contract_version).toBe("1.18");
     expect(contractSnapshot.source_bundle).toBe(AGORA_CONTRACT_SNAPSHOT.sourceBundle);
     expect(contractSnapshot.required_definition_checksums).toEqual(AGORA_SCHEMA_DEFINITION_CHECKSUMS);
     expect(contractSnapshot.widget_registry.releases["widget_registry.v2"].sha256).toBe(
@@ -201,6 +202,13 @@ describe("BFF v1 contract drift", () => {
     );
     expect(contractSnapshot.widget_registry.releases["widget_registry.v4"].sha256).toBe(
       "sha256:6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc",
+    );
+
+    expect(contractSnapshot.widget_registry.releases["widget_registry.v5"].sha256).toBe(
+      "sha256:2a97ed76f9a2346c0ddd4ebe6724379747747e4b3e9f9210bbbcc5e2fb2b697b",
+    );
+    expect(AGORA_CONTRACT_SNAPSHOT.files["specs/agora/widget_registry.release.json"]).toBe(
+      "2773ea3fdb1767868562f9191700802b29cacc63fd3f8c625ed90e21a089a8c2",
     );
 
     // Mandatory retirement: hardcoded widgetV31SchemaRels supplemental list must not exist

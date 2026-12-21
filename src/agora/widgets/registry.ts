@@ -11,6 +11,8 @@ import type {
   WidgetRegistryV3_entry,
   WidgetRegistryV4,
   WidgetRegistryV4_entry,
+  WidgetRegistryV5,
+  WidgetRegistryV5_entry,
   WidgetSpecV2,
   WidgetSpecV2_1,
   WidgetSpecV2_2,
@@ -25,11 +27,13 @@ import widgetRegistryV1Source from "./widget_registry.v1.json";
 import widgetRegistryV2Source from "./widget_registry.v2.json";
 import widgetRegistryV3Source from "./widget_registry.v3.json";
 import widgetRegistryV4Source from "./widget_registry.v4.json";
+import widgetRegistryV5Source from "./widget_registry.v5.json";
 
 export const WIDGET_REGISTRY_V1_VERSION = "widget_registry.v1" as const;
 export const WIDGET_REGISTRY_V2_VERSION = "widget_registry.v2" as const;
 export const WIDGET_REGISTRY_V3_VERSION = "widget_registry.v3" as const;
 export const WIDGET_REGISTRY_V4_VERSION = "widget_registry.v4" as const;
+export const WIDGET_REGISTRY_V5_VERSION = "widget_registry.v5" as const;
 /**
  * Preserved v1 constant for existing WidgetSpec 2.0 callers.
  * New WidgetSpec 2.1 records should pin DEFAULT_WIDGET_REGISTRY_VERSION_FOR_NEW_RECORDS
@@ -42,6 +46,7 @@ export const SUPPORTED_WIDGET_REGISTRY_VERSIONS = [
   WIDGET_REGISTRY_V2_VERSION,
   WIDGET_REGISTRY_V3_VERSION,
   WIDGET_REGISTRY_V4_VERSION,
+  WIDGET_REGISTRY_V5_VERSION,
 ] as const;
 export const SUPPORTED_WIDGET_SPEC_VERSIONS = ["2.0", "2.1", "2.2"] as const;
 export const SUPPORTED_CHART_SPEC_VERSIONS = ["1.0", "2.0", "2.1"] as const;
@@ -49,6 +54,7 @@ export const WIDGET_REGISTRY_ENTRY_COUNT = 42 as const;
 export const WIDGET_REGISTRY_V2_ENTRY_COUNT = 42 as const;
 export const WIDGET_REGISTRY_V3_ENTRY_COUNT = 43 as const;
 export const WIDGET_REGISTRY_V4_ENTRY_COUNT = 43 as const;
+export const WIDGET_REGISTRY_V5_ENTRY_COUNT = 43 as const;
 
 export const MAX_CHART_DEPTH = 4 as const;
 export const MAX_CHART_LEAVES = 8 as const;
@@ -86,6 +92,9 @@ export const AGORA_WIDGET_CONTRACT_HASHES = {
   widgetRegistryV4: stripSha256Prefix(
     contractSnapshot.widget_registry.releases["widget_registry.v4"].sha256,
   ),
+  widgetRegistryV5: stripSha256Prefix(
+    contractSnapshot.widget_registry.releases["widget_registry.v5"].sha256,
+  ),
   registryReleaseManifest: stripSha256Prefix(
     contractSnapshot.widget_registry.release_manifest.sha256,
   ),
@@ -101,6 +110,8 @@ export const AGORA_WIDGET_CONTRACT_HASHES = {
     contractSnapshot.files["specs/agora/v3_1/widget_registry_v3.schema.json"],
   widgetRegistryV4Schema:
     contractSnapshot.files["specs/agora/v3_1/widget_registry_v4.schema.json"],
+  widgetRegistryV5Schema:
+    contractSnapshot.files["specs/agora/v3_1/widget_registry_v5.schema.json"],
   dataV2Schema: contractSnapshot.files["specs/agora/v3_1/data_v2.schema.json"],
   pluginV1Schema: contractSnapshot.files["specs/agora/v3_1/plugin_v1.schema.json"],
   agoraLibraryV1_1Schema:
@@ -246,12 +257,14 @@ export type AnyWidgetRegistry =
   | WidgetRegistry
   | WidgetRegistryV2
   | WidgetRegistryV3
-  | WidgetRegistryV4;
+  | WidgetRegistryV4
+  | WidgetRegistryV5;
 export type AnyWidgetRegistryEntry =
   | WidgetRegistryEntry
   | WidgetRegistryV2_entry
   | WidgetRegistryV3_entry
-  | WidgetRegistryV4_entry;
+  | WidgetRegistryV4_entry
+  | WidgetRegistryV5_entry;
 
 export type WidgetValidationErrorCode =
   | "INVALID_SPEC_VERSION"
@@ -333,6 +346,9 @@ export const WIDGET_REGISTRY_V3_ENTRIES = WIDGET_REGISTRY_V3.entries;
 export const WIDGET_REGISTRY_V4 = widgetRegistryV4Source as WidgetRegistryV4;
 export const WIDGET_REGISTRY_V4_ENTRIES = WIDGET_REGISTRY_V4.entries;
 
+export const WIDGET_REGISTRY_V5 = widgetRegistryV5Source as WidgetRegistryV5;
+export const WIDGET_REGISTRY_V5_ENTRIES = WIDGET_REGISTRY_V5.entries;
+
 const entryByWidgetTypeV1 = new Map<string, WidgetRegistryEntry>(
   WIDGET_REGISTRY_ENTRIES.map((entry) => [entry.widget_type, entry]),
 );
@@ -344,6 +360,9 @@ const entryByWidgetTypeV3 = new Map<string, WidgetRegistryV3_entry>(
 );
 const entryByWidgetTypeV4 = new Map<string, WidgetRegistryV4_entry>(
   WIDGET_REGISTRY_V4_ENTRIES.map((entry) => [entry.widget_type, entry]),
+);
+const entryByWidgetTypeV5 = new Map<string, WidgetRegistryV5_entry>(
+  WIDGET_REGISTRY_V5_ENTRIES.map((entry) => [entry.widget_type, entry]),
 );
 
 const releaseChecksumByVersion = new Map<string, `sha256:${string}`>(
@@ -384,6 +403,12 @@ const pinnedRegistries: Record<
     entriesByType: entryByWidgetTypeV4,
     checksum: (releaseChecksumByVersion.get(WIDGET_REGISTRY_V4_VERSION) ??
       contractSnapshot.widget_registry.releases["widget_registry.v4"].sha256) as `sha256:${string}`,
+  },
+  "widget_registry.v5": {
+    registry: WIDGET_REGISTRY_V5,
+    entriesByType: entryByWidgetTypeV5,
+    checksum: (releaseChecksumByVersion.get(WIDGET_REGISTRY_V5_VERSION) ??
+      contractSnapshot.widget_registry.releases["widget_registry.v5"].sha256) as `sha256:${string}`,
   },
 };
 
@@ -488,12 +513,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function isSupportedWidgetRegistryVersion(
   version: unknown,
 ): version is WidgetRegistryVersion {
-  return (
-    version === WIDGET_REGISTRY_V1_VERSION ||
-    version === WIDGET_REGISTRY_V2_VERSION ||
-    version === WIDGET_REGISTRY_V3_VERSION ||
-    version === WIDGET_REGISTRY_V4_VERSION
-  );
+  return SUPPORTED_WIDGET_REGISTRY_VERSIONS.some((supported) => version === supported);
 }
 
 /**
@@ -539,7 +559,7 @@ export type WidgetRegistryPinResult = WidgetRegistryLoadSuccess | WidgetRegistry
 
 /**
  * Resolve a `(registry_version, registry_checksum)` pin against the retained
- * immutable release manifest (v1/v2/v3/v4). Requires a canonical `sha256:<64-hex>`
+ * immutable release manifest. Requires a canonical `sha256:<64-hex>`
  * digest matching the exact released bytes; never resolves "latest" or accepts
  * unprefixed raw hex digests.
  */
@@ -649,6 +669,10 @@ export function getWidgetRegistryEntry(
   widgetType: string,
   registryVersion: typeof WIDGET_REGISTRY_V4_VERSION,
 ): WidgetRegistryV4_entry | undefined;
+export function getWidgetRegistryEntry(
+  widgetType: string,
+  registryVersion: typeof WIDGET_REGISTRY_V5_VERSION,
+): WidgetRegistryV5_entry | undefined;
 export function getWidgetRegistryEntry(
   widgetType: string,
   registryVersion?: WidgetRegistryVersion,
@@ -1292,7 +1316,7 @@ export function validateChartSpecV2Grammar(
 
   const isV2Entry = (
     candidate: AnyWidgetRegistryEntry | undefined,
-  ): candidate is WidgetRegistryV2_entry | WidgetRegistryV3_entry | WidgetRegistryV4_entry =>
+  ): candidate is Extract<AnyWidgetRegistryEntry, { allowed_composition: unknown }> =>
     Boolean(candidate && "allowed_composition" in candidate);
 
   const allowedFields = entry
@@ -2108,11 +2132,9 @@ export function validatePinnedWidgetSpec(
     }
     // Same rule as the BFF: the pin must be exactly one approved release of the descriptor.
     // A descriptor without approved_versions approves only its own top-level pin.
-    const approvedVersions: NonNullable<WidgetRegistryV4_entry["plugin"]>["approved_versions"] =
-      "approved_versions" in descriptor
-        ? (descriptor as NonNullable<WidgetRegistryV4_entry["plugin"]>).approved_versions
-        : undefined;
-    const approvedReleases = [descriptor, ...(approvedVersions ?? [])];
+    const releaseDescriptor: NonNullable<WidgetRegistryV4_entry["plugin"] | WidgetRegistryV5_entry["plugin"]> =
+      descriptor;
+    const approvedReleases = [descriptor, ...(releaseDescriptor.approved_versions ?? [])];
     const release = approvedReleases.find(
       (candidate) => candidate.plugin_version === widget.plugin?.plugin_version,
     );
