@@ -31,6 +31,8 @@ const REVIEWED_DIR_REL = "src/agora/plugins/reviewed";
 const sha256Hex = (data) => createHash("sha256").update(data).digest("hex");
 const sri384 = (data) => `sha384-${createHash("sha384").update(data).digest("base64")}`;
 
+// Only the two already-installed releases predate graph pins.
+const sourceOnly = new Set(["candidate-funnel-bars@1.0.0", "candidate-funnel-bars@1.1.0"]);
 const needsGraph = (p) => p.status !== "disabled" && p.status !== "revoked";
 const keyOf = (p) => `${p.plugin_id}@${p.plugin_version}`;
 
@@ -70,15 +72,40 @@ export function buildAllowlist(root = repoRoot, { skipLoaderCheck = false } = {}
   const expectedFiles = new Set();
   const plugins = catalog.plugins.map((entry) => {
     const rel = reviewedSourceRel(entry);
+    const key = keyOf(entry);
+    if (expectedFiles.has(path.basename(rel))) problems.push(`${key}: duplicate reviewed source`);
     expectedFiles.add(path.basename(rel));
+    if (entry.host_api_version !== catalog.host_api_version || entry.review?.gate !== "D1" ||
+        !entry.review.reviewer?.trim() || !entry.review.ref?.trim()) {
+      problems.push(`${key}: missing D1 review or incompatible host API`);
+    }
     const abs = path.join(root, rel);
     if (!fs.existsSync(abs)) {
       problems.push(`${entry.plugin_id}@${entry.plugin_version}: reviewed source missing (${rel})`);
       return { ...entry, source: rel, source_sha256: null };
     }
-    const digest = `sha256:${sha256Hex(fs.readFileSync(abs))}`;
-    if (digest !== entry.artifact_digest) {
-      problems.push(`${entry.plugin_id}@${entry.plugin_version}: source digest ${digest} != catalog ${entry.artifact_digest}`);
+    const bytes = fs.readFileSync(abs);
+    const sha = sha256Hex(bytes);
+    if (sourceOnly.has(key)) {
+      if (`sha256:${sha}` !== entry.artifact_digest || entry.source_digest !== undefined) {
+        problems.push(`${key}: historical source digest mismatch`);
+      }
+      return { ...entry, source: rel, source_sha256: `sha256:${sha}` };
+    }
+    // Build/config identities are frozen at review. Later app builds must still
+    // ship the exact reviewed module and reproduce the whole pinned graph.
+    const inputs = entry.source_inputs ?? [];
+    const module = inputs.find((input) => input.path === rel);
+    if (module?.sha256 !== sha || module.bytes !== bytes.length ||
+        !inputs.some((input) => input.path === "package-lock.json") ||
+        !inputs.some((input) => input.path === "vite.config.ts") ||
+        inputs.some((input, i) => !RAW_SHA.test(input.sha256) || !Number.isSafeInteger(input.bytes) ||
+          input.bytes < 0 || (i > 0 && inputs[i - 1].path >= input.path))) {
+      problems.push(`${key}: invalid reviewed source inventory`);
+    }
+    const digest = canonicalDigest(inputs);
+    if (digest !== entry.source_digest || !SHA_PIN.test(entry.artifact_digest) || digest === entry.artifact_digest) {
+      problems.push(`${key}: invalid source or artifact digest`);
     }
     return { ...entry, source: rel, source_sha256: digest };
   });
@@ -97,17 +124,9 @@ export function buildAllowlist(root = repoRoot, { skipLoaderCheck = false } = {}
 const camelPath = (rel) => rel.replace(/^src\/agora\/plugins\//, "./").replace(/\.ts$/, "");
 
 /** Registry-owned literal loader map: static `import()` literals only, source digests frozen at generation time. */
-export function generateLoaderMapSource(allow, finalized) {
-  // A local proof can bind the literal thunk to a finalized graph without adding it to the catalog.
-  // Preserve the two historical source-only loaders byte for byte.
-  const graphPin = (p) => {
-    if (finalized === undefined) return "";
-    const [artifact, duplicate] = finalized.filter((a) => keyOf(a) === keyOf(p));
-    if (!artifact || duplicate || artifact.source_digest !== p.source_sha256 || artifact.host_api_version !== p.host_api_version) {
-      throw new Error(`[plugin-manifest] ${keyOf(p)}: artifact identity mismatch`);
-    }
-    return `    artifact_digest: "${canonicalDigest(artifact)}",\n    host_api_version: ${JSON.stringify(p.host_api_version)},\n`;
-  };
+export function generateLoaderMapSource(allow) {
+  const graphPin = (p) => sourceOnly.has(keyOf(p)) ? "" :
+    `    artifact_digest: ${JSON.stringify(p.artifact_digest)},\n    host_api_version: ${JSON.stringify(p.host_api_version)},\n`;
   const rows = allow.plugins.map(
     (p) =>
       `  ${JSON.stringify(keyOf(p))}: {\n    source_digest: ${JSON.stringify(p.source_sha256)},\n${graphPin(p)}    load: () => import(${JSON.stringify(camelPath(p.source))}),\n  },`,
@@ -117,9 +136,11 @@ export function generateLoaderMapSource(allow, finalized) {
 import type { WidgetPluginModule } from "./hostApi";
 
 export interface GeneratedPluginLoader {
-  /** sha256 of the reviewed module source, frozen when the map was generated (build parity is enforced by the manifest check). */
+  /** Reviewed input digest (module bytes only for historical source-only releases). */
   source_digest: string;
-${finalized ? "  artifact_digest: string;\n  host_api_version: string;\n" : ""}  load: () => Promise<{ default: WidgetPluginModule }>;
+  artifact_digest?: string;
+  host_api_version?: string;
+  load: () => Promise<{ default: WidgetPluginModule }>;
 }
 
 export const GENERATED_PLUGIN_LOADERS: Record<string, GeneratedPluginLoader> = {
@@ -262,6 +283,8 @@ export function artifactGraphPlugin(inputs) {
       // An admitted plugin without an emitted graph would fail closed at runtime; fail the build instead.
       const absent = allow.plugins.filter((p) => needsGraph(p) && !graphs.has(keyOf(p)));
       if (absent.length) this.error(`[plugin-manifest] no emitted chunk for active plugin(s): ${absent.map(keyOf).join(", ")}`);
+      const problems = checkEmittedGraph(outDir, manifest, allow);
+      if (problems.length) this.error(`[plugin-manifest] ${problems.join("\n")}`);
       fs.writeFileSync(path.join(outDir, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
     },
   };
@@ -291,7 +314,7 @@ export function checkDist(distDir, root = repoRoot) {
   return checkEmittedGraph(distDir, manifest, allow);
 }
 
-export function checkEmittedGraph(distDir, manifest, allow, graphPins) {
+export function checkEmittedGraph(distDir, manifest, allow) {
   const problems = [];
   if (manifest.manifest_version !== MANIFEST_VERSION) problems.push(`manifest_version ${manifest.manifest_version}`);
   if ("revoked" in manifest || "disabled" in manifest) problems.push("manifest must not carry a static revoked/disabled feed (BE status is the only authority)");
@@ -314,7 +337,9 @@ export function checkEmittedGraph(distDir, manifest, allow, graphPins) {
       problems.push(`${key}: absent from manifest`);
       continue;
     }
-    if (graphPins !== undefined && canonicalDigest(m) !== graphPins[key]) problems.push(`${key}: artifact digest mismatch`);
+    if (!sourceOnly.has(key) && canonicalDigest(m) !== p.artifact_digest) {
+      problems.push(`${key}: artifact digest mismatch`);
+    }
     if (m.manifest_version !== ARTIFACT_MANIFEST_VERSION) problems.push(`${key}: artifact manifest_version ${m.manifest_version}`);
     if (m.source_digest !== p.source_sha256) problems.push(`${key}: manifest digest != catalog digest`);
     if (m.host_api_version !== p.host_api_version) problems.push(`${key}: manifest host_api_version != catalog`);

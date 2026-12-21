@@ -16,6 +16,8 @@ import { PluginHost, loadPlugin, resolvePluginPin, type PluginPin } from "./Plug
 
 const V100 = PLUGIN_CATALOG.plugins[0];
 const V110 = PLUGIN_CATALOG.plugins[1];
+const V120 = PLUGIN_CATALOG.plugins[2];
+const releaseKey = "candidate-funnel-bars@1.2.0";
 const pinOf = (e: typeof V100): PluginPin => ({
   plugin_id: e.plugin_id,
   plugin_version: e.plugin_version,
@@ -55,8 +57,12 @@ function makeHost(over: Partial<ConstructorParameters<typeof PluginHost>[0]> = {
 }
 
 describe("catalog integrity", () => {
-  it("every catalog entry's digest equals the generated loader map digest and the reviewed source bytes", () => {
-    for (const e of PLUGIN_CATALOG.plugins) {
+  it("preserves the two historical source pins for rollback", () => {
+    expect([V100.artifact_digest, V110.artifact_digest]).toEqual([
+      "sha256:ddf23df16870634563a922d3fad0a33012ef32cc0b2a330e05d12b3d701e069d",
+      "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
+    ]);
+    for (const e of [V100, V110]) {
       const a = BUNDLED_PLUGIN_ARTIFACTS[`${e.plugin_id}@${e.plugin_version}`];
       expect(a.source_digest).toBe(e.artifact_digest);
       const file = `src/agora/plugins/reviewed/candidateFunnelBars.${e.plugin_version}.ts`;
@@ -91,6 +97,48 @@ describe("resolvePluginPin", () => {
     expect(resolvePluginPin({ ...pinOf(V100), host_api_version: "1.0.1" }, "candidate_funnel")).toEqual({ ok: false, reason: "incompatible" });
     expect(resolvePluginPin(pinOf(V100), "candidate_funnel", catalogWith([{ host_api_version: "1.0.1" }]))).toEqual({ ok: false, reason: "incompatible" });
   });
+});
+
+describe("1.2.0 graph admission", () => {
+  const loader = BUNDLED_PLUGIN_ARTIFACTS[releaseKey];
+
+  it("admits only the exact graph pin and host ABI", async () => {
+    const pin = pinOf(V120);
+    expect(resolvePluginPin(pin, "candidate_funnel")).toEqual({ ok: true, entry: V120 });
+    expect((await loadPlugin(V120)).ok).toBe(true);
+    for (const [patch, reason] of [
+      [{ plugin_version: "1.2.1" }, "missing"],
+      [{ plugin_version: "1.1.0" }, "digest_mismatch"],
+      [{ artifact_digest: V120.source_digest }, "digest_mismatch"],
+      [{ host_api_version: "1.0.1" }, "incompatible"],
+    ] as const) {
+      expect(resolvePluginPin({ ...pin, ...patch }, "candidate_funnel")).toEqual({ ok: false, reason });
+    }
+  });
+
+  it("rejects missing or swapped loader pins before import", async () => {
+    const load = vi.fn();
+    for (const [patch, reason] of [
+      [{ source_digest: V120.artifact_digest }, "digest_mismatch"],
+      [{ artifact_digest: V120.source_digest }, "digest_mismatch"],
+      [{ artifact_digest: undefined }, "digest_mismatch"],
+      [{ host_api_version: "1.0.1" }, "incompatible"],
+    ] as const) {
+      expect(await loadPlugin(V120, { [releaseKey]: { ...loader, ...patch, load } })).toEqual({ ok: false, reason });
+    }
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it.each([{ pluginId: "other" }, { pluginVersion: "1.1.0" }, { hostApiVersion: "1.0.1" }])(
+    "rejects a mismatched module export %o before mount", async (patch) => {
+      const mount = vi.fn();
+      const load = async () => ({ default: { ...(await loader.load()).default, ...patch, mount } });
+      const { host } = makeHost({ pin: pinOf(V120), artifacts: { [releaseKey]: { ...loader, load } } });
+      expect(await host.mount()).toEqual({ status: "blocked", reason: "incompatible" });
+      expect(mount).not.toHaveBeenCalled();
+      host.dispose();
+    },
+  );
 });
 
 describe("loadPlugin", () => {
