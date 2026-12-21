@@ -1,0 +1,100 @@
+{
+  "task_id": "FE-STRATEGY-HEALTH-STATUS-MAP-20261221",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "7f026ba82688f979f13ee1602fe02a24e888c009",
+  "implementation_sha": "41861fd6845962cb7add222d931a8a703c673477",
+  "changed_files": [
+    {
+      "path": "src/agora/pages/strategy-performance/StrategyPerformancePage.tsx",
+      "bytes": 89652,
+      "sha256": "29fbc752031956e5eb69565510db5fd1d827caa43da24b5c31e7280ae6adadd9"
+    },
+    {
+      "path": "src/agora/pages/strategy-performance/StrategyPerformancePage.test.tsx",
+      "bytes": 41983,
+      "sha256": "df32df16ac32897875cf3dba66c2f1bfd35b589aa0fde610ef02e808b4ee94a8"
+    }
+  ],
+  "acceptance_mapping": {
+    "ac1_explicit_normalized_map": "Replaced substring .includes() matching in healthClass with ReadonlyMap<string, string> lookup over trimmed lowercase status values, reusing existing Tailwind design tokens without adding any badge component.",
+    "ac2_status_groups_and_tokens": {
+      "success": {
+        "statuses": ["ok", "healthy", "available", "declared"],
+        "classes": "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+      },
+      "error": {
+        "statuses": ["unhealthy", "unavailable", "error", "missing"],
+        "classes": "border-rose-400/35 bg-rose-400/10 text-rose-200"
+      },
+      "warning": {
+        "statuses": ["degraded", "partial", "stale"],
+        "classes": "border-amber-400/35 bg-amber-400/10 text-amber-200"
+      },
+      "neutral": {
+        "statuses": ["empty", "whitespace", "null", "undefined", "unknown", "prototype/substring traps"],
+        "classes": "border-[#2a2e38] bg-[#1e2330] text-[#c5cad2]"
+      }
+    },
+    "ac3_positive_and_negative_tests": "Added direct healthClass unit tests covering all success/error/warning/empty/nullish/unknown/substring-trap/prototype-key cases (with explicit not.toContain('emerald') assertions on every non-success case) plus a rendered StrategyPerformancePage source-health footer test verifying badge classes for all status groups including declared, empty, whitespace, unset, and unknown.",
+    "ac4_review_and_ci": "Pending independent Codex review of exact PR head and GitHub branch CI; local vitest, eslint, typecheck:app, typecheck:agora, isolated production build, and bundle credential scan all passed."
+  },
+  "verification": {
+    "toolchain": {
+      "node": "v22.23.2",
+      "npm": "10.9.8",
+      "vitest": "3.2.7",
+      "vite": "5.4.21"
+    },
+    "checks": [
+      {
+        "command": "timeout 150 npm ci --no-audit --no-fund --prefer-offline",
+        "exit_code": 0,
+        "result": "added 957 packages in 18s"
+      },
+      {
+        "command": "timeout 120 npm test -- src/agora/pages/strategy-performance/StrategyPerformancePage.test.tsx",
+        "exit_code": 0,
+        "result": "1 file passed, 59 passed, 0 failed, 0 skipped (6.50s)"
+      },
+      {
+        "command": "timeout 60 npx --no-install eslint --max-warnings=0 src/agora/pages/strategy-performance/StrategyPerformancePage.tsx src/agora/pages/strategy-performance/StrategyPerformancePage.test.tsx",
+        "exit_code": 0,
+        "result": "0 errors, 0 warnings"
+      },
+      {
+        "command": "timeout 120 npm run lint",
+        "exit_code": 0,
+        "result": "0 errors, 176 pre-existing warnings in untouched files"
+      },
+      {
+        "command": "timeout 180 npm run typecheck:app",
+        "exit_code": 0,
+        "result": "passed"
+      },
+      {
+        "command": "timeout 120 npm run typecheck:agora",
+        "exit_code": 0,
+        "result": "passed"
+      },
+      {
+        "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 240 npm run build -- --outDir \"$out\"",
+        "exit_code": 0,
+        "result": "built in 52.35s into isolated temp directory (cleaned up on exit)"
+      },
+      {
+        "command": "timeout 60 node scripts/release-candidate.mjs digest --dist-dir \"$out\"",
+        "exit_code": 0,
+        "result": "passed; digest sha256=4da85901671bf09d3b5599ddbcb36c94300077231d6fba9ca9c263caf80f741c"
+      },
+      {
+        "command": "git diff --check",
+        "exit_code": 0,
+        "result": "clean"
+      }
+    ],
+    "warnings": "Existing React Router v7 future flag warnings in StrategyPerformancePage tests, pre-existing ESLint warnings in untouched files, and Vite large-chunk / external temp outDir notices."
+  }
+}
