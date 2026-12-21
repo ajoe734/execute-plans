@@ -1,0 +1,124 @@
+{
+  "task_id": "FE-PLUGIN-120-RELEASE-CATALOG-20261221",
+  "owner": "Codex",
+  "reviewer": "Claude",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "35dba1958d7e6d89ce339e0319f6aabd23fdd7dd",
+  "emission_sha": "d82926295fbafabb3ac7c22ecef60aeef1bb289c",
+  "source_commit_sha": "72a5242dbdfb46f8db8ce64a9815fb7d43eb3cae",
+  "plugin_id": "candidate-funnel-bars",
+  "plugin_version": "1.2.0",
+  "widget_type": "candidate_funnel",
+  "host_api_version": "1.0.0",
+  "artifact_digest": "sha256:0fc949f7f1b312367af0b0a7d4674c0309855ddf940e11b48357a89fd828dd45",
+  "source_digest": "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381",
+  "build_recipe_digest": "sha256:0357f067df60e6d0a7c926f325369f6715eb86d77bbdfa0be5079414190e3fcb",
+  "emission_sha256": "69af1d24f00afbd59e526a35c760384ea39c91b1f1f8a6c45714917afa8ca8e6",
+  "artifact": {
+    "manifest_version": "1.0",
+    "plugin_id": "candidate-funnel-bars",
+    "plugin_version": "1.2.0",
+    "host_api_version": "1.0.0",
+    "source_digest": "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381",
+    "build_recipe_digest": "sha256:0357f067df60e6d0a7c926f325369f6715eb86d77bbdfa0be5079414190e3fcb",
+    "entry": "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js",
+    "files": [
+      {
+        "path": "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js",
+        "kind": "js",
+        "bytes": 1566,
+        "sha256": "69af1d24f00afbd59e526a35c760384ea39c91b1f1f8a6c45714917afa8ca8e6"
+      }
+    ]
+  },
+  "canonical_manifest_bytes": 522,
+  "integrity": {
+    "assets/candidateFunnelBars.1.2.0-BDrYeT-0.js": "sha384-st2JXqmXwj0lOZ6b14qHX39Av23dLHhyJzyfa9fPtMQtM2rlVMOrLPhBpUuADcKk"
+  },
+  "build_manifest_sha256": "bbbd405f9bb636718a1506df9eaf7c37e851cfb6920e94321b8c282bf858e388",
+  "loader_map_sha256": "b8cf5bf44e0636f8b6d264ee438b0a7e6c8386a08552c9d56600ebcf01f9aa1f",
+  "source_inputs": [
+    {
+      "path": "package-lock.json",
+      "bytes": 569933,
+      "sha256": "c5111428cdb879ed0c00de232bb9d5e8e7952d17530d4b29bb847bb215a23448"
+    },
+    {
+      "path": "package.json",
+      "bytes": 4941,
+      "sha256": "f387bbb86a04122e75da921bb7fbb83aa228164901079826ad50a42a21c63f2c"
+    },
+    {
+      "path": "scripts/generate-plugin-manifest.mjs",
+      "bytes": 19168,
+      "sha256": "55e1ca1c140255e90de72b7963cf04df2eaf7dbcd26356fa2788fdaddaf08a05"
+    },
+    {
+      "path": "src/agora/plugins/hostApi.ts",
+      "bytes": 3483,
+      "sha256": "049af8f784f1974a2add0c336fab89ac8e2639eb59eef306c6b15b414add2981"
+    },
+    {
+      "path": "src/agora/plugins/reviewed/candidateFunnelBars.1.2.0.ts",
+      "bytes": 2767,
+      "sha256": "d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012"
+    },
+    {
+      "path": "src/agora/widgets/WidgetDataResolver.ts",
+      "bytes": 16670,
+      "sha256": "d955b194d925bded7a9ff63f13fa3c857da3733b72a672e6fcfc5b36808bde4e"
+    },
+    {
+      "path": "vite.config.ts",
+      "bytes": 10866,
+      "sha256": "24cf5b654f9652d9242cd3bd153166f78c4c223a29b0526d5e3e25e5402682e7"
+    }
+  ],
+  "backend_handoff": {
+    "task_id": "BE-PLUGIN-120-REGISTRY-RELEASE-20261221",
+    "pin": "Use artifact_digest for the immutable Registry successor, runtime status and installation pins. The closed artifact object is PluginArtifactManifestV1. Canonical JSON uses sorted object keys, compact UTF-8 and no trailing newline.",
+    "provenance": "emission_sha identifies the frontend commit used for the repeated production build. emission_sha256 hashes the one emitted JS file. source_digest hashes the sorted source_inputs at admission. The reviewed path, build inputs and generator differ from the earlier isolated candidate proof.",
+    "boundary": "The existing Registry v4 still names 1.1.0. Backend publication, governed activation and hosted verification are separate. No frontend source is transferred to Pantheon."
+  },
+  "d1": {
+    "reference": "FE-PLUGIN-120-RELEASE-CATALOG-20261221",
+    "gate": "D1",
+    "assigned_reviewer": "Claude",
+    "decision": "Owner checks complete. Independent review of this exact delivery and these pins is required before merge. The governed review record holds the verdict.",
+    "module": "src/agora/plugins/reviewed/candidateFunnelBars.1.2.0.ts",
+    "prior_candidate": "b54bcec1d9cc990520f504d42e6c86223b7db7a4",
+    "data": "Candidate funnel rows enter via WidgetDataResolver. Only nonblank status and nonnegative safe integer count are rendered for ok or stale. Unavailable clears content. Denied tears down the view.",
+    "view": "Native buttons, plain text labels, theme palette and relative bar widths. One tracked delegated listener, no timers or polling in the module. Host caps snapshots at 10000 rows.",
+    "capabilities": "Only filter_workspace with status via host.emit. No stage fallback, direct network, storage, remote code, embedded frame, user identity, top-level side effects or writes.",
+    "integrity": "The Vite hook and CLI check isolated output bytes, graph closure and SRI metadata. The Host checks loader pins before import and exported identity before mount. Native import does not enforce per-call SRI.",
+    "rollback": "Both historical catalog records, loader rows and module bytes match the base. The reviewed 1.2.0 file is a byte-identical rename. Only the two existing releases retain source-only pins.",
+    "runtime_scope": "catalog.ts and PluginRuntime.ts consume the generated graph metadata. The former source-only comparison would reject the backend graph pin. No change to registry, status authority, ABI or lifecycle."
+  },
+  "verification": {
+    "toolchain": {
+      "node": "v22.23.2",
+      "npm": "10.9.8",
+      "vite": "5.4.21",
+      "rollup": "4.24.0",
+      "vitest": "3.2.7"
+    },
+    "install": "timeout 150 npm ci --no-audit --no-fund --prefer-offline",
+    "loader": "node scripts/generate-plugin-manifest.mjs --write-loader && git diff --exit-code -- src/agora/plugins/loaderMap.generated.ts",
+    "build": "export VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false\nout=$(mktemp -d) && timeout 360 npm run build -- --outDir \"$out\" && node scripts/generate-plugin-manifest.mjs --check \"$out\"",
+    "results": "Two production builds passed. cmp verified identical plugin manifests and all three JS chunks. Loader regeneration was clean. All seven input hashes and lengths matched the emission checkout.",
+    "tests": "timeout 240 npm test -- src/agora/plugins src/agora/widgets/ChartSpecRenderer.plugin.test.tsx src/agora/widgets/WidgetDataResolver.test.ts src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "test_results": "125 passed across 9 files, including 68 plugin tests. No skipped or failed tests. Status responses are local doubles. Wrong version, source or graph pin, ABI, exports, changed bytes, revocation and 120 s expiry are rejected.",
+    "checks": [
+      "timeout 420 npm run typecheck:app",
+      "timeout 40 npx --no-install eslint scripts/generate-plugin-manifest.mjs src/agora/plugins/{PluginRuntime.ts,PluginRuntime.test.ts,catalog.ts,candidateArtifact.test.ts,pluginManifest.test.ts,reviewed/candidateFunnelBars.1.2.0.ts,loaderMap.generated.ts}",
+      "git diff --check origin/dev..HEAD"
+    ],
+    "backend_validator": {
+      "runtime_sha": "161b693b065ed9dd2e04114235eb14be74a482bd",
+      "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=\"$PANTHEON_COMMAND_ROOT/services/control-plane:$PANTHEON_COMMAND_ROOT\" timeout 30 python3 -c 'import sys,json; from bff.agora.widget_runtime_records import compute_artifact_digest,canonicalize_artifact_manifest; m=json.load(open(sys.argv[1]))[\"artifacts\"][2]; pin=json.load(open(\"docs/contracts/agora/widget-plugin-catalog.v1.json\"))[\"plugins\"][2]; assert compute_artifact_digest(m)==pin[\"artifact_digest\"] and m[\"source_digest\"]==pin[\"source_digest\"]; print(compute_artifact_digest(m),len(canonicalize_artifact_manifest(m)))' \"$out/plugin-manifest.json\"",
+      "result": "Canonical digest and 522-byte manifest agree."
+    },
+    "warnings": "Existing React act and jsdom canvas diagnostics in UI tests. Vite reported large application chunks and the external temporary output directory."
+  }
+}

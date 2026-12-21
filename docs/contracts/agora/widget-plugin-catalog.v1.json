@@ -1,7 +1,7 @@
 {
   "catalog_version": "widget_plugin_catalog.v1",
   "host_api_version": "1.0.0",
-  "policy": "D1-reviewed, version+sha256-pinned, in-bundle modules only; no remote JS, no iframe; digest is sha256 of the module source bytes",
+  "policy": "D1-reviewed, version+sha256-pinned, in-bundle modules only; no remote JS, no iframe; artifact_digest pins the canonical emitted graph except for the historical 1.0.0 and 1.1.0 source pins",
   "plugins": [
     {
       "plugin_id": "candidate-funnel-bars",
@@ -20,6 +20,25 @@
       "widget_type": "candidate_funnel",
       "status": "active",
       "review": { "gate": "D1", "reviewer": "Antigravity", "ref": "AGORA-VIZ-WP7-PLUGIN-RUNTIME-20261207" }
+    },
+    {
+      "plugin_id": "candidate-funnel-bars",
+      "plugin_version": "1.2.0",
+      "artifact_digest": "sha256:0fc949f7f1b312367af0b0a7d4674c0309855ddf940e11b48357a89fd828dd45",
+      "source_digest": "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381",
+      "source_inputs": [
+        {"path":"package-lock.json","bytes":569933,"sha256":"c5111428cdb879ed0c00de232bb9d5e8e7952d17530d4b29bb847bb215a23448"},
+        {"path":"package.json","bytes":4941,"sha256":"f387bbb86a04122e75da921bb7fbb83aa228164901079826ad50a42a21c63f2c"},
+        {"path":"scripts/generate-plugin-manifest.mjs","bytes":19168,"sha256":"55e1ca1c140255e90de72b7963cf04df2eaf7dbcd26356fa2788fdaddaf08a05"},
+        {"path":"src/agora/plugins/hostApi.ts","bytes":3483,"sha256":"049af8f784f1974a2add0c336fab89ac8e2639eb59eef306c6b15b414add2981"},
+        {"path":"src/agora/plugins/reviewed/candidateFunnelBars.1.2.0.ts","bytes":2767,"sha256":"d653a512439e611a07d1cc5a4c0c639882c3201c4cd13e305320597014c7a012"},
+        {"path":"src/agora/widgets/WidgetDataResolver.ts","bytes":16670,"sha256":"d955b194d925bded7a9ff63f13fa3c857da3733b72a672e6fcfc5b36808bde4e"},
+        {"path":"vite.config.ts","bytes":10866,"sha256":"24cf5b654f9652d9242cd3bd153166f78c4c223a29b0526d5e3e25e5402682e7"}
+      ],
+      "host_api_version": "1.0.0",
+      "widget_type": "candidate_funnel",
+      "status": "active",
+      "review": { "gate": "D1", "reviewer": "Claude", "ref": "FE-PLUGIN-120-RELEASE-CATALOG-20261221" }
     }
   ]
 }
