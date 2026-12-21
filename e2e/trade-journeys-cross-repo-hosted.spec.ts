@@ -14,14 +14,36 @@ import {
 } from "./helpers/auth";
 
 const FE_BASE = (process.env.PANTHEON_FE_BASE_URL ?? "").replace(/\/+$/, "");
-const BFF_BASE = (process.env.PANTHEON_BFF_BASE_URL ?? "").replace(/\/+$/, "");
-const EXPECTED_FE_SHA = String(process.env.PANTHEON_FRONTEND_SHA ?? "").trim().toLowerCase();
-const EXPECTED_BFF_SHA = String(process.env.PANTHEON_BFF_SHA ?? "").trim().toLowerCase();
+const BFF_BASE = (
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL
+    ?? process.env.PANTHEON_BFF_BASE_URL
+    ?? ""
+).replace(/\/+$/, "");
+const EXPECTED_FE_SHA = String(
+  process.env.PANTHEON_FRONTEND_SHA
+    ?? process.env.EXPECTED_FE_SHA
+    ?? "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.PANTHEON_BFF_SHA
+    ?? process.env.EXPECTED_BFF_SHA
+    ?? process.env.PANTHEON_EXPECTED_BFF_SHA
+    ?? "",
+).trim().toLowerCase();
 // `pantheon-dev` names the hosted environment; `tenant-dev` is the canonical
 // data-plane tenant used by its lifecycle projector and short-lived proof JWTs.
 const TENANT_ID = String(process.env.PANTHEON_TENANT_ID ?? "tenant-dev").trim();
-const OPERATOR_TOKEN = roleTokenFromEnv("operator", ["PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN"]);
-const VIEWER_TOKEN = roleTokenFromEnv("viewer", ["PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN"]);
+const OPERATOR_TOKEN = roleTokenFromEnv("operator", [
+  "PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN",
+  "PANTHEON_BFF_OPERATOR_A_TOKEN",
+  "DEV_BFF_OPERATOR_A_TOKEN",
+  "BFF_AUTH_TOKEN",
+]);
+const VIEWER_TOKEN = roleTokenFromEnv("viewer", [
+  "PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN",
+  "PANTHEON_BFF_VIEWER_TOKEN",
+  "DEV_BFF_VIEWER_TOKEN",
+]);
 const DEV_LOGIN_OPERATOR_CLIENT_ID = String(
   process.env.DEV_LOGIN_OPERATOR_CLIENT_ID
     ?? process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID
@@ -43,8 +65,8 @@ const DEV_LOGIN_VIEWER_CLIENT_SECRET = String(
     ?? "",
 ).trim();
 const EVIDENCE_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || "/tmp/tj-e2e-012-hosted-browser";
-const DEV_FE_HOST = "pantheon-lupin-dev-fe.35.201.204.12.sslip.io";
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
 const HOSTED_REQUESTED = Boolean(FE_BASE && BFF_BASE && EXPECTED_FE_SHA && EXPECTED_BFF_SHA);
 const PAPER_SCENARIO_IDS = [
   "tj-scenario-1",
@@ -112,8 +134,13 @@ async function assertDeploymentPair(request: APIRequestContext): Promise<{
   bffVersion: JsonRecord;
   deployment: JsonRecord;
 }> {
-  expect(new URL(FE_BASE).hostname).toBe(DEV_FE_HOST);
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
   expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/);
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/);
 
@@ -135,6 +162,7 @@ async function assertDeploymentPair(request: APIRequestContext): Promise<{
   expect(versionResponse.ok(), `/bff/version returned ${versionResponse.status()}`).toBe(true);
   const bffVersion = record(await versionResponse.json());
   const posture = record(bffVersion.config_posture);
+  expect(bffVersion.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
   expect(String(bffVersion.source_commit_sha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
   expect(posture.auth_mode).toBe("strict");
   expect(posture.auth_stub).toBe(false);
@@ -181,7 +209,14 @@ async function installHostedSession(
     : DEV_LOGIN_VIEWER_CLIENT_SECRET;
   expect(clientId, `${role} hosted dev-login client id is required`).not.toBe("");
   expect(clientSecret, `${role} hosted dev-login client secret is required`).not.toBe("");
-  await installHostedDevLogin(page, { clientId, clientSecret, tenantId: TENANT_ID });
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE,
+    from: "/management/trade-journeys",
+    tenantId: TENANT_ID,
+  });
 }
 
 function observeBffResponses(page: Page): NetworkRecord[] {

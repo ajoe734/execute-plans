@@ -10,14 +10,21 @@
  *   PFG_AGORA_JOURNEY_E2E=1
  *   PANTHEON_FE_BASE_URL=<Pantheon dev FE>
  *   PANTHEON_BFF_BASE_URL=<Pantheon dev BFF>
- *   PFG_AGORA_JOURNEY_E2E_GCP_EMAIL=<verified operator account>
- *   PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD=<operator password>
+ *   EXPECTED_FE_SHA=<40-hex deployed execute-plans commit SHA>
+ *   EXPECTED_BFF_SHA=<40-hex deployed Pantheon BFF commit SHA>
+ *   DEV_LOGIN_CLIENT_ID=<governed operator client id>
+ *   DEV_LOGIN_CLIENT_SECRET=<governed operator client secret>
  */
 
 import { expect, test, type APIRequestContext, type Page, type Request, type Response } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
+  assertAgoraStrictLiveTraffic,
+  assertHostedWriteCandidatePreflight,
+  installHostedDevLogin,
+  completePerformanceReceiptFlow,
+  consultThenDecide,
   roleTokenFromEnv,
   targetsExternalE2eEnvironment,
 } from "./helpers/auth";
@@ -44,9 +51,6 @@ const TENANT_ID =
   process.env.PANTHEON_BFF_TENANT_ID ??
   process.env.PANTHEON_TENANT_ID ??
   "tenant-dev";
-const GCP_IDENTITY_EMAIL = process.env.PFG_AGORA_JOURNEY_E2E_GCP_EMAIL ?? "";
-const GCP_IDENTITY_PASSWORD =
-  process.env.PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD ?? "";
 const EVIDENCE_DIR =
   process.env.PANTHEON_AUDIT_OUT_DIR ?? "/tmp/pfg-agora-product-journey";
 const DEV_FE_HOST = "app.dev.mvl-cap.tw";
@@ -94,8 +98,8 @@ type MessageEventProjectionEvidence = {
 
 type HostedLoginEvidence = {
   authenticated_readiness: boolean;
-  duration_ms: number | null;
-  provider: "gcp_identity_platform" | "governed_dev_login";
+  duration_ms: number;
+  provider: "governed_dev_login";
   route_mocking: false;
 };
 
@@ -133,16 +137,18 @@ function asRecord(value: unknown): JsonRecord {
     : {};
 }
 
-function rolesFromMe(value: unknown): string[] {
-  const root = asRecord(value);
-  const data = asRecord(root.data);
-  const roles = data.roles ?? root.roles;
-  return Array.isArray(roles)
-    ? roles.filter((role): role is string => typeof role === "string")
-    : [];
+function assertCanonicalHostedTarget(): void {
+  const feUrl = new URL(FE_BASE_URL);
+  const bffUrl = new URL(BFF_BASE_URL);
+  expect(feUrl.protocol, `FE origin must use https: ${FE_BASE_URL}`).toBe("https:");
+  expect(feUrl.hostname, `FE hostname must match ${DEV_FE_HOST}`).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol, `BFF origin must use https: ${BFF_BASE_URL}`).toBe("https:");
+  expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
 }
 
 async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   const token = roleTokenFromEnv("operator", [
     "PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN",
     "PANTHEON_BFF_OPERATOR_A_TOKEN",
@@ -198,6 +204,7 @@ async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
 }
 
 async function getOrMintViewerToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   const token = roleTokenFromEnv("viewer", [
     "PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN",
     "PANTHEON_BFF_VIEWER_TOKEN",
@@ -364,7 +371,6 @@ async function assertStrictSession(
 
 async function installHostedOperatorSession(
   page: Page,
-  sessionInfo?: { operatorId: string; roles: string[]; token: string },
 ): Promise<HostedLoginEvidence> {
   const clientId =
     process.env.DEV_LOGIN_CLIENT_ID ||
@@ -375,118 +381,24 @@ async function installHostedOperatorSession(
     process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET ||
     "";
 
-  const useGcpIdentity = Boolean(GCP_IDENTITY_EMAIL && GCP_IDENTITY_PASSWORD);
-  await page.addInitScript(
-    ({ clientId, clientSecret, tenantId, token }) => {
-      // Enable runtime real-write override on allowlisted dev host
-      window.sessionStorage.setItem("pantheon.e2e.realWrites", "true");
-      window.localStorage.setItem("pantheon.e2e.realWrites", "true");
-      if (token) {
-        window.sessionStorage.setItem("pantheon.e2e.bearerToken", token);
-        window.localStorage.setItem("pantheon.e2e.bearerToken", token);
-      }
-      if (clientId && clientSecret) {
-        const config = {
-          VITE_BFF_DEV_LOGIN_CLIENT_ID: clientId,
-          VITE_BFF_DEV_LOGIN_CLIENT_SECRET: clientSecret,
-          // The read-only build intentionally leaves the VITE keys blank. The
-          // deployed helper treats that blank value as authoritative, so also
-          // provide its existing runtime-only aliases for hosted acceptance.
-          PANTHEON_DEV_BFF_OIDC_CLIENT_ID: clientId,
-          PANTHEON_DEV_BFF_OIDC_CLIENT_SECRET: clientSecret,
-          VITE_BFF_TENANT_ID: tenantId,
-          VITE_BFF_REAL_WRITES: "true",
-        };
-        (window as unknown as Record<string, unknown>).__PANTHEON_RUNTIME_CONFIG__ = config;
-        (window as unknown as Record<string, unknown>).__PANTHEON_BFF_RUNTIME__ = config;
-      }
-    },
-    {
-      clientId,
-      clientSecret,
-      tenantId: TENANT_ID,
-      // A real GCP email/password proof must establish the browser bearer from
-      // Firebase itself.  Do not let the already-minted API proof token bypass
-      // the hosted sign-in form or BFF-owned browser-session verification.
-      token: useGcpIdentity ? undefined : sessionInfo?.token,
-    },
-  );
-
-  // If explicit GCP identity credentials are configured, execute the one-step UI sign-in.
-  if (useGcpIdentity) {
-    const fromRoute = "/agora/strategy-workshop";
-    await page.goto(
-      `${FE_BASE_URL}/auth?from=${encodeURIComponent(fromRoute)}`,
-      {
-        waitUntil: "domcontentloaded",
-      },
-    );
-    if (page.url().includes("/auth")) {
-      await page.getByPlaceholder("Email").fill(GCP_IDENTITY_EMAIL);
-      await page.getByPlaceholder("Password").fill(GCP_IDENTITY_PASSWORD);
-      const meResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          responsePath(response) === "/bff/me",
-      );
-      const readinessResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          responsePath(response) === "/bff/auth/readiness",
-      );
-      const loginStartedAt = Date.now();
-      await page.getByRole("button", { exact: true, name: "Sign in" }).click();
-      await page.waitForURL((url) => url.pathname === fromRoute);
-
-      const me = await meResponse;
-      expect(
-        me.ok(),
-        `GCP browser session /bff/me returned ${me.status()}`,
-      ).toBe(true);
-      expect(rolesFromMe(await jsonBody(me))).toContain("operator");
-      const readiness = await readinessResponse;
-      expect(
-        readiness.ok(),
-        `GCP browser session /bff/auth/readiness returned ${readiness.status()}`,
-      ).toBe(true);
-      const readinessBody = asRecord(await jsonBody(readiness));
-      const readinessData = asRecord(readinessBody.data ?? readinessBody);
-      expect(readinessData.ready).toBe(true);
-      expect(readinessData.authReady).toBe(true);
-      const durationMs = Date.now() - loginStartedAt;
-      await waitForHostedRouteReady(page);
-      expect(
-        durationMs,
-        "real GCP email/password login must reach BFF authenticated readiness in under 5 seconds",
-      ).toBeLessThan(5_000);
-      return {
-        authenticated_readiness: true,
-        duration_ms: durationMs,
-        provider: "gcp_identity_platform",
-        route_mocking: false,
-      };
-    }
-  }
-
-  // Otherwise, navigate directly to Strategy Workshop and wait for session verification
+  // Establish a governed browser session via the real dev-login Account/Password form.
+  expect(clientSecret.trim(), "hosted dev-login operator client secret is required").not.toBe("");
+  const loginStartedAt = Date.now();
+  await installHostedDevLogin(page, {
+    authPath: "/agora/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE_URL,
+    from: "/agora/strategy-workshop",
+    tenantId: TENANT_ID,
+  });
   await page.goto(`${FE_BASE_URL}/agora/strategy-workshop`, {
     waitUntil: "domcontentloaded",
   });
-  if (page.url().includes("/auth")) {
-    await page
-      .waitForURL((current) => !current.pathname.includes("/auth"), {
-        timeout: 15_000,
-      })
-      .catch(async () => {
-        await page.goto(`${FE_BASE_URL}/agora/strategy-workshop`, {
-          waitUntil: "domcontentloaded",
-        });
-      });
-  }
   await waitForHostedRouteReady(page);
   return {
     authenticated_readiness: true,
-    duration_ms: null,
+    duration_ms: Date.now() - loginStartedAt,
     provider: "governed_dev_login",
     route_mocking: false,
   };
@@ -520,34 +432,19 @@ async function waitForHostedRouteReady(page: Page): Promise<void> {
   }
 }
 
-async function assertOperatorLiveCandidate(page: Page): Promise<void> {
-  expect(
-    new URL(FE_BASE_URL).hostname,
-    "strict-live journey must use the Pantheon dev FE",
-  ).toBe(DEV_FE_HOST);
-  expect(
-    new URL(BFF_BASE_URL).hostname,
-    "strict-live journey must use the paired Pantheon dev BFF",
-  ).toBe(DEV_BFF_HOST);
-  const response = await page.request.get(
-    `${FE_BASE_URL}/deployment.json?task=${TASK_ID}`,
-  );
-  expect(
-    response.ok(),
-    "deployment.json must be available before any product write",
-  ).toBe(true);
-  const deployment = asRecord(await response.json());
-  const buildMode = asRecord(deployment.buildMode);
-  const profile = String(deployment.deploymentProfile ?? deployment.profile ?? "");
-  expect(["operator-live", "write-proof", "read-only", "read-only-restore"]).toContain(profile);
-  expect(buildMode.VITE_BFF_MODE).toBe("live");
-  expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
-  expect(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN).toBe("false");
-  if (profile === "read-only" || profile === "read-only-restore") {
-    expect(buildMode.VITE_BFF_REAL_WRITES).toBe("false");
-  } else {
-    expect(buildMode.VITE_BFF_REAL_WRITES).toBe("true");
-  }
+async function assertOperatorLiveCandidate(
+  page: Page,
+  expected: { expectedFeSha: string; expectedBffSha: string },
+): Promise<void> {
+  await assertHostedWriteCandidatePreflight({
+    feBaseUrl: FE_BASE_URL,
+    bffBaseUrl: BFF_BASE_URL,
+    expectedFeSha: expected.expectedFeSha,
+    expectedBffSha: expected.expectedBffSha,
+    tenantId: TENANT_ID,
+    taskId: TASK_ID,
+    request: page.request,
+  });
 }
 
 function valueAtAliases(
@@ -733,67 +630,53 @@ async function waitForDurableMessageEvent(
   );
 }
 
-function observeBffTraffic(page: Page): ObservedRequest[] {
+function observeBffTraffic(page: Page): {
+  requests: ObservedRequest[];
+  flushHeaders: () => Promise<void>;
+} {
   const requests: ObservedRequest[] = [];
+  const pendingHeaderReads: Promise<void>[] = [];
   observedTrafficByPage.set(page, requests);
   const byRequest = new Map<object, ObservedRequest>();
   page.on("request", (request) => {
     const parsed = new URL(request.url());
     if (!parsed.pathname.startsWith("/bff/")) return;
+    const headers = request.headers();
     const event: ObservedRequest = {
-      authorization: Boolean(request.headers().authorization),
+      authorization: Boolean(headers.authorization || headers.cookie),
       method: request.method(),
       origin: parsed.origin,
       path: parsed.pathname,
     };
     requests.push(event);
     byRequest.set(request, event);
+    pendingHeaderReads.push(
+      request.allHeaders()
+        .then((all) => {
+          if (all.authorization || all.cookie) {
+            event.authorization = true;
+          }
+        })
+        .catch(() => undefined),
+    );
   });
   page.on("response", (response) => {
     const prior = byRequest.get(response.request());
     if (prior) prior.status = response.status();
   });
-  return requests;
+  return {
+    requests,
+    flushHeaders: async () => {
+      await Promise.all(pendingHeaderReads);
+    },
+  };
 }
 
 function assertStrictLiveTraffic(requests: ObservedRequest[]): void {
-  const permittedOrigins = new Set([
-    new URL(FE_BASE_URL).origin,
-    new URL(BFF_BASE_URL).origin,
-  ]);
-  const bffRequests = requests.filter((request) =>
-    request.path.startsWith("/bff/agora/"),
-  );
-  expect(
-    bffRequests.length,
-    "journey must issue browser-owned Agora BFF traffic",
-  ).toBeGreaterThan(0);
-  for (const request of bffRequests) {
-    expect(
-      permittedOrigins.has(request.origin),
-      `unexpected BFF origin for ${request.path}`,
-    ).toBe(true);
-    if (!request.path.endsWith("/stream")) {
-      expect(
-        request.authorization,
-        `Agora request must carry the governed browser Authorization header: ${request.path}`,
-      ).toBe(true);
-    }
-    if (request.status !== undefined && !request.path.endsWith("/stream")) {
-      expect(
-        request.status,
-        `Agora response failed: ${request.method} ${request.path}`,
-      ).toBeGreaterThanOrEqual(200);
-      expect(
-        request.status,
-        `Agora response failed: ${request.method} ${request.path}`,
-      ).toBeLessThan(300);
-    }
-    expect(
-      request.path,
-      `fixture/seed path is forbidden in the strict-live journey: ${request.path}`,
-    ).not.toMatch(/fixture|mock|seed/i);
-  }
+  assertAgoraStrictLiveTraffic(requests, {
+    feBaseUrl: FE_BASE_URL,
+    bffBaseUrl: BFF_BASE_URL,
+  });
 }
 
 function idFromTestId(
@@ -869,30 +752,45 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     page,
     request,
   }, testInfo) => {
-    const token = await getOrMintAuthToken(request);
-    test.skip(
-      !token && !GCP_IDENTITY_EMAIL,
-      "requires an operator bearer token or GCP Identity operator credentials for hosted acceptance",
-    );
-
-    const session = token ? await assertStrictSession(request, token) : undefined;
-    const observedRequests = observeBffTraffic(page);
-    const mutations: MutationEvidence[] = [];
-    const startedAt = new Date().toISOString();
-    const runMarker = randomUUID();
-    const workshopTitle = `PFG Agora journey ${runMarker}`;
     const feSha = String(
       process.env.EXPECTED_FE_SHA ||
-      process.env.AG_UIPOL_011_EXPECTED_FE_SHA ||
+      process.env.PANTHEON_FE_SHA ||
+      process.env.PANTHEON_FRONTEND_SHA ||
       "",
     ).trim().toLowerCase();
     const bffSha = String(
       process.env.EXPECTED_BFF_SHA ||
+      process.env.PANTHEON_BFF_SHA ||
+      process.env.PANTHEON_EXPECTED_BFF_SHA ||
       "",
     ).trim().toLowerCase();
+    assertCanonicalHostedTarget();
+    await assertOperatorLiveCandidate(page, {
+      expectedFeSha: feSha,
+      expectedBffSha: bffSha,
+    });
+    const token = await getOrMintAuthToken(request);
+    expect(
+      token,
+      "requires a governed operator bearer token or dev-login credentials for hosted acceptance",
+    ).toBeTruthy();
+
+    await assertStrictSession(request, token);
+    const loginEvidence = await installHostedOperatorSession(page);
+    await assertOperatorLiveCandidate(page, {
+      expectedFeSha: feSha,
+      expectedBffSha: bffSha,
+    });
+    const { requests: observedRequests, flushHeaders } = observeBffTraffic(page);
+    const mutations: MutationEvidence[] = [];
+    const startedAt = new Date().toISOString();
+    const runMarker = randomUUID();
+    const workshopTitle = `PFG Agora journey ${runMarker}`;
     let workshopId = "";
     let messageEventId = "";
     let reconstructionId = "";
+    let researchPlanId = "";
+    let researchRunId = "";
     let strategyId = "";
     let strategyVersion = "";
     let proposalId = "";
@@ -909,11 +807,6 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     let operationalReadinessEvidence: JsonRecord | undefined;
     const screenshots: string[] = [];
 
-    await assertOperatorLiveCandidate(page);
-    const loginEvidence = await installHostedOperatorSession(
-      page,
-      session ? { ...session, token } : undefined,
-    );
     screenshots.push(
       await captureEvidenceScreenshot(page, runMarker, "01-authenticated-workshop-list"),
     );
@@ -1086,20 +979,73 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
       );
     });
 
-    await test.step("dispatch research and wait for a real Trading Room handoff", async () => {
-      const research = waitForResponse(
+    await test.step("create, approve, and dispatch a research plan and wait for a real Trading Room handoff", async () => {
+      const researchPanel = page.getByTestId("research-plan-panel");
+      await expect(researchPanel).toBeVisible({ timeout: 30_000 });
+      const createPlanBtn = researchPanel.getByTestId("research-plan-create");
+      await expect(createPlanBtn).toBeEnabled({ timeout: 30_000 });
+
+      const createPlanRes = waitForResponse(
         page,
         "POST",
-        `/bff/agora/workshops/${encodeURIComponent(workshopId)}/research-runs`,
+        `/bff/agora/workshops/${encodeURIComponent(workshopId)}/research-plans`,
       );
-      await page.getByTestId("cmd-research-btn").click();
+      await createPlanBtn.click();
+      const createdPlan = await recordedMutation(
+        await createPlanRes,
+        ["plan_id", "research_plan_id", "id"],
+        "Workshop research plan create",
+      );
+      mutations.push(createdPlan);
+      researchPlanId = createdPlan.id;
+      expect(researchPlanId, "Research plan ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
+
+      const planCard = researchPanel.getByTestId(`research-plan-${researchPlanId}`);
+      await expect(planCard).toBeVisible({ timeout: 30_000 });
+
+      const approveBtn = planCard.getByTestId("research-plan-approve");
+      await expect(approveBtn).toBeEnabled({ timeout: 30_000 });
+      const approveResPromise = waitForResponse(
+        page,
+        "POST",
+        `/bff/agora/research-plans/${encodeURIComponent(researchPlanId)}/approve`,
+      );
+      await approveBtn.click();
+      const approveRes = await approveResPromise;
+      expect(
+        approveRes.request().headers()["if-match"],
+        "research plan approve must forward the current ETag in If-Match",
+      ).toBeTruthy();
       mutations.push(
-        await recordedMutation(
-          await research,
-          ["research_run_id", "run_id"],
-          "Workshop research",
+        await recordedMutationForKnownTarget(
+          approveRes,
+          "Workshop research plan approve",
+          researchPlanId,
         ),
       );
+
+      const dispatchBtn = planCard.getByTestId("research-plan-dispatch");
+      await expect(dispatchBtn).toBeEnabled({ timeout: 30_000 });
+      const dispatchResPromise = waitForResponse(
+        page,
+        "POST",
+        `/bff/agora/research-plans/${encodeURIComponent(researchPlanId)}/runs`,
+      );
+      await dispatchBtn.click();
+      const dispatchRes = await dispatchResPromise;
+      expect(
+        dispatchRes.request().headers()["if-match"],
+        "research plan dispatch must forward the current ETag in If-Match",
+      ).toBeTruthy();
+      const dispatched = await recordedMutation(
+        dispatchRes,
+        ["run_id", "research_run_id"],
+        "Workshop research dispatch",
+      );
+      mutations.push(dispatched);
+      researchRunId = dispatched.id;
+      expect(researchRunId, "Research run ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
+
       await expect(page.getByTestId("add-to-trading-room-btn")).toBeEnabled({
         timeout: 120_000,
       });
@@ -1242,7 +1188,17 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
       expect(candidateDecisionId, "Candidate decision ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       await expect(
         page.getByTestId(`candidate-decision-readback-${candidateId}`),
-      ).toContainText(/canonical candidate pool/i, { timeout: 30_000 });
+      ).toContainText(
+        /Decision read back from the canonical candidate pool\.|已從正式候選池讀回決定。/,
+        { timeout: 30_000 },
+      );
+      await page.getByTestId("candidate-review-drawer-close").click();
+      await expect(
+        page.getByTestId(`candidate-review-drawer-${poolId}`),
+      ).toBeHidden({ timeout: 15_000 });
+      await expect(
+        page.getByTestId("candidate-review-drawer-backdrop"),
+      ).toBeHidden({ timeout: 15_000 });
     });
 
     await test.step("take a governed Trading Room decision and launch its consultation", async () => {
@@ -1252,146 +1208,51 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
         "decision event",
       );
       expect(decisionEventId, "Decision event ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      await page.getByTestId(`event-row-${decisionEventId}`).click();
-      await expect(
-        page.getByTestId(`trade-decision-card-${decisionEventId}`),
-      ).toBeVisible({ timeout: 30_000 });
-      const decision = waitForResponse(
-        page,
-        "POST",
-        `/bff/agora/trading-room/decision-events/${encodeURIComponent(decisionEventId)}/decisions`,
-      );
-      await page.getByTestId(`decide-approve-${decisionEventId}`).click();
+      const { decision } = await consultThenDecide(page, {
+        feBaseUrl: FE_BASE_URL,
+        strategyId,
+        eventId: decisionEventId,
+        question: `Review the governed decision ${decisionEventId} for journey ${runMarker}.`,
+        onConsultation: async (consultation) => {
+          const consultationMutation = await recordedMutation(
+            consultation,
+            ["interaction_id", "consultation_id", "session_id"],
+            "Decision consultation",
+          );
+          mutations.push(consultationMutation);
+          interactionId = consultationMutation.id;
+          screenshots.push(
+            await captureEvidenceScreenshot(page, runMarker, "04-consultation-workshop"),
+          );
+        },
+      });
+      expect(interactionId, "Interaction ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       mutations.push(
         await recordedMutationForKnownTarget(
-          await decision,
+          decision,
           "Trading Room decision",
           decisionEventId,
         ),
       );
-      await expect(page.getByTestId("detail-decision-confirmed")).toBeVisible({
-        timeout: 30_000,
-      });
-
-      await page.getByTestId(`ask-personas-${decisionEventId}`).click();
-      const consultPanel = page.getByTestId(`consult-panel-${decisionEventId}`);
-      await consultPanel
-        .locator("textarea")
-        .fill(
-          `Review the governed decision ${decisionEventId} for journey ${runMarker}.`,
-        );
-      const consultation = waitForResponse(
-        page,
-        "POST",
-        "/bff/agora/interactions",
-      );
-      await page.getByTestId(`consult-panel-submit-${decisionEventId}`).click();
-      const consultationMutation = await recordedMutation(
-        await consultation,
-        ["interaction_id", "consultation_id", "session_id"],
-        "Decision consultation",
-      );
-      mutations.push(consultationMutation);
-      interactionId = consultationMutation.id;
-      expect(interactionId, "Interaction ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      await expect(page).toHaveURL(
-        new RegExp(`/agora/strategy-workshop/[^/]+\\?mode=consult`),
-        { timeout: 60_000 },
-      );
-      await expect(
-        page.getByTestId("consultation-context-banner"),
-      ).toContainText(decisionEventId, { timeout: 60_000 });
-      screenshots.push(
-        await captureEvidenceScreenshot(page, runMarker, "04-consultation-workshop"),
-      );
     });
 
     await test.step("verify performance receipt persistence after reload", async () => {
-      const attribution = waitForResponse(
-        page,
-        "GET",
-        "/bff/agora/trading-room/performance-attribution/by-strategy",
-      );
-      await page.goto(`${FE_BASE_URL}/agora/strategy-performance`);
-      await expect(page.getByTestId("strategy-performance-page")).toBeVisible({
-        timeout: 60_000,
-      });
-      const attributionBody = await jsonBody(await attribution);
-      const strategyRecord = recordWithId(
-        attributionBody,
-        "strategy_id",
+      await completePerformanceReceiptFlow(page, {
+        feBaseUrl: FE_BASE_URL,
+        bffBaseUrl: BFF_BASE_URL,
         strategyId,
-      );
-      expect(
-        strategyRecord,
-        "the fresh strategy must appear in its authenticated performance attribution",
-      ).toBeTruthy();
-      const strategyTitle = requiredId(
-        strategyRecord,
-        "performance strategy title",
-        ["title", "strategy_title", "display_name"],
-      );
-      const performance = waitForResponse(
-        page,
-        "GET",
-        `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance`,
-      );
-      await page
-        .getByTestId("performance-strategy-pane")
-        .getByRole("button", { name: strategyTitle, exact: true })
-        .click();
-      await expect(await performance).toBeOK();
-      const selectedSuggestion = page
-        .locator('[data-testid^="performance-suggestion-"]')
-        .first();
-      await expect(selectedSuggestion).toBeVisible({ timeout: 60_000 });
-      const suggestionId = await idFromTestId(
-        page,
-        "performance-suggestion-",
-        "performance suggestion",
-      );
-      const action = waitForResponse(
-        page,
-        "POST",
-        `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance/suggestions/${encodeURIComponent(suggestionId)}/actions`,
-      );
-      const receiptReadback = page.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          responsePath(response).startsWith(
-            "/bff/agora/performance/action-receipts/",
-          ),
-      );
-      await selectedSuggestion
-        .getByRole("button", { name: /return to workshop|返回.*工坊/i })
-        .click();
-      const performanceAction = await recordedMutation(
-        await action,
-        ["receipt_id"],
-        "Performance learning action",
-      );
-      mutations.push(performanceAction);
-      performanceReceiptId = performanceAction.id;
-      expect(performanceReceiptId, "Performance receipt ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      const receiptId = requiredId(
-        await jsonBody(await receiptReadback),
-        "performance receipt readback",
-        ["receipt_id"],
-      );
-      expect(
-        receiptId,
-        "performance POST and receipt GET must bind the same canonical receipt",
-      ).toBe(performanceAction.id);
-      await expect(
-        page.getByTestId(`performance-receipt-${receiptId}`),
-      ).toBeVisible({ timeout: 30_000 });
-      await page.reload();
-      await expect(page.getByTestId("strategy-performance-page")).toBeVisible({
-        timeout: 60_000,
+        headers: { Authorization: `Bearer ${token}`, "X-Tenant-Id": TENANT_ID },
+        onAction: async (action) => {
+          const performanceAction = await recordedMutation(
+            action,
+            ["receipt_id"],
+            "Performance learning action",
+          );
+          mutations.push(performanceAction);
+          performanceReceiptId = performanceAction.id;
+        },
       });
-      await expect(
-        page.getByTestId(`performance-suggestion-${suggestionId}`),
-      ).not.toContainText(/proposed|提議中/i, { timeout: 60_000 });
+      expect(performanceReceiptId, "Performance receipt ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       screenshots.push(
         await captureEvidenceScreenshot(page, runMarker, "05-performance-reload-readback"),
       );
@@ -1400,7 +1261,7 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     await test.step("show the rule-versus-human comparison and shadow section on Strategy Performance", async () => {
       await page.getByTestId("performance-tab-intv").click();
       await expect(
-        page.getByRole("heading", { name: "照規則 vs 人工干預" }),
+        page.getByRole("heading", { name: /照規則 vs 人工干預|Rule vs human intervention/i }),
       ).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("performance-shadow-section")).toBeVisible({
         timeout: 30_000,
@@ -1416,6 +1277,7 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
       bodyText,
       "strict-live UI must not report a local fixture or seed fallback",
     ).not.toMatch(/fixture|mock data|seed fallback|資料來源：seed/i);
+    await flushHeaders();
     assertStrictLiveTraffic(observedRequests);
 
     mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -1696,19 +1558,20 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
         workshop_sse: workshopSseEvidence,
         message_event_id: messageEventId,
         reconstruction_id: reconstructionId,
+        research_plan_id: researchPlanId,
+        research_run_id: researchRunId,
         strategy_id: strategyId,
         version_id: strategyVersion,
         interaction_id: interactionId,
       },
       steps: [
         {
-          id: "gcp_email_password_login",
-          status: loginEvidence.provider === "gcp_identity_platform" &&
-            loginEvidence.authenticated_readiness &&
-            loginEvidence.duration_ms !== null &&
-            loginEvidence.duration_ms < 5_000
-            ? "passed"
-            : "failed",
+          id: "governed_dev_login",
+          status:
+            loginEvidence.provider === "governed_dev_login" &&
+            loginEvidence.authenticated_readiness
+              ? "passed"
+              : "failed",
           authenticated_readiness: loginEvidence.authenticated_readiness,
           duration_ms: loginEvidence.duration_ms,
           provider: loginEvidence.provider,

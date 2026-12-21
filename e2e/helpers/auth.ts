@@ -1,5 +1,5 @@
 import { normalizeBearerToken as normalizeStrictBearerToken } from "../../scripts/lib/bearer-token.mjs";
-import type { Page, Route } from "@playwright/test";
+import type { Page, Response as PageResponse, Route } from "@playwright/test";
 
 export const DEFAULT_FE_OPERATOR_ID = "op-fe-gate";
 export const DEFAULT_FE_TENANT_ID = "tenant-dev";
@@ -314,15 +314,35 @@ export function gcpIdentityStoredUser(input: {
   };
 }
 
+export type HostedDevLoginPage = Pick<
+  Page,
+  "context" | "getByRole" | "goto" | "locator" | "waitForResponse" | "waitForURL"
+>;
+
+export type HostedDevLoginOptions = {
+  authPath?: "/auth" | "/agora/auth";
+  clientId: string;
+  clientSecret: string;
+  env?: Record<string, string | undefined>;
+  feBaseUrl?: string;
+  from?: string;
+  tenantId?: string;
+  timeoutMs?: number;
+};
+
 /**
- * Install the hosted dev-login bootstrap used by strict Pantheon browser
- * proofs.  The BFF dev-login token is a server-issued bearer token, not a
- * Firebase Identity token, so it must be obtained by the app's own
- * dev-login path rather than written into Firebase's persisted-user storage.
+ * Establish a real hosted dev browser session through the app's Account /
+ * Password form (`src/pages/Auth.tsx` -> `POST /bff/auth/dev-login` with
+ * `browser_session: true` -> HttpOnly cookie), verifying `/bff/me` and
+ * `/bff/auth/readiness` before navigating to `about:blank` so post-login
+ * background fetches do not leak into subsequent observers.
+ *
+ * Public runtime config globals are never mutated because
+ * `src/config/deploymentRuntime.ts` rejects credential fields there.
  */
 export async function installHostedDevLogin(
-  page: E2ePage,
-  options: { clientId: string; clientSecret: string; tenantId?: string },
+  page: HostedDevLoginPage,
+  options: HostedDevLoginOptions,
 ): Promise<void> {
   const clientId = options.clientId.trim();
   const clientSecret = options.clientSecret.trim();
@@ -330,20 +350,133 @@ export async function installHostedDevLogin(
     throw new Error("hosted dev-login requires a client id and client secret");
   }
 
-  await page.addInitScript(
-    ({ clientId: runtimeClientId, clientSecret: runtimeClientSecret, tenantId }) => {
-      const runtimeWindow = window as unknown as Record<string, unknown>;
-      const config = { VITE_BFF_DEV_LOGIN_CLIENT_ID: runtimeClientId, VITE_BFF_DEV_LOGIN_CLIENT_SECRET: runtimeClientSecret, ...(tenantId ? { VITE_BFF_TENANT_ID: tenantId } : {}) };
-      for (const key of ["__PANTHEON_BFF_RUNTIME__", "__PANTHEON_RUNTIME_CONFIG__"]) {
-        const existing = runtimeWindow[key];
-        const base = existing && typeof existing === "object" && !Array.isArray(existing)
-          ? existing as Record<string, unknown>
-          : {};
-        runtimeWindow[key] = { ...base, ...config };
+  const env = options.env ?? defaultEnv();
+  const rawFeBaseUrl = (
+    options.feBaseUrl
+    ?? envValue(env, [
+      "PANTHEON_FE_BASE_URL",
+      "FRONTEND_BASE_URL",
+      "PLAYWRIGHT_BASE_URL",
+    ])
+    ?? ""
+  ).trim();
+  if (!rawFeBaseUrl) {
+    throw new Error("hosted dev-login requires a frontend base URL");
+  }
+
+  let parsedFe: URL;
+  try {
+    parsedFe = new URL(rawFeBaseUrl);
+  } catch {
+    throw new Error(`hosted dev-login received an invalid frontend base URL: ${rawFeBaseUrl}`);
+  }
+  if (!isLoopbackTarget(parsedFe.origin) && parsedFe.protocol !== "https:") {
+    throw new Error(`hosted dev-login requires https: for non-loopback origin: ${parsedFe.origin}`);
+  }
+
+  const authPath = options.authPath ?? "/auth";
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const targetUrl = options.from
+    ? `${parsedFe.origin}${authPath}?from=${encodeURIComponent(options.from)}`
+    : `${parsedFe.origin}${authPath}`;
+
+  await page.context().clearCookies();
+  await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+
+  const accountInput = page.locator("#dev-account");
+  await accountInput.waitFor({ state: "visible", timeout: timeoutMs });
+  await accountInput.fill(clientId);
+  await page.locator("#dev-password").fill(clientSecret);
+
+  const loginResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "POST"
+          && new URL(response.url()).pathname === "/bff/auth/dev-login"
+        );
+      } catch {
+        return false;
       }
     },
-    { clientId, clientSecret, tenantId: options.tenantId?.trim() },
+    { timeout: timeoutMs },
   );
+  const meResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/bff/me"
+        );
+      } catch {
+        return false;
+      }
+    },
+    { timeout: timeoutMs },
+  );
+  const readinessResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/bff/auth/readiness"
+        );
+      } catch {
+        return false;
+      }
+    },
+    { timeout: timeoutMs },
+  );
+
+  // Guard against unhandled rejections if an earlier assertion throws first.
+  loginResponsePromise.catch(() => undefined);
+  meResponsePromise.catch(() => undefined);
+  readinessResponsePromise.catch(() => undefined);
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+  const loginResponse = await loginResponsePromise;
+  if (!loginResponse.ok()) {
+    throw new Error(`hosted dev-login failed with HTTP ${loginResponse.status()}`);
+  }
+
+  const [meResponse, readinessResponse] = await Promise.all([
+    meResponsePromise,
+    readinessResponsePromise,
+  ]);
+  if (!meResponse.ok()) {
+    throw new Error(`hosted dev-login /bff/me verification failed with HTTP ${meResponse.status()}`);
+  }
+  if (!readinessResponse.ok()) {
+    throw new Error(
+      `hosted dev-login /bff/auth/readiness verification failed with HTTP ${readinessResponse.status()}`,
+    );
+  }
+
+  const expectedTenantId = options.tenantId?.trim();
+  if (expectedTenantId) {
+    const meJson = (await meResponse.json()) as Record<string, unknown>;
+    const envelope = meJson.data && typeof meJson.data === "object" && !Array.isArray(meJson.data)
+      ? meJson.data as Record<string, unknown>
+      : meJson;
+    const tenantRecord = envelope.tenant && typeof envelope.tenant === "object" && !Array.isArray(envelope.tenant)
+      ? envelope.tenant as Record<string, unknown>
+      : {};
+    const observedTenant = String(
+      tenantRecord.id ?? envelope.tenant_id ?? envelope.tenantId ?? "",
+    ).trim();
+    if (observedTenant && observedTenant !== expectedTenantId) {
+      throw new Error(
+        `hosted dev-login tenant mismatch: expected ${expectedTenantId}, got ${observedTenant}`,
+      );
+    }
+  }
+
+  await page.waitForURL(
+    (url) => url.pathname !== "/auth" && url.pathname !== "/agora/auth",
+    { timeout: timeoutMs },
+  );
+  await page.goto("about:blank", { waitUntil: "domcontentloaded", timeout: timeoutMs });
 }
 
 function loopbackFirebaseToken(session: DevLoginSession): string {
@@ -588,3 +721,569 @@ export async function installContainedLoopbackAuthAuthority(
 
 export const installDevOidcLogin = installOidcDevLogin;
 export const devLogin = installOidcDevLogin;
+
+const CANONICAL_DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const CANONICAL_DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const CANONICAL_DEV_TENANT_ID = "tenant-dev";
+const FULL_HEX_SHA_RE = /^(?!0{40}$)[0-9a-f]{40}$/u;
+const WRITE_CAPABLE_PROFILES = new Set(["operator-live", "write-proof"]);
+
+export type PreflightHttpResponse = {
+  ok: () => boolean;
+  status: () => number;
+  json: () => Promise<unknown>;
+};
+
+export type PreflightHttpClient = {
+  get: (url: string) => Promise<PreflightHttpResponse>;
+};
+
+export type HostedWriteCandidatePreflightOptions = {
+  feBaseUrl: string;
+  bffBaseUrl: string;
+  expectedFeSha: string;
+  expectedBffSha: string;
+  tenantId: string;
+  taskId: string;
+  request: PreflightHttpClient;
+};
+
+export type HostedWriteCandidatePreflightResult = {
+  profile: "operator-live" | "write-proof";
+  servedFeSha: string;
+  servedBffSha: string;
+  liveBffSha: string;
+};
+
+function plainRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export async function assertHostedWriteCandidatePreflight(
+  options: HostedWriteCandidatePreflightOptions,
+): Promise<HostedWriteCandidatePreflightResult> {
+  const feBaseUrl = options.feBaseUrl.replace(/\/+$/, "");
+  const bffBaseUrl = options.bffBaseUrl.replace(/\/+$/, "");
+  const feUrl = new URL(feBaseUrl);
+  const bffUrl = new URL(bffBaseUrl);
+  if (feUrl.protocol !== "https:" || feUrl.hostname !== CANONICAL_DEV_FE_HOST) {
+    throw new Error(
+      `Refusing hosted write preflight for non-canonical FE origin: ${options.feBaseUrl}`,
+    );
+  }
+  if (bffUrl.protocol !== "https:" || bffUrl.hostname !== CANONICAL_DEV_BFF_HOST) {
+    throw new Error(
+      `Refusing hosted write preflight for non-canonical BFF origin: ${options.bffBaseUrl}`,
+    );
+  }
+  if (options.tenantId !== CANONICAL_DEV_TENANT_ID) {
+    throw new Error(
+      `Refusing hosted write preflight outside ${CANONICAL_DEV_TENANT_ID}: ${options.tenantId}`,
+    );
+  }
+
+  const expectedFeSha = options.expectedFeSha.trim().toLowerCase();
+  const expectedBffSha = options.expectedBffSha.trim().toLowerCase();
+  if (!FULL_HEX_SHA_RE.test(expectedFeSha)) {
+    throw new Error(
+      `Hosted write preflight requires a non-zero 40-hex expected FE SHA; got "${expectedFeSha}"`,
+    );
+  }
+  if (!FULL_HEX_SHA_RE.test(expectedBffSha)) {
+    throw new Error(
+      `Hosted write preflight requires a non-zero 40-hex expected BFF SHA; got "${expectedBffSha}"`,
+    );
+  }
+
+  const ts = Date.now();
+  const taskParam = encodeURIComponent(options.taskId);
+  const deploymentRes = await options.request.get(
+    `${feBaseUrl}/deployment.json?task=${taskParam}&preflight=${ts}`,
+  );
+  if (!deploymentRes.ok()) {
+    throw new Error(
+      `deployment.json must be readable before auth or writes (HTTP ${deploymentRes.status()})`,
+    );
+  }
+  const deployment = plainRecord(await deploymentRes.json());
+  const buildMode = plainRecord(deployment.buildMode);
+
+  if (
+    deployment.deploymentProfile !== undefined
+    && deployment.profile !== undefined
+    && String(deployment.deploymentProfile) !== String(deployment.profile)
+  ) {
+    throw new Error(
+      `deployment.json profile mismatch: deploymentProfile=${String(deployment.deploymentProfile)} profile=${String(deployment.profile)}`,
+    );
+  }
+  const profile = String(deployment.deploymentProfile ?? deployment.profile ?? "").trim();
+  if (!WRITE_CAPABLE_PROFILES.has(profile)) {
+    throw new Error(
+      `Hosted write journey refuses incompatible deployment profile "${profile || "missing"}"; expected operator-live or write-proof`,
+    );
+  }
+  if (buildMode.VITE_BFF_MODE !== "live") {
+    throw new Error(`deployment.json VITE_BFF_MODE must be "live", got ${JSON.stringify(buildMode.VITE_BFF_MODE)}`);
+  }
+  if (buildMode.VITE_BFF_FALLBACK !== "strict") {
+    throw new Error(`deployment.json VITE_BFF_FALLBACK must be "strict", got ${JSON.stringify(buildMode.VITE_BFF_FALLBACK)}`);
+  }
+  if (buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN !== "false") {
+    throw new Error(
+      `deployment.json VITE_BFF_EMBEDDED_BEARER_TOKEN must be "false", got ${JSON.stringify(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN)}`,
+    );
+  }
+  if (buildMode.VITE_BFF_REAL_WRITES !== "true") {
+    throw new Error(
+      `deployment.json VITE_BFF_REAL_WRITES must be "true" for ${profile}, got ${JSON.stringify(buildMode.VITE_BFF_REAL_WRITES)}`,
+    );
+  }
+
+  const servedFeSha = String(
+    deployment.commit
+    ?? deployment.frontendSha
+    ?? plainRecord(deployment.frontend).commitSha
+    ?? "",
+  ).trim().toLowerCase();
+  const servedBffSha = String(
+    deployment.bffCommit
+    ?? deployment.bffSourceCommitSha
+    ?? plainRecord(deployment.bff).sourceCommitSha
+    ?? "",
+  ).trim().toLowerCase();
+  if (servedFeSha !== expectedFeSha) {
+    throw new Error(
+      `deployment.json FE commit mismatch: served=${servedFeSha || "missing"} expected=${expectedFeSha}`,
+    );
+  }
+  if (servedBffSha !== expectedBffSha) {
+    throw new Error(
+      `deployment.json BFF commit mismatch: served=${servedBffSha || "missing"} expected=${expectedBffSha}`,
+    );
+  }
+
+  const versionRes = await options.request.get(
+    `${bffBaseUrl}/bff/version?task=${taskParam}&preflight=${ts}`,
+  );
+  if (!versionRes.ok()) {
+    throw new Error(
+      `/bff/version must be readable before auth or writes (HTTP ${versionRes.status()})`,
+    );
+  }
+  const versionRaw = await versionRes.json();
+  const versionRoot = plainRecord(versionRaw);
+  const versionData =
+    versionRoot.data && typeof versionRoot.data === "object" && !Array.isArray(versionRoot.data)
+      ? (versionRoot.data as Record<string, unknown>)
+      : versionRoot;
+  if (versionData.source_commit_known !== true) {
+    throw new Error(
+      `live BFF /bff/version source_commit_known must be boolean true, got ${JSON.stringify(versionData.source_commit_known)}`,
+    );
+  }
+  const rawLiveBffSha =
+    typeof versionData.source_commit_sha === "string"
+      ? versionData.source_commit_sha
+      : typeof versionData.commit === "string"
+        ? versionData.commit
+        : "";
+  const liveBffSha = rawLiveBffSha.trim().toLowerCase();
+  if (liveBffSha !== expectedBffSha) {
+    throw new Error(
+      `live BFF /bff/version source_commit_sha mismatch: live=${liveBffSha || "missing"} expected=${expectedBffSha}`,
+    );
+  }
+
+  return {
+    profile: profile as "operator-live" | "write-proof",
+    servedFeSha,
+    servedBffSha,
+    liveBffSha,
+  };
+}
+
+const STRATEGY_WORKSPACE_LOOKUP_PATH_RE =
+  /^\/bff\/agora\/strategies\/([^/]+)\/trading-room\/workspace$/u;
+
+export type AgoraTrafficEvent = {
+  method: string;
+  path: string;
+  status?: number;
+  authorization?: boolean;
+  auth?: "absent" | "present";
+};
+
+export type StrictLiveObservedRequest = {
+  authorization: boolean;
+  method: string;
+  origin: string;
+  path: string;
+  status?: number;
+};
+
+export type WinnerNetworkEvent = {
+  auth: "absent" | "present";
+  method: string;
+  path: string;
+  status?: number;
+  url: string;
+};
+
+function hasEventAuth(event: AgoraTrafficEvent): boolean {
+  return event.authorization === true || event.auth === "present";
+}
+
+export function isExpectedTradingRoomWorkspaceLookupMiss(
+  events: readonly AgoraTrafficEvent[],
+  index: number,
+): boolean {
+  const event = events[index];
+  if (!event) return false;
+  if (event.method !== "GET" || event.status !== 404 || !hasEventAuth(event)) {
+    return false;
+  }
+  const match = STRATEGY_WORKSPACE_LOOKUP_PATH_RE.exec(event.path);
+  if (!match) return false;
+  const proposalPath = `/bff/agora/strategies/${match[1]}/trading-room/proposals`;
+  for (let i = index + 1; i < events.length; i += 1) {
+    const later = events[i];
+    if (
+      later.method === "POST"
+      && later.path === proposalPath
+      && hasEventAuth(later)
+      && later.status !== undefined
+      && later.status >= 200
+      && later.status < 300
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function assertAgoraStrictLiveTraffic(
+  requests: readonly StrictLiveObservedRequest[],
+  options: { feBaseUrl: string; bffBaseUrl: string },
+): void {
+  const permittedOrigins = new Set([
+    new URL(options.feBaseUrl).origin,
+    new URL(options.bffBaseUrl).origin,
+  ]);
+  const bffRequests = requests.filter((request) =>
+    request.path.startsWith("/bff/agora/"),
+  );
+  if (bffRequests.length === 0) {
+    throw new Error("journey must issue browser-owned Agora BFF traffic");
+  }
+  for (let index = 0; index < bffRequests.length; index += 1) {
+    const request = bffRequests[index];
+    if (!permittedOrigins.has(request.origin)) {
+      throw new Error(`unexpected BFF origin for ${request.path}`);
+    }
+    if (!request.path.endsWith("/stream")) {
+      if (request.authorization !== true) {
+        throw new Error(
+          `Agora request must carry the governed browser Authorization header: ${request.path}`,
+        );
+      }
+    }
+    if (request.status !== undefined && !request.path.endsWith("/stream")) {
+      const okStatus = request.status >= 200 && request.status < 300;
+      if (!okStatus && !isExpectedTradingRoomWorkspaceLookupMiss(bffRequests, index)) {
+        throw new Error(
+          `Agora response failed: ${request.method} ${request.path} (status ${request.status})`,
+        );
+      }
+    }
+    if (/fixture|mock|seed/i.test(request.path)) {
+      throw new Error(
+        `fixture/seed path is forbidden in the strict-live journey: ${request.path}`,
+      );
+    }
+  }
+}
+
+export function assertAgoraWinnerRequiredNetwork(
+  events: readonly WinnerNetworkEvent[],
+  options: {
+    feBaseUrl: string;
+    requiredPaths: readonly string[];
+    allowExpectedWorkspaceMiss?: boolean;
+  },
+): void {
+  const feOrigin = new URL(options.feBaseUrl).origin;
+  const isSameOriginEventStream = (event: WinnerNetworkEvent): boolean => {
+    try {
+      const parsed = new URL(event.url);
+      return event.method === "GET" && event.path.endsWith("/stream") && parsed.origin === feOrigin;
+    } catch {
+      return false;
+    }
+  };
+
+  const successfulPaths = events
+    .filter((event) => event.status === undefined || (event.status >= 200 && event.status < 300))
+    .map((event) => event.path);
+  for (const required of options.requiredPaths) {
+    if (!successfulPaths.some((path) => path.includes(required))) {
+      throw new Error(`required live BFF path was not observed: ${required}`);
+    }
+  }
+
+  const agoraRequests = events.filter((event) => event.path.includes("/bff/agora/"));
+  if (agoraRequests.length === 0) {
+    throw new Error("Agora BFF requests observed must be > 0");
+  }
+  const allowMiss = options.allowExpectedWorkspaceMiss ?? true;
+  for (let index = 0; index < agoraRequests.length; index += 1) {
+    const event = agoraRequests[index];
+    if (isSameOriginEventStream(event)) continue;
+    if (event.auth !== "present") {
+      throw new Error(`Agora BFF request must carry Authorization: ${event.url}`);
+    }
+    if (event.status !== undefined) {
+      const okStatus = event.status >= 200 && event.status < 300;
+      if (
+        !okStatus
+        && !(allowMiss && isExpectedTradingRoomWorkspaceLookupMiss(agoraRequests, index))
+      ) {
+        throw new Error(`Agora BFF request failed: ${event.url} (status ${event.status})`);
+      }
+    }
+  }
+}
+
+function pathnameOf(url: string): string {
+  return new URL(url).pathname;
+}
+
+/**
+ * Abort every mutating BFF request (dev-login excepted) before it leaves the
+ * browser. Requests are aborted, never fulfilled, so no response is synthesized.
+ * Returns the live list of blocked "METHOD /path" entries.
+ */
+export async function blockHostedBffWrites(page: Pick<Page, "route">): Promise<string[]> {
+  const blocked: string[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/bff/"),
+    async (route) => {
+      const request = route.request();
+      const method = request.method();
+      const path = pathnameOf(request.url());
+      if (
+        ["GET", "HEAD", "OPTIONS"].includes(method)
+        || (method === "POST" && path === "/bff/auth/dev-login")
+      ) {
+        await route.fallback();
+        return;
+      }
+      blocked.push(`${method} ${path}`);
+      await route.abort("blockedbyclient");
+    },
+  );
+  return blocked;
+}
+
+/**
+ * Consult on a decision event, then decide the same event. A recorded decision
+ * removes the consult button from TradeDecisionCard, so consultation goes first.
+ */
+export async function consultThenDecide(
+  page: Page,
+  options: {
+    feBaseUrl: string;
+    strategyId: string;
+    eventId: string;
+    question: string;
+    /** Read the response body here: the reload below discards it. */
+    onConsultation: (consultation: PageResponse) => Promise<void>;
+  },
+) {
+  const { eventId, strategyId } = options;
+  const openEvent = async () => {
+    await page.getByTestId(`event-row-${eventId}`).click();
+    await page.getByTestId(`trade-decision-card-${eventId}`).waitFor({ timeout: 30_000 });
+  };
+  const post = (path: string) =>
+    page.waitForResponse(
+      (response) => response.request().method() === "POST" && pathnameOf(response.url()) === path,
+      { timeout: 60_000 },
+    );
+
+  await openEvent();
+  await page.getByTestId(`ask-personas-${eventId}`).click();
+  await page.getByTestId(`consult-panel-${eventId}`).locator("textarea").fill(options.question);
+  const consultationResponse = post("/bff/agora/interactions");
+  await page.getByTestId(`consult-panel-submit-${eventId}`).click();
+  const consultation = await consultationResponse;
+  await page.waitForURL(/\/agora\/strategy-workshop\/[^/]+\?mode=consult/, { timeout: 60_000 });
+  await page
+    .getByTestId("consultation-context-banner")
+    .filter({ hasText: eventId })
+    .waitFor({ timeout: 60_000 });
+  await options.onConsultation(consultation);
+
+  await page.goto(`${options.feBaseUrl}/agora/trading-room/${encodeURIComponent(strategyId)}`);
+  await openEvent();
+  const decisionResponse = post(
+    `/bff/agora/trading-room/decision-events/${encodeURIComponent(eventId)}/decisions`,
+  );
+  await page.getByTestId(`decide-approve-${eventId}`).click();
+  const decision = await decisionResponse;
+  await page.getByTestId("detail-decision-confirmed").waitFor({ timeout: 30_000 });
+  return { decision };
+}
+
+type LooseRecord = Record<string, unknown>;
+
+function looseRecord(value: unknown): LooseRecord {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as LooseRecord) : {};
+}
+
+function looseList(value: unknown): LooseRecord[] {
+  return Array.isArray(value) ? value.map(looseRecord) : [];
+}
+
+/**
+ * Return one fresh strategy's suggestion to the workshop on Strategy
+ * Performance, reload, and read back the same strategy, suggestion and receipt.
+ */
+export async function completePerformanceReceiptFlow(
+  page: Page,
+  options: {
+    feBaseUrl: string;
+    bffBaseUrl: string;
+    strategyId: string;
+    headers: Record<string, string>;
+    /** Read the response body here: the reload below discards it. */
+    onAction: (action: PageResponse) => Promise<void>;
+  },
+) {
+  const { strategyId } = options;
+  const performancePath = `/bff/agora/trading-room/strategies/${encodeURIComponent(strategyId)}/performance`;
+  const get = (matches: (path: string) => boolean) =>
+    page.waitForResponse(
+      (response) => response.request().method() === "GET" && matches(pathnameOf(response.url())),
+      { timeout: 60_000 },
+    );
+
+  // The pane and table both list titles that need not be unique; the table row's
+  // formal-attribution link is the only place the strategy id is rendered.
+  const selectStrategy = async (title: string) => {
+    const param = new URLSearchParams({ strategy: strategyId }).toString();
+    const link = `a[href*="${param}&"], a[href$="${param}"]`;
+    await page
+      .locator("tr")
+      .filter({ has: page.locator(link) })
+      .getByRole("button", { name: title, exact: true })
+      .click();
+  };
+
+  // Registered before navigation: a preselected strategy is fetched on load,
+  // any other strategy only after it is clicked.
+  const aggregateResponse = get((path) => path === "/bff/agora/trading-room");
+  const attributionResponse = get(
+    (path) => path === "/bff/agora/trading-room/performance-attribution/by-strategy",
+  );
+  const detailResponse = get((path) => path === performancePath);
+  await page.goto(`${options.feBaseUrl}/agora/strategy-performance`);
+
+  const aggregateBody = looseRecord(await (await aggregateResponse).json());
+  const attributionBody = looseRecord(await (await attributionResponse).json());
+  const attribution = looseList(looseRecord(attributionBody.data).items).find((row) => {
+    const linked = looseRecord(row.source_refs).strategy_ids;
+    return row.dimension_key === strategyId || (Array.isArray(linked) && linked.includes(strategyId));
+  });
+  if (!attribution) {
+    throw new Error("the fresh strategy must appear in its authenticated performance attribution");
+  }
+  const aggregate = looseRecord(aggregateBody.data ?? aggregateBody);
+  const strategy = looseList(aggregate.strategies).find((item) => item.strategy_id === strategyId);
+  const title = String(
+    strategy
+      ? strategy.title || strategyId
+      : attribution.label || attribution.dimension_key,
+  ).trim();
+
+  await selectStrategy(title);
+  if (!(await detailResponse).ok()) throw new Error("strategy performance detail request failed");
+
+  const returnName = /^(Return to workshop|送回策略工坊)$/;
+  const returnButton = page.getByRole("button", { name: returnName });
+  const proposed = page
+    .locator('[data-testid^="performance-suggestion-"]')
+    .filter({ has: returnButton })
+    .first();
+  await proposed.waitFor({ timeout: 60_000 });
+  const suggestionTestId = String(await proposed.getAttribute("data-testid"));
+  const suggestionId = suggestionTestId.slice("performance-suggestion-".length);
+
+  const actionResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST"
+      && pathnameOf(response.url())
+        === `${performancePath}/suggestions/${encodeURIComponent(suggestionId)}/actions`,
+    { timeout: 60_000 },
+  );
+  const readbackResponse = get((path) => path.startsWith("/bff/agora/performance/action-receipts/"));
+  await proposed.getByRole("button", { name: returnName }).click();
+  const action = await actionResponse;
+  const receiptId = String(looseRecord(looseRecord(await action.json()).data).receipt_id ?? "");
+  const readback = looseRecord(looseRecord(await (await readbackResponse).json()).data);
+  if (!receiptId || readback.receipt_id !== receiptId) {
+    throw new Error("performance POST and receipt GET must bind the same canonical receipt");
+  }
+  await page.getByTestId(`performance-receipt-${receiptId}`).waitFor({ timeout: 30_000 });
+  await options.onAction(action);
+
+  const reloadedDetail = get((path) => path === performancePath);
+  await page.reload();
+  await selectStrategy(title);
+  if (!(await reloadedDetail).ok()) throw new Error("reloaded strategy performance detail failed");
+  await page
+    .getByTestId(suggestionTestId)
+    .filter({ hasText: /Returned to workshop|已送回策略工坊/ })
+    .waitFor({ timeout: 60_000 });
+
+  const reread = await page.request.get(
+    `${options.bffBaseUrl}/bff/agora/performance/action-receipts/${encodeURIComponent(receiptId)}`,
+    { headers: options.headers },
+  );
+  const stored = looseRecord(looseRecord(reread.ok() ? await reread.json() : {}).data);
+  if (
+    stored.receipt_id !== receiptId
+    || stored.strategy_id !== strategyId
+    || stored.suggestion_id !== suggestionId
+    || stored.status !== "returned_to_workshop"
+  ) {
+    throw new Error("reloaded receipt readback must bind the same strategy, suggestion and receipt");
+  }
+  return { receiptId, suggestionId };
+}
+
+/** Wait for Strategy Performance to finish loading, then walk its narrow panes. */
+export async function verifyPerformancePanes(page: Page, options: { narrow: boolean }) {
+  const empty = page.getByTestId("strategy-performance-workshop-empty");
+  const selector = page.getByTestId("performance-mobile-pane-selector");
+  // The page test id is also on the loading state, and the selector is
+  // CSS-hidden from 900px up, so wait for either to be attached.
+  await empty.or(selector).waitFor({ state: "attached", timeout: 60_000 });
+  if (await empty.isVisible()) {
+    await page.getByTestId("strategy-performance-open-workshop").waitFor();
+    return "empty";
+  }
+  if (!options.narrow) return "loaded";
+  // Scoped to the selector: the shell tab bar also has strategy-named buttons.
+  const show = (name: RegExp) => selector.getByRole("button", { name }).click();
+  await page.getByTestId("performance-mobile-priority").waitFor();
+  await page.getByTestId("performance-decision-pane").waitFor();
+  await show(/^(Selected outcome|所選結果)$/);
+  await page.getByTestId("performance-outcome-pane").waitFor();
+  await show(/^(Strategies|策略)$/);
+  await page.getByTestId("performance-strategy-pane").waitFor();
+  await show(/^(Decisions|決策)$/);
+  return "loaded";
+}

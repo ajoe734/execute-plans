@@ -107,7 +107,9 @@ describe("Pantheon dev frontend deploy safety boundary", () => {
       runtimeEnv,
     ].join("\n");
 
-    expect(activeRouting).toContain("35.201.204.12");
+    expect(activeRouting).toContain("app.dev.mvl-cap.tw");
+    expect(activeRouting).toContain("api.dev.mvl-cap.tw");
+    expect(activeRouting).not.toContain("35.201.204.12");
     expect(activeRouting).not.toContain("35.201.239.38");
     expect(activeRouting).not.toContain("pantheon-benjamin-20260528");
   });
@@ -628,7 +630,7 @@ describe("Pantheon dev frontend deploy safety boundary", () => {
       "--project=chromium --grep '@desktop-full'",
     );
     expect(authorizedProof).not.toContain("mobile-chromium");
-    expect(authorizedProof).not.toContain("@mobile-basic");
+    expect(authorizedProof).toContain("@mobile-basic");
     expect(authorizedProof).toContain(
       "node scripts/ensure-persona-hosted-proof-servant.mjs",
     );
@@ -661,13 +663,13 @@ describe("Pantheon dev frontend deploy safety boundary", () => {
     );
     expect(authorizedProof).toContain("--retries=0 --reporter=list,json");
     // Credentialed browser suites run with artifacts disabled:
-    // Persona (1), Trade Journeys (1), Agora (1), and Management (1).
-    expect(authorizedProof.match(/--trace=off/gu)).toHaveLength(4);
+    // Persona desktop (1), Persona mobile (1), Trade Journeys (1), Agora (1), and Management (1).
+    expect(authorizedProof.match(/--trace=off/gu)).toHaveLength(5);
     expect(
       authorizedProof.match(
         /PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS=1/gu,
       ),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
     expect(playwrightConfig).toContain(
       'process.env.PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS === "1"',
     );
@@ -689,7 +691,7 @@ describe("Pantheon dev frontend deploy safety boundary", () => {
     expect(authorizedArtifact).not.toContain("playwright-report");
     expect(authorizedArtifact).not.toContain("test-results");
     expect(authorizedProof).toContain("desktop.expected !== 3");
-    expect(authorizedProof).not.toContain("mobile.expected !== 1");
+    expect(authorizedProof).toContain("mobile.expected !== 1");
     expect(authorizedProof).toContain("skipped !== 0");
     expect(authorizedProof).toContain("unexpected !== 0");
     expect(authorizedProof).toContain("flaky !== 0");

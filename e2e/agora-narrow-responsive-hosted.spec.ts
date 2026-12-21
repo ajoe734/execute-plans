@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { devLoginSession, installOidcDevLogin } from "./helpers/auth";
+import { blockHostedBffWrites, verifyPerformancePanes, devLoginSession, installHostedDevLogin } from "./helpers/auth";
 
 const FE_BASE_URL = (
   process.env.AG_UIPOL_011_FE_BASE_URL ||
@@ -19,16 +19,40 @@ const FE_BASE_URL = (
 ).replace(/\/+$/, "");
 const BFF_BASE_URL = (
   process.env.AG_UIPOL_011_BFF_BASE_URL ||
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL ||
   process.env.PANTHEON_BFF_BASE_URL ||
   process.env.VITE_BFF_BASE_URL ||
   ""
 ).replace(/\/+$/, "");
-const EXPECTED_FE_SHA = process.env.AG_UIPOL_011_EXPECTED_FE_SHA || "";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const EXPECTED_FE_SHA = String(
+  process.env.AG_UIPOL_011_EXPECTED_FE_SHA ||
+    process.env.EXPECTED_FE_SHA ||
+    process.env.PANTHEON_FRONTEND_SHA ||
+    "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.AG_UIPOL_011_EXPECTED_BFF_SHA ||
+    process.env.EXPECTED_BFF_SHA ||
+    process.env.PANTHEON_BFF_SHA ||
+    "",
+).trim().toLowerCase();
+const DEV_LOGIN_CLIENT_ID = String(
+  process.env.DEV_LOGIN_CLIENT_ID ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID ||
+    "pantheon-dev-operator-a-v1",
+).trim();
+const DEV_LOGIN_CLIENT_SECRET = String(
+  process.env.DEV_LOGIN_CLIENT_SECRET ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET ||
+    "",
+).trim();
 const AUTH_TOKEN =
   process.env.BFF_AUTH_TOKEN ||
   process.env.PANTHEON_BFF_SMOKE_BEARER_TOKEN ||
   "";
-const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "pantheon-dev";
+const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "tenant-dev";
 const EVIDENCE_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || "/tmp/ag-uipol-011";
 const HOSTED_REQUESTED = Boolean(FE_BASE_URL && EXPECTED_FE_SHA);
 
@@ -75,6 +99,12 @@ async function waitForStableBoundingBox(page: Page, locator: ReturnType<Page["lo
 }
 
 async function deploymentGate(page: Page): Promise<JsonRecord> {
+  const feUrl = new URL(FE_BASE_URL);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+  expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
+
   const response = await page.request.get(`${FE_BASE_URL}/deployment.json?ag_uipol_011=${Date.now()}`);
   expect(response.ok(), "deployment.json must be readable").toBe(true);
   const deployment = recordFrom(await response.json());
@@ -82,7 +112,7 @@ async function deploymentGate(page: Page): Promise<JsonRecord> {
 
   expect(deployment.app).toBe("execute-plans");
   expect(deployment.environment).toBe("pantheon-dev-fe");
-  expect(deployment.commit).toBe(EXPECTED_FE_SHA);
+  expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
   expect(deployment.sourceBranch).toBe("dev");
   expect(buildMode.VITE_BFF_MODE).toBe("live");
   expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
@@ -91,11 +121,19 @@ async function deploymentGate(page: Page): Promise<JsonRecord> {
   expect(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN).toBe("false");
 
   if (BFF_BASE_URL) {
+    const bffUrl = new URL(BFF_BASE_URL);
+    expect(bffUrl.protocol).toBe("https:");
+    expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
     const versionResponse = await page.request.get(`${BFF_BASE_URL}/bff/version`);
     expect(versionResponse.ok(), "live BFF version must be readable").toBe(true);
     const version = recordFrom(await versionResponse.json());
-    const liveBffCommit = version.commit ?? version.source_commit_sha;
-    expect(deployment.bffCommit, "manifest BFF identity must match the live BFF").toBe(liveBffCommit);
+    expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
+    const liveBffCommit = String(version.source_commit_sha ?? version.commit ?? "").toLowerCase();
+    if (EXPECTED_BFF_SHA) {
+      expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
+      expect(liveBffCommit).toBe(EXPECTED_BFF_SHA);
+    }
+    expect(String(deployment.bffCommit ?? "").toLowerCase(), "manifest BFF identity must match the live BFF").toBe(liveBffCommit);
   }
 
   return deployment;
@@ -179,27 +217,88 @@ async function openAndVerifyServant(page: Page, narrow: boolean): Promise<void> 
 }
 
 async function openAndVerifyCandidate(page: Page): Promise<void> {
-  const navigationToggle = page.getByRole("button", { name: "Lenses" });
-  if (await navigationToggle.isVisible()) await navigationToggle.click();
-  await page.getByTestId("strategy-lens-all").click();
+  const navigation = page.getByTestId("trading-room-navigation");
+  const navigationToggle = page
+    .getByTestId("trading-room-mobile-priority")
+    .getByRole("button", { name: /Strategies|策略|Hide strategies|收起策略/i });
+  await expect(navigationToggle).toBeVisible();
+  await expectBoxInsideViewport(page, navigationToggle);
 
-  const review = page.locator('[data-testid^="review-mobile-btn-"]').first();
-  await expect(review).toBeVisible({ timeout: 60_000 });
-  await review.focus();
-  await review.click();
+  const ensureNavigationExpanded = async () => {
+    if ((await navigation.getAttribute("data-mobile-collapsed")) === "true") {
+      await navigationToggle.click();
+      await expect(navigation).toHaveAttribute("data-mobile-collapsed", "false");
+    }
+  };
 
-  const drawer = page.getByTestId("candidate-review-drawer");
-  await expect(drawer).toBeVisible();
-  await waitForStableBoundingBox(page, drawer);
-  await expect(drawer).toHaveAttribute("aria-modal", "true");
-  const box = await drawer.locator(".agora-candidate-drawer-panel").boundingBox();
-  expect(box?.width).toBeCloseTo(page.viewportSize()?.width ?? 0, 0);
-  await expect(page.getByTestId("trading-desk-main")).toHaveAttribute("inert", "");
-  const close = page.getByTestId("drawer-close-btn");
-  await expectBoxInsideViewport(page, close);
-  await page.keyboard.press("Escape");
-  await expect(drawer).toBeHidden();
-  await expect(review).toBeFocused();
+  await ensureNavigationExpanded();
+  const strategyButtons = page
+    .getByTestId("strategy-lens-switcher")
+    .locator('button[data-testid^="strategy-lens-"]');
+  await expect(strategyButtons.first()).toBeVisible({ timeout: 30_000 });
+  const strategyCount = await strategyButtons.count();
+  expect(strategyCount, "non-empty trading room must render at least one strategy lens").toBeGreaterThan(0);
+
+  const review = page.getByTestId("open-candidate-review");
+  for (let i = 0; i < strategyCount; i++) {
+    await ensureNavigationExpanded();
+    await strategyButtons.nth(i).click();
+    await expect(navigation).toHaveAttribute("data-mobile-collapsed", "true");
+    await expect(page.getByTestId("candidate-pool-loading")).toBeHidden({ timeout: 30_000 });
+    if (await review.isEnabled()) break;
+  }
+
+  await expect(review).toBeVisible();
+  await expectBoxInsideViewport(page, review);
+
+  if (await review.isEnabled()) {
+    await review.focus();
+    await expect(review).toBeFocused();
+    await review.click();
+
+    const drawer = page.locator(
+      '[data-testid^="candidate-review-drawer-"]:not([data-testid="candidate-review-drawer-backdrop"]):not([data-testid="candidate-review-drawer-close"]):not([data-testid="candidate-review-drawer-loading"]):not([data-testid="candidate-review-drawer-error"]):not([data-testid="candidate-review-drawer-empty"])',
+    );
+    const backdrop = page.getByTestId("candidate-review-drawer-backdrop");
+    await expect(backdrop).toBeVisible();
+    await expect(drawer).toBeVisible();
+    await waitForStableBoundingBox(page, drawer);
+    await expectBoxInsideViewport(page, drawer);
+
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    const box = await drawer.boundingBox();
+    expect(box, "candidate review drawer must have a rendered bounding box").not.toBeNull();
+    if (box && viewport) {
+      const expectedWidth = Math.min(720, viewport.width * 0.95);
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.width).toBeLessThanOrEqual(viewport.width + 1);
+      expect(Math.abs(box.width - expectedWidth)).toBeLessThanOrEqual(2);
+      expect(Math.abs(box.height - viewport.height)).toBeLessThanOrEqual(2);
+    }
+
+    const drawerOverflow = await page.evaluate(() => ({
+      bodyWidth: document.body.scrollWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(drawerOverflow.bodyWidth).toBeLessThanOrEqual(drawerOverflow.viewportWidth + 1);
+    expect(drawerOverflow.documentWidth).toBeLessThanOrEqual(drawerOverflow.viewportWidth + 1);
+
+    const close = drawer.getByTestId("candidate-review-drawer-close");
+    await expect(close).toBeVisible();
+    await expectBoxInsideViewport(page, close);
+    await close.focus();
+    await expect(close).toBeFocused();
+    await close.click();
+    await expect(drawer).toBeHidden();
+    await expect(backdrop).toBeHidden();
+    await review.focus();
+    await expect(review).toBeFocused();
+  } else {
+    await expect(review).toBeDisabled();
+    await expect(page.getByTestId("candidate-pool-unavailable")).toBeVisible();
+  }
 }
 
 test.describe("AG-UIPOL-011 hosted responsive parity", () => {
@@ -212,13 +311,18 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
   for (const viewport of VIEWPORTS) {
     test(`contains all Agora tasks at ${viewport.name}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ height: viewport.height, width: viewport.width });
-      await installOidcDevLogin(page, {
-        goto: false,
-        pageBaseUrl: FE_BASE_URL,
-        tenantId: TENANT_ID,
-        token: AUTH_TOKEN,
-      });
       const deployment = await deploymentGate(page);
+      expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
+      // Installed before login: the post-login redirect can already open a
+      // Trading Room that has no saved workspace and would POST a proposal.
+      const blockedWrites = await blockHostedBffWrites(page);
+      await installHostedDevLogin(page, {
+        authPath: "/agora/auth",
+        clientId: DEV_LOGIN_CLIENT_ID,
+        clientSecret: DEV_LOGIN_CLIENT_SECRET,
+        feBaseUrl: FE_BASE_URL,
+        tenantId: TENANT_ID,
+      });
       const narrow = viewport.width < 900;
       const captures: string[] = [];
       const budgets: Record<string, JsonRecord> = {};
@@ -283,18 +387,7 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
       await test.step("Performance foregrounds the decision and keeps outcome/list reachable", async () => {
         await page.goto(`${FE_BASE_URL}/agora/strategy-performance`);
         await expect(page.getByTestId("strategy-performance-page")).toBeVisible({ timeout: 60_000 });
-        const hasPerfEmpty = await page.getByTestId("strategy-performance-workshop-empty").isVisible();
-        if (hasPerfEmpty) {
-          await expect(page.getByTestId("strategy-performance-open-workshop")).toBeVisible();
-        } else if (narrow) {
-          await expect(page.getByTestId("performance-mobile-priority")).toBeVisible();
-          await expect(page.getByTestId("performance-decision-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Selected outcome|所選結果/ }).click();
-          await expect(page.getByTestId("performance-outcome-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Strategies|策略/ }).click();
-          await expect(page.getByTestId("performance-strategy-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Decisions|決策/ }).click();
-        }
+        await verifyPerformancePanes(page, { narrow });
         budgets.performance = await expectContainedShell(page);
         captures.push(await capture(page, `${viewport.name}-strategy-performance`));
       });
@@ -303,7 +396,7 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
       const readbackPath = `${EVIDENCE_DIR}/ag-uipol-011-${EXPECTED_FE_SHA.slice(0, 12)}-${viewport.name}.json`;
       writeFileSync(
         readbackPath,
-        JSON.stringify({ budgets, captures, deployment, expectedFeSha: EXPECTED_FE_SHA, viewport }, null, 2),
+        JSON.stringify({ blockedWrites, budgets, captures, deployment, expectedFeSha: EXPECTED_FE_SHA, viewport }, null, 2),
       );
       await testInfo.attach(`ag-uipol-011-${viewport.name}-readback`, {
         contentType: "application/json",

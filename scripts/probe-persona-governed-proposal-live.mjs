@@ -17,13 +17,46 @@ const TENANT_ID =
   process.env.PANTHEON_PINT_TENANT_ID ||
   process.env.PANTHEON_TENANT_ID ||
   "tenant-dev";
-const OPERATOR_TOKEN =
-  process.env.PANTHEON_PINT_OPERATOR_TOKEN || "pantheon-dev-browser:operator";
-const VIEWER_TOKEN =
-  process.env.PANTHEON_PINT_VIEWER_TOKEN || "pantheon-dev-browser:viewer";
-const EXPECTED_BFF_SHA = (process.env.PANTHEON_EXPECTED_BFF_SHA || "").trim();
+const EXPECTED_BFF_SHA = (
+  process.env.PANTHEON_EXPECTED_BFF_SHA ||
+  process.env.PANTHEON_BFF_SHA ||
+  process.env.EXPECTED_BFF_SHA ||
+  ""
+).trim().toLowerCase();
 const AUDIT_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || ".lovable/audits/current-run";
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+
+function normalizeToken(value) {
+  const trimmed = String(value ?? "").trim();
+  return trimmed.toLowerCase().startsWith("bearer ")
+    ? trimmed.slice("bearer ".length).trim()
+    : trimmed;
+}
+
+const OPERATOR_TOKEN = normalizeToken(
+  process.env.PANTHEON_PINT_OPERATOR_TOKEN ||
+    process.env.PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN ||
+    process.env.PANTHEON_BFF_OPERATOR_A_TOKEN ||
+    "",
+);
+const VIEWER_TOKEN = normalizeToken(
+  process.env.PANTHEON_PINT_VIEWER_TOKEN ||
+    process.env.PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN ||
+    process.env.PANTHEON_BFF_VIEWER_TOKEN ||
+    "",
+);
+
+function assertJwtToken(token, label) {
+  assert(Boolean(token), `Refusing to run governed-proposal probe without ${label} bearer token`);
+  assert(
+    !/pantheon-dev-browser:/iu.test(token),
+    `Refusing to run governed-proposal probe with retired stub ${label} credential`,
+  );
+  assert(
+    token.split(".").length === 3,
+    `Refusing to run governed-proposal probe: ${label} credential is not a JWT bearer`,
+  );
+}
 
 function truthy(value) {
   return ["1", "true", "yes", "on"].includes(String(value ?? "").trim().toLowerCase());
@@ -130,17 +163,42 @@ async function main() {
   );
   const bffUrl = new URL(BFF_BASE_URL);
   assert(
-    bffUrl.hostname === DEV_BFF_HOST || truthy(process.env.PANTHEON_PINT_ALLOW_NONSTANDARD_DEV_HOST),
-    `Refusing task-scoped writes outside the Pantheon dev BFF: ${bffUrl.hostname}`,
+    bffUrl.protocol === "https:" && bffUrl.hostname === DEV_BFF_HOST,
+    `Refusing task-scoped writes outside the Pantheon dev BFF (https://${DEV_BFF_HOST}): ${bffUrl.origin}`,
   );
+  assert(
+    TENANT_ID === "tenant-dev",
+    `Refusing task-scoped writes outside tenant-dev: ${TENANT_ID}`,
+  );
+  assert(
+    /^[0-9a-f]{40}$/u.test(EXPECTED_BFF_SHA),
+    `Refusing to run governed-proposal probe without a full 40-hex expected BFF SHA: ${EXPECTED_BFF_SHA || "missing"}`,
+  );
+  assertJwtToken(OPERATOR_TOKEN, "operator");
+  assertJwtToken(VIEWER_TOKEN, "viewer");
 
   const version = await request("/bff/version");
   expectStatus(version, 200, "BFF version");
-  const bffCommit = data(version.payload)?.source_commit_sha ?? data(version.payload)?.commit;
-  assert(/^[0-9a-f]{40}$/u.test(String(bffCommit)), `BFF returned an invalid source SHA: ${bffCommit}`);
-  if (EXPECTED_BFF_SHA) {
-    assert(bffCommit === EXPECTED_BFF_SHA, `BFF SHA mismatch: expected ${EXPECTED_BFF_SHA}, got ${bffCommit}`);
-  }
+  const versionData = data(version.payload);
+  const bffCommit = String(versionData?.source_commit_sha ?? versionData?.commit ?? "").toLowerCase();
+  assert(/^[0-9a-f]{40}$/u.test(bffCommit), `BFF returned an invalid source SHA: ${bffCommit}`);
+  assert(versionData?.environment === "dev", `BFF environment mismatch: expected dev, got ${versionData?.environment}`);
+  assert(
+    versionData?.config_posture?.auth_mode === "strict",
+    `BFF auth_mode mismatch: expected strict, got ${versionData?.config_posture?.auth_mode}`,
+  );
+  assert(
+    versionData?.config_posture?.auth_stub === false,
+    "BFF auth_stub must be false for governed-proposal probe",
+  );
+  assert(
+    versionData?.source_commit_known === true,
+    `BFF /bff/version source_commit_known must be true, got ${String(versionData?.source_commit_known)}`,
+  );
+  assert(
+    bffCommit === EXPECTED_BFF_SHA,
+    `BFF SHA mismatch: expected ${EXPECTED_BFF_SHA}, got ${bffCommit}`,
+  );
 
   const viewerMe = await request("/bff/me", { token: VIEWER_TOKEN });
   const operatorMe = await request("/bff/me", { token: OPERATOR_TOKEN });
