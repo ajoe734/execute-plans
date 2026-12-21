@@ -334,8 +334,12 @@ describe("Agora widget registry", () => {
     expect(descriptor).toMatchObject({ ...pin, source_digest });
     expect(descriptor.approved_versions).toEqual([
       ...previous.approved_versions!,
-      { plugin_version: pin.plugin_version, artifact_digest: pin.artifact_digest,
-        host_api_version: pin.host_api_version, source_digest },
+      {
+        plugin_version: pin.plugin_version,
+        artifact_digest: pin.artifact_digest,
+        host_api_version: pin.host_api_version,
+        source_digest,
+      },
     ]);
     expect(resolvePluginPin(pin, "candidate_funnel")).toMatchObject({
       ok: true,
@@ -349,7 +353,7 @@ describe("Agora widget registry", () => {
     })).toEqual({ ok: false, reason: "revoked" });
 
     const base = makeCanonicalPluginWidgetSpecV2_2();
-    const validate = (plugin: typeof pin, registry = { version, checksum }) =>
+    const validate = (plugin: typeof pin, registry: typeof base.dependency_pins.registry = { version, checksum }) =>
       validateWidgetSpecAgainstRegistry({
         ...base,
         registry_version: registry.version,
@@ -366,7 +370,9 @@ describe("Agora widget registry", () => {
     for (const artifact_digest of [source_digest, previous.artifact_digest]) {
       expect(validate({ ...pin, artifact_digest })).toMatchObject({ ok: false, code: "PLUGIN_DIGEST_MISMATCH" });
     }
-    expect(validate(pin, base.dependency_pins.registry).ok).toBe(false);
+    expect(validate(pin, base.dependency_pins.registry)).toMatchObject({
+      ok: false, code: "PLUGIN_DIGEST_MISMATCH",
+    });
   });
 
   it("admits only exact approved plugin releases for a v4-pinned candidate_funnel", () => {

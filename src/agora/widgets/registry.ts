@@ -2132,8 +2132,9 @@ export function validatePinnedWidgetSpec(
     }
     // Same rule as the BFF: the pin must be exactly one approved release of the descriptor.
     // A descriptor without approved_versions approves only its own top-level pin.
-    const approvedVersions = "approved_versions" in descriptor ? descriptor.approved_versions : undefined;
-    const approvedReleases = [descriptor, ...(approvedVersions ?? [])];
+    const releaseDescriptor: NonNullable<WidgetRegistryV4_entry["plugin"] | WidgetRegistryV5_entry["plugin"]> =
+      descriptor;
+    const approvedReleases = [descriptor, ...(releaseDescriptor.approved_versions ?? [])];
     const release = approvedReleases.find(
       (candidate) => candidate.plugin_version === widget.plugin?.plugin_version,
     );
