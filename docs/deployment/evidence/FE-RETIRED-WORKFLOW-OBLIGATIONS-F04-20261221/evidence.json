@@ -3,7 +3,7 @@
   "owner": "Antigravity",
   "reviewer": "Codex",
   "base_branch": "dev",
-  "base_commit": "45e361bb1ea7889e868159a388d43f241d589141",
+  "base_commit": "7432061e408bbfbf12bdf9211a0f4f601c930060",
   "delivery_state": "source_complete_pending_review_merge",
   "title": "Migrate 5 retained E2E obligations and 5 guards from retired workflows into existing gates and clear retired dev host assumptions",
   "retired_workflows_removed_in_pr_1241": [
@@ -215,7 +215,7 @@
     },
     "git_guards": {
       "diff_check": "exit 0 on origin/dev...HEAD",
-      "diff_budget": "exit 0 vs 45e361bb1 (evidence.json stays well under 400 added lines cap)",
+      "diff_budget": "exit 0 vs 7432061e40 (evidence.json stays well under 400 added lines cap)",
       "check_commit_trailers": "verified post-commit on origin/dev..HEAD"
     }
   },
