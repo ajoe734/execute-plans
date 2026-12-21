@@ -4,11 +4,30 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import "@/i18n";
+import { CandidateReviewDrawer } from "@/agora/components/CandidateReviewDrawer";
+import {
+  getCandidatePoolScore,
+  listCandidatePoolMembers,
+} from "@/lib/bff-v1/agora/candidatePool";
+
+vi.mock("@/lib/bff-v1/agora/candidatePool", () => ({
+  getCandidatePoolScore: vi.fn(),
+  listCandidatePoolMembers: vi.fn(),
+  reviewCandidateMember: vi.fn(),
+}));
 
 const root = process.cwd();
 const tempDirs: string[] = [];
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 afterAll(() => {
   for (const dir of tempDirs) {
@@ -181,18 +200,26 @@ describe("F04 retired workflow obligations and host boundary", () => {
       "await page.setViewportSize({ width: 393, height: 852 });",
     );
 
-    // A4: SRCM unmocked hosted in pfg-mgmt
+    // A4: SRCM unmocked hosted in pfg-mgmt (bound to read-only while preserving write-proof Mgmt path)
+    const mgmtJourneys = stepByName(
+      pfgMgmt,
+      "hosted-acceptance",
+      "Run real Management + Management AI product journey hosted specs",
+    );
+    expect(mgmtJourneys.if).toBe("inputs.ppl_allocation_mode == 'none' && !inputs.srcm_readonly_only");
     const a4 = stepByName(
       pfgMgmt,
       "hosted-acceptance",
       "Run real Management Data Source Control Center unmocked hosted spec",
     );
-    expect(a4.if).toBe("inputs.ppl_allocation_mode == 'none'");
+    expect(a4.if).toBe(
+      "inputs.ppl_allocation_mode == 'none' && (inputs.srcm_readonly_only || steps.live_binding.outputs.served_profile == 'read-only')",
+    );
     expect(a4.run).toContain("e2e/30-management-data-source-control.spec.ts");
     expect(a4.run).toContain('--grep "unmocked hosted"');
     expect(a4.run).toContain("expected !== 1");
 
-    // A5: PPL-ALLOC-009 in pfg-mgmt
+    // A5: PPL-ALLOC-009 in pfg-mgmt (mode-scoped grep preserving zero-skip validator)
     const a5 = stepByName(
       pfgMgmt,
       "hosted-acceptance",
@@ -200,7 +227,11 @@ describe("F04 retired workflow obligations and host boundary", () => {
     );
     expect(a5.if).toBe("inputs.ppl_allocation_mode != 'none'");
     expect(a5.run).toContain("e2e/ppl-alloc-009-cross-repo-hosted.spec.ts");
+    expect(a5.run).toContain('--grep "${ppl_grep}"');
+    expect(a5.run).toContain("audits all hosted browser routes without mutations or cross-route aborts");
+    expect(a5.run).toContain("correlates governed B1 and proves the same identity on desktop and 393px mobile");
     expect(a5.run).toContain("expected !== 1");
+    expect(a5.run).toContain("skipped !== 0");
 
     // G5 retention and fail-on-missing-artifact limits + 30m cap on PFG runners
     expect(pfgAgora.jobs?.["hosted-acceptance"]?.["timeout-minutes"]).toBe(30);
@@ -320,7 +351,6 @@ describe("F04 retired workflow obligations and host boundary", () => {
   it("enforces workflow input guards for wrong host, missing auth, bad SHA/tenant/quarter/run_key, and mutual exclusion", () => {
     const shaA = "a".repeat(40);
     const shaB = "b".repeat(40);
-    const fakeApiKey = "AIza" + "0".repeat(35);
 
     const agoraGuard = stepByName(
       pfgAgora,
@@ -369,12 +399,13 @@ describe("F04 retired workflow obligations and host boundary", () => {
       EXPECTED_BFF_SHA: shaB,
       PANTHEON_BFF_TENANT_ID: "tenant-dev",
       DEV_LOGIN_CLIENT_SECRET: "op-secret",
+      SRCM_READONLY_ONLY_E2E: "0",
       PPL_ALLOCATION_MODE: "none",
       PPL_ALLOC_009_QUARTER: "2026-Q4",
       PPL_ALLOC_009_RUN_KEY: "f04-run-1",
-      PPL_ALLOC_009_GCP_IDENTITY_API_KEY: fakeApiKey,
-      PPL_ALLOC_009_GCP_IDENTITY_EMAIL: "op@test.invalid",
-      PPL_ALLOC_009_GCP_IDENTITY_PASSWORD: "pw",
+      PPL_ALLOC_009_OPERATOR_CLIENT_ID: "pantheon-dev-operator-a-v1",
+      PPL_ALLOC_009_OPERATOR_CLIENT_SECRET: "op-secret",
+      PPL_ALLOC_009_APPROVER_CLIENT_ID: "pantheon-dev-approver-v1",
       PPL_ALLOC_009_APPROVER_CLIENT_SECRET: "approver-secret",
       PPL_ALLOC_009_DIAGNOSTIC_PERSONA_ID: "p-1",
       PPL_ALLOC_009_DIAGNOSTIC_POOL_ID: "pool-1",
@@ -384,11 +415,34 @@ describe("F04 retired workflow obligations and host boundary", () => {
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PANTHEON_FE_BASE_URL: "https://evil.example.test" }).status).not.toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, DEV_LOGIN_CLIENT_SECRET: "" }).status).not.toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full" }).status).toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "diagnostic" }).status).toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full", PPL_ALLOC_009_RUN_KEY: "local" }).status).not.toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full", PPL_ALLOC_009_QUARTER: "2026-Q9" }).status).not.toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full", PPL_ALLOC_009_OPERATOR_CLIENT_SECRET: "" }).status).not.toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full", PPL_ALLOC_009_APPROVER_CLIENT_SECRET: "" }).status).not.toBe(0);
-    expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "full", PPL_ALLOC_009_GCP_IDENTITY_PASSWORD: "" }).status).not.toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "diagnostic", PPL_ALLOC_009_OPERATOR_CLIENT_ID: "" }).status).not.toBe(0);
     expect(runBash(mgmtGuard, { ...baseMgmtEnv, PPL_ALLOCATION_MODE: "diagnostic", PPL_ALLOC_009_DIAGNOSTIC_POOL_ID: "" }).status).not.toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, SRCM_READONLY_ONLY_E2E: "1", PPL_ALLOCATION_MODE: "diagnostic" }).status).not.toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, SRCM_READONLY_ONLY_E2E: "1", PPL_ALLOCATION_MODE: "full" }).status).not.toBe(0);
+    expect(runBash(mgmtGuard, { ...baseMgmtEnv, SRCM_READONLY_ONLY_E2E: "1", PPL_ALLOCATION_MODE: "none" }).status).toBe(0);
+
+    // Finding 2: obsolete GCP Identity requirements removed from PPL workflow & spec
+    const pplSpecRaw = readRepoFile("e2e/ppl-alloc-009-cross-repo-hosted.spec.ts");
+    for (const obsolete of [
+      "PPL_ALLOC_009_GCP_IDENTITY_",
+      "gcp_identity_platform",
+      'getByPlaceholder("Email")',
+    ]) {
+      expect(pfgMgmtRaw, `pfg-mgmt should not contain ${obsolete}`).not.toContain(obsolete);
+      expect(pplSpecRaw, `ppl spec should not contain ${obsolete}`).not.toContain(obsolete);
+    }
+    const mgmtMint = stepByName(
+      pfgMgmt,
+      "hosted-acceptance",
+      "Mint a short-lived operator bearer token via governed dev-login",
+    ).run!;
+    expect(mgmtMint).toContain("PANTHEON_BFF_TENANT_ID");
+    expect(mgmtMint).toContain('d.roles.includes("operator")');
 
     const writeProofVerify = stepByName(
       integration,
@@ -511,5 +565,295 @@ describe("F04 retired workflow obligations and host boundary", () => {
     expect((await checkWithServer(mgmtBind, goodReadOnlyDeployment, { ...goodVersion, source_commit_sha: wrongSha }, {
       PPL_ALLOCATION_MODE: "none",
     })).status).not.toBe(0);
+
+    // Finding 4: profile-aware binding preserves write-proof Mgmt path and binds SRCM to read-only
+    const writeProofDeployment = {
+      ...goodReadOnlyDeployment,
+      deploymentProfile: "write-proof",
+      buildMode: {
+        VITE_BFF_REAL_WRITES: "true",
+        VITE_BFF_ALLOW_DEV_STUB_WRITES: "false",
+        VITE_BFF_EMBEDDED_BEARER_TOKEN: "false",
+      },
+    };
+    const outDir = mkdtempSync(join(tmpdir(), "f04-gh-out-"));
+    tempDirs.push(outDir);
+
+    const wpOut = join(outDir, "wp.out");
+    const wpRes = await checkWithServer(mgmtBind, writeProofDeployment, goodVersion, {
+      PPL_ALLOCATION_MODE: "none",
+      SRCM_READONLY_ONLY_E2E: "0",
+      GITHUB_OUTPUT: wpOut,
+    });
+    expect(wpRes.status, wpRes.stderr).toBe(0);
+    expect(readFileSync(wpOut, "utf8")).toContain("served_profile=write-proof");
+
+    const roOut = join(outDir, "ro.out");
+    const roRes = await checkWithServer(mgmtBind, goodReadOnlyDeployment, goodVersion, {
+      PPL_ALLOCATION_MODE: "none",
+      SRCM_READONLY_ONLY_E2E: "1",
+      GITHUB_OUTPUT: roOut,
+    });
+    expect(roRes.status, roRes.stderr).toBe(0);
+    expect(readFileSync(roOut, "utf8")).toContain("served_profile=read-only");
+
+    const srcmOnWp = await checkWithServer(mgmtBind, writeProofDeployment, goodVersion, {
+      PPL_ALLOCATION_MODE: "none",
+      SRCM_READONLY_ONLY_E2E: "1",
+    });
+    expect(srcmOnWp.status).not.toBe(0);
+    expect(srcmOnWp.stderr).toContain("SRCM unmocked hosted read-only proof requires read-only deployment");
+
+    const roWritesOn = await checkWithServer(mgmtBind, {
+      ...goodReadOnlyDeployment,
+      buildMode: {
+        ...goodReadOnlyDeployment.buildMode,
+        VITE_BFF_REAL_WRITES: "true",
+      },
+    }, goodVersion, {
+      PPL_ALLOCATION_MODE: "none",
+      SRCM_READONLY_ONLY_E2E: "0",
+    });
+    expect(roWritesOn.status).not.toBe(0);
+    expect(roWritesOn.stderr).toContain("read-only Management journey requires false write flags");
+
+    const srcmSpecRaw = readRepoFile("e2e/30-management-data-source-control.spec.ts");
+    expect(srcmSpecRaw).toContain('.toBe("read-only")');
+    expect(srcmSpecRaw).toContain('expect(String(buildMode.VITE_BFF_REAL_WRITES ?? "false")).toBe("false")');
+    expect(srcmSpecRaw).toContain('expect(String(buildMode.VITE_BFF_ALLOW_DEV_STUB_WRITES ?? "false")).toBe("false")');
   }, 15_000);
+
+  it("collects exactly one PPL test per mode and passes the workflow zero-skip JSON validator (rejecting ungrepped runs)", () => {
+    const a5Run = stepByName(
+      pfgMgmt,
+      "hosted-acceptance",
+      "Run exact-pair governed paper allocation hosted spec",
+    ).run!;
+    const validatorMatch = a5Run.match(/<<'NODE'\n([\s\S]*?)\nNODE/);
+    expect(validatorMatch, "A5 zero-skip node validator").not.toBeNull();
+    const validatorCode = validatorMatch![1];
+
+    const diagTitle = "audits all hosted browser routes without mutations or cross-route aborts";
+    const fullTitle = "correlates governed B1 and proves the same identity on desktop and 393px mobile";
+
+    for (const [mode, title] of [
+      ["diagnostic", diagTitle],
+      ["full", fullTitle],
+    ] as const) {
+      const listRes = spawnSync(
+        "npx",
+        [
+          "--no-install",
+          "playwright",
+          "test",
+          "e2e/ppl-alloc-009-cross-repo-hosted.spec.ts",
+          "--project=chromium",
+          "--grep",
+          title,
+          "--list",
+          "--reporter=json",
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      expect(listRes.status, `${mode} --list failed: ${listRes.stderr}`).toBe(0);
+      const parsed = JSON.parse(listRes.stdout) as {
+        suites?: Array<{ specs?: Array<{ title?: string }>; suites?: unknown[] }>;
+      };
+      const collectSpecs = (
+        suites: Array<{ specs?: Array<{ title?: string }>; suites?: unknown[] }> | undefined,
+      ): string[] => {
+        const titles: string[] = [];
+        for (const suite of suites ?? []) {
+          for (const spec of suite.specs ?? []) {
+            if (spec.title) titles.push(spec.title);
+          }
+          titles.push(
+            ...collectSpecs(
+              suite.suites as Array<{ specs?: Array<{ title?: string }>; suites?: unknown[] }> | undefined,
+            ),
+          );
+        }
+        return titles;
+      };
+      const titles = collectSpecs(parsed.suites);
+      expect(titles, `${mode} mode should list exactly 1 spec`).toEqual([title]);
+    }
+
+    // Generate real Playwright JSON reports offline with mutually exclusive test.skip
+    const dir = mkdtempSync(join(tmpdir(), "f04-ppl-skip-"));
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, "playwright.config.mjs"),
+      `export default { testDir: ${JSON.stringify(dir)}, projects: [{ name: "chromium" }] };\n`,
+    );
+    writeFileSync(
+      join(dir, "ppl-mode.spec.mjs"),
+      `import { test, expect } from ${JSON.stringify(resolve(root, "node_modules/@playwright/test/index.mjs"))};
+const BROWSER_DIAGNOSTIC_ONLY = String(process.env.PPL_ALLOC_009_BROWSER_DIAGNOSTIC_ONLY ?? "false").toLowerCase() === "true";
+test.describe("PPL mode matrix", () => {
+  test(${JSON.stringify(diagTitle)}, async () => {
+    test.skip(!BROWSER_DIAGNOSTIC_ONLY, "read-only diagnostic mode was not requested");
+    expect(BROWSER_DIAGNOSTIC_ONLY).toBe(true);
+  });
+  test(${JSON.stringify(fullTitle)}, async () => {
+    test.skip(BROWSER_DIAGNOSTIC_ONLY, "read-only diagnostic mode does not execute B1 mutations");
+    expect(BROWSER_DIAGNOSTIC_ONLY).toBe(false);
+  });
+});
+`,
+    );
+
+    const runMatrix = (modeFlag: string, grepTitle: string | null, outName: string) => {
+      const resultsFile = join(dir, outName);
+      const args = [
+        "--no-install",
+        "playwright",
+        "test",
+        "--config",
+        join(dir, "playwright.config.mjs"),
+        "--project=chromium",
+        "--retries=0",
+        "--reporter=json",
+        ...(grepTitle ? ["--grep", grepTitle] : []),
+      ];
+      const pw = spawnSync("npx", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PPL_ALLOC_009_BROWSER_DIAGNOSTIC_ONLY: modeFlag,
+          PLAYWRIGHT_JSON_OUTPUT_FILE: resultsFile,
+        },
+      });
+      expect(pw.status, `playwright matrix run failed: ${pw.stderr}`).toBe(0);
+      const report = JSON.parse(readFileSync(resultsFile, "utf8")) as {
+        stats?: { expected?: number; skipped?: number; unexpected?: number; flaky?: number };
+      };
+      const validate = spawnSync(
+        process.execPath,
+        ["--input-type=module", "-", resultsFile],
+        { cwd: root, encoding: "utf8", input: validatorCode },
+      );
+      return { stats: report.stats ?? {}, validate };
+    };
+
+    const diagPass = runMatrix("true", diagTitle, "diag-grepped.json");
+    expect(diagPass.stats).toMatchObject({ expected: 1, skipped: 0, unexpected: 0, flaky: 0 });
+    expect(diagPass.validate.status, diagPass.validate.stderr).toBe(0);
+
+    const fullPass = runMatrix("false", fullTitle, "full-grepped.json");
+    expect(fullPass.stats).toMatchObject({ expected: 1, skipped: 0, unexpected: 0, flaky: 0 });
+    expect(fullPass.validate.status, fullPass.validate.stderr).toBe(0);
+
+    const ungreppedDiag = runMatrix("true", null, "diag-ungrepped.json");
+    expect(ungreppedDiag.stats).toMatchObject({ expected: 1, skipped: 1 });
+    expect(ungreppedDiag.validate.status).not.toBe(0);
+
+    const ungreppedFull = runMatrix("false", null, "full-ungrepped.json");
+    expect(ungreppedFull.stats).toMatchObject({ expected: 1, skipped: 1 });
+    expect(ungreppedFull.validate.status).not.toBe(0);
+  }, 60_000);
+
+  it("aligns A2 narrow responsive spec with current TradingRoomPage and CandidateReviewDrawer contracts", async () => {
+    const narrowSpec = readRepoFile("e2e/agora-narrow-responsive-hosted.spec.ts");
+    for (const legacy of [
+      "strategy-lens-all",
+      "review-mobile-btn-",
+      "drawer-close-btn",
+      "agora-candidate-drawer-panel",
+      'getByTestId("candidate-review-drawer")',
+    ]) {
+      expect(narrowSpec, `narrow spec should drop legacy ${legacy}`).not.toContain(legacy);
+    }
+    for (const current of [
+      "trading-room-mobile-priority",
+      "strategy-lens-switcher",
+      "strategy-lens-",
+      "open-candidate-review",
+      "candidate-review-drawer-",
+      "candidate-review-drawer-close",
+      "candidate-review-drawer-backdrop",
+      "Math.min(720",
+    ]) {
+      expect(narrowSpec, `narrow spec should use current ${current}`).toContain(current);
+    }
+
+    // Verify non-empty CandidateReviewDrawer sizing, backdrop, and focusable close control
+    const mockGetScore = vi.mocked(getCandidatePoolScore);
+    const mockListMembers = vi.mocked(listCandidatePoolMembers);
+    mockGetScore.mockResolvedValueOnce([
+      {
+        candidate_id: "cand-f04-1",
+        pool_id: "pool-f04",
+        recipe_id: "winner_branch_v1",
+        recipe_version: 1,
+        raw_score: 70,
+        penalty_score: 5,
+        evidence_confidence: 0.8,
+        effective_score: 65,
+        rank: 1,
+        band: "priority_review",
+        components: [],
+        blockers: [],
+        data_cutoff: "2026-12-21T00:00:00Z",
+        scored_at: "2026-12-21T00:00:00Z",
+        override_reason: null,
+      },
+    ]);
+    mockListMembers.mockResolvedValueOnce({
+      etag: "etag-f04",
+      pageInfo: null,
+      meta: {
+        snapshot_at: "2026-12-21T00:00:00Z",
+        freshness: {
+          pool_snapshot_at: null,
+          data_cutoff: null,
+          last_score_run_at: null,
+        },
+      },
+      items: [
+        {
+          artifact_id: "cand-f04-1",
+          strategy_ref: "strat-f04",
+          title: "F04 Candidate",
+          lifecycle_state: "candidate",
+          producing_persona_id: "persona-f04",
+          created_at: "2026-12-21T00:00:00Z",
+          fields: {
+            rationale: { availability: "unavailable", reason: "not_recorded" },
+            concerns: { availability: "unavailable", reason: "not_recorded" },
+            next_event: { availability: "unavailable", reason: "not_recorded" },
+            evidence: { availability: "unavailable", reason: "not_recorded" },
+            details: { availability: "unavailable", reason: "not_recorded" },
+          },
+          as_of: "2026-12-21T00:00:00Z",
+          score_semantics: {
+            effective_score: { kind: "recipe_weighted_score", availability: "available", is_confidence_score: false },
+            sharpe_summary: { kind: "sharpe_ratio", availability: "unavailable", is_confidence_score: false, reason: "score_not_run" },
+          },
+        },
+      ],
+    });
+    const onClose = vi.fn();
+    render(
+      React.createElement(CandidateReviewDrawer, {
+        poolId: "pool-f04",
+        open: true,
+        onClose,
+      }),
+    );
+
+    const drawer = await screen.findByTestId("candidate-review-drawer-pool-f04");
+    await waitFor(() => expect(screen.getByTestId("candidate-review-table")).toBeDefined());
+    expect(screen.getByTestId("candidate-review-drawer-backdrop")).toBeDefined();
+    expect(drawer.style.width).toBe("720px");
+    expect(drawer.style.maxWidth).toBe("95vw");
+    expect(drawer.style.height).toBe("100%");
+
+    const closeBtn = screen.getByTestId("candidate-review-drawer-close");
+    closeBtn.focus();
+    expect(document.activeElement).toBe(closeBtn);
+    fireEvent.click(closeBtn);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

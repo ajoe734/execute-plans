@@ -3,7 +3,7 @@
   "owner": "Antigravity",
   "reviewer": "Codex",
   "base_branch": "dev",
-  "base_commit": "35dba1958d7e6d89ce339e0319f6aabd23fdd7dd",
+  "base_commit": "7f026ba82688f979f13ee1602fe02a24e888c009",
   "delivery_state": "source_complete_pending_review_merge",
   "title": "Migrate 5 retained E2E obligations and 5 guards from retired workflows into existing gates and clear retired dev host assumptions",
   "retired_workflows_removed_in_pr_1241": [
@@ -25,7 +25,7 @@
       "id": "A2",
       "spec": "e2e/agora-narrow-responsive-hosted.spec.ts",
       "runner_workflow": ".github/workflows/pfg-agora-journey-e2e-hosted-acceptance.yml",
-      "mode": "opt-in boolean input narrow_responsive_readonly (read-only profile required; VITE_BFF_REAL_WRITES=false preserved)",
+      "mode": "opt-in boolean input narrow_responsive_readonly (read-only profile required; VITE_BFF_REAL_WRITES=false preserved; aligned with TradingRoomPage strategy-lens-<id>/open-candidate-review and CandidateReviewDrawer candidate-review-drawer-<poolId>/candidate-review-drawer-close)",
       "non_skip_gate": "JSON stats check: expected === 4 && skipped === 0 && unexpected === 0 && flaky === 0"
     },
     {
@@ -39,14 +39,14 @@
       "id": "A4",
       "spec": "e2e/30-management-data-source-control.spec.ts (unmocked hosted)",
       "runner_workflow": ".github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml",
-      "mode": "default (inputs.ppl_allocation_mode == 'none') with --grep 'unmocked hosted'",
+      "mode": "opt-in srcm_readonly_only or ppl_allocation_mode == 'none' with read-only served_profile (preserves write-proof Management/Management AI path without running read-only SRCM against write-proof)",
       "non_skip_gate": "JSON stats check: expected === 1 && skipped === 0 && unexpected === 0 && flaky === 0"
     },
     {
       "id": "A5",
       "spec": "e2e/ppl-alloc-009-cross-repo-hosted.spec.ts",
       "runner_workflow": ".github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml",
-      "mode": "opt-in input ppl_allocation_mode (diagnostic | full) with explicit ppl_quarter and non-local ppl_run_key",
+      "mode": "opt-in input ppl_allocation_mode (diagnostic | full) with mode-scoped --grep, explicit ppl_quarter, non-local ppl_run_key, and governed dev-login client credentials (no GCP Email login)",
       "non_skip_gate": "JSON stats check: expected === 1 && skipped === 0 && unexpected === 0 && flaky === 0"
     }
   ],
@@ -142,14 +142,17 @@
       "Updated stale route counts in e2e/ppl-alloc-009-cross-repo-hosted.spec.ts after FE-GOV-DECISIONS-DROP-RECS-20261201 (3 -> 2 per viewport, 6 -> 4 total)",
       "Enforced https protocol alongside host allowlists in probe and hosted specs; removed PANTHEON_PINT_ALLOW_NONSTANDARD_DEV_HOST bypass",
       "Replaced installOidcDevLogin with installHostedDevLogin in agora-winner-branch-hosted.spec.ts and agora-narrow-responsive-hosted.spec.ts and sanitized auth_actor in winner-branch evidence",
-      "Added explicit 393x852 viewport in persona-interaction-cross-repo-hosted.spec.ts @mobile-basic test"
+      "Added explicit 393x852 viewport in persona-interaction-cross-repo-hosted.spec.ts @mobile-basic test",
+      "PR #1248 review fixes: mode-scoped PPL --grep (diagnostic/full) preserving zero-skip gate; replaced obsolete PPL GCP Email login with governed dev-login + tenant/role verification (provider pantheon_bff_dev_login); aligned A2 narrow responsive spec with current TradingRoomPage/CandidateReviewDrawer selectors and sizing/focus checks; bound A4 SRCM to read-only via srcm_readonly_only and live_binding output while preserving Management write-proof path"
     ]
   },
   "negative_controls_verified": [
     "scripts/probe-persona-governed-proposal-live.mjs rejects retired hosts (35.201.204.12, 34.81.75.241), non-HTTPS BFF, and arbitrary host even with PANTHEON_PINT_ALLOW_NONSTANDARD_DEV_HOST=true",
     "scripts/probe-persona-governed-proposal-live.mjs rejects missing tokens, legacy pantheon-dev-browser:operator/viewer stubs (without echoing credentials), wrong tenant (pantheon-dev), and disabled PANTHEON_PINT_PROBE_ALLOW_WRITES",
     "pfg-agora input guard rejects retired FE/BFF hosts, malformed SHA, wrong tenant, missing operator/viewer secrets, and mutually exclusive workshop_persistence_only + narrow_responsive_readonly flags",
-    "pfg-mgmt input guard rejects arbitrary hosts, missing operator/approver/GCP credentials, hardcoded local ppl_run_key, invalid ppl_quarter, and missing diagnostic IDs",
+    "pfg-mgmt input guard rejects arbitrary hosts, missing operator/approver dev-login credentials, hardcoded local ppl_run_key, invalid ppl_quarter, missing diagnostic IDs, and mutually exclusive srcm_readonly_only + ppl_allocation_mode",
+    "pfg-mgmt A5 mode-scoped --grep collects exactly 1 test in diagnostic and full modes with zero skips; ungrepped runs (expected=1, skipped=1) fail the workflow zero-skip JSON validator",
+    "pfg-mgmt live_binding preserves write-proof for Management/Management AI, binds SRCM strictly to read-only with false write flags, and rejects srcm_readonly_only on write-proof",
     "authorized-write-proof pre-credential guard rejects retired FE host and non-tenant-dev tenant",
     "pfg-agora and pfg-mgmt live-binding guards reject HEAD mismatch (G1), wrong served pair (G2), source_commit_known=false, BFF SHA mismatch, and unsafe write-enabled/operator-live profile in read-only modes"
   ],
@@ -162,12 +165,12 @@
   },
   "verification": {
     "playwright_list_touched_specs": {
-      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4173 npx --no-install playwright test <6 touched specs> --project=chromium --list --reporter=list",
+      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4173 npx --no-install playwright test <6 touched specs> --project=chromium --list --reporter=list (+ PPL diagnostic/full --grep --list)",
       "exit": 0,
-      "result": "22 tests collected in 6 files"
+      "result": "22 tests collected in 6 files; PPL diagnostic --grep collected 1 test; PPL full --grep collected 1 test"
     },
     "focused_eslint": {
-      "command": "npx eslint <11 touched JS/TS files>",
+      "command": "npx eslint <5 modified JS/TS files for PR #1248 review fixes>",
       "exit": 0,
       "result": "0 errors, 0 warnings"
     },
@@ -182,18 +185,17 @@
       "result": "Passed with 0 errors on both tsconfig.app.json and tsconfig.agora.json"
     },
     "focused_vitest": {
-      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 <12 focused test files>",
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000 <10 focused test files> (+ rerun retired-workflow-obligations-f04.test.ts after TS mock fix)",
       "exit": 0,
-      "result": "Test Files 12 passed (12), Tests 251 passed (251), 0 errors (53.94s)"
+      "result": "Test Files 10 passed (10), Tests 257 passed (257), 0 errors (retired-workflow-obligations-f04.test.ts 8/8 in 15.99s)"
     },
     "workflow_yaml_validation": {
       "exit": 0,
-      "result": "pantheon-integration-gate.yml (25 inputs), pfg-agora-journey-e2e-hosted-acceptance.yml (12 inputs), pfg-mgmt-journey-e2e-hosted-acceptance.yml (11 inputs) parsed cleanly"
+      "result": "pantheon-integration-gate.yml (25 inputs), pfg-agora-journey-e2e-hosted-acceptance.yml (12 inputs), pfg-mgmt-journey-e2e-hosted-acceptance.yml (12 inputs) parsed cleanly"
     },
     "git_guards": {
       "diff_check": "exit 0",
-      "check_generated_files": "exit 0",
-      "check_commit_trailers": "exit 0 on anchor commits 09bb9e79c and a574e659e"
+      "check_commit_trailers": "exit 0 on 09bb9e79c, a574e659e, 2e287394d, cc0d67aa0 (and final commit checked post-commit)"
     }
   },
   "residual_findings": [
@@ -214,8 +216,13 @@
     },
     {
       "id": "RES-HOSTED-EXECUTION-PENDING",
-      "summary": "No hosted dev E2E runs or deployments were executed by this source-only task; A1-A5 hosted acceptance awaits post-merge execution against exact compatible FE/BFF pairs and matching profiles (read-only for A2/A5).",
+      "summary": "No hosted dev E2E runs or deployments were executed by this source-only task; A1-A5 hosted acceptance awaits post-merge execution against exact compatible FE/BFF pairs and matching profiles (read-only for A2/A4/A5).",
       "disposition": "Reported as source_complete_pending_review_merge; never claimed deployed or accepted."
+    },
+    {
+      "id": "RES-CI-STRATEGY-PERF-FLAKE",
+      "summary": "Intermittent unrelated CI failure observed on PR #1248 prior head 133e868d6 (run 50702091728): Component merge gate failed 1/329 files (4595/4596 tests) in src/management/components/detail/StrategyPerformanceTab.test.tsx:32:58 (.recharts-line length 0 vs 1). Passed in sibling run 50702090629 (Component merge gate + Smoke acceptance success) and 6/6 locally in 591ms.",
+      "disposition": "Outside F04 scope; monitor CI on updated PR #1248 head and track as flaky test if it recurs."
     }
   ]
 }
