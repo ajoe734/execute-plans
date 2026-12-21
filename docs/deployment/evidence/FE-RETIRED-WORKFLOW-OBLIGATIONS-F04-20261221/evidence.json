@@ -143,7 +143,8 @@
       "Enforced https protocol alongside host allowlists in probe and hosted specs; removed PANTHEON_PINT_ALLOW_NONSTANDARD_DEV_HOST bypass",
       "Replaced installOidcDevLogin with installHostedDevLogin in agora-winner-branch-hosted.spec.ts and agora-narrow-responsive-hosted.spec.ts and sanitized auth_actor in winner-branch evidence",
       "Added explicit 393x852 viewport in persona-interaction-cross-repo-hosted.spec.ts @mobile-basic test",
-      "PR #1248 review fixes: mode-scoped PPL --grep (diagnostic/full) preserving zero-skip gate; replaced obsolete PPL GCP Email login with governed dev-login + tenant/role verification (provider pantheon_bff_dev_login); aligned A2 narrow responsive spec with current TradingRoomPage/CandidateReviewDrawer selectors and sizing/focus checks; bound A4 SRCM to read-only via srcm_readonly_only and live_binding output while preserving Management write-proof path"
+      "PR #1248 review fixes (round 1): mode-scoped PPL --grep (diagnostic/full) preserving zero-skip gate; replaced obsolete PPL GCP Email login with governed dev-login + tenant/role verification (provider pantheon_bff_dev_login); aligned A2 narrow responsive spec with current TradingRoomPage/CandidateReviewDrawer selectors and sizing/focus checks; bound A4 SRCM to read-only via srcm_readonly_only and live_binding output while preserving Management write-proof path",
+      "PR #1248 review fixes (round 2, Codex reopen on 986fe5ace): replaced window.__PANTHEON_BFF_RUNTIME__ / __PANTHEON_RUNTIME_CONFIG__ secret injection in e2e/helpers/auth.ts and hosted/PFG specs with real Auth.tsx -> POST /bff/auth/dev-login (browser_session: true, HttpOnly cookie) flow without relaxing deploymentRuntime.ts; moved canonical HTTPS origin, tenant-dev, and pair validation ahead of first credentialed requests in Persona, SRCM, and PFG specs; enforced full 40-hex EXPECTED_BFF_SHA, source_commit_known===true, and exact SHA match before any proposal POST in scripts/probe-persona-governed-proposal-live.mjs; updated Trade/Winner/Agora observers for cookie sessions and post-login read-only tracking"
     ]
   },
   "negative_controls_verified": [
@@ -154,7 +155,10 @@
     "pfg-mgmt A5 mode-scoped --grep collects exactly 1 test in diagnostic and full modes with zero skips; ungrepped runs (expected=1, skipped=1) fail the workflow zero-skip JSON validator",
     "pfg-mgmt live_binding preserves write-proof for Management/Management AI, binds SRCM strictly to read-only with false write flags, and rejects srcm_readonly_only on write-proof",
     "authorized-write-proof pre-credential guard rejects retired FE host and non-tenant-dev tenant",
-    "pfg-agora and pfg-mgmt live-binding guards reject HEAD mismatch (G1), wrong served pair (G2), source_commit_known=false, BFF SHA mismatch, and unsafe write-enabled/operator-live profile in read-only modes"
+    "pfg-agora and pfg-mgmt live-binding guards reject HEAD mismatch (G1), wrong served pair (G2), source_commit_known=false, BFF SHA mismatch, and unsafe write-enabled/operator-live profile in read-only modes",
+    "scripts/probe-persona-governed-proposal-live.mjs offline fetch tests reject missing EXPECTED_BFF_SHA (0 fetches), short/invalid SHA (0 fetches), matching SHA with source_commit_known=false (0 POSTs), and known=true with mismatched SHA (0 POSTs)",
+    "Persona and SRCM hosted specs reject non-HTTPS wrong host (127.0.0.1) with zero requests sent to the mock counter server",
+    "Real Vite + Chromium offline boot test verifies installHostedDevLogin submits POST /bff/auth/dev-login (browser_session: true), renders /management/trade-journeys with zero pageerrors, passes resolveDeploymentRuntimeConfig({hostname:'app.dev.mvl-cap.tw'}), leaves legacy runtime globals unset, and records zero non-GET/OPTIONS post-login BFF requests while keeping DeploymentRuntimeConfigError secret rejection intact"
   ],
   "runtime_budget_and_retention": {
     "cadence": "Existing manual/post-deploy workflow dispatches only; zero new cron jobs, runners, or persistent writers",
@@ -165,12 +169,12 @@
   },
   "verification": {
     "playwright_list_touched_specs": {
-      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4173 npx --no-install playwright test <6 touched specs> --project=chromium --list --reporter=list (+ PPL diagnostic/full --grep --list)",
+      "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:4173 npx --no-install playwright test <9 touched hosted specs> --project=chromium --list --reporter=list",
       "exit": 0,
-      "result": "22 tests collected in 6 files; PPL diagnostic --grep collected 1 test; PPL full --grep collected 1 test"
+      "result": "26 tests collected in 9 files (after removing duplicate DEV_FE_HOST/DEV_BFF_HOST in agora-product-journey.spec.ts)"
     },
     "focused_eslint": {
-      "command": "npx eslint <5 modified JS/TS files for PR #1248 review fixes>",
+      "command": "npx eslint <14 modified JS/TS files>",
       "exit": 0,
       "result": "0 errors, 0 warnings"
     },
@@ -185,9 +189,14 @@
       "result": "Passed with 0 errors on both tsconfig.app.json and tsconfig.agora.json"
     },
     "focused_vitest": {
-      "command": "npx vitest run --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000 src/test/retired-workflow-obligations-f04.test.ts src/test/ppl-alloc-009-hosted-auth-source-contract.test.ts src/test/deploy-safe-defaults.test.ts src/test/persona-hosted-proof-credentials.test.ts src/management/pages/trade-journeys/TradeJourneysHostedProof.contract.test.ts",
+      "command": "npx vitest run (10 focused files: retired-workflow-obligations-f04, srcm-p1-mgmt-ui-hosted-source-contract, ppl-alloc-009-hosted-auth-source-contract, deploy-safe-defaults, persona-hosted-proof-credentials, e2e-auth-helper-session, paired-release-workflow, public-build-auth-contract, TradeJourneysHostedProof.contract, deploymentRuntime)",
       "exit": 0,
-      "result": "Post-merge (8db59dda6): Test Files 5 passed (5), Tests 47 passed (47) in 21.43s; prior pre-merge head 352cca210 also passed 10/10 focused files (257/257) and all 4 Branch CI Gate checks"
+      "result": "Test Files 10 passed (10), Tests 200 passed (200): 9 files (189/189) passed in 65.60s + retired-workflow-obligations-f04.test.ts (11/11) passed in 37.97s including real Vite + Chromium runtime boot, wrong-host zero-request Persona/SRCM, and G2 offline fetch tests"
+    },
+    "legacy_secret_injection_scan": {
+      "command": "grep -rnE '__PANTHEON_BFF_RUNTIME__|__PANTHEON_RUNTIME_CONFIG__|VITE_BFF_DEV_LOGIN_CLIENT_SECRET|PANTHEON_DEV_BFF_OIDC_CLIENT_SECRET' e2e/",
+      "exit": 0,
+      "result": "0 matches in e2e/"
     },
     "prior_branch_ci_352cca210": {
       "runs": [
@@ -201,9 +210,9 @@
       "result": "pantheon-integration-gate.yml (25 inputs), pfg-agora-journey-e2e-hosted-acceptance.yml (12 inputs), pfg-mgmt-journey-e2e-hosted-acceptance.yml (12 inputs) parsed cleanly"
     },
     "git_guards": {
-      "diff_check": "exit 0 on origin/dev...HEAD (8db59dda6)",
-      "diff_budget": "exit 0 vs 45e361bb1 (production +405/-46, test +1331/-127, docs/evidence +228/-0)",
-      "check_commit_trailers": "exit 0 on 09bb9e79c, a574e659e, 2e287394d, cc0d67aa0, 352cca210, 8db59dda6 (and refresh commit checked post-commit)"
+      "diff_check": "exit 0 on origin/dev...HEAD",
+      "diff_budget": "exit 0 vs 45e361bb1 (evidence.json stays well under 400 added lines cap)",
+      "check_commit_trailers": "verified post-commit on origin/dev..HEAD"
     }
   },
   "residual_findings": [

@@ -162,6 +162,7 @@ async function assertDeploymentPair(request: APIRequestContext): Promise<{
   expect(versionResponse.ok(), `/bff/version returned ${versionResponse.status()}`).toBe(true);
   const bffVersion = record(await versionResponse.json());
   const posture = record(bffVersion.config_posture);
+  expect(bffVersion.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
   expect(String(bffVersion.source_commit_sha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
   expect(posture.auth_mode).toBe("strict");
   expect(posture.auth_stub).toBe(false);
@@ -208,7 +209,14 @@ async function installHostedSession(
     : DEV_LOGIN_VIEWER_CLIENT_SECRET;
   expect(clientId, `${role} hosted dev-login client id is required`).not.toBe("");
   expect(clientSecret, `${role} hosted dev-login client secret is required`).not.toBe("");
-  await installHostedDevLogin(page, { clientId, clientSecret, tenantId: TENANT_ID });
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE,
+    from: "/management/trade-journeys",
+    tenantId: TENANT_ID,
+  });
 }
 
 function observeBffResponses(page: Page): NetworkRecord[] {

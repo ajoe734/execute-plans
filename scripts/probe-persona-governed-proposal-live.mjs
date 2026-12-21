@@ -170,12 +170,10 @@ async function main() {
     TENANT_ID === "tenant-dev",
     `Refusing task-scoped writes outside tenant-dev: ${TENANT_ID}`,
   );
-  if (EXPECTED_BFF_SHA) {
-    assert(
-      /^[0-9a-f]{40}$/u.test(EXPECTED_BFF_SHA),
-      `Invalid expected BFF SHA: ${EXPECTED_BFF_SHA}`,
-    );
-  }
+  assert(
+    /^[0-9a-f]{40}$/u.test(EXPECTED_BFF_SHA),
+    `Refusing to run governed-proposal probe without a full 40-hex expected BFF SHA: ${EXPECTED_BFF_SHA || "missing"}`,
+  );
   assertJwtToken(OPERATOR_TOKEN, "operator");
   assertJwtToken(VIEWER_TOKEN, "viewer");
 
@@ -193,9 +191,14 @@ async function main() {
     versionData?.config_posture?.auth_stub === false,
     "BFF auth_stub must be false for governed-proposal probe",
   );
-  if (EXPECTED_BFF_SHA) {
-    assert(bffCommit === EXPECTED_BFF_SHA, `BFF SHA mismatch: expected ${EXPECTED_BFF_SHA}, got ${bffCommit}`);
-  }
+  assert(
+    versionData?.source_commit_known === true,
+    `BFF /bff/version source_commit_known must be true, got ${String(versionData?.source_commit_known)}`,
+  );
+  assert(
+    bffCommit === EXPECTED_BFF_SHA,
+    `BFF SHA mismatch: expected ${EXPECTED_BFF_SHA}, got ${bffCommit}`,
+  );
 
   const viewerMe = await request("/bff/me", { token: VIEWER_TOKEN });
   const operatorMe = await request("/bff/me", { token: OPERATOR_TOKEN });

@@ -314,15 +314,35 @@ export function gcpIdentityStoredUser(input: {
   };
 }
 
+export type HostedDevLoginPage = Pick<
+  Page,
+  "context" | "getByRole" | "goto" | "locator" | "waitForResponse" | "waitForURL"
+>;
+
+export type HostedDevLoginOptions = {
+  authPath?: "/auth" | "/agora/auth";
+  clientId: string;
+  clientSecret: string;
+  env?: Record<string, string | undefined>;
+  feBaseUrl?: string;
+  from?: string;
+  tenantId?: string;
+  timeoutMs?: number;
+};
+
 /**
- * Install the hosted dev-login bootstrap used by strict Pantheon browser
- * proofs.  The BFF dev-login token is a server-issued bearer token, not a
- * Firebase Identity token, so it must be obtained by the app's own
- * dev-login path rather than written into Firebase's persisted-user storage.
+ * Establish a real hosted dev browser session through the app's Account /
+ * Password form (`src/pages/Auth.tsx` -> `POST /bff/auth/dev-login` with
+ * `browser_session: true` -> HttpOnly cookie), verifying `/bff/me` and
+ * `/bff/auth/readiness` before navigating to `about:blank` so post-login
+ * background fetches do not leak into subsequent observers.
+ *
+ * Public runtime config globals are never mutated because
+ * `src/config/deploymentRuntime.ts` rejects credential fields there.
  */
 export async function installHostedDevLogin(
-  page: E2ePage,
-  options: { clientId: string; clientSecret: string; tenantId?: string },
+  page: HostedDevLoginPage,
+  options: HostedDevLoginOptions,
 ): Promise<void> {
   const clientId = options.clientId.trim();
   const clientSecret = options.clientSecret.trim();
@@ -330,20 +350,133 @@ export async function installHostedDevLogin(
     throw new Error("hosted dev-login requires a client id and client secret");
   }
 
-  await page.addInitScript(
-    ({ clientId: runtimeClientId, clientSecret: runtimeClientSecret, tenantId }) => {
-      const runtimeWindow = window as unknown as Record<string, unknown>;
-      const config = { VITE_BFF_DEV_LOGIN_CLIENT_ID: runtimeClientId, VITE_BFF_DEV_LOGIN_CLIENT_SECRET: runtimeClientSecret, ...(tenantId ? { VITE_BFF_TENANT_ID: tenantId } : {}) };
-      for (const key of ["__PANTHEON_BFF_RUNTIME__", "__PANTHEON_RUNTIME_CONFIG__"]) {
-        const existing = runtimeWindow[key];
-        const base = existing && typeof existing === "object" && !Array.isArray(existing)
-          ? existing as Record<string, unknown>
-          : {};
-        runtimeWindow[key] = { ...base, ...config };
+  const env = options.env ?? defaultEnv();
+  const rawFeBaseUrl = (
+    options.feBaseUrl
+    ?? envValue(env, [
+      "PANTHEON_FE_BASE_URL",
+      "FRONTEND_BASE_URL",
+      "PLAYWRIGHT_BASE_URL",
+    ])
+    ?? ""
+  ).trim();
+  if (!rawFeBaseUrl) {
+    throw new Error("hosted dev-login requires a frontend base URL");
+  }
+
+  let parsedFe: URL;
+  try {
+    parsedFe = new URL(rawFeBaseUrl);
+  } catch {
+    throw new Error(`hosted dev-login received an invalid frontend base URL: ${rawFeBaseUrl}`);
+  }
+  if (!isLoopbackTarget(parsedFe.origin) && parsedFe.protocol !== "https:") {
+    throw new Error(`hosted dev-login requires https: for non-loopback origin: ${parsedFe.origin}`);
+  }
+
+  const authPath = options.authPath ?? "/auth";
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const targetUrl = options.from
+    ? `${parsedFe.origin}${authPath}?from=${encodeURIComponent(options.from)}`
+    : `${parsedFe.origin}${authPath}`;
+
+  await page.context().clearCookies();
+  await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+
+  const accountInput = page.locator("#dev-account");
+  await accountInput.waitFor({ state: "visible", timeout: timeoutMs });
+  await accountInput.fill(clientId);
+  await page.locator("#dev-password").fill(clientSecret);
+
+  const loginResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "POST"
+          && new URL(response.url()).pathname === "/bff/auth/dev-login"
+        );
+      } catch {
+        return false;
       }
     },
-    { clientId, clientSecret, tenantId: options.tenantId?.trim() },
+    { timeout: timeoutMs },
   );
+  const meResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/bff/me"
+        );
+      } catch {
+        return false;
+      }
+    },
+    { timeout: timeoutMs },
+  );
+  const readinessResponsePromise = page.waitForResponse(
+    (response) => {
+      try {
+        return (
+          response.request().method() === "GET"
+          && new URL(response.url()).pathname === "/bff/auth/readiness"
+        );
+      } catch {
+        return false;
+      }
+    },
+    { timeout: timeoutMs },
+  );
+
+  // Guard against unhandled rejections if an earlier assertion throws first.
+  loginResponsePromise.catch(() => undefined);
+  meResponsePromise.catch(() => undefined);
+  readinessResponsePromise.catch(() => undefined);
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+  const loginResponse = await loginResponsePromise;
+  if (!loginResponse.ok()) {
+    throw new Error(`hosted dev-login failed with HTTP ${loginResponse.status()}`);
+  }
+
+  const [meResponse, readinessResponse] = await Promise.all([
+    meResponsePromise,
+    readinessResponsePromise,
+  ]);
+  if (!meResponse.ok()) {
+    throw new Error(`hosted dev-login /bff/me verification failed with HTTP ${meResponse.status()}`);
+  }
+  if (!readinessResponse.ok()) {
+    throw new Error(
+      `hosted dev-login /bff/auth/readiness verification failed with HTTP ${readinessResponse.status()}`,
+    );
+  }
+
+  const expectedTenantId = options.tenantId?.trim();
+  if (expectedTenantId) {
+    const meJson = (await meResponse.json()) as Record<string, unknown>;
+    const envelope = meJson.data && typeof meJson.data === "object" && !Array.isArray(meJson.data)
+      ? meJson.data as Record<string, unknown>
+      : meJson;
+    const tenantRecord = envelope.tenant && typeof envelope.tenant === "object" && !Array.isArray(envelope.tenant)
+      ? envelope.tenant as Record<string, unknown>
+      : {};
+    const observedTenant = String(
+      tenantRecord.id ?? envelope.tenant_id ?? envelope.tenantId ?? "",
+    ).trim();
+    if (observedTenant && observedTenant !== expectedTenantId) {
+      throw new Error(
+        `hosted dev-login tenant mismatch: expected ${expectedTenantId}, got ${observedTenant}`,
+      );
+    }
+  }
+
+  await page.waitForURL(
+    (url) => url.pathname !== "/auth" && url.pathname !== "/agora/auth",
+    { timeout: timeoutMs },
+  );
+  await page.goto("about:blank", { waitUntil: "domcontentloaded", timeout: timeoutMs });
 }
 
 function loopbackFirebaseToken(session: DevLoginSession): string {

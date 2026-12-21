@@ -311,13 +311,15 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
   for (const viewport of VIEWPORTS) {
     test(`contains all Agora tasks at ${viewport.name}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ height: viewport.height, width: viewport.width });
+      const deployment = await deploymentGate(page);
       expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
       await installHostedDevLogin(page, {
+        authPath: "/agora/auth",
         clientId: DEV_LOGIN_CLIENT_ID,
         clientSecret: DEV_LOGIN_CLIENT_SECRET,
+        feBaseUrl: FE_BASE_URL,
         tenantId: TENANT_ID,
       });
-      const deployment = await deploymentGate(page);
       const narrow = viewport.width < 900;
       const captures: string[] = [];
       const budgets: Record<string, JsonRecord> = {};

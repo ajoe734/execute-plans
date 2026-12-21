@@ -238,19 +238,33 @@ async function discoverReadyWorkshop(request: APIRequestContext): Promise<{
   throw new Error("No live workshop currently has trading_room readiness plus required cards.");
 }
 
-function collectNetwork(page: Page): NetworkEvent[] {
+function collectNetwork(page: Page): {
+  events: NetworkEvent[];
+  flushNetworkHeaders: () => Promise<void>;
+} {
   const events: NetworkEvent[] = [];
+  const pendingHeaderReads: Promise<void>[] = [];
   page.on("request", (req: Request) => {
     const url = req.url();
     if (!url.includes("/bff/")) return;
     const parsed = new URL(url);
     const headers = req.headers();
-    events.push({
-      auth: headers.authorization ? "present" : "absent",
+    const event: NetworkEvent = {
+      auth: headers.authorization || headers.cookie ? "present" : "absent",
       method: req.method(),
       path: parsed.pathname,
       url,
-    });
+    };
+    events.push(event);
+    pendingHeaderReads.push(
+      req.allHeaders()
+        .then((all) => {
+          if (all.authorization || all.cookie) {
+            event.auth = "present";
+          }
+        })
+        .catch(() => undefined),
+    );
   });
   page.on("response", (res) => {
     const url = res.url();
@@ -268,7 +282,12 @@ function collectNetwork(page: Page): NetworkEvent[] {
       });
     }
   });
-  return events;
+  return {
+    events,
+    flushNetworkHeaders: async () => {
+      await Promise.all(pendingHeaderReads);
+    },
+  };
 }
 
 async function firstWidgetId(page: Page): Promise<string> {
@@ -340,7 +359,6 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
   }, testInfo) => {
     const evidenceScreenshots: string[] = [];
     let decisionQueueObserved = false;
-    const events = collectNetwork(page);
     const isMobileProject = testInfo.project.name.startsWith("mobile");
 
     await assertHostedTargetAndPair(request);
@@ -348,10 +366,13 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
     const live = await discoverReadyWorkshop(request);
 
     await installHostedDevLogin(page, {
+      authPath: "/agora/auth",
       clientId: DEV_LOGIN_CLIENT_ID,
       clientSecret: DEV_LOGIN_CLIENT_SECRET,
+      feBaseUrl: FE_BASE_URL,
       tenantId: TENANT_ID,
     });
+    const { events, flushNetworkHeaders } = collectNetwork(page);
 
     await test.step("open the live ready workshop and use its Trading Room handoff", async () => {
       await page.goto(`${FE_BASE_URL}/agora/strategy-workshop/${encodeURIComponent(live.workshop.workshop_id)}`);
@@ -450,6 +471,7 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
     });
 
     const bodyText = await page.locator("body").innerText();
+    await flushNetworkHeaders();
     assertRequiredNetwork(events);
     assertNoExecutionLeakage(events, bodyText);
 

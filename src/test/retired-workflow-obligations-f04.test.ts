@@ -1,15 +1,21 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import "@/i18n";
 import { CandidateReviewDrawer } from "@/agora/components/CandidateReviewDrawer";
+import {
+  DeploymentRuntimeConfigError,
+  resolveDeploymentRuntimeConfig,
+} from "@/config/deploymentRuntime";
 import {
   getCandidatePoolScore,
   listCandidatePoolMembers,
@@ -162,6 +168,17 @@ function runBash(script: string, env: Record<string, string>, cwd = root) {
   });
 }
 
+async function getFreePort(): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = net.createServer();
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address() as AddressInfo;
+      server.close((err) => (err ? rejectPort(err) : resolvePort(address.port)));
+    });
+    server.on("error", rejectPort);
+  });
+}
+
 describe("F04 retired workflow obligations and host boundary", () => {
   it("removes crawl_final.mjs and retired wrapper workflows without adding a second dispatch", () => {
     expect(existsSync(resolve(root, "crawl_final.mjs"))).toBe(false);
@@ -303,6 +320,7 @@ describe("F04 retired workflow obligations and host boundary", () => {
           PANTHEON_PINT_PROBE_ALLOW_WRITES: "true",
           PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
           PANTHEON_TENANT_ID: "tenant-dev",
+          PANTHEON_EXPECTED_BFF_SHA: "a".repeat(40),
           PANTHEON_PINT_OPERATOR_TOKEN: validOp,
           PANTHEON_PINT_VIEWER_TOKEN: validViewer,
           PANTHEON_PINT_ALLOW_NONSTANDARD_DEV_HOST: "true",
@@ -856,4 +874,493 @@ test.describe("PPL mode matrix", () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("enforces G2 expected BFF SHA and source_commit_known===true before any proposal POST (offline fetch)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "f04-probe-g2-"));
+    tempDirs.push(dir);
+    const preloadPath = join(dir, "mock-fetch.mjs");
+    writeFileSync(
+      preloadPath,
+      `import fs from "node:fs";
+const logPath = process.env.MOCK_FETCH_LOG;
+const versionPayload = JSON.parse(process.env.MOCK_VERSION_JSON || "{}");
+const calls = [];
+fs.writeFileSync(logPath, "[]");
+globalThis.fetch = async (url, init = {}) => {
+  const method = String(init.method || "GET").toUpperCase();
+  const target = String(url);
+  calls.push({ method, url: target });
+  fs.writeFileSync(logPath, JSON.stringify(calls));
+  if (target === "https://api.dev.mvl-cap.tw/bff/version" && method === "GET") {
+    return new Response(JSON.stringify(versionPayload), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  if (target.endsWith("/bff/me")) {
+    return new Response(JSON.stringify({ data: { roles: ["operator", "viewer"] } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+  return new Response(JSON.stringify({ error: { code: "UNEXPECTED_FETCH" } }), {
+    status: 500,
+    headers: { "content-type": "application/json" },
+  });
+};
+`,
+    );
+
+    const expectedSha = "a".repeat(40);
+    const wrongSha = "b".repeat(40);
+    const opJwt = makeFakeJwt("op-f04-g2");
+    const viewerJwt = makeFakeJwt("viewer-f04-g2");
+
+    const runWithMockFetch = (
+      env: Record<string, string>,
+      versionJson: Record<string, unknown>,
+      logName: string,
+    ) => {
+      const logPath = join(dir, logName);
+      const res = spawnSync(
+        process.execPath,
+        ["--import", pathToFileURL(preloadPath).href, probePath],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            MOCK_FETCH_LOG: logPath,
+            MOCK_VERSION_JSON: JSON.stringify(versionJson),
+            PANTHEON_PINT_PROBE_ALLOW_WRITES: "true",
+            PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+            PANTHEON_TENANT_ID: "tenant-dev",
+            PANTHEON_PINT_OPERATOR_TOKEN: opJwt,
+            PANTHEON_PINT_VIEWER_TOKEN: viewerJwt,
+            ...env,
+          },
+        },
+      );
+      const calls = JSON.parse(readFileSync(logPath, "utf8")) as Array<{
+        method: string;
+        url: string;
+      }>;
+      return { res, calls };
+    };
+
+    const baseVersion = {
+      environment: "dev",
+      source_commit_known: true,
+      source_commit_sha: expectedSha,
+      config_posture: { auth_mode: "strict", auth_stub: false },
+    };
+
+    // Missing expected SHA -> rejected before any fetch
+    const missingSha = runWithMockFetch({ PANTHEON_EXPECTED_BFF_SHA: "" }, baseVersion, "missing.json");
+    expect(missingSha.res.status).toBe(1);
+    expect(missingSha.res.stderr).toContain("full 40-hex expected BFF SHA");
+    expect(missingSha.calls).toEqual([]);
+
+    // Malformed/short expected SHA -> rejected before any fetch
+    const shortSha = runWithMockFetch({ PANTHEON_EXPECTED_BFF_SHA: "deadbeef" }, baseVersion, "short.json");
+    expect(shortSha.res.status).toBe(1);
+    expect(shortSha.res.stderr).toContain("full 40-hex expected BFF SHA");
+    expect(shortSha.calls).toEqual([]);
+
+    // Matching SHA but source_commit_known === false -> rejected before any POST
+    const unknownCommit = runWithMockFetch(
+      { PANTHEON_EXPECTED_BFF_SHA: expectedSha },
+      { ...baseVersion, source_commit_known: false },
+      "unknown.json",
+    );
+    expect(unknownCommit.res.status).toBe(1);
+    expect(unknownCommit.res.stderr).toContain("source_commit_known must be true");
+    expect(unknownCommit.calls).toEqual([
+      { method: "GET", url: "https://api.dev.mvl-cap.tw/bff/version" },
+    ]);
+
+    // Known true but mismatched SHA -> rejected before any POST
+    const mismatchCommit = runWithMockFetch(
+      { PANTHEON_EXPECTED_BFF_SHA: expectedSha },
+      { ...baseVersion, source_commit_sha: wrongSha },
+      "mismatch.json",
+    );
+    expect(mismatchCommit.res.status).toBe(1);
+    expect(mismatchCommit.res.stderr).toContain("BFF SHA mismatch");
+    expect(mismatchCommit.calls).toEqual([
+      { method: "GET", url: "https://api.dev.mvl-cap.tw/bff/version" },
+    ]);
+  });
+
+  it("refuses credentialed requests on wrong host for Persona and SRCM specs (zero requests)", async () => {
+    let requestCount = 0;
+    const server = http.createServer((_req, res) => {
+      requestCount += 1;
+      res.statusCode = 500;
+      res.end(JSON.stringify({ error: "should_not_be_called" }));
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const address = server.address() as AddressInfo;
+    const wrongUrl = `http://127.0.0.1:${address.port}`;
+    const sha = "a".repeat(40);
+    const fakeJwt = makeFakeJwt("wrong-host-user");
+    const runPw = (args: string[], env: Record<string, string>) =>
+      new Promise<{ status: number | null; stdout: string; stderr: string }>((resolveRun, rejectRun) => {
+        const child = spawn("npx", ["--no-install", "playwright", "test", ...args], {
+          cwd: root,
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
+            TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            ...env,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+        child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+        child.on("error", rejectRun);
+        child.on("close", (status) => resolveRun({ status, stdout, stderr }));
+      });
+
+    try {
+      const personaRes = await runPw(
+        ["e2e/persona-interaction-cross-repo-hosted.spec.ts", "--project=chromium", "--retries=0", "--reporter=line"],
+        {
+          PANTHEON_FE_BASE_URL: wrongUrl,
+          PANTHEON_BFF_BASE_URL: wrongUrl,
+          PANTHEON_BROWSER_BFF_BASE_URL: wrongUrl,
+          PANTHEON_TENANT_ID: "tenant-dev",
+          PANTHEON_BFF_SHA: sha,
+          PANTHEON_PERSONA_INTERACTION_WRITE_PROOF: "1",
+          PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN: fakeJwt,
+          PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN: makeFakeJwt("wrong-host-viewer"),
+          DEV_LOGIN_OPERATOR_CLIENT_SECRET: "fake-op-secret",
+          DEV_LOGIN_VIEWER_CLIENT_SECRET: "fake-viewer-secret",
+        },
+      );
+      expect(personaRes.status).not.toBe(0);
+      expect(`${personaRes.stdout}\n${personaRes.stderr}`).toContain("https:");
+      expect(requestCount, "Persona spec must send zero requests on wrong host").toBe(0);
+
+      const srcmRes = await runPw(
+        [
+          "e2e/30-management-data-source-control.spec.ts",
+          "--project=chromium",
+          "--grep",
+          "unmocked hosted",
+          "--retries=0",
+          "--reporter=line",
+        ],
+        {
+          PANTHEON_HOSTED_E2E: "1",
+          PANTHEON_FE_BASE_URL: wrongUrl,
+          PANTHEON_BFF_BASE_URL: wrongUrl,
+          PANTHEON_BROWSER_BFF_BASE_URL: wrongUrl,
+          PANTHEON_TENANT_ID: "tenant-dev",
+          EXPECTED_FE_SHA: sha,
+          EXPECTED_BFF_SHA: sha,
+          PANTHEON_BFF_OPERATOR_A_TOKEN: fakeJwt,
+          DEV_LOGIN_CLIENT_SECRET: "fake-op-secret",
+        },
+      );
+      expect(srcmRes.status).not.toBe(0);
+      expect(`${srcmRes.stdout}\n${srcmRes.stderr}`).toContain("https:");
+      expect(requestCount, "SRCM spec must send zero requests on wrong host").toBe(0);
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    }
+  }, 60_000);
+
+  it("boots real Vite app with installHostedDevLogin cookie flow without tripping public runtime credential guard", async () => {
+    // Public runtime config guard must still reject secret fields in legacy globals.
+    const runtimeWindow = window as unknown as Record<string, unknown>;
+    runtimeWindow.__PANTHEON_BFF_RUNTIME__ = {
+      VITE_BFF_DEV_LOGIN_CLIENT_SECRET: "should-remain-forbidden",
+    };
+    try {
+      expect(() =>
+        resolveDeploymentRuntimeConfig({ hostname: "app.dev.mvl-cap.tw" }),
+      ).toThrow(DeploymentRuntimeConfigError);
+    } finally {
+      delete runtimeWindow.__PANTHEON_BFF_RUNTIME__;
+    }
+
+    for (const rel of [
+      "e2e/helpers/auth.ts",
+      "e2e/30-management-data-source-control.spec.ts",
+      "e2e/agora-product-journey.spec.ts",
+      "e2e/management-product-journey.spec.ts",
+      "e2e/management-ai-product-journey.spec.ts",
+    ]) {
+      const source = readRepoFile(rel);
+      expect(source, `${rel} must not inject __PANTHEON_BFF_RUNTIME__`).not.toContain("__PANTHEON_BFF_RUNTIME__");
+      expect(source, `${rel} must not inject __PANTHEON_RUNTIME_CONFIG__`).not.toContain("__PANTHEON_RUNTIME_CONFIG__");
+      expect(source, `${rel} must not inject VITE_BFF_DEV_LOGIN_CLIENT_SECRET`).not.toContain("VITE_BFF_DEV_LOGIN_CLIENT_SECRET");
+    }
+
+    const devLoginPayloads: Array<Record<string, unknown>> = [];
+    const cookieName = "pantheon_dev_session";
+    const cookieValue = "f04-offline-cookie";
+    const hasSessionCookie = (cookieHeader: string | undefined) =>
+      Boolean(cookieHeader?.includes(`${cookieName}=${cookieValue}`));
+
+    const mockBff = http.createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      res.setHeader("Content-Type", "application/json");
+      if (url.pathname === "/bff/auth/dev-login" && req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => { body += String(chunk); });
+        req.on("end", () => {
+          devLoginPayloads.push(JSON.parse(body || "{}") as Record<string, unknown>);
+          res.setHeader("Set-Cookie", `${cookieName}=${cookieValue}; HttpOnly; Path=/; SameSite=Lax`);
+          res.statusCode = 200;
+          res.end(JSON.stringify({ ok: true, data: { session: { authenticated: true, session_kind: "cookie" } } }));
+        });
+        return;
+      }
+      if (!hasSessionCookie(req.headers.cookie)) {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: { code: "AUTH_REQUIRED", message: "missing session" } }));
+        return;
+      }
+      if (url.pathname === "/bff/me") {
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          data: {
+            operator_id: "op-f04",
+            user: { id: "op-f04", display_name: "F04 Operator" },
+            tenant: { id: "tenant-dev" },
+            roles: ["operator"],
+            capabilities: ["agora.workshop.v1"],
+            environment: { name: "dev", deployment_stage: "dev", auth_mode: "strict" },
+            session: { authenticated: true, session_kind: "cookie" },
+          },
+        }));
+        return;
+      }
+      if (url.pathname === "/bff/auth/readiness") {
+        res.statusCode = 200;
+        res.end(JSON.stringify({
+          data: {
+            ready: true,
+            authReady: true,
+            providerReady: true,
+            sourceCommitSha: "a".repeat(40),
+            auth: {
+              mode: "strict",
+              strict: true,
+              stub: false,
+              sessionKind: "cookie",
+              operatorRoleReady: true,
+              interactionCapabilityReady: true,
+            },
+            identity: { operatorId: "op-f04", roles: ["operator"], tenantId: "tenant-dev" },
+          },
+        }));
+        return;
+      }
+      if (url.pathname === "/bff/management/trade-journeys") {
+        res.statusCode = 200;
+        res.end(JSON.stringify({ data: { items: [], total: 0 } }));
+        return;
+      }
+      res.statusCode = 200;
+      res.end(JSON.stringify({ data: { items: [] } }));
+    });
+    await new Promise<void>((resolveListen) => mockBff.listen(0, "127.0.0.1", resolveListen));
+    const bffPort = (mockBff.address() as AddressInfo).port;
+    const mockBffUrl = `http://127.0.0.1:${bffPort}`;
+
+    const vitePort = await getFreePort();
+    const viteChild = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { createServer } from "vite";
+const server = await createServer({
+  logLevel: "silent",
+  define: {
+    "import.meta.env.VITE_BFF_MODE": JSON.stringify("live"),
+    "import.meta.env.VITE_BFF_FALLBACK": JSON.stringify("strict"),
+    "import.meta.env.VITE_BFF_BASE_URL": JSON.stringify(""),
+  },
+  server: {
+    host: "127.0.0.1",
+    port: ${vitePort},
+    strictPort: true,
+    proxy: { "/bff": { target: ${JSON.stringify(mockBffUrl)}, changeOrigin: true } },
+  },
+});
+await server.listen();
+console.log("VITE_READY");
+const stop = async () => { await server.close(); process.exit(0); };
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+process.stdin.resume();
+process.stdin.on("end", stop);`,
+      ],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          VITE_BFF_MODE: "live",
+          VITE_BFF_FALLBACK: "strict",
+          VITE_BFF_BASE_URL: "",
+          VITE_GCP_IDENTITY_API_KEY: "AIza00000000000000000000000000000000000",
+          VITE_GCP_IDENTITY_PROJECT_ID: "pantheon-dev-test",
+          VITE_GCP_IDENTITY_AUTH_DOMAIN: "pantheon-dev-test.firebaseapp.com",
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    await new Promise<void>((resolveReady, rejectReady) => {
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => {
+        rejectReady(new Error(`Vite server did not become ready: ${stderr || stdout}`));
+      }, 20_000);
+      viteChild.stdout.on("data", (chunk) => {
+        stdout += String(chunk);
+        if (stdout.includes("VITE_READY")) {
+          clearTimeout(timer);
+          resolveReady();
+        }
+      });
+      viteChild.stderr.on("data", (chunk) => { stderr += String(chunk); });
+      viteChild.once("exit", (code) => {
+        if (!stdout.includes("VITE_READY")) {
+          clearTimeout(timer);
+          rejectReady(new Error(`Vite server exited early (${code}): ${stderr || stdout}`));
+        }
+      });
+    });
+    const dir = mkdtempSync(join(tmpdir(), "f04-runtime-boot-"));
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, "playwright.config.mjs"),
+      `export default { testDir: ${JSON.stringify(dir)}, projects: [{ name: "chromium" }] };\n`,
+    );
+    const authHelperPath = resolve(root, "e2e/helpers/auth.ts");
+    const specSource = `import { test, expect } from ${JSON.stringify(resolve(root, "node_modules/@playwright/test/index.mjs"))};
+import { installHostedDevLogin } from ${JSON.stringify(authHelperPath)};
+
+test("boots real app via installHostedDevLogin cookie flow", async ({ page }) => {
+  const viteUrl = process.env.F04_VITE_URL;
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId: "pantheon-dev-operator-a-v1",
+    clientSecret: "offline-test-secret",
+    feBaseUrl: viteUrl,
+    from: "/management/trade-journeys",
+    tenantId: "tenant-dev",
+  });
+
+  const postLoginBffResponses = [];
+  page.on("response", (response) => {
+    const parsed = new URL(response.url());
+    if (!parsed.pathname.startsWith("/bff/")) return;
+    postLoginBffResponses.push({
+      method: response.request().method(),
+      path: parsed.pathname,
+      status: response.status(),
+    });
+  });
+
+  await page.goto(viteUrl + "/management/trade-journeys", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(
+    () => {
+      const rootEl = document.querySelector("#root");
+      return Boolean(rootEl && rootEl.childElementCount > 0 && window.location.pathname !== "/auth");
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+
+  const runtimeCheck = await page.evaluate(async () => {
+    const modPath = "/src/config/deploymentRuntime.ts";
+    const mod = await import(/* @vite-ignore */ modPath);
+    const resolved = mod.resolveDeploymentRuntimeConfig({ hostname: "app.dev.mvl-cap.tw" });
+    const win = window as unknown as Record<string, unknown>;
+    return {
+      resolvedIsNull: resolved === null,
+      hasLegacyBffRuntime: win.__PANTHEON_BFF_RUNTIME__ !== undefined,
+      hasLegacyRuntimeConfig: win.__PANTHEON_RUNTIME_CONFIG__ !== undefined,
+    };
+  });
+  expect(runtimeCheck).toEqual({
+    resolvedIsNull: true,
+    hasLegacyBffRuntime: false,
+    hasLegacyRuntimeConfig: false,
+  });
+  expect(pageErrors).toEqual([]);
+  expect(postLoginBffResponses.some((entry) => entry.path === "/bff/me" && entry.status === 200)).toBe(true);
+  expect(postLoginBffResponses.filter((entry) => !["GET", "OPTIONS"].includes(entry.method))).toEqual([]);
+});
+`;
+    writeFileSync(join(dir, "runtime-boot.spec.ts"), specSource);
+
+    try {
+      const viteUrl = `http://127.0.0.1:${vitePort}`;
+      const pwRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+        (resolveRun, rejectRun) => {
+          const child = spawn(
+            "npx",
+            [
+              "--no-install",
+              "playwright",
+              "test",
+              "--config",
+              join(dir, "playwright.config.mjs"),
+              "--project=chromium",
+              "--retries=0",
+              "--reporter=line",
+            ],
+            {
+              cwd: root,
+              env: {
+                ...process.env,
+                F04_VITE_URL: viteUrl,
+              },
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          let stdout = "";
+          let stderr = "";
+          child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+          child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+          child.on("error", rejectRun);
+          child.on("close", (status) => resolveRun({ status, stdout, stderr }));
+        },
+      );
+      expect(pwRes.status, `${pwRes.stdout}\n${pwRes.stderr}`).toBe(0);
+      expect(devLoginPayloads).toHaveLength(1);
+      expect(devLoginPayloads[0]).toMatchObject({
+        grant_type: "client_credentials",
+        client_id: "pantheon-dev-operator-a-v1",
+        client_secret: "offline-test-secret",
+        browser_session: true,
+      });
+    } finally {
+      await new Promise<void>((resolveExit) => {
+        if (viteChild.exitCode !== null) {
+          resolveExit();
+          return;
+        }
+        viteChild.once("exit", () => resolveExit());
+        viteChild.stdin.end();
+        viteChild.kill("SIGTERM");
+        setTimeout(() => {
+          if (viteChild.exitCode === null) viteChild.kill("SIGKILL");
+          resolveExit();
+        }, 5_000);
+      });
+      await new Promise<void>((resolveClose) => mockBff.close(() => resolveClose()));
+    }
+  }, 60_000);
 });

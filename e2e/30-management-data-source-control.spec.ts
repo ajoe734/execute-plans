@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import {
   DEFAULT_FE_OPERATOR_ID,
   DEFAULT_FE_TENANT_ID,
+  installHostedDevLogin,
   installOidcDevLogin,
   roleTokenFromEnv,
   targetsExternalE2eEnvironment,
@@ -182,7 +183,25 @@ const MOCK_DIVERGED_DATA_SOURCE = {
   },
 };
 
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+
+function assertCanonicalHostedTarget(): void {
+  const feUrl = new URL(FE_BASE_URL);
+  const bffUrl = new URL(BFF_BASE_URL);
+  expect(feUrl.protocol, `FE origin must use https: ${FE_BASE_URL}`).toBe("https:");
+  expect(feUrl.hostname, `FE hostname must match ${DEV_FE_HOST}`).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol, `BFF origin must use https: ${BFF_BASE_URL}`).toBe("https:");
+  expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
+  if (process.env.PANTHEON_HOSTED_E2E === "1" || EXPECTED_FE_SHA || EXPECTED_BFF_SHA) {
+    expect(EXPECTED_FE_SHA, "hosted SRCM proof requires 40-hex EXPECTED_FE_SHA").toMatch(/^[0-9a-f]{40}$/u);
+    expect(EXPECTED_BFF_SHA, "hosted SRCM proof requires 40-hex EXPECTED_BFF_SHA").toMatch(/^[0-9a-f]{40}$/u);
+  }
+}
+
 async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   const token = roleTokenFromEnv("operator", [
     "PANTHEON_BFF_OPERATOR_A_TOKEN",
     "DEV_BFF_OPERATOR_A_TOKEN",
@@ -226,20 +245,11 @@ async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
   return token;
 }
 
-const DEV_FE_HOST = "app.dev.mvl-cap.tw";
-const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
-
 async function assertDeploymentPair(request: APIRequestContext): Promise<{
   deployment: JsonRecord;
   bffVersion: JsonRecord;
 }> {
-  const feUrl = new URL(FE_BASE_URL);
-  const bffUrl = new URL(BFF_BASE_URL);
-  expect(feUrl.protocol).toBe("https:");
-  expect(feUrl.hostname).toBe(DEV_FE_HOST);
-  expect(bffUrl.protocol).toBe("https:");
-  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
-  expect(TENANT_ID).toBe("tenant-dev");
+  assertCanonicalHostedTarget();
 
   const deploymentResponse = await request.get(`${FE_BASE_URL}/deployment.json?srcm_mgmt=${Date.now()}`);
   expect(deploymentResponse.ok(), `deployment.json returned ${deploymentResponse.status()}`).toBe(true);
@@ -319,24 +329,16 @@ async function installHostedSession(
   _input: { operatorId: string; roles: string[]; token: string },
 ): Promise<void> {
   const clientId = process.env.DEV_LOGIN_CLIENT_ID || process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID || "pantheon-dev-operator-a-v1";
-  const clientSecret = process.env.DEV_LOGIN_CLIENT_SECRET || process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET || "";
-
-  await page.addInitScript(
-    ({ clientId, clientSecret, tenantId }) => {
-      if (clientId && clientSecret) {
-        const config = {
-          VITE_BFF_DEV_LOGIN_CLIENT_ID: clientId,
-          VITE_BFF_DEV_LOGIN_CLIENT_SECRET: clientSecret,
-          PANTHEON_DEV_BFF_OIDC_CLIENT_ID: clientId,
-          PANTHEON_DEV_BFF_OIDC_CLIENT_SECRET: clientSecret,
-          VITE_BFF_TENANT_ID: tenantId,
-        };
-        (window as unknown as Record<string, unknown>).__PANTHEON_RUNTIME_CONFIG__ = config;
-        (window as unknown as Record<string, unknown>).__PANTHEON_BFF_RUNTIME__ = config;
-      }
-    },
-    { clientId, clientSecret, tenantId: TENANT_ID },
-  );
+  const clientSecret = (process.env.DEV_LOGIN_CLIENT_SECRET || process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET || "").trim();
+  expect(clientSecret, "hosted dev-login operator client secret is required").not.toBe("");
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE_URL,
+    from: "/management/data-sources",
+    tenantId: TENANT_ID,
+  });
 }
 
 async function waitForHostedRouteReady(page: Page): Promise<void> {
@@ -636,16 +638,13 @@ test.describe("Management Data Source Control Center (SD-SRCM-04)", () => {
     test.skip(!isHosted, "Set PANTHEON_HOSTED_E2E=1 or configure hosted dev URL to run unmocked hosted proof.");
     test.setTimeout(300_000);
 
-    const token = await getOrMintAuthToken(request);
-    test.skip(!token, "requires an operator bearer token for hosted acceptance");
-
-    if (process.env.PANTHEON_HOSTED_E2E === "1") {
-      expect(EXPECTED_FE_SHA, "hosted SRCM proof requires 40-hex EXPECTED_FE_SHA").toMatch(/^[0-9a-f]{40}$/u);
-      expect(EXPECTED_BFF_SHA, "hosted SRCM proof requires 40-hex EXPECTED_BFF_SHA").toMatch(/^[0-9a-f]{40}$/u);
-    }
+    assertCanonicalHostedTarget();
     if (EXPECTED_FE_SHA && EXPECTED_BFF_SHA) {
       await assertDeploymentPair(request);
     }
+
+    const token = await getOrMintAuthToken(request);
+    test.skip(!token, "requires an operator bearer token for hosted acceptance");
 
     const session = await assertStrictSession(request, token);
     await installHostedSession(page, { ...session, token });

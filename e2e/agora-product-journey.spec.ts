@@ -18,6 +18,7 @@ import { expect, test, type APIRequestContext, type Page, type Request, type Res
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
+  installHostedDevLogin,
   roleTokenFromEnv,
   targetsExternalE2eEnvironment,
 } from "./helpers/auth";
@@ -142,7 +143,18 @@ function rolesFromMe(value: unknown): string[] {
     : [];
 }
 
+function assertCanonicalHostedTarget(): void {
+  const feUrl = new URL(FE_BASE_URL);
+  const bffUrl = new URL(BFF_BASE_URL);
+  expect(feUrl.protocol, `FE origin must use https: ${FE_BASE_URL}`).toBe("https:");
+  expect(feUrl.hostname, `FE hostname must match ${DEV_FE_HOST}`).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol, `BFF origin must use https: ${BFF_BASE_URL}`).toBe("https:");
+  expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
+}
+
 async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   const token = roleTokenFromEnv("operator", [
     "PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN",
     "PANTHEON_BFF_OPERATOR_A_TOKEN",
@@ -198,6 +210,7 @@ async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
 }
 
 async function getOrMintViewerToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   const token = roleTokenFromEnv("viewer", [
     "PANTHEON_PERSONA_INTERACTION_VIEWER_TOKEN",
     "PANTHEON_BFF_VIEWER_TOKEN",
@@ -376,41 +389,11 @@ async function installHostedOperatorSession(
     "";
 
   const useGcpIdentity = Boolean(GCP_IDENTITY_EMAIL && GCP_IDENTITY_PASSWORD);
-  await page.addInitScript(
-    ({ clientId, clientSecret, tenantId, token }) => {
-      // Enable runtime real-write override on allowlisted dev host
-      window.sessionStorage.setItem("pantheon.e2e.realWrites", "true");
-      window.localStorage.setItem("pantheon.e2e.realWrites", "true");
-      if (token) {
-        window.sessionStorage.setItem("pantheon.e2e.bearerToken", token);
-        window.localStorage.setItem("pantheon.e2e.bearerToken", token);
-      }
-      if (clientId && clientSecret) {
-        const config = {
-          VITE_BFF_DEV_LOGIN_CLIENT_ID: clientId,
-          VITE_BFF_DEV_LOGIN_CLIENT_SECRET: clientSecret,
-          // The read-only build intentionally leaves the VITE keys blank. The
-          // deployed helper treats that blank value as authoritative, so also
-          // provide its existing runtime-only aliases for hosted acceptance.
-          PANTHEON_DEV_BFF_OIDC_CLIENT_ID: clientId,
-          PANTHEON_DEV_BFF_OIDC_CLIENT_SECRET: clientSecret,
-          VITE_BFF_TENANT_ID: tenantId,
-          VITE_BFF_REAL_WRITES: "true",
-        };
-        (window as unknown as Record<string, unknown>).__PANTHEON_RUNTIME_CONFIG__ = config;
-        (window as unknown as Record<string, unknown>).__PANTHEON_BFF_RUNTIME__ = config;
-      }
-    },
-    {
-      clientId,
-      clientSecret,
-      tenantId: TENANT_ID,
-      // A real GCP email/password proof must establish the browser bearer from
-      // Firebase itself.  Do not let the already-minted API proof token bypass
-      // the hosted sign-in form or BFF-owned browser-session verification.
-      token: useGcpIdentity ? undefined : sessionInfo?.token,
-    },
-  );
+  await page.addInitScript(() => {
+    // Enable runtime real-write override on allowlisted dev host.
+    window.sessionStorage.setItem("pantheon.e2e.realWrites", "true");
+    window.localStorage.setItem("pantheon.e2e.realWrites", "true");
+  });
 
   // If explicit GCP identity credentials are configured, execute the one-step UI sign-in.
   if (useGcpIdentity) {
@@ -468,21 +451,19 @@ async function installHostedOperatorSession(
     }
   }
 
-  // Otherwise, navigate directly to Strategy Workshop and wait for session verification
+  // Otherwise, establish a governed browser session via the real dev-login form.
+  expect(clientSecret.trim(), "hosted dev-login operator client secret is required").not.toBe("");
+  await installHostedDevLogin(page, {
+    authPath: "/agora/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE_URL,
+    from: "/agora/strategy-workshop",
+    tenantId: TENANT_ID,
+  });
   await page.goto(`${FE_BASE_URL}/agora/strategy-workshop`, {
     waitUntil: "domcontentloaded",
   });
-  if (page.url().includes("/auth")) {
-    await page
-      .waitForURL((current) => !current.pathname.includes("/auth"), {
-        timeout: 15_000,
-      })
-      .catch(async () => {
-        await page.goto(`${FE_BASE_URL}/agora/strategy-workshop`, {
-          waitUntil: "domcontentloaded",
-        });
-      });
-  }
   await waitForHostedRouteReady(page);
   return {
     authenticated_readiness: true,
@@ -521,14 +502,7 @@ async function waitForHostedRouteReady(page: Page): Promise<void> {
 }
 
 async function assertOperatorLiveCandidate(page: Page): Promise<void> {
-  expect(
-    new URL(FE_BASE_URL).hostname,
-    "strict-live journey must use the Pantheon dev FE",
-  ).toBe(DEV_FE_HOST);
-  expect(
-    new URL(BFF_BASE_URL).hostname,
-    "strict-live journey must use the paired Pantheon dev BFF",
-  ).toBe(DEV_BFF_HOST);
+  assertCanonicalHostedTarget();
   const response = await page.request.get(
     `${FE_BASE_URL}/deployment.json?task=${TASK_ID}`,
   );
@@ -733,27 +707,46 @@ async function waitForDurableMessageEvent(
   );
 }
 
-function observeBffTraffic(page: Page): ObservedRequest[] {
+function observeBffTraffic(page: Page): {
+  requests: ObservedRequest[];
+  flushHeaders: () => Promise<void>;
+} {
   const requests: ObservedRequest[] = [];
+  const pendingHeaderReads: Promise<void>[] = [];
   observedTrafficByPage.set(page, requests);
   const byRequest = new Map<object, ObservedRequest>();
   page.on("request", (request) => {
     const parsed = new URL(request.url());
     if (!parsed.pathname.startsWith("/bff/")) return;
+    const headers = request.headers();
     const event: ObservedRequest = {
-      authorization: Boolean(request.headers().authorization),
+      authorization: Boolean(headers.authorization || headers.cookie),
       method: request.method(),
       origin: parsed.origin,
       path: parsed.pathname,
     };
     requests.push(event);
     byRequest.set(request, event);
+    pendingHeaderReads.push(
+      request.allHeaders()
+        .then((all) => {
+          if (all.authorization || all.cookie) {
+            event.authorization = true;
+          }
+        })
+        .catch(() => undefined),
+    );
   });
   page.on("response", (response) => {
     const prior = byRequest.get(response.request());
     if (prior) prior.status = response.status();
   });
-  return requests;
+  return {
+    requests,
+    flushHeaders: async () => {
+      await Promise.all(pendingHeaderReads);
+    },
+  };
 }
 
 function assertStrictLiveTraffic(requests: ObservedRequest[]): void {
@@ -869,6 +862,8 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     page,
     request,
   }, testInfo) => {
+    assertCanonicalHostedTarget();
+    await assertOperatorLiveCandidate(page);
     const token = await getOrMintAuthToken(request);
     test.skip(
       !token && !GCP_IDENTITY_EMAIL,
@@ -876,7 +871,11 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     );
 
     const session = token ? await assertStrictSession(request, token) : undefined;
-    const observedRequests = observeBffTraffic(page);
+    const loginEvidence = await installHostedOperatorSession(
+      page,
+      session ? { ...session, token } : undefined,
+    );
+    const { requests: observedRequests, flushHeaders } = observeBffTraffic(page);
     const mutations: MutationEvidence[] = [];
     const startedAt = new Date().toISOString();
     const runMarker = randomUUID();
@@ -909,11 +908,6 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     let operationalReadinessEvidence: JsonRecord | undefined;
     const screenshots: string[] = [];
 
-    await assertOperatorLiveCandidate(page);
-    const loginEvidence = await installHostedOperatorSession(
-      page,
-      session ? { ...session, token } : undefined,
-    );
     screenshots.push(
       await captureEvidenceScreenshot(page, runMarker, "01-authenticated-workshop-list"),
     );
@@ -1416,6 +1410,7 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
       bodyText,
       "strict-live UI must not report a local fixture or seed fallback",
     ).not.toMatch(/fixture|mock data|seed fallback|資料來源：seed/i);
+    await flushHeaders();
     assertStrictLiveTraffic(observedRequests);
 
     mkdirSync(EVIDENCE_DIR, { recursive: true });

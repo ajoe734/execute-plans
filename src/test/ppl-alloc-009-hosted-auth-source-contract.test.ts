@@ -53,7 +53,8 @@ describe("PPL-ALLOC-009 hosted browser identity contract", () => {
   it("audits each route in its own authenticated page with completion barriers", () => {
     expect(harness).toContain("for (const route of routes)");
     expect(harness).toContain("const page = await context.newPage()");
-    expect(harness).toContain("() => installHostedSession(page, route.route)");
+    expect(harness).toContain("await establishHostedSession(page)");
+    expect(harness).toContain("() => openHostedRoute(page, route.route)");
     expect(harness).toContain("expect(await response.finished()).toBeNull()");
     expect(harness).toContain('page.on("requestfailed"');
     expect(harness).toContain('page.on("pageerror"');

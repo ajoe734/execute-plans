@@ -79,7 +79,32 @@ async function capturePageEvidence(
   return filename;
 }
 
+function assertCanonicalHostedTarget(): void {
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol, `FE origin must use https: ${FE_BASE}`).toBe("https:");
+  expect(feUrl.hostname, `FE hostname must match ${DEV_FE_HOST}`).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol, `BFF origin must use https: ${BFF_BASE}`).toBe("https:");
+  expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
+  expect(EXPECTED_BFF_SHA, "Expected BFF SHA must be a full 40-hex commit SHA").toMatch(/^[0-9a-f]{40}$/u);
+}
+
+async function assertHostedBffPairBeforeAuth(request: APIRequestContext): Promise<void> {
+  assertCanonicalHostedTarget();
+  const versionResponse = await request.get(`${BFF_BASE}/bff/version`);
+  expect(versionResponse.ok(), `/bff/version returned ${versionResponse.status()}`).toBe(true);
+  const version = record(data(await versionResponse.json()));
+  expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
+  expect(String(version.source_commit_sha ?? version.commit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+  expect(version.environment).toBe("dev");
+  const posture = record(version.config_posture);
+  expect(posture.auth_stub).toBe(false);
+  expect(posture.auth_mode).toBe("strict");
+}
+
 async function getOrMintOperatorToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   if (OPERATOR_TOKEN) {
     try {
       const res = await request.get(`${BFF_BASE}/bff/me`, { headers: headers(OPERATOR_TOKEN) });
@@ -112,6 +137,7 @@ async function getOrMintOperatorToken(request: APIRequestContext): Promise<strin
 }
 
 async function getOrMintViewerToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   if (VIEWER_TOKEN) {
     try {
       const res = await request.get(`${BFF_BASE}/bff/me`, { headers: headers(VIEWER_TOKEN) });
@@ -268,7 +294,13 @@ async function installVerifiedHostedProofSession(
     : DEV_LOGIN_VIEWER_CLIENT_SECRET;
   expect(clientId, `${role} hosted dev-login client id is required`).not.toBe("");
   expect(clientSecret, `${role} hosted dev-login client secret is required`).not.toBe("");
-  await installHostedDevLogin(page, { clientId, clientSecret, tenantId: TENANT_ID });
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE,
+    tenantId: TENANT_ID,
+  });
 }
 
 function personaId(row: JsonRecord): string {
@@ -417,6 +449,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   test.skip(!FE_BASE || !BFF_BASE, "requires hosted Pantheon FE and BFF URLs");
 
   test("operator resolves, checks eligibility, submits no-authority interaction, reads it back, and returns @desktop-full", async ({ page, request }, testInfo) => {
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
     test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
     test.setTimeout(180_000);
@@ -573,6 +606,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("daily Persona measure supports durable modify, defer, accept-for-review, validation, reject, and reload @desktop-full", async ({ page, request }) => {
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
     test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
     test.setTimeout(360_000);
@@ -699,6 +733,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("viewer sees no Workshop entry, a disabled trading button, and produces no interaction POST @desktop-full", async ({ page, request }) => {
+    await assertHostedBffPairBeforeAuth(request);
     const viewerToken = await getOrMintViewerToken(request);
     test.skip(!viewerToken, "requires an explicit or RBAC-matrix viewer token");
     test.setTimeout(120_000);
@@ -745,6 +780,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("mobile Persona detail remains usable without producing writes @mobile-basic", async ({ page, request }) => {
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
     test.skip(!operatorToken, "requires an operator token for hosted readback");
     test.setTimeout(120_000);

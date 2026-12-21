@@ -368,15 +368,20 @@ async function assertExactPair(
   return { deployment, version };
 }
 
-async function installHostedSession(page: Page, fromRoute: string): Promise<void> {
+async function establishHostedSession(page: Page): Promise<void> {
   expect(OPERATOR_CLIENT_ID).not.toBe("");
   expect(OPERATOR_CLIENT_SECRET).not.toBe("");
   expect(TENANT_ID).toBe("tenant-dev");
   await installHostedDevLogin(page, {
+    authPath: "/auth",
     clientId: OPERATOR_CLIENT_ID,
     clientSecret: OPERATOR_CLIENT_SECRET,
+    feBaseUrl: FE_BASE,
     tenantId: TENANT_ID,
   });
+}
+
+async function openHostedRoute(page: Page, fromRoute: string): Promise<void> {
   await page.goto(
     `${FE_BASE}${fromRoute}`,
     { waitUntil: "domcontentloaded", timeout: 60_000 },
@@ -612,10 +617,11 @@ async function runIsolatedBrowserDiagnostic(
   for (const route of routes) {
     const page = await context.newPage();
     try {
+      await establishHostedSession(page);
       const evidence = await inspectIsolatedRoute(
         page,
         route,
-        () => installHostedSession(page, route.route),
+        () => openHostedRoute(page, route.route),
       );
       routeEvidence.push(evidence);
     } catch (error) {
