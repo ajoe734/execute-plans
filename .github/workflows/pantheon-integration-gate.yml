@@ -456,7 +456,7 @@ jobs:
       PLAYWRIGHT_BASE_URL: ${{ inputs.fe_base_url || 'http://127.0.0.1:4173' }}
       # Detection-only string: the browser probe rejects references to this
       # retired BFF; it must never be used as a request target.
-      PANTHEON_OLD_BFF_URL: https://pantheon-lupin-dev-bff.34.81.75.241.sslip.io
+      PANTHEON_OLD_BFF_URL: ${{ vars.DEV_RETIRED_BFF_URL || 'https://pantheon-lupin-dev-bff.34.81.75.241.sslip.io' }}
       PANTHEON_HOSTED_PROBE_PATH: "/management/persona-fleet"
       PANTHEON_HOSTED_REQUIRED_BFF_PATHS: "/bff/me"
       PANTHEON_FRONTEND_SHA: ${{ inputs.fe_sha || github.sha }}
@@ -1788,19 +1788,51 @@ jobs:
       - name: Verify exact write-proof deployment before credentials
         run: |
           set -euo pipefail
+          [[ "${PANTHEON_FE_BASE_URL}" == "https://app.dev.mvl-cap.tw" ]] || {
+            echo "::error::Refusing write proof against non-canonical FE host: ${PANTHEON_FE_BASE_URL}" >&2
+            exit 1
+          }
+          [[ "${PANTHEON_BFF_BASE_URL}" == "https://api.dev.mvl-cap.tw" ]] || {
+            echo "::error::Refusing write proof against non-canonical BFF host: ${PANTHEON_BFF_BASE_URL}" >&2
+            exit 1
+          }
+          [[ "${PANTHEON_FRONTEND_SHA}" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Expected FE SHA must be a full 40-hex commit SHA." >&2
+            exit 1
+          }
+          [[ "${PANTHEON_BFF_SHA}" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::Expected BFF SHA must be a full 40-hex commit SHA." >&2
+            exit 1
+          }
+          [[ "${PANTHEON_TENANT_ID}" == "tenant-dev" && "${PANTHEON_PINT_TENANT_ID}" == "tenant-dev" ]] || {
+            echo "::error::Write proof tenant must be fixed to tenant-dev." >&2
+            exit 1
+          }
+          checkout_sha="$(git rev-parse HEAD)"
+          [[ "${checkout_sha}" == "${PANTHEON_FRONTEND_SHA}" ]] || {
+            echo "::error::Checked out HEAD ${checkout_sha} does not match expected FE SHA ${PANTHEON_FRONTEND_SHA}." >&2
+            exit 1
+          }
           rm -rf "$PANTHEON_AUDIT_OUT_DIR"
           mkdir -p "$PANTHEON_AUDIT_OUT_DIR"
           manifest_file="$PANTHEON_AUDIT_OUT_DIR/deployment-before-pint.json"
           curl --fail --silent --show-error --location \
             --retry 3 --retry-all-errors --connect-timeout 5 --max-time 20 \
             "${PANTHEON_FE_BASE_URL%/}/deployment.json?proof=${PANTHEON_PROOF_CORRELATION_ID}&phase=before" > "$manifest_file"
-          node --input-type=module - "$manifest_file" <<'NODE'
+          version_file="$PANTHEON_AUDIT_OUT_DIR/bff-version-before-pint.json"
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --connect-timeout 5 --max-time 20 \
+            "${PANTHEON_BFF_BASE_URL%/}/bff/version" > "$version_file"
+          node --input-type=module - "$manifest_file" "$version_file" <<'NODE'
           import fs from "node:fs";
           const manifest = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          const version = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
           const digest = (value) => String(value || "").replace(/^sha256:/i, "").toLowerCase();
           const checks = [
             [manifest.commit === process.env.PANTHEON_FRONTEND_SHA, "frontend SHA"],
             [manifest.bffCommit === process.env.PANTHEON_BFF_SHA, "BFF SHA"],
+            [version.source_commit_known === true, "live BFF source_commit_known"],
+            [String(version.source_commit_sha ?? version.commit ?? "").toLowerCase() === process.env.PANTHEON_BFF_SHA.toLowerCase(), "live BFF SHA"],
             [String(manifest.gate?.runId) === process.env.EXPECTED_SOURCE_GATE_RUN_ID, "source gate"],
             [manifest.profile === "write-proof" && manifest.deploymentProfile === "write-proof", "write-proof profile"],
             [manifest.pairId === process.env.EXPECTED_PAIR_ID && manifest.pair?.pairId === process.env.EXPECTED_PAIR_ID, "pair id"],
@@ -1969,7 +2001,14 @@ jobs:
               --project=chromium --grep '@desktop-full' \
               --retries=0 --reporter=list,json \
               --trace=off
-          node --input-type=module - "$desktop_results" <<'NODE'
+          mobile_results="$PANTHEON_AUDIT_OUT_DIR/persona-hosted-mobile-results.json"
+          PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS=1 \
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$mobile_results" \
+            npx playwright test e2e/persona-interaction-cross-repo-hosted.spec.ts \
+              --project=chromium --grep '@mobile-basic' \
+              --retries=0 --reporter=list,json \
+              --trace=off
+          node --input-type=module - "$desktop_results" "$mobile_results" <<'NODE'
           import fs from "node:fs";
           const summaries = process.argv.slice(2).map((path) => {
             const stats = JSON.parse(fs.readFileSync(path, "utf8")).stats || {};
@@ -1980,10 +2019,10 @@ jobs:
               flaky: Number(stats.flaky || 0),
             };
           });
-          const [desktop] = summaries;
-          if (desktop.expected !== 3
+          const [desktop, mobile] = summaries;
+          if (desktop.expected !== 3 || mobile.expected !== 1
             || summaries.some((stats) => stats.skipped !== 0 || stats.unexpected !== 0 || stats.flaky !== 0)) {
-            throw new Error(`Persona hosted proof requires desktop 3/3 full with no skipped/unexpected/flaky; got ${JSON.stringify({ desktop })}`);
+            throw new Error(`Persona hosted proof requires desktop 3/3 and mobile 1/1 with no skipped/unexpected/flaky; got ${JSON.stringify({ desktop, mobile })}`);
           }
           NODE
 
@@ -2108,5 +2147,7 @@ jobs:
         with:
           name: pantheon-authorized-write-proof-attempt-${{ github.run_attempt }}
           include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
           path: |
             .lovable/audits/authorized-write-proof
