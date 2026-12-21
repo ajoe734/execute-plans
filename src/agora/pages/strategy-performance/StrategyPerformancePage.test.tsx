@@ -12,7 +12,7 @@ import type {
   TradingRoomAggregate,
   TradingRoomPerformanceAttributionResponse,
 } from "@/lib/bff-v1/agora/tradingRoom";
-import { StrategyPerformancePage } from "./StrategyPerformancePage";
+import { healthClass, StrategyPerformancePage } from "./StrategyPerformancePage";
 
 const tradingRoomMocks = vi.hoisted(() => ({
   getTradingRoom: vi.fn(),
@@ -898,5 +898,129 @@ describe("StrategyPerformancePage", () => {
     expect(paperBookSection).toHaveTextContent("未實現損益 15,000 （幣別未提供）");
     expect(paperBookSection.textContent).not.toMatch(/pantheon_paper_proxy|agora_paper_book_readback_only|fill-2330-01|pos-2330|[{}]/);
 
+  });
+
+  it("renders source health badges with explicit status colors and never turns non-success statuses green", async () => {
+    const attribution = attributionResponse({
+      meta: {
+        composition_sources: ["src_declared"],
+        policy: "read_only_performance_attribution",
+        snapshot_at: "2026-07-22T10:04:00Z",
+        surfaces: {
+          src_ok: { status: "ok" },
+          src_healthy: { status: "Healthy" },
+          src_available: { status: "  AVAILABLE  " },
+          src_unhealthy: { status: "unhealthy" },
+          src_unavailable: { status: "unavailable" },
+          src_error: { status: "error" },
+          src_missing: { status: "missing" },
+          src_degraded: { status: "degraded" },
+          src_partial: { status: "partial" },
+          src_stale: { status: "stale" },
+          src_empty: { status: "" },
+          src_whitespace: { status: "   " },
+          src_unset: {},
+          src_unknown: { status: "custom_unknown" },
+        },
+      },
+    });
+    arrangeLoaded(baseAggregate, attribution, performanceEnvelope());
+    render(<MemoryRouter><StrategyPerformancePage /></MemoryRouter>);
+
+    await screen.findByText("Policy compliance");
+    const footer = screen.getByTestId("performance-source-health");
+    const badgeClassFor = (label: string): string => {
+      const matches = Array.from(footer.querySelectorAll("span")).filter(
+        (el) => el.textContent === label,
+      );
+      expect(matches).toHaveLength(1);
+      const badge = matches[0].parentElement;
+      expect(badge).not.toBeNull();
+      return badge!.className;
+    };
+
+    const successClass = "border-emerald-400/30 bg-emerald-400/10 text-emerald-200";
+    const errorClass = "border-rose-400/35 bg-rose-400/10 text-rose-200";
+    const warningClass = "border-amber-400/35 bg-amber-400/10 text-amber-200";
+    const neutralClass = "border-[#2a2e38] bg-[#1e2330] text-[#c5cad2]";
+
+    for (const label of ["src ok", "src healthy", "src available", "src declared"]) {
+      expect(badgeClassFor(label)).toContain(successClass);
+    }
+
+    for (const label of ["src unhealthy", "src unavailable", "src error", "src missing"]) {
+      const cls = badgeClassFor(label);
+      expect(cls).toContain(errorClass);
+      expect(cls).not.toContain("emerald");
+    }
+
+    for (const label of ["src degraded", "src partial", "src stale"]) {
+      const cls = badgeClassFor(label);
+      expect(cls).toContain(warningClass);
+      expect(cls).not.toContain("emerald");
+    }
+
+    for (const label of ["src empty", "src whitespace", "src unset", "src unknown"]) {
+      const cls = badgeClassFor(label);
+      expect(cls).toContain(neutralClass);
+      expect(cls).not.toContain("emerald");
+    }
+  });
+});
+
+describe("healthClass", () => {
+  const successClass = "border-emerald-400/30 bg-emerald-400/10 text-emerald-200";
+  const errorClass = "border-rose-400/35 bg-rose-400/10 text-rose-200";
+  const warningClass = "border-amber-400/35 bg-amber-400/10 text-amber-200";
+  const neutralClass = "border-[#2a2e38] bg-[#1e2330] text-[#c5cad2]";
+
+  it.each(["ok", "healthy", "available", "declared", " OK ", "Healthy", "  Available  ", "DECLARED"])(
+    "maps success status %j to emerald classes",
+    (status) => {
+      expect(healthClass(status)).toBe(successClass);
+    },
+  );
+
+  it.each(["unhealthy", "unavailable", "error", "missing", " UNHEALTHY ", "Unavailable", "ERROR", " Missing "])(
+    "maps error status %j to rose classes and never emerald",
+    (status) => {
+      const cls = healthClass(status);
+      expect(cls).toBe(errorClass);
+      expect(cls).not.toContain("emerald");
+    },
+  );
+
+  it.each(["degraded", "partial", "stale", " Degraded ", "PARTIAL", "STALE"])(
+    "maps warning status %j to amber classes and never emerald",
+    (status) => {
+      const cls = healthClass(status);
+      expect(cls).toBe(warningClass);
+      expect(cls).not.toContain("emerald");
+    },
+  );
+
+  it.each(["", "   ", null, undefined])(
+    "maps empty or nullish status %j to neutral classes and never emerald",
+    (status) => {
+      const cls = healthClass(status);
+      expect(cls).toBe(neutralClass);
+      expect(cls).not.toContain("emerald");
+    },
+  );
+
+  it.each([
+    "unknown",
+    "empty_fresh",
+    "unverified",
+    "not_healthy",
+    "source_unavailable",
+    "partially_healthy",
+    "super_available",
+    "toString",
+    "constructor",
+  ])("maps unknown or substring-trap status %j to neutral classes and never emerald", (status) => {
+    const cls = healthClass(status);
+    expect(cls).toBe(neutralClass);
+    expect(cls).not.toContain("emerald");
   });
 });
