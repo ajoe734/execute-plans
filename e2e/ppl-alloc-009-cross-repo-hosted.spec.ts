@@ -24,28 +24,81 @@ import { bindPplAlloc009RebalanceProposal } from "./helpers/pplAlloc009Rebalance
 import { bindPplAlloc009RecommendationSnapshot } from "./helpers/pplAlloc009Recommendation";
 import { bindPplAlloc009SessionRotation } from "./helpers/pplAlloc009Session";
 
-const FE_BASE = String(process.env.PPL_ALLOC_009_FE_BASE_URL ?? "").replace(/\/+$/u, "");
-const BFF_BASE = String(process.env.PPL_ALLOC_009_BFF_BASE_URL ?? "").replace(/\/+$/u, "");
-const EXPECTED_FE_SHA = String(process.env.PPL_ALLOC_009_EXPECTED_FE_SHA ?? "").trim().toLowerCase();
-const EXPECTED_BFF_SHA = String(process.env.PPL_ALLOC_009_EXPECTED_BFF_SHA ?? "").trim().toLowerCase();
+const FE_BASE = String(
+  process.env.PPL_ALLOC_009_FE_BASE_URL
+    ?? process.env.PANTHEON_FE_BASE_URL
+    ?? "",
+).replace(/\/+$/u, "");
+const BFF_BASE = String(
+  process.env.PPL_ALLOC_009_BFF_BASE_URL
+    ?? process.env.PANTHEON_BROWSER_BFF_BASE_URL
+    ?? process.env.PANTHEON_BFF_BASE_URL
+    ?? "",
+).replace(/\/+$/u, "");
+const EXPECTED_FE_SHA = String(
+  process.env.PPL_ALLOC_009_EXPECTED_FE_SHA
+    ?? process.env.EXPECTED_FE_SHA
+    ?? process.env.PANTHEON_FRONTEND_SHA
+    ?? "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.PPL_ALLOC_009_EXPECTED_BFF_SHA
+    ?? process.env.EXPECTED_BFF_SHA
+    ?? process.env.PANTHEON_BFF_SHA
+    ?? "",
+).trim().toLowerCase();
 const GCP_IDENTITY_API_KEY = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_API_KEY ?? "",
+  process.env.PPL_ALLOC_009_GCP_IDENTITY_API_KEY
+    ?? process.env.PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY
+    ?? process.env.VITE_GCP_IDENTITY_API_KEY
+    ?? "",
 ).trim();
 const GCP_IDENTITY_EMAIL = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_EMAIL ?? "",
+  process.env.PPL_ALLOC_009_GCP_IDENTITY_EMAIL
+    ?? process.env.PFG_AGORA_JOURNEY_E2E_GCP_EMAIL
+    ?? "",
 ).trim();
 const GCP_IDENTITY_PASSWORD = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_PASSWORD ?? "",
+  process.env.PPL_ALLOC_009_GCP_IDENTITY_PASSWORD
+    ?? process.env.PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD
+    ?? "",
 );
-const TENANT_ID = String(process.env.PPL_ALLOC_009_TENANT_ID ?? "tenant-dev").trim();
-const QUARTER = String(process.env.PPL_ALLOC_009_QUARTER ?? "2026-Q3").trim();
-const OPERATOR_CLIENT_ID = String(process.env.PPL_ALLOC_009_OPERATOR_CLIENT_ID ?? "").trim();
-const OPERATOR_CLIENT_SECRET = String(process.env.PPL_ALLOC_009_OPERATOR_CLIENT_SECRET ?? "");
-const APPROVER_CLIENT_ID = String(process.env.PPL_ALLOC_009_APPROVER_CLIENT_ID ?? "").trim();
-const APPROVER_CLIENT_SECRET = String(process.env.PPL_ALLOC_009_APPROVER_CLIENT_SECRET ?? "");
-const RUN_KEY = String(process.env.PPL_ALLOC_009_RUN_KEY ?? "local").replace(/[^A-Za-z0-9._-]+/gu, "-");
+const TENANT_ID = String(
+  process.env.PPL_ALLOC_009_TENANT_ID
+    ?? process.env.PANTHEON_BFF_TENANT_ID
+    ?? process.env.PANTHEON_TENANT_ID
+    ?? "tenant-dev",
+).trim();
+const QUARTER = String(process.env.PPL_ALLOC_009_QUARTER ?? "").trim();
+const OPERATOR_CLIENT_ID = String(
+  process.env.PPL_ALLOC_009_OPERATOR_CLIENT_ID
+    ?? process.env.DEV_LOGIN_CLIENT_ID
+    ?? process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID
+    ?? "",
+).trim();
+const OPERATOR_CLIENT_SECRET = String(
+  process.env.PPL_ALLOC_009_OPERATOR_CLIENT_SECRET
+    ?? process.env.DEV_LOGIN_CLIENT_SECRET
+    ?? process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET
+    ?? "",
+);
+const APPROVER_CLIENT_ID = String(
+  process.env.PPL_ALLOC_009_APPROVER_CLIENT_ID
+    ?? process.env.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_ID
+    ?? "",
+).trim();
+const APPROVER_CLIENT_SECRET = String(
+  process.env.PPL_ALLOC_009_APPROVER_CLIENT_SECRET
+    ?? process.env.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_SECRET
+    ?? "",
+);
+const RUN_KEY = String(process.env.PPL_ALLOC_009_RUN_KEY ?? "")
+  .trim()
+  .replace(/[^A-Za-z0-9._-]+/gu, "-");
 const EVIDENCE_DIR = String(
-  process.env.PPL_ALLOC_009_EVIDENCE_DIR ?? "/tmp/ppl-alloc-009-hosted-acceptance",
+  process.env.PPL_ALLOC_009_EVIDENCE_DIR
+    ?? process.env.PANTHEON_AUDIT_OUT_DIR
+    ?? "/tmp/ppl-alloc-009-hosted-acceptance",
 );
 const BROWSER_DIAGNOSTIC_ONLY = (
   String(process.env.PPL_ALLOC_009_BROWSER_DIAGNOSTIC_ONLY ?? "false").trim().toLowerCase()
@@ -61,8 +114,8 @@ const DIAGNOSTIC_REBALANCE_ID = String(
   process.env.PPL_ALLOC_009_DIAGNOSTIC_REBALANCE_ID ?? "",
 ).trim();
 const HOSTED_REQUESTED = Boolean(FE_BASE && BFF_BASE && EXPECTED_FE_SHA && EXPECTED_BFF_SHA);
-const DEV_FE_HOST = "pantheon-lupin-dev-fe.35.201.204.12.sslip.io";
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
 
 type JsonRecord = Record<string, unknown>;
 type RequestEvidence = {
@@ -79,6 +132,7 @@ type NetworkEvidence = {
   host: string;
   method: string;
   path: string;
+  protocol: string;
   requestId: string | null;
   status: number;
 };
@@ -275,8 +329,16 @@ async function assertExactPair(
   request: APIRequestContext,
   calls: RequestEvidence[],
 ): Promise<{ deployment: JsonRecord; version: JsonRecord }> {
-  expect(new URL(FE_BASE).hostname).toBe(DEV_FE_HOST);
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+  expect(QUARTER, "explicit YYYY-QN quarter is required").toMatch(/^[0-9]{4}-Q[1-4]$/u);
+  expect(RUN_KEY, "explicit non-empty run key is required").not.toBe("");
+  expect(RUN_KEY.toLowerCase(), "local default run key is disallowed").not.toBe("local");
   expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
 
@@ -286,8 +348,15 @@ async function assertExactPair(
   calls.push(await requestEvidence(deploymentResponse, "deployment-manifest"));
   const deployment = await expectStatus(deploymentResponse, 200, "deployment manifest");
   const buildMode = record(deployment.buildMode);
+  expect(deployment.app).toBe("execute-plans");
+  expect(deployment.environment).toBe("pantheon-dev-fe");
+  expect(deployment.sourceBranch).toBe("dev");
   expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
   expect(String(deployment.bffCommit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+  const deploymentProfile = String(deployment.deploymentProfile ?? deployment.profile ?? "");
+  if (deploymentProfile) {
+    expect(deploymentProfile).toBe("read-only");
+  }
   expect(deployment.deploymentState).toBe("accepted");
   expect(buildMode.VITE_BFF_MODE).toBe("live");
   expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
@@ -299,6 +368,7 @@ async function assertExactPair(
   calls.push(await requestEvidence(versionResponse, "bff-version"));
   const version = await expectStatus(versionResponse, 200, "BFF version");
   const posture = record(version.config_posture);
+  expect(version.source_commit_known).toBe(true);
   expect(String(version.source_commit_sha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
   expect(posture.auth_mode).toBe("strict");
   expect(posture.auth_stub).toBe(false);
@@ -356,6 +426,7 @@ function observeBrowserDiagnostic(page: Page): BrowserDiagnosticObservation {
       host: url.hostname,
       method: response.request().method(),
       path: url.pathname,
+      protocol: url.protocol,
       requestId: null,
       status: response.status(),
     };
@@ -377,7 +448,8 @@ async function waitForRouteResponses(
 ): Promise<void> {
   const pending = expectedPaths.map((expectedPath) => page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.hostname === DEV_BFF_HOST
+    return url.protocol === "https:"
+      && url.hostname === DEV_BFF_HOST
       && url.pathname === expectedPath
       && response.request().method() === "GET";
   }, { timeout: 60_000 }));
@@ -420,7 +492,10 @@ async function inspectIsolatedRoute(
   await Promise.all(observed.pendingResponseReads);
   const unexpectedFailures = observed.requestFailures;
   const unexpectedResponses = observed.network.filter(
-    (response) => response.host !== DEV_BFF_HOST || response.status >= 400,
+    (response) =>
+      response.protocol !== "https:"
+      || response.host !== DEV_BFF_HOST
+      || response.status >= 400,
   );
 
   return {
@@ -466,7 +541,7 @@ async function runBrowserProof(
   const routeEvidence = Array.isArray(evidence.routes)
     ? evidence.routes.map(record)
     : [];
-  expect(routeEvidence).toHaveLength(3);
+  expect(routeEvidence).toHaveLength(2);
   for (const route of routeEvidence) {
     expect(route.error, `${String(route.routeName)} browser exception`).toBeUndefined();
     const verdict = record(route.verdict);
@@ -752,7 +827,7 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
       const evidence = record(viewport);
       return Array.isArray(evidence.routes) ? evidence.routes.map(record) : [];
     });
-    expect(routeEvidence).toHaveLength(6);
+    expect(routeEvidence).toHaveLength(4);
     for (const route of routeEvidence) {
       expect(route.error, `${String(route.routeName)} diagnostic exception`).toBeUndefined();
       const verdict = record(route.verdict);

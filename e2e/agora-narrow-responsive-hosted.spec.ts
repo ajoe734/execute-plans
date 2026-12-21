@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { devLoginSession, installOidcDevLogin } from "./helpers/auth";
+import { devLoginSession, installHostedDevLogin } from "./helpers/auth";
 
 const FE_BASE_URL = (
   process.env.AG_UIPOL_011_FE_BASE_URL ||
@@ -19,16 +19,40 @@ const FE_BASE_URL = (
 ).replace(/\/+$/, "");
 const BFF_BASE_URL = (
   process.env.AG_UIPOL_011_BFF_BASE_URL ||
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL ||
   process.env.PANTHEON_BFF_BASE_URL ||
   process.env.VITE_BFF_BASE_URL ||
   ""
 ).replace(/\/+$/, "");
-const EXPECTED_FE_SHA = process.env.AG_UIPOL_011_EXPECTED_FE_SHA || "";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const EXPECTED_FE_SHA = String(
+  process.env.AG_UIPOL_011_EXPECTED_FE_SHA ||
+    process.env.EXPECTED_FE_SHA ||
+    process.env.PANTHEON_FRONTEND_SHA ||
+    "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.AG_UIPOL_011_EXPECTED_BFF_SHA ||
+    process.env.EXPECTED_BFF_SHA ||
+    process.env.PANTHEON_BFF_SHA ||
+    "",
+).trim().toLowerCase();
+const DEV_LOGIN_CLIENT_ID = String(
+  process.env.DEV_LOGIN_CLIENT_ID ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID ||
+    "pantheon-dev-operator-a-v1",
+).trim();
+const DEV_LOGIN_CLIENT_SECRET = String(
+  process.env.DEV_LOGIN_CLIENT_SECRET ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET ||
+    "",
+).trim();
 const AUTH_TOKEN =
   process.env.BFF_AUTH_TOKEN ||
   process.env.PANTHEON_BFF_SMOKE_BEARER_TOKEN ||
   "";
-const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "pantheon-dev";
+const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "tenant-dev";
 const EVIDENCE_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || "/tmp/ag-uipol-011";
 const HOSTED_REQUESTED = Boolean(FE_BASE_URL && EXPECTED_FE_SHA);
 
@@ -75,6 +99,12 @@ async function waitForStableBoundingBox(page: Page, locator: ReturnType<Page["lo
 }
 
 async function deploymentGate(page: Page): Promise<JsonRecord> {
+  const feUrl = new URL(FE_BASE_URL);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+  expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
+
   const response = await page.request.get(`${FE_BASE_URL}/deployment.json?ag_uipol_011=${Date.now()}`);
   expect(response.ok(), "deployment.json must be readable").toBe(true);
   const deployment = recordFrom(await response.json());
@@ -82,7 +112,7 @@ async function deploymentGate(page: Page): Promise<JsonRecord> {
 
   expect(deployment.app).toBe("execute-plans");
   expect(deployment.environment).toBe("pantheon-dev-fe");
-  expect(deployment.commit).toBe(EXPECTED_FE_SHA);
+  expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
   expect(deployment.sourceBranch).toBe("dev");
   expect(buildMode.VITE_BFF_MODE).toBe("live");
   expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
@@ -91,11 +121,19 @@ async function deploymentGate(page: Page): Promise<JsonRecord> {
   expect(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN).toBe("false");
 
   if (BFF_BASE_URL) {
+    const bffUrl = new URL(BFF_BASE_URL);
+    expect(bffUrl.protocol).toBe("https:");
+    expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
     const versionResponse = await page.request.get(`${BFF_BASE_URL}/bff/version`);
     expect(versionResponse.ok(), "live BFF version must be readable").toBe(true);
     const version = recordFrom(await versionResponse.json());
-    const liveBffCommit = version.commit ?? version.source_commit_sha;
-    expect(deployment.bffCommit, "manifest BFF identity must match the live BFF").toBe(liveBffCommit);
+    expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
+    const liveBffCommit = String(version.source_commit_sha ?? version.commit ?? "").toLowerCase();
+    if (EXPECTED_BFF_SHA) {
+      expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
+      expect(liveBffCommit).toBe(EXPECTED_BFF_SHA);
+    }
+    expect(String(deployment.bffCommit ?? "").toLowerCase(), "manifest BFF identity must match the live BFF").toBe(liveBffCommit);
   }
 
   return deployment;
@@ -212,11 +250,11 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
   for (const viewport of VIEWPORTS) {
     test(`contains all Agora tasks at ${viewport.name}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ height: viewport.height, width: viewport.width });
-      await installOidcDevLogin(page, {
-        goto: false,
-        pageBaseUrl: FE_BASE_URL,
+      expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
+      await installHostedDevLogin(page, {
+        clientId: DEV_LOGIN_CLIENT_ID,
+        clientSecret: DEV_LOGIN_CLIENT_SECRET,
         tenantId: TENANT_ID,
-        token: AUTH_TOKEN,
       });
       const deployment = await deploymentGate(page);
       const narrow = viewport.width < 900;

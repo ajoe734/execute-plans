@@ -11,19 +11,43 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
   devLoginSession,
-  installOidcDevLogin,
+  installHostedDevLogin,
   roleTokenFromEnv,
 } from "./helpers/auth";
 
-const FE_BASE_URL =
+const FE_BASE_URL = (
   process.env.PANTHEON_FE_BASE_URL ||
   process.env.FRONTEND_BASE_URL ||
   process.env.PLAYWRIGHT_BASE_URL ||
-  "https://app.dev.mvl-cap.tw";
-const BFF_BASE_URL =
+  "https://app.dev.mvl-cap.tw"
+).replace(/\/+$/, "");
+const BFF_BASE_URL = (
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL ||
   process.env.PANTHEON_BFF_BASE_URL ||
   process.env.VITE_BFF_BASE_URL ||
-  "https://api.dev.mvl-cap.tw";
+  "https://api.dev.mvl-cap.tw"
+).replace(/\/+$/, "");
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const EXPECTED_FE_SHA = String(
+  process.env.EXPECTED_FE_SHA || process.env.PANTHEON_FRONTEND_SHA || "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.EXPECTED_BFF_SHA ||
+    process.env.PANTHEON_BFF_SHA ||
+    process.env.PANTHEON_EXPECTED_BFF_SHA ||
+    "",
+).trim().toLowerCase();
+const DEV_LOGIN_CLIENT_ID = String(
+  process.env.DEV_LOGIN_CLIENT_ID ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID ||
+    "pantheon-dev-operator-a-v1",
+).trim();
+const DEV_LOGIN_CLIENT_SECRET = String(
+  process.env.DEV_LOGIN_CLIENT_SECRET ||
+    process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET ||
+    "",
+).trim();
 const AUTH_TOKEN = roleTokenFromEnv("operator", [
   "PANTHEON_BFF_OPERATOR_A_TOKEN",
   "BFF_AUTH_TOKEN",
@@ -32,7 +56,7 @@ const AUTH_TOKEN = roleTokenFromEnv("operator", [
 const HOSTED_REQUESTED =
   process.env.AG_DYNUI_FULL_006_HOSTED === "1" ||
   process.env.PANTHEON_HOSTED_E2E === "1";
-const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "pantheon-dev";
+const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "tenant-dev";
 const EVIDENCE_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || "/tmp";
 
 if (HOSTED_REQUESTED && !AUTH_TOKEN) {
@@ -131,6 +155,49 @@ async function getJson(request: APIRequestContext, path: string): Promise<JsonRe
   });
   expect(res.ok(), `${path} returned ${res.status()}`).toBe(true);
   return (await res.json()) as JsonRecord;
+}
+
+async function assertHostedTargetAndPair(request: APIRequestContext): Promise<void> {
+  const feUrl = new URL(FE_BASE_URL);
+  const bffUrl = new URL(BFF_BASE_URL);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+
+  if (EXPECTED_FE_SHA || EXPECTED_BFF_SHA) {
+    expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
+    expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
+    const deploymentRes = await request.get(`${FE_BASE_URL}/deployment.json?ag_dynui_full_006=${Date.now()}`);
+    expect(deploymentRes.ok(), `deployment.json returned ${deploymentRes.status()}`).toBe(true);
+    const deployment = recordFrom(await deploymentRes.json());
+    expect(deployment.app).toBe("execute-plans");
+    expect(deployment.environment).toBe("pantheon-dev-fe");
+    expect(deployment.sourceBranch).toBe("dev");
+    expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
+    expect(String(deployment.bffCommit ?? deployment.bffSourceCommitSha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+
+    const versionRes = await request.get(`${BFF_BASE_URL}/bff/version`);
+    expect(versionRes.ok(), `/bff/version returned ${versionRes.status()}`).toBe(true);
+    const version = recordFrom(await versionRes.json());
+    expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
+    expect(String(version.source_commit_sha ?? version.commit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+  }
+}
+
+function sanitizedAuthActor(token: string): string {
+  const parts = token.split(".");
+  if (parts.length === 3) {
+    try {
+      const claims = recordFrom(JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")));
+      const sub = String(claims.sub ?? "").trim();
+      if (sub) return sub;
+    } catch {
+      // fall back to generic role label
+    }
+  }
+  return "operator";
 }
 
 async function discoverReadyWorkshop(request: APIRequestContext): Promise<{
@@ -276,13 +343,14 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
     const events = collectNetwork(page);
     const isMobileProject = testInfo.project.name.startsWith("mobile");
 
+    await assertHostedTargetAndPair(request);
+    expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
     const live = await discoverReadyWorkshop(request);
 
-    await installOidcDevLogin(page, {
-      pageBaseUrl: FE_BASE_URL,
-      goto: false,
+    await installHostedDevLogin(page, {
+      clientId: DEV_LOGIN_CLIENT_ID,
+      clientSecret: DEV_LOGIN_CLIENT_SECRET,
       tenantId: TENANT_ID,
-      token: AUTH_TOKEN,
     });
 
     await test.step("open the live ready workshop and use its Trading Room handoff", async () => {
@@ -391,7 +459,7 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       `${EVIDENCE_DIR}/ag-dynui-full-006-live-summary-${viewport}.json`,
       JSON.stringify(
         {
-          auth_actor: AUTH_TOKEN.split(":")[0],
+          auth_actor: sanitizedAuthActor(AUTH_TOKEN),
           bff_base_url: BFF_BASE_URL,
           card_types: live.cards.map((card) => card.card_type),
           decision_queue_widget_observed: decisionQueueObserved,

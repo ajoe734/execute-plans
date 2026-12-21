@@ -226,10 +226,21 @@ async function getOrMintAuthToken(request: APIRequestContext): Promise<string> {
   return token;
 }
 
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+
 async function assertDeploymentPair(request: APIRequestContext): Promise<{
   deployment: JsonRecord;
   bffVersion: JsonRecord;
 }> {
+  const feUrl = new URL(FE_BASE_URL);
+  const bffUrl = new URL(BFF_BASE_URL);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+
   const deploymentResponse = await request.get(`${FE_BASE_URL}/deployment.json?srcm_mgmt=${Date.now()}`);
   expect(deploymentResponse.ok(), `deployment.json returned ${deploymentResponse.status()}`).toBe(true);
   const deployment = (await deploymentResponse.json()) as JsonRecord;
@@ -246,6 +257,7 @@ async function assertDeploymentPair(request: APIRequestContext): Promise<{
   expect(deployment.sourceBranch).toBe("dev");
   expect(buildMode.VITE_BFF_MODE).toBe("live");
   expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
+  expect(String(buildMode.VITE_BFF_EMBEDDED_BEARER_TOKEN ?? "false")).toBe("false");
   const deploymentProfile = String(deployment.deploymentProfile ?? deployment.profile ?? "");
   expect(
     ["read-only", "write-proof"],
@@ -625,6 +637,10 @@ test.describe("Management Data Source Control Center (SD-SRCM-04)", () => {
     const token = await getOrMintAuthToken(request);
     test.skip(!token, "requires an operator bearer token for hosted acceptance");
 
+    if (process.env.PANTHEON_HOSTED_E2E === "1") {
+      expect(EXPECTED_FE_SHA, "hosted SRCM proof requires 40-hex EXPECTED_FE_SHA").toMatch(/^[0-9a-f]{40}$/u);
+      expect(EXPECTED_BFF_SHA, "hosted SRCM proof requires 40-hex EXPECTED_BFF_SHA").toMatch(/^[0-9a-f]{40}$/u);
+    }
     if (EXPECTED_FE_SHA && EXPECTED_BFF_SHA) {
       await assertDeploymentPair(request);
     }

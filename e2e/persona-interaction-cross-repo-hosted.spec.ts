@@ -15,7 +15,11 @@ import {
 } from "./helpers/auth";
 
 const FE_BASE = (process.env.PANTHEON_FE_BASE_URL ?? "").replace(/\/$/, "");
-const BFF_BASE = (process.env.PANTHEON_BFF_BASE_URL ?? "").replace(/\/$/, "");
+const BFF_BASE = (
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL
+    ?? process.env.PANTHEON_BFF_BASE_URL
+    ?? ""
+).replace(/\/$/, "");
 const TENANT_ID = process.env.PANTHEON_TENANT_ID ?? "tenant-dev";
 const OPERATOR_TOKEN = roleTokenFromEnv("operator", [
   "PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN",
@@ -56,8 +60,8 @@ const DEV_LOGIN_VIEWER_CLIENT_SECRET = String(
     ?? process.env.DEV_BFF_DEV_LOGIN_VIEWER_CLIENT_SECRET
     ?? "",
 ).trim();
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
-const DEV_FE_HOST = "pantheon-lupin-dev-fe.35.201.204.12.sslip.io";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
 const EVIDENCE_DIR = `${process.env.PANTHEON_AUDIT_OUT_DIR ?? "/tmp/persona-hosted-proof"}/persona-pages`;
 
 async function capturePageEvidence(
@@ -213,7 +217,10 @@ async function assertHostedBearerSession(
   expect(session.authenticated).toBe(true);
   const sessionKind = String(session.session_kind ?? session.sessionKind ?? me.session_kind ?? me.sessionKind).toLowerCase();
   expect(sessionKind).toBe("bearer");
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const bffUrl = new URL(BFF_BASE);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/);
   const meEnvironment = record(me.environment);
   expect(meEnvironment.name).toBe("dev");
@@ -245,8 +252,13 @@ async function installVerifiedHostedProofSession(
   role: "operator" | "viewer",
 ): Promise<void> {
   expect(WRITE_PROOF, "hosted session bootstrap is proof-only").toBe(true);
-  expect(new URL(FE_BASE).hostname).toBe(DEV_FE_HOST);
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/);
   const clientId = role === "operator"
     ? DEV_LOGIN_OPERATOR_CLIENT_ID
@@ -745,6 +757,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
         browserInteractionPosts.push(path);
       }
     });
+    await page.setViewportSize({ width: 393, height: 852 });
     await installVerifiedHostedProofSession(page, "operator");
     await openPersonaDetail(page, persona);
     await expect(page.getByRole("button", { name: /^Talk with / })).toHaveCount(0);
