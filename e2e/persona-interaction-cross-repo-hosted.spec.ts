@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import {
+  assertHostedWriteCandidatePreflight,
   installHostedDevLogin,
   roleTokenFromEnv,
 } from "./helpers/auth";
@@ -34,6 +35,12 @@ const VIEWER_TOKEN = roleTokenFromEnv("viewer", [
 ]);
 const WRITE_PROOF = process.env.PANTHEON_PERSONA_INTERACTION_WRITE_PROOF === "1";
 const ENSURED_PERSONA_ID = String(process.env.PANTHEON_PERSONA_INTERACTION_PERSONA_ID ?? "").trim();
+const EXPECTED_FE_SHA = String(
+  process.env.EXPECTED_FE_SHA
+    ?? process.env.PANTHEON_FE_SHA
+    ?? process.env.PANTHEON_FRONTEND_SHA
+    ?? "",
+).trim().toLowerCase();
 const EXPECTED_BFF_SHA = String(
   process.env.PANTHEON_BFF_SHA
     ?? process.env.EXPECTED_BFF_SHA
@@ -88,6 +95,18 @@ function assertCanonicalHostedTarget(): void {
   expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
   expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
   expect(EXPECTED_BFF_SHA, "Expected BFF SHA must be a full 40-hex commit SHA").toMatch(/^[0-9a-f]{40}$/u);
+}
+
+async function assertPersonaWriteCandidatePreflight(request: APIRequestContext): Promise<void> {
+  await assertHostedWriteCandidatePreflight({
+    feBaseUrl: FE_BASE,
+    bffBaseUrl: BFF_BASE,
+    expectedFeSha: EXPECTED_FE_SHA,
+    expectedBffSha: EXPECTED_BFF_SHA,
+    tenantId: TENANT_ID,
+    taskId: "PINT-PERSONA-INTERACTION-WRITE-PROOF",
+    request,
+  });
 }
 
 async function assertHostedBffPairBeforeAuth(request: APIRequestContext): Promise<void> {
@@ -449,19 +468,18 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   test.skip(!FE_BASE || !BFF_BASE, "requires hosted Pantheon FE and BFF URLs");
 
   test("operator resolves, checks eligibility, submits no-authority interaction, reads it back, and returns @desktop-full", async ({ page, request }, testInfo) => {
+    test.skip(!WRITE_PROOF, "requires explicit write-proof opt-in");
+    await assertPersonaWriteCandidatePreflight(request);
     await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
-    test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
+    test.skip(!operatorToken, "requires an operator token");
     test.setTimeout(180_000);
     await assertOperatorSession(request, operatorToken);
     const persona = await discoverEligiblePersona(request, operatorToken);
     const runMarker = randomUUID();
     const screenshots: string[] = [];
     await installVerifiedHostedProofSession(page, "operator");
-    await page.addInitScript(() => {
-      // runtimeEnv accepts this only on the allowlisted Pantheon dev host.
-      window.sessionStorage.setItem("pantheon.e2e.realWrites", "true");
-    });
+    await assertPersonaWriteCandidatePreflight(request);
 
     const personaListResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/bff/personas"
@@ -606,16 +624,18 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("daily Persona measure supports durable modify, defer, accept-for-review, validation, reject, and reload @desktop-full", async ({ page, request }) => {
+    test.skip(!WRITE_PROOF, "requires explicit write-proof opt-in");
+    await assertPersonaWriteCandidatePreflight(request);
     await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
-    test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
+    test.skip(!operatorToken, "requires an operator token");
     test.setTimeout(360_000);
     const operatorSession = await assertOperatorSession(request, operatorToken);
     const { operatorId } = operatorSession;
     await discoverEligiblePersona(request, operatorToken);
     const target = await prepareImmutableStrategyWorkshop(request, operatorToken, operatorId);
     await installVerifiedHostedProofSession(page, "operator");
-    await page.addInitScript(() => window.sessionStorage.setItem("pantheon.e2e.realWrites", "true"));
+    await assertPersonaWriteCandidatePreflight(request);
     await page.goto(`${FE_BASE}/agora/strategy-workshop/${encodeURIComponent(target.workshopId)}`);
     await expect(page.getByTestId("servant-composer")).toBeVisible({ timeout: 30_000 });
 

@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import React from "react";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import "@/i18n";
+import i18n from "@/i18n";
 import { CandidateReviewDrawer } from "@/agora/components/CandidateReviewDrawer";
 import {
   DeploymentRuntimeConfigError,
@@ -20,9 +20,15 @@ import { ResearchPlanPanel } from "@/agora/pages/strategy-workshop/ResearchPlanP
 import {
   getCandidatePoolScore,
   listCandidatePoolMembers,
+  reviewCandidateMember,
 } from "@/lib/bff-v1/agora/candidatePool";
 import { bffFetch } from "@/lib/bff-v1/client";
-import { assertHostedWriteCandidatePreflight } from "../../e2e/helpers/auth";
+import {
+  assertAgoraStrictLiveTraffic,
+  assertAgoraWinnerRequiredNetwork,
+  assertHostedWriteCandidatePreflight,
+  isExpectedTradingRoomWorkspaceLookupMiss,
+} from "../../e2e/helpers/auth";
 
 vi.mock("@/lib/bff-v1/agora/candidatePool", () => ({
   getCandidatePoolScore: vi.fn(),
@@ -1739,6 +1745,678 @@ test("boots real app via installHostedDevLogin cookie flow", async ({ page }) =>
       });
       expect(missingShaRes.status).not.toBe(0);
       expect(`${missingShaRes.stdout}\n${missingShaRes.stderr}`).toContain("expected FE SHA");
+      expect(counter).toBe(0);
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    }
+  }, 60_000);
+
+  it("round-4 (1): verifies bilingual CandidateReviewDrawer readback, backdrop close before event-row click, and heading regex", async () => {
+    const agoraJourneyRaw = readRepoFile("e2e/agora-product-journey.spec.ts");
+    const readbackPattern = /Decision read back from the canonical candidate pool\.|已從正式候選池讀回決定。/;
+    expect(agoraJourneyRaw).toContain(readbackPattern.source);
+    expect(agoraJourneyRaw).toContain("照規則 vs 人工干預|Rule vs human intervention");
+
+    const closeIdx = agoraJourneyRaw.indexOf('page.getByTestId("candidate-review-drawer-close").click()');
+    const drawerHiddenIdx = agoraJourneyRaw.indexOf('page.getByTestId(`candidate-review-drawer-${poolId}`),\n      ).toBeHidden');
+    const backdropHiddenIdx = agoraJourneyRaw.indexOf('page.getByTestId("candidate-review-drawer-backdrop"),\n      ).toBeHidden');
+    const eventRowClickIdx = agoraJourneyRaw.indexOf("page.getByTestId(`event-row-${decisionEventId}`).click()");
+    expect(closeIdx).toBeGreaterThan(-1);
+    expect(drawerHiddenIdx).toBeGreaterThan(closeIdx);
+    expect(backdropHiddenIdx).toBeGreaterThan(drawerHiddenIdx);
+    expect(eventRowClickIdx).toBeGreaterThan(backdropHiddenIdx);
+
+    const scoreFixture = [
+      {
+        candidate_id: "cand-r4-1",
+        pool_id: "pool-r4",
+        recipe_id: "winner_branch_v1",
+        recipe_version: 1,
+        raw_score: 70,
+        penalty_score: 5,
+        evidence_confidence: 0.8,
+        effective_score: 65,
+        rank: 1,
+        band: "priority_review" as const,
+        components: [],
+        blockers: [],
+        data_cutoff: "2026-12-21T00:00:00Z",
+        scored_at: "2026-12-21T00:00:00Z",
+        override_reason: null,
+      },
+    ];
+    const membersFixture = {
+      etag: '"etag-r4"',
+      pageInfo: null,
+      meta: {
+        snapshot_at: "2026-12-21T00:00:00Z",
+        freshness: {
+          pool_snapshot_at: null,
+          data_cutoff: null,
+          last_score_run_at: null,
+        },
+      },
+      items: [
+        {
+          artifact_id: "cand-r4-1",
+          strategy_ref: "strat-r4",
+          title: "R4 Candidate",
+          lifecycle_state: "candidate" as const,
+          producing_persona_id: "persona-r4",
+          created_at: "2026-12-21T00:00:00Z",
+          fields: {
+            rationale: { availability: "unavailable" as const, reason: "not_recorded" as const },
+            concerns: { availability: "unavailable" as const, reason: "not_recorded" as const },
+            next_event: { availability: "unavailable" as const, reason: "not_recorded" as const },
+            evidence: { availability: "unavailable" as const, reason: "not_recorded" as const },
+            details: { availability: "unavailable" as const, reason: "not_recorded" as const },
+          },
+          as_of: "2026-12-21T00:00:00Z",
+          score_semantics: {
+            effective_score: { kind: "recipe_weighted_score" as const, availability: "available" as const, is_confidence_score: false as const },
+            sharpe_summary: { kind: "sharpe_ratio" as const, availability: "unavailable" as const, is_confidence_score: false as const, reason: "score_not_run" as const },
+          },
+        },
+      ],
+    };
+
+    const previousLang = i18n.language;
+    try {
+      for (const locale of ["zh-TW", "en-US"] as const) {
+        await i18n.changeLanguage(locale);
+        expect(i18n.t("agora.tradingRoom.candidateReview.readbackLoading")).not.toMatch(readbackPattern);
+        expect(i18n.t("agora.tradingRoom.candidateReview.readbackUnavailable")).not.toMatch(readbackPattern);
+        expect(i18n.t("agora.performance.ruleVsHuman.title")).toMatch(/照規則 vs 人工干預|Rule vs human intervention/i);
+
+        vi.mocked(getCandidatePoolScore).mockResolvedValueOnce(scoreFixture);
+        vi.mocked(listCandidatePoolMembers)
+          .mockResolvedValueOnce(membersFixture)
+          .mockResolvedValueOnce(membersFixture);
+        vi.mocked(reviewCandidateMember).mockResolvedValueOnce({});
+
+        const Wrapper = () => {
+          const [open, setOpen] = React.useState(true);
+          return React.createElement(CandidateReviewDrawer, {
+            poolId: "pool-r4",
+            open,
+            onClose: () => setOpen(false),
+          });
+        };
+        render(React.createElement(Wrapper));
+        fireEvent.click(await screen.findByTestId("candidate-decide-approve_for_monitoring-cand-r4-1"));
+        fireEvent.click(await screen.findByTestId("candidate-confirm-cand-r4-1"));
+        const readback = await screen.findByTestId("candidate-decision-readback-cand-r4-1");
+        await waitFor(() => expect(readback.textContent ?? "").toMatch(readbackPattern));
+        if (locale === "zh-TW") {
+          expect(readback.textContent).toBe("已從正式候選池讀回決定。");
+        } else {
+          expect(readback.textContent).toBe("Decision read back from the canonical candidate pool.");
+        }
+        fireEvent.click(screen.getByTestId("candidate-review-drawer-close"));
+        await waitFor(() => {
+          expect(screen.queryByTestId("candidate-review-drawer-pool-r4")).toBeNull();
+          expect(screen.queryByTestId("candidate-review-drawer-backdrop")).toBeNull();
+        });
+        cleanup();
+      }
+    } finally {
+      await i18n.changeLanguage(previousLang || "zh-TW");
+    }
+
+    // Real headless Chromium check using real CandidateReviewDrawer + real i18n verifying backdrop interception and close
+    const vitePort = await getFreePort();
+    const viteChild = spawn(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { createServer } from "vite";
+const virtualId = "virtual:f04-drawer-harness";
+const resolvedId = "\\0" + virtualId;
+const harnessCode = \`
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import i18n from "/src/i18n/index.ts";
+import { CandidateReviewDrawer } from "/src/agora/components/CandidateReviewDrawer.tsx";
+function App() {
+  const [open, setOpen] = useState(true);
+  const [clicked, setClicked] = useState(false);
+  return React.createElement(
+    "div",
+    null,
+    React.createElement("button", { "data-testid": "event-row-ev-r4", onClick: () => setClicked(true), style: { position: "fixed", top: 20, left: 20, zIndex: 1, padding: "12px 20px" } }, "Event Row"),
+    clicked ? React.createElement("div", { "data-testid": "event-row-clicked" }, "clicked") : null,
+    React.createElement(CandidateReviewDrawer, { poolId: "pool-r4", open, onClose: () => setOpen(false) })
+  );
+}
+i18n.changeLanguage("zh-TW").then(() => {
+  createRoot(document.getElementById("root")).render(React.createElement(App));
+});
+\`;
+const server = await createServer({
+  logLevel: "silent",
+  plugins: [{
+    name: "f04-drawer-harness",
+    configureServer(srv) {
+      srv.middlewares.use("/__f04-drawer", async (_req, res) => {
+        const html = '<!doctype html><html><body><div id="root"></div><script type="module" src="/@id/__x00__virtual:f04-drawer-harness"></script></body></html>';
+        res.setHeader("Content-Type", "text/html");
+        res.end(await srv.transformIndexHtml("/__f04-drawer", html));
+      });
+    },
+    resolveId(id) { if (id === virtualId) return resolvedId; },
+    load(id) { if (id === resolvedId) return harnessCode; },
+  }],
+  server: { host: "127.0.0.1", port: ${vitePort}, strictPort: true },
+});
+await server.listen();
+console.log("VITE_DRAWER_READY");
+const stop = async () => { await server.close(); process.exit(0); };
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
+process.stdin.resume();
+process.stdin.on("end", stop);`,
+      ],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          VITE_BFF_MODE: "live",
+          VITE_BFF_FALLBACK: "strict",
+          VITE_BFF_BASE_URL: "",
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    await new Promise<void>((resolveReady, rejectReady) => {
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => rejectReady(new Error(`Vite drawer server timeout: ${stderr || stdout}`)), 20_000);
+      viteChild.stdout.on("data", (chunk) => {
+        stdout += String(chunk);
+        if (stdout.includes("VITE_DRAWER_READY")) {
+          clearTimeout(timer);
+          resolveReady();
+        }
+      });
+      viteChild.stderr.on("data", (chunk) => { stderr += String(chunk); });
+      viteChild.once("exit", (code) => {
+        if (!stdout.includes("VITE_DRAWER_READY")) {
+          clearTimeout(timer);
+          rejectReady(new Error(`Vite drawer server exited early (${code}): ${stderr || stdout}`));
+        }
+      });
+    });
+
+    const dir = mkdtempSync(join(tmpdir(), "f04-drawer-pw-"));
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, "playwright.config.mjs"),
+      `export default { testDir: ${JSON.stringify(dir)}, projects: [{ name: "chromium" }] };\n`,
+    );
+    writeFileSync(
+      join(dir, "drawer.spec.mjs"),
+      `import { test, expect } from ${JSON.stringify(resolve(root, "node_modules/@playwright/test/index.mjs"))};
+test("zh-TW readback + backdrop interception + close unblocks event-row", async ({ page }) => {
+  const score = [{
+    candidate_id: "cand-r4-1",
+    pool_id: "pool-r4",
+    recipe_id: "winner_branch_v1",
+    recipe_version: 1,
+    raw_score: 70,
+    penalty_score: 5,
+    evidence_confidence: 0.8,
+    effective_score: 65,
+    rank: 1,
+    band: "priority_review",
+    components: [],
+    blockers: [],
+    data_cutoff: "2026-12-21T00:00:00Z",
+    scored_at: "2026-12-21T00:00:00Z",
+    override_reason: null,
+  }];
+  const members = {
+    items: [{
+      artifact_id: "cand-r4-1",
+      strategy_ref: "strat-r4",
+      title: "R4 Candidate",
+      lifecycle_state: "candidate",
+      producing_persona_id: "persona-r4",
+      created_at: "2026-12-21T00:00:00Z",
+      fields: {},
+      as_of: "2026-12-21T00:00:00Z",
+      score_semantics: {},
+    }],
+    meta: { snapshot_at: "2026-12-21T00:00:00Z", freshness: {} },
+  };
+  await page.route("**/bff/agora/candidate-pools/pool-r4/score", (r) =>
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: score }) }),
+  );
+  await page.route("**/bff/agora/candidate-pools/pool-r4/members", (r) =>
+    r.fulfill({ status: 200, contentType: "application/json", headers: { ETag: '"etag-r4"' }, body: JSON.stringify(members) }),
+  );
+  await page.route("**/bff/agora/candidate-pools/pool-r4/members/cand-r4-1/review", (r) =>
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ decision: "approve_for_monitoring" }) }),
+  );
+  await page.goto(process.env.F04_DRAWER_URL, { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("candidate-review-drawer-pool-r4")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("candidate-decide-approve_for_monitoring-cand-r4-1").click();
+  await page.getByTestId("candidate-confirm-cand-r4-1").click();
+  const readback = page.getByTestId("candidate-decision-readback-cand-r4-1");
+  await expect(readback).toContainText(/Decision read back from the canonical candidate pool\\.|已從正式候選池讀回決定。/, { timeout: 10_000 });
+  await expect(readback).toContainText("已從正式候選池讀回決定。");
+
+  // While open, candidate-review-drawer-backdrop intercepts the event-row click
+  await expect(page.getByTestId("event-row-ev-r4").click({ timeout: 1_500 })).rejects.toThrow(/candidate-review-drawer-backdrop|intercepts pointer events/i);
+
+  // Closing the drawer and waiting for backdrop hidden unblocks the event-row click
+  await page.getByTestId("candidate-review-drawer-close").click();
+  await expect(page.getByTestId("candidate-review-drawer-pool-r4")).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByTestId("candidate-review-drawer-backdrop")).toBeHidden({ timeout: 10_000 });
+  await page.getByTestId("event-row-ev-r4").click();
+  await expect(page.getByTestId("event-row-clicked")).toBeVisible();
+});
+`,
+    );
+    try {
+      const pwRes = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+        (resolveRun, rejectRun) => {
+          const child = spawn(
+            "npx",
+            ["--no-install", "playwright", "test", "--config", join(dir, "playwright.config.mjs"), "--project=chromium", "--retries=0", "--reporter=line"],
+            {
+              cwd: root,
+              env: { ...process.env, F04_DRAWER_URL: `http://127.0.0.1:${vitePort}/__f04-drawer` },
+              stdio: ["ignore", "pipe", "pipe"],
+            },
+          );
+          let stdout = "";
+          let stderr = "";
+          child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+          child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+          child.on("error", rejectRun);
+          child.on("close", (status) => resolveRun({ status, stdout, stderr }));
+        },
+      );
+      expect(pwRes.status, `${pwRes.stdout}\n${pwRes.stderr}`).toBe(0);
+    } finally {
+      await new Promise<void>((resolveExit) => {
+        if (viteChild.exitCode !== null) {
+          resolveExit();
+          return;
+        }
+        viteChild.once("exit", () => resolveExit());
+        viteChild.stdin.end();
+        viteChild.kill("SIGTERM");
+        setTimeout(() => {
+          if (viteChild.exitCode === null) viteChild.kill("SIGKILL");
+          resolveExit();
+        }, 5_000);
+      });
+    }
+  }, 60_000);
+
+  it("round-4 (2): correlates workspace GET 404 only with same-strategy proposal POST in real validators and handles Winner fresh/saved modes", () => {
+    const agoraJourneyRaw = readRepoFile("e2e/agora-product-journey.spec.ts");
+    const winnerRaw = readRepoFile("e2e/agora-winner-branch-hosted.spec.ts");
+    expect(agoraJourneyRaw).toContain("assertAgoraStrictLiveTraffic(");
+    expect(winnerRaw).toContain("assertAgoraWinnerRequiredNetwork(");
+    expect(winnerRaw).toContain("/trading-room/workspace?strategy_version=");
+    expect(winnerRaw).toContain('"fresh_proposal"');
+    expect(winnerRaw).toContain('"saved_workspace"');
+    expect(winnerRaw).toContain("allowExpectedWorkspaceMiss: workspaceMode === \"fresh_proposal\"");
+
+    const feBaseUrl = "https://app.dev.mvl-cap.tw";
+    const bffBaseUrl = "https://api.dev.mvl-cap.tw";
+    const freshRequired = [
+      "/bff/agora/workshops",
+      "/cards",
+      "/readiness",
+      "/bff/agora/trading-room",
+      "/trading-room/proposals",
+      "/layout",
+      "/revision-proposals",
+      "/versions",
+      "/rollback",
+    ];
+    const savedRequired = [
+      "/bff/agora/workshops",
+      "/cards",
+      "/readiness",
+      "/bff/agora/trading-room",
+      "/trading-room/workspace",
+      "/layout",
+      "/revision-proposals",
+      "/versions",
+      "/rollback",
+    ];
+    const baseWinner2xx = (extra: Array<{ auth: "absent" | "present"; method: string; path: string; status?: number }>) => [
+      { auth: "present" as const, method: "GET", path: "/bff/agora/workshops", status: 200 },
+      { auth: "present" as const, method: "GET", path: "/bff/agora/workshops/ws-1/cards", status: 200 },
+      { auth: "present" as const, method: "GET", path: "/bff/agora/workshops/ws-1/readiness", status: 200 },
+      ...extra,
+      { auth: "present" as const, method: "PATCH", path: "/bff/agora/trading-room/workspaces/w-1/layout", status: 200 },
+      { auth: "present" as const, method: "POST", path: "/bff/agora/trading-room/workspaces/w-1/widgets/x/revision-proposals", status: 200 },
+      { auth: "present" as const, method: "GET", path: "/bff/agora/trading-room/workspaces/w-1/versions", status: 200 },
+      { auth: "present" as const, method: "POST", path: "/bff/agora/trading-room/workspaces/w-1/versions/v1/rollback", status: 200 },
+    ].map((e) => ({ ...e, url: `${bffBaseUrl}${e.path}` }));
+    const toStrict = (entries: Array<{ auth: "absent" | "present"; method: string; path: string; status?: number }>) =>
+      entries.map((e) => ({
+        authorization: e.auth === "present",
+        method: e.method,
+        origin: bffBaseUrl,
+        path: e.path,
+        status: e.status,
+      }));
+
+    // 2xx-only control passes both
+    const control = baseWinner2xx([
+      { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+    ]);
+    expect(() => assertAgoraStrictLiveTraffic(toStrict(control), { feBaseUrl, bffBaseUrl })).not.toThrow();
+    expect(() => assertAgoraWinnerRequiredNetwork(control, { feBaseUrl, requiredPaths: freshRequired })).not.toThrow();
+
+    // Correlated authenticated workspace GET 404 -> same-strategy proposal POST 201 passes both
+    const correlated = baseWinner2xx([
+      { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+      { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+    ]);
+    expect(isExpectedTradingRoomWorkspaceLookupMiss(correlated, 3)).toBe(true);
+    expect(() => assertAgoraStrictLiveTraffic(toStrict(correlated), { feBaseUrl, bffBaseUrl })).not.toThrow();
+    expect(() => assertAgoraWinnerRequiredNetwork(correlated, { feBaseUrl, requiredPaths: freshRequired })).not.toThrow();
+
+    // URL-encoded strategy ID correlated miss passes both
+    const encoded = baseWinner2xx([
+      { auth: "present", method: "GET", path: "/bff/agora/strategies/strat%2F1/trading-room/workspace", status: 404 },
+      { auth: "present", method: "POST", path: "/bff/agora/strategies/strat%2F1/trading-room/proposals", status: 200 },
+    ]);
+    expect(() => assertAgoraStrictLiveTraffic(toStrict(encoded), { feBaseUrl, bffBaseUrl })).not.toThrow();
+    expect(() => assertAgoraWinnerRequiredNetwork(encoded, { feBaseUrl, requiredPaths: freshRequired })).not.toThrow();
+
+    // Negative controls that MUST fail both validators
+    const fatalCases: Array<{ label: string; events: ReturnType<typeof baseWinner2xx> }> = [
+      {
+        label: "different strategy proposal",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s1/trading-room/workspace", status: 404 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s2/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "proposal POST before 404 (trailing 404)",
+        events: baseWinner2xx([
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+        ]),
+      },
+      {
+        label: "workspace 404 followed by failing proposal POST 500",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 500 },
+        ]),
+      },
+      {
+        label: "workspace GET 500 with proposal 201",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 500 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "workspace GET 403 with proposal 201",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 403 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "workspace GET 401 with proposal 201",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 401 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "non-workspace GET 404",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/workshops/ws-missing", status: 404 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "workspace POST 404",
+        events: baseWinner2xx([
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "unauthenticated workspace GET 404 with proposal 201",
+        events: baseWinner2xx([
+          { auth: "absent", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+          { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+        ]),
+      },
+      {
+        label: "uncorrelated workspace 404 without proposal POST",
+        events: baseWinner2xx([
+          { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+        ]),
+      },
+    ];
+    for (const tc of fatalCases) {
+      expect(
+        () => assertAgoraStrictLiveTraffic(toStrict(tc.events), { feBaseUrl, bffBaseUrl }),
+        `strict-live must reject: ${tc.label}`,
+      ).toThrow();
+      expect(
+        () => assertAgoraWinnerRequiredNetwork(tc.events, { feBaseUrl, requiredPaths: freshRequired }),
+        `winner must reject: ${tc.label}`,
+      ).toThrow();
+    }
+
+    // Winner saved_workspace mode: GET 200 restore passes without proposal POST; 404 fails even with proposal POST
+    const savedOk = baseWinner2xx([
+      { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 200 },
+    ]);
+    expect(() =>
+      assertAgoraWinnerRequiredNetwork(savedOk, {
+        feBaseUrl,
+        requiredPaths: savedRequired,
+        allowExpectedWorkspaceMiss: false,
+      }),
+    ).not.toThrow();
+    const savedWith404 = baseWinner2xx([
+      { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 404 },
+      { auth: "present", method: "POST", path: "/bff/agora/strategies/s/trading-room/proposals", status: 201 },
+      { auth: "present", method: "GET", path: "/bff/agora/strategies/s/trading-room/workspace", status: 200 },
+    ]);
+    expect(() =>
+      assertAgoraWinnerRequiredNetwork(savedWith404, {
+        feBaseUrl,
+        requiredPaths: savedRequired,
+        allowExpectedWorkspaceMiss: false,
+      }),
+    ).toThrow();
+  });
+
+  it("round-4 (3): enforces write preflight on Persona desktop and Winner without forced realWrites or empty-SHA bypass", async () => {
+    const personaRaw = readRepoFile("e2e/persona-interaction-cross-repo-hosted.spec.ts");
+    const winnerRaw = readRepoFile("e2e/agora-winner-branch-hosted.spec.ts");
+    expect(personaRaw).not.toContain("pantheon.e2e.realWrites");
+    expect(winnerRaw).not.toContain("pantheon.e2e.realWrites");
+    expect(winnerRaw).not.toContain("if (EXPECTED_FE_SHA || EXPECTED_BFF_SHA)");
+    expect(personaRaw).toContain("assertPersonaWriteCandidatePreflight(request)");
+    expect(winnerRaw).toContain("assertWinnerWriteCandidatePreflight(request)");
+    expect(personaRaw.match(/await assertPersonaWriteCandidatePreflight\(request\);/g) ?? []).toHaveLength(4);
+    expect(winnerRaw.match(/await assertWinnerWriteCandidatePreflight\(request\);/g) ?? []).toHaveLength(2);
+
+    const feSha = "a".repeat(40);
+    const bffSha = "b".repeat(40);
+    const wrongSha = "c".repeat(40);
+    const buildMode = {
+      VITE_BFF_MODE: "live",
+      VITE_BFF_FALLBACK: "strict",
+      VITE_BFF_EMBEDDED_BEARER_TOKEN: "false",
+      VITE_BFF_REAL_WRITES: "true",
+    };
+    const goodDep = {
+      commit: feSha,
+      bffCommit: bffSha,
+      deploymentProfile: "write-proof",
+      profile: "write-proof",
+      buildMode,
+    };
+    const readOnlyDep = {
+      commit: feSha,
+      bffCommit: bffSha,
+      deploymentProfile: "read-only",
+      profile: "read-only",
+      buildMode: { ...buildMode, VITE_BFF_REAL_WRITES: "false" },
+    };
+    const goodVer = { source_commit_known: true, source_commit_sha: bffSha };
+
+    for (const taskId of ["PINT-PERSONA-INTERACTION-WRITE-PROOF", "AG-DYNUI-FULL-006"] as const) {
+      const base = {
+        feBaseUrl: "https://app.dev.mvl-cap.tw",
+        bffBaseUrl: "https://api.dev.mvl-cap.tw",
+        expectedFeSha: feSha,
+        expectedBffSha: bffSha,
+        tenantId: "tenant-dev",
+        taskId,
+      };
+      // Missing FE SHA -> zero requests
+      const cMissing: string[] = [];
+      await expect(
+        assertHostedWriteCandidatePreflight({
+          ...base,
+          expectedFeSha: "",
+          request: { get: async (url) => { cMissing.push(url); throw new Error("unexpected"); } },
+        }),
+      ).rejects.toThrow(/expected FE SHA/);
+      expect(cMissing).toEqual([]);
+
+      // Mismatched FE SHA -> fails at deployment.json before /bff/version
+      const cMismatch: string[] = [];
+      await expect(
+        assertHostedWriteCandidatePreflight({
+          ...base,
+          request: {
+            get: async (url) => {
+              cMismatch.push(url);
+              return { ok: () => true, status: () => 200, json: async () => ({ ...goodDep, commit: wrongSha }) };
+            },
+          },
+        }),
+      ).rejects.toThrow(/FE commit mismatch/);
+      expect(cMismatch).toHaveLength(1);
+      expect(cMismatch[0]).toContain("/deployment.json");
+
+      // Two-phase: write-proof initially passes, restored read-only fails before any mutation
+      let phase: "write" | "restored" = "write";
+      const cTwoPhase: string[] = [];
+      const twoPhaseClient = {
+        get: async (url: string) => {
+          cTwoPhase.push(url);
+          if (url.includes("/deployment.json")) {
+            return { ok: () => true, status: () => 200, json: async () => (phase === "write" ? goodDep : readOnlyDep) };
+          }
+          return { ok: () => true, status: () => 200, json: async () => goodVer };
+        },
+      };
+      await expect(assertHostedWriteCandidatePreflight({ ...base, request: twoPhaseClient })).resolves.toMatchObject({
+        profile: "write-proof",
+        servedFeSha: feSha,
+      });
+      phase = "restored";
+      await expect(assertHostedWriteCandidatePreflight({ ...base, request: twoPhaseClient })).rejects.toThrow(/read-only/);
+      expect(cTwoPhase).toHaveLength(3);
+    }
+
+    // Real offline Playwright invocations prove Persona desktop & Winner reject missing SHAs and wrong host with 0 requests
+    let counter = 0;
+    const server = http.createServer((_req, res) => {
+      counter += 1;
+      res.statusCode = 500;
+      res.end("{}");
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const wrongUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const fakeJwt = makeFakeJwt("f04-r4-op");
+    try {
+      const personaMissingFe = spawnSync(
+        "npx",
+        ["--no-install", "playwright", "test", "e2e/persona-interaction-cross-repo-hosted.spec.ts", "--project=chromium", "--grep", "@desktop-full", "--retries=0", "--reporter=line"],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
+            TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            PANTHEON_FE_BASE_URL: "https://app.dev.mvl-cap.tw",
+            PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+            PANTHEON_BROWSER_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+            PANTHEON_TENANT_ID: "tenant-dev",
+            EXPECTED_FE_SHA: "",
+            PANTHEON_BFF_SHA: bffSha,
+            PANTHEON_PERSONA_INTERACTION_WRITE_PROOF: "1",
+            PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN: fakeJwt,
+          },
+        },
+      );
+      expect(personaMissingFe.status).not.toBe(0);
+      expect(`${personaMissingFe.stdout}\n${personaMissingFe.stderr}`).toContain("expected FE SHA");
+      expect(counter).toBe(0);
+
+      const winnerBothMissing = spawnSync(
+        "npx",
+        ["--no-install", "playwright", "test", "e2e/agora-winner-branch-hosted.spec.ts", "--project=chromium", "--retries=0", "--reporter=line"],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
+            TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            AG_DYNUI_FULL_006_HOSTED: "1",
+            PANTHEON_FE_BASE_URL: "https://app.dev.mvl-cap.tw",
+            PANTHEON_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+            PANTHEON_BROWSER_BFF_BASE_URL: "https://api.dev.mvl-cap.tw",
+            PANTHEON_TENANT_ID: "tenant-dev",
+            EXPECTED_FE_SHA: "",
+            EXPECTED_BFF_SHA: "",
+            BFF_AUTH_TOKEN: fakeJwt,
+          },
+        },
+      );
+      expect(winnerBothMissing.status).not.toBe(0);
+      expect(`${winnerBothMissing.stdout}\n${winnerBothMissing.stderr}`).toContain("expected FE SHA");
+      expect(counter).toBe(0);
+
+      const winnerWrongHost = spawnSync(
+        "npx",
+        ["--no-install", "playwright", "test", "e2e/agora-winner-branch-hosted.spec.ts", "--project=chromium", "--retries=0", "--reporter=line"],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
+            TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            AG_DYNUI_FULL_006_HOSTED: "1",
+            PANTHEON_FE_BASE_URL: wrongUrl,
+            PANTHEON_BFF_BASE_URL: wrongUrl,
+            PANTHEON_BROWSER_BFF_BASE_URL: wrongUrl,
+            PANTHEON_TENANT_ID: "tenant-dev",
+            EXPECTED_FE_SHA: feSha,
+            EXPECTED_BFF_SHA: bffSha,
+            BFF_AUTH_TOKEN: fakeJwt,
+          },
+        },
+      );
+      expect(winnerWrongHost.status).not.toBe(0);
       expect(counter).toBe(0);
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));

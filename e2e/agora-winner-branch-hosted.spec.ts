@@ -10,6 +10,8 @@ import { expect, test, type APIRequestContext, type Page, type Request } from "@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
+  assertAgoraWinnerRequiredNetwork,
+  assertHostedWriteCandidatePreflight,
   devLoginSession,
   installHostedDevLogin,
   roleTokenFromEnv,
@@ -27,10 +29,11 @@ const BFF_BASE_URL = (
   process.env.VITE_BFF_BASE_URL ||
   "https://api.dev.mvl-cap.tw"
 ).replace(/\/+$/, "");
-const DEV_FE_HOST = "app.dev.mvl-cap.tw";
-const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
 const EXPECTED_FE_SHA = String(
-  process.env.EXPECTED_FE_SHA || process.env.PANTHEON_FRONTEND_SHA || "",
+  process.env.EXPECTED_FE_SHA ||
+    process.env.PANTHEON_FE_SHA ||
+    process.env.PANTHEON_FRONTEND_SHA ||
+    "",
 ).trim().toLowerCase();
 const EXPECTED_BFF_SHA = String(
   process.env.EXPECTED_BFF_SHA ||
@@ -78,12 +81,11 @@ if (HOSTED_REQUESTED) {
 }
 
 const REQUIRED_CARD_TYPES = ["user_strategy_description", "completeness_update", "readiness_gate"];
-const REQUIRED_BFF_PATHS = [
+const COMMON_REQUIRED_BFF_PATHS = [
   "/bff/agora/workshops",
   "/cards",
   "/readiness",
   "/bff/agora/trading-room",
-  "/trading-room/proposals",
   "/layout",
   "/revision-proposals",
   "/versions",
@@ -104,6 +106,8 @@ const FORBIDDEN_EXECUTION_TEXT = [
 ];
 
 type JsonRecord = Record<string, unknown>;
+
+type WinnerWorkspaceMode = "fresh_proposal" | "saved_workspace";
 
 type ReadyWorkshop = {
   active_strategy_spec_registry_id: string;
@@ -157,33 +161,16 @@ async function getJson(request: APIRequestContext, path: string): Promise<JsonRe
   return (await res.json()) as JsonRecord;
 }
 
-async function assertHostedTargetAndPair(request: APIRequestContext): Promise<void> {
-  const feUrl = new URL(FE_BASE_URL);
-  const bffUrl = new URL(BFF_BASE_URL);
-  expect(feUrl.protocol).toBe("https:");
-  expect(feUrl.hostname).toBe(DEV_FE_HOST);
-  expect(bffUrl.protocol).toBe("https:");
-  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
-  expect(TENANT_ID).toBe("tenant-dev");
-
-  if (EXPECTED_FE_SHA || EXPECTED_BFF_SHA) {
-    expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
-    expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
-    const deploymentRes = await request.get(`${FE_BASE_URL}/deployment.json?ag_dynui_full_006=${Date.now()}`);
-    expect(deploymentRes.ok(), `deployment.json returned ${deploymentRes.status()}`).toBe(true);
-    const deployment = recordFrom(await deploymentRes.json());
-    expect(deployment.app).toBe("execute-plans");
-    expect(deployment.environment).toBe("pantheon-dev-fe");
-    expect(deployment.sourceBranch).toBe("dev");
-    expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
-    expect(String(deployment.bffCommit ?? deployment.bffSourceCommitSha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
-
-    const versionRes = await request.get(`${BFF_BASE_URL}/bff/version`);
-    expect(versionRes.ok(), `/bff/version returned ${versionRes.status()}`).toBe(true);
-    const version = recordFrom(await versionRes.json());
-    expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
-    expect(String(version.source_commit_sha ?? version.commit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
-  }
+async function assertWinnerWriteCandidatePreflight(request: APIRequestContext): Promise<void> {
+  await assertHostedWriteCandidatePreflight({
+    feBaseUrl: FE_BASE_URL,
+    bffBaseUrl: BFF_BASE_URL,
+    expectedFeSha: EXPECTED_FE_SHA,
+    expectedBffSha: EXPECTED_BFF_SHA,
+    tenantId: TENANT_ID,
+    taskId: "AG-DYNUI-FULL-006",
+    request,
+  });
 }
 
 function sanitizedAuthActor(token: string): string {
@@ -204,6 +191,7 @@ async function discoverReadyWorkshop(request: APIRequestContext): Promise<{
   cards: JsonRecord[];
   readiness: JsonRecord;
   workshop: ReadyWorkshop;
+  workspaceMode: WinnerWorkspaceMode;
 }> {
   const workshopsBody = await getJson(request, "/bff/agora/workshops?limit=50");
   const workshops = arrayData(workshopsBody);
@@ -213,8 +201,17 @@ async function discoverReadyWorkshop(request: APIRequestContext): Promise<{
     typeof item.active_strategy_spec_registry_id === "string",
   );
 
+  let savedFallback: {
+    cards: JsonRecord[];
+    readiness: JsonRecord;
+    workshop: ReadyWorkshop;
+    workspaceMode: WinnerWorkspaceMode;
+  } | null = null;
+
   for (const candidate of candidates) {
     const workshopId = String(candidate.workshop_id);
+    const strategyId = String(candidate.strategy_id);
+    const strategyVersion = String(candidate.active_strategy_spec_registry_id);
     const readinessBody = await getJson(request, `/bff/agora/workshops/${encodeURIComponent(workshopId)}/readiness`);
     const readiness = recordFrom(dataFrom(readinessBody));
     if (readiness.highest_ready_gate !== "trading_room") continue;
@@ -224,16 +221,33 @@ async function discoverReadyWorkshop(request: APIRequestContext): Promise<{
     const cardTypes = new Set(cards.map((card) => String(card.card_type)));
     if (!REQUIRED_CARD_TYPES.every((type) => cardTypes.has(type))) continue;
 
-    return {
+    const workspaceRes = await request.get(
+      `${BFF_BASE_URL}/bff/agora/strategies/${encodeURIComponent(strategyId)}/trading-room/workspace?strategy_version=${encodeURIComponent(strategyVersion)}`,
+      { headers: authHeaders() },
+    );
+    expect(
+      [200, 404],
+      `workspace probe for ${strategyId} returned unexpected HTTP ${workspaceRes.status()}`,
+    ).toContain(workspaceRes.status());
+
+    const resolvedCandidate = {
       cards,
       readiness,
       workshop: {
-        active_strategy_spec_registry_id: String(candidate.active_strategy_spec_registry_id),
-        strategy_id: String(candidate.strategy_id),
+        active_strategy_spec_registry_id: strategyVersion,
+        strategy_id: strategyId,
         workshop_id: workshopId,
       },
     };
+    if (workspaceRes.status() === 404) {
+      return { ...resolvedCandidate, workspaceMode: "fresh_proposal" };
+    }
+    if (!savedFallback) {
+      savedFallback = { ...resolvedCandidate, workspaceMode: "saved_workspace" };
+    }
   }
+
+  if (savedFallback) return savedFallback;
 
   throw new Error("No live workshop currently has trading_room readiness plus required cards.");
 }
@@ -318,32 +332,25 @@ function assertNoExecutionLeakage(events: NetworkEvent[], bodyText: string): voi
   }
 }
 
-function isSameOriginEventStream(event: NetworkEvent): boolean {
-  const parsed = new URL(event.url);
-  return event.method === "GET" && event.path.endsWith("/stream") && parsed.origin === FE_BASE_URL;
+function requiredBffPathsForMode(workspaceMode: WinnerWorkspaceMode): string[] {
+  return [
+    ...COMMON_REQUIRED_BFF_PATHS,
+    workspaceMode === "fresh_proposal" ? "/trading-room/proposals" : "/trading-room/workspace",
+  ];
 }
 
-function assertRequiredNetwork(events: NetworkEvent[]): void {
-  const successfulPaths = events
-    .filter((event) => event.status === undefined || (event.status >= 200 && event.status < 300))
-    .map((event) => event.path);
-  for (const required of REQUIRED_BFF_PATHS) {
-    expect(
-      successfulPaths.some((path) => path.includes(required)),
-      `required live BFF path was not observed: ${required}`,
-    ).toBe(true);
-  }
+function assertRequiredNetwork(events: NetworkEvent[], workspaceMode: WinnerWorkspaceMode): void {
+  assertAgoraWinnerRequiredNetwork(events, {
+    feBaseUrl: FE_BASE_URL,
+    requiredPaths: requiredBffPathsForMode(workspaceMode),
+    allowExpectedWorkspaceMiss: workspaceMode === "fresh_proposal",
+  });
+}
 
-  const agoraRequests = events.filter((event) => event.path.includes("/bff/agora/"));
-  expect(agoraRequests.length, "Agora BFF requests observed").toBeGreaterThan(0);
-  for (const event of agoraRequests) {
-    if (isSameOriginEventStream(event)) continue;
-    expect(event.auth, `Agora BFF request must carry Authorization: ${event.url}`).toBe("present");
-    if (event.status !== undefined) {
-      expect(event.status, `Agora BFF request failed: ${event.url}`).toBeGreaterThanOrEqual(200);
-      expect(event.status, `Agora BFF request failed: ${event.url}`).toBeLessThan(300);
-    }
-  }
+function parseDashboardVersion(text: string): number {
+  const match = /(?:儀表板|Dashboard)\s+v(\d+)/iu.exec(text);
+  expect(match, `unable to parse dashboard version from "${text}"`).not.toBeNull();
+  return Number(match![1]);
 }
 
 test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
@@ -361,7 +368,7 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
     let decisionQueueObserved = false;
     const isMobileProject = testInfo.project.name.startsWith("mobile");
 
-    await assertHostedTargetAndPair(request);
+    await assertWinnerWriteCandidatePreflight(request);
     expect(DEV_LOGIN_CLIENT_SECRET, "hosted dev-login operator client secret is required").not.toBe("");
     const live = await discoverReadyWorkshop(request);
 
@@ -372,6 +379,7 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       feBaseUrl: FE_BASE_URL,
       tenantId: TENANT_ID,
     });
+    await assertWinnerWriteCandidatePreflight(request);
     const { events, flushNetworkHeaders } = collectNetwork(page);
 
     await test.step("open the live ready workshop and use its Trading Room handoff", async () => {
@@ -390,15 +398,30 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       await expect(page).toHaveURL(new RegExp(`/agora/trading-room/${live.workshop.strategy_id}`), { timeout: 20_000 });
     });
 
-    await test.step("generate and accept a live workspace proposal", async () => {
-      await expect(page.getByTestId("workspace-proposal-preview")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("workspace-proposal-personalization")).toBeVisible();
-      await screenshot(page, testInfo, "02-live-workspace-proposal", evidenceScreenshots);
-      await page.getByTestId("workspace-proposal-accept").click();
-      await expect(page.getByTestId("trading-room-workspace-shell")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(/儀表板 v1/, { timeout: 20_000 });
-      await screenshot(page, testInfo, "03-live-workspace-accepted", evidenceScreenshots);
-    });
+    let initialDashboardVersion = 1;
+    await test.step(
+      live.workspaceMode === "fresh_proposal"
+        ? "generate and accept a live workspace proposal"
+        : "restore the saved live Trading Room workspace",
+      async () => {
+        if (live.workspaceMode === "fresh_proposal") {
+          await expect(page.getByTestId("workspace-proposal-preview")).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId("workspace-proposal-personalization")).toBeVisible();
+          await screenshot(page, testInfo, "02-live-workspace-proposal", evidenceScreenshots);
+          await page.getByTestId("workspace-proposal-accept").click();
+          await expect(page.getByTestId("trading-room-workspace-shell")).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(/(?:儀表板|Dashboard)\s+v1\b/i, { timeout: 20_000 });
+          initialDashboardVersion = 1;
+          await screenshot(page, testInfo, "03-live-workspace-accepted", evidenceScreenshots);
+          return;
+        }
+        await expect(page.getByTestId("trading-room-workspace-shell")).toBeVisible({ timeout: 30_000 });
+        const versionBadge = page.getByTestId("workspace-dashboard-version");
+        await expect(versionBadge).toHaveText(/(?:儀表板|Dashboard)\s+v[1-9]\d*\b/i, { timeout: 20_000 });
+        initialDashboardVersion = parseDashboardVersion(await versionBadge.innerText());
+        await screenshot(page, testInfo, "03-live-workspace-restored", evidenceScreenshots);
+      },
+    );
 
     await test.step("show the live decision queue (entry/add/reduce/exit) inside the generated view", async () => {
       // V11 View A carries the Decision Queue widget; its four lanes are always visible together.
@@ -431,7 +454,10 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       await expect(page.getByTestId("workspace-unsaved-bar")).toContainText("未儲存", { timeout: 10_000 });
       await screenshot(page, testInfo, "04-live-grid-unsaved", evidenceScreenshots);
       await page.getByTestId("workspace-save-layout").click();
-      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(/儀表板 v2/, { timeout: 30_000 });
+      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(
+        new RegExp(`(?:儀表板|Dashboard)\\s+v${initialDashboardVersion + 1}\\b`, "i"),
+        { timeout: 30_000 },
+      );
       await screenshot(page, testInfo, "05-live-grid-saved-v2", evidenceScreenshots);
     });
 
@@ -450,7 +476,10 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       await screenshot(page, testInfo, "06-live-widget-revision-preview", evidenceScreenshots);
       await page.getByTestId("workspace-widget-revision-keep-copy").click();
       await expect(page.getByTestId("workspace-widget-revision-drawer")).toBeHidden({ timeout: 30_000 });
-      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(/儀表板 v3/, { timeout: 30_000 });
+      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(
+        new RegExp(`(?:儀表板|Dashboard)\\s+v${initialDashboardVersion + 2}\\b`, "i"),
+        { timeout: 30_000 },
+      );
       await screenshot(page, testInfo, "07-live-widget-revision-v3", evidenceScreenshots);
     });
 
@@ -466,13 +495,23 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
       await expect(rollbackButton).toHaveText("回滾到此版本");
       await screenshot(page, testInfo, "08-live-version-history", evidenceScreenshots);
       await rollbackButton.click();
-      await expect(page.getByTestId("workspace-dashboard-version")).toHaveText(/儀表板 v[4-9][0-9]*/, { timeout: 30_000 });
+      await expect.poll(
+        async () => {
+          const text = await page.getByTestId("workspace-dashboard-version").innerText();
+          const match = /(?:儀表板|Dashboard)\s+v(\d+)/iu.exec(text);
+          return match ? Number(match[1]) : 0;
+        },
+        {
+          message: `rollback must advance dashboard version to >= ${initialDashboardVersion + 3}`,
+          timeout: 30_000,
+        },
+      ).toBeGreaterThanOrEqual(initialDashboardVersion + 3);
       await screenshot(page, testInfo, "09-live-rollback-applied", evidenceScreenshots);
     });
 
     const bodyText = await page.locator("body").innerText();
     await flushNetworkHeaders();
-    assertRequiredNetwork(events);
+    assertRequiredNetwork(events, live.workspaceMode);
     assertNoExecutionLeakage(events, bodyText);
 
     mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -496,14 +535,16 @@ test.describe("AG-DYNUI-FULL-006 hosted live Winner Branch gate", () => {
           workflow: [
             "live workshop readiness/cards",
             "Strategy Workshop Add to Trading Room handoff",
-            "workspace proposal",
-            "proposal accept",
+            ...(live.workspaceMode === "fresh_proposal"
+              ? ["workspace proposal", "proposal accept"]
+              : ["saved workspace restore"]),
             "decision queue lanes",
             "grid edit save",
             "widget revision keep-copy",
             "version history",
             "rollback",
           ],
+          workspace_mode: live.workspaceMode,
           workshop_id: live.workshop.workshop_id,
         },
         null,

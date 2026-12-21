@@ -904,3 +904,154 @@ export async function assertHostedWriteCandidatePreflight(
     liveBffSha,
   };
 }
+
+const STRATEGY_WORKSPACE_LOOKUP_PATH_RE =
+  /^\/bff\/agora\/strategies\/([^/]+)\/trading-room\/workspace$/u;
+
+export type AgoraTrafficEvent = {
+  method: string;
+  path: string;
+  status?: number;
+  authorization?: boolean;
+  auth?: "absent" | "present";
+};
+
+export type StrictLiveObservedRequest = {
+  authorization: boolean;
+  method: string;
+  origin: string;
+  path: string;
+  status?: number;
+};
+
+export type WinnerNetworkEvent = {
+  auth: "absent" | "present";
+  method: string;
+  path: string;
+  status?: number;
+  url: string;
+};
+
+function hasEventAuth(event: AgoraTrafficEvent): boolean {
+  return event.authorization === true || event.auth === "present";
+}
+
+export function isExpectedTradingRoomWorkspaceLookupMiss(
+  events: readonly AgoraTrafficEvent[],
+  index: number,
+): boolean {
+  const event = events[index];
+  if (!event) return false;
+  if (event.method !== "GET" || event.status !== 404 || !hasEventAuth(event)) {
+    return false;
+  }
+  const match = STRATEGY_WORKSPACE_LOOKUP_PATH_RE.exec(event.path);
+  if (!match) return false;
+  const proposalPath = `/bff/agora/strategies/${match[1]}/trading-room/proposals`;
+  for (let i = index + 1; i < events.length; i += 1) {
+    const later = events[i];
+    if (
+      later.method === "POST"
+      && later.path === proposalPath
+      && hasEventAuth(later)
+      && later.status !== undefined
+      && later.status >= 200
+      && later.status < 300
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function assertAgoraStrictLiveTraffic(
+  requests: readonly StrictLiveObservedRequest[],
+  options: { feBaseUrl: string; bffBaseUrl: string },
+): void {
+  const permittedOrigins = new Set([
+    new URL(options.feBaseUrl).origin,
+    new URL(options.bffBaseUrl).origin,
+  ]);
+  const bffRequests = requests.filter((request) =>
+    request.path.startsWith("/bff/agora/"),
+  );
+  if (bffRequests.length === 0) {
+    throw new Error("journey must issue browser-owned Agora BFF traffic");
+  }
+  for (let index = 0; index < bffRequests.length; index += 1) {
+    const request = bffRequests[index];
+    if (!permittedOrigins.has(request.origin)) {
+      throw new Error(`unexpected BFF origin for ${request.path}`);
+    }
+    if (!request.path.endsWith("/stream")) {
+      if (request.authorization !== true) {
+        throw new Error(
+          `Agora request must carry the governed browser Authorization header: ${request.path}`,
+        );
+      }
+    }
+    if (request.status !== undefined && !request.path.endsWith("/stream")) {
+      const okStatus = request.status >= 200 && request.status < 300;
+      if (!okStatus && !isExpectedTradingRoomWorkspaceLookupMiss(bffRequests, index)) {
+        throw new Error(
+          `Agora response failed: ${request.method} ${request.path} (status ${request.status})`,
+        );
+      }
+    }
+    if (/fixture|mock|seed/i.test(request.path)) {
+      throw new Error(
+        `fixture/seed path is forbidden in the strict-live journey: ${request.path}`,
+      );
+    }
+  }
+}
+
+export function assertAgoraWinnerRequiredNetwork(
+  events: readonly WinnerNetworkEvent[],
+  options: {
+    feBaseUrl: string;
+    requiredPaths: readonly string[];
+    allowExpectedWorkspaceMiss?: boolean;
+  },
+): void {
+  const feOrigin = new URL(options.feBaseUrl).origin;
+  const isSameOriginEventStream = (event: WinnerNetworkEvent): boolean => {
+    try {
+      const parsed = new URL(event.url);
+      return event.method === "GET" && event.path.endsWith("/stream") && parsed.origin === feOrigin;
+    } catch {
+      return false;
+    }
+  };
+
+  const successfulPaths = events
+    .filter((event) => event.status === undefined || (event.status >= 200 && event.status < 300))
+    .map((event) => event.path);
+  for (const required of options.requiredPaths) {
+    if (!successfulPaths.some((path) => path.includes(required))) {
+      throw new Error(`required live BFF path was not observed: ${required}`);
+    }
+  }
+
+  const agoraRequests = events.filter((event) => event.path.includes("/bff/agora/"));
+  if (agoraRequests.length === 0) {
+    throw new Error("Agora BFF requests observed must be > 0");
+  }
+  const allowMiss = options.allowExpectedWorkspaceMiss ?? true;
+  for (let index = 0; index < agoraRequests.length; index += 1) {
+    const event = agoraRequests[index];
+    if (isSameOriginEventStream(event)) continue;
+    if (event.auth !== "present") {
+      throw new Error(`Agora BFF request must carry Authorization: ${event.url}`);
+    }
+    if (event.status !== undefined) {
+      const okStatus = event.status >= 200 && event.status < 300;
+      if (
+        !okStatus
+        && !(allowMiss && isExpectedTradingRoomWorkspaceLookupMiss(agoraRequests, index))
+      ) {
+        throw new Error(`Agora BFF request failed: ${event.url} (status ${event.status})`);
+      }
+    }
+  }
+}

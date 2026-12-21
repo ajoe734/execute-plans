@@ -20,6 +20,7 @@ import { expect, test, type APIRequestContext, type Page, type Request, type Res
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
+  assertAgoraStrictLiveTraffic,
   assertHostedWriteCandidatePreflight,
   installHostedDevLogin,
   roleTokenFromEnv,
@@ -670,43 +671,10 @@ function observeBffTraffic(page: Page): {
 }
 
 function assertStrictLiveTraffic(requests: ObservedRequest[]): void {
-  const permittedOrigins = new Set([
-    new URL(FE_BASE_URL).origin,
-    new URL(BFF_BASE_URL).origin,
-  ]);
-  const bffRequests = requests.filter((request) =>
-    request.path.startsWith("/bff/agora/"),
-  );
-  expect(
-    bffRequests.length,
-    "journey must issue browser-owned Agora BFF traffic",
-  ).toBeGreaterThan(0);
-  for (const request of bffRequests) {
-    expect(
-      permittedOrigins.has(request.origin),
-      `unexpected BFF origin for ${request.path}`,
-    ).toBe(true);
-    if (!request.path.endsWith("/stream")) {
-      expect(
-        request.authorization,
-        `Agora request must carry the governed browser Authorization header: ${request.path}`,
-      ).toBe(true);
-    }
-    if (request.status !== undefined && !request.path.endsWith("/stream")) {
-      expect(
-        request.status,
-        `Agora response failed: ${request.method} ${request.path}`,
-      ).toBeGreaterThanOrEqual(200);
-      expect(
-        request.status,
-        `Agora response failed: ${request.method} ${request.path}`,
-      ).toBeLessThan(300);
-    }
-    expect(
-      request.path,
-      `fixture/seed path is forbidden in the strict-live journey: ${request.path}`,
-    ).not.toMatch(/fixture|mock|seed/i);
-  }
+  assertAgoraStrictLiveTraffic(requests, {
+    feBaseUrl: FE_BASE_URL,
+    bffBaseUrl: BFF_BASE_URL,
+  });
 }
 
 function idFromTestId(
@@ -1218,7 +1186,17 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
       expect(candidateDecisionId, "Candidate decision ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       await expect(
         page.getByTestId(`candidate-decision-readback-${candidateId}`),
-      ).toContainText(/canonical candidate pool/i, { timeout: 30_000 });
+      ).toContainText(
+        /Decision read back from the canonical candidate pool\.|已從正式候選池讀回決定。/,
+        { timeout: 30_000 },
+      );
+      await page.getByTestId("candidate-review-drawer-close").click();
+      await expect(
+        page.getByTestId(`candidate-review-drawer-${poolId}`),
+      ).toBeHidden({ timeout: 15_000 });
+      await expect(
+        page.getByTestId("candidate-review-drawer-backdrop"),
+      ).toBeHidden({ timeout: 15_000 });
     });
 
     await test.step("take a governed Trading Room decision and launch its consultation", async () => {
@@ -1376,7 +1354,7 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     await test.step("show the rule-versus-human comparison and shadow section on Strategy Performance", async () => {
       await page.getByTestId("performance-tab-intv").click();
       await expect(
-        page.getByRole("heading", { name: "照規則 vs 人工干預" }),
+        page.getByRole("heading", { name: /照規則 vs 人工干預|Rule vs human intervention/i }),
       ).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("performance-shadow-section")).toBeVisible({
         timeout: 30_000,
