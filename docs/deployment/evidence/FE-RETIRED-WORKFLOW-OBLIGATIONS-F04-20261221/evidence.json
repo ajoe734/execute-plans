@@ -3,7 +3,7 @@
   "owner": "Antigravity",
   "reviewer": "Codex",
   "base_branch": "dev",
-  "base_commit": "7f026ba82688f979f13ee1602fe02a24e888c009",
+  "base_commit": "45e361bb1ea7889e868159a388d43f241d589141",
   "delivery_state": "source_complete_pending_review_merge",
   "title": "Migrate 5 retained E2E obligations and 5 guards from retired workflows into existing gates and clear retired dev host assumptions",
   "retired_workflows_removed_in_pr_1241": [
@@ -185,17 +185,25 @@
       "result": "Passed with 0 errors on both tsconfig.app.json and tsconfig.agora.json"
     },
     "focused_vitest": {
-      "command": "npx vitest run --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000 <10 focused test files> (+ rerun retired-workflow-obligations-f04.test.ts after TS mock fix)",
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=30000 --hookTimeout=30000 src/test/retired-workflow-obligations-f04.test.ts src/test/ppl-alloc-009-hosted-auth-source-contract.test.ts src/test/deploy-safe-defaults.test.ts src/test/persona-hosted-proof-credentials.test.ts src/management/pages/trade-journeys/TradeJourneysHostedProof.contract.test.ts",
       "exit": 0,
-      "result": "Test Files 10 passed (10), Tests 257 passed (257), 0 errors (retired-workflow-obligations-f04.test.ts 8/8 in 15.99s)"
+      "result": "Post-merge (8db59dda6): Test Files 5 passed (5), Tests 47 passed (47) in 21.43s; prior pre-merge head 352cca210 also passed 10/10 focused files (257/257) and all 4 Branch CI Gate checks"
+    },
+    "prior_branch_ci_352cca210": {
+      "runs": [
+        "50704718480",
+        "50704723421"
+      ],
+      "result": "Commit trailers, Generated files guard, Component merge gate, and Smoke acceptance all SUCCESS on PR #1248 head 352cca210d4d0fd62d32b6f8d86782a85dee745b prior to merging origin/dev 45e361bb1"
     },
     "workflow_yaml_validation": {
       "exit": 0,
       "result": "pantheon-integration-gate.yml (25 inputs), pfg-agora-journey-e2e-hosted-acceptance.yml (12 inputs), pfg-mgmt-journey-e2e-hosted-acceptance.yml (12 inputs) parsed cleanly"
     },
     "git_guards": {
-      "diff_check": "exit 0",
-      "check_commit_trailers": "exit 0 on 09bb9e79c, a574e659e, 2e287394d, cc0d67aa0 (and final commit checked post-commit)"
+      "diff_check": "exit 0 on origin/dev...HEAD (8db59dda6)",
+      "diff_budget": "exit 0 vs 45e361bb1 (production +405/-46, test +1331/-127, docs/evidence +228/-0)",
+      "check_commit_trailers": "exit 0 on 09bb9e79c, a574e659e, 2e287394d, cc0d67aa0, 352cca210, 8db59dda6 (and refresh commit checked post-commit)"
     }
   },
   "residual_findings": [
