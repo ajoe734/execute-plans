@@ -2438,6 +2438,7 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
     // the default row; the other strategy deliberately shares its title.
     let preselected = true;
     let returned = false;
+    let empty = false;
     const writes: string[] = [];
     const suggestion = () => ({
       suggestion_id: "suggestion-1",
@@ -2492,6 +2493,7 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
         if (query.has("preselected")) {
           preselected = query.get("preselected") === "true";
           returned = false;
+          empty = query.get("empty") === "true";
           writes.length = 0;
         }
         return send({ writes });
@@ -2506,7 +2508,10 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
           monitoring_state: "monitoring",
           pending_event_counts: { add: 0, entry: 0, exit: 0, reduce: 0, review: 0 },
         });
-        return send({ data: { strategies: [entry("strat-other"), entry("strat-fresh")] } });
+        const strategies = empty ? [] : [entry("strat-other"), entry("strat-fresh")];
+        // Delayed so the spec meets the loading state before the empty state.
+        setTimeout(() => send({ data: { strategies } }), empty ? 500 : 0);
+        return;
       }
       if (path.endsWith("/performance-attribution/by-strategy")) {
         const row = (strategyId: string, rank: number) => ({
@@ -2521,7 +2526,7 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
         });
         return send({
           data: {
-            items: [row("strat-fresh", preselected ? 1 : 2), row("strat-other", preselected ? 2 : 1)],
+            items: empty ? [] : [row("strat-fresh", preselected ? 1 : 2), row("strat-other", preselected ? 2 : 1)],
             period: "latest",
             summary: { period: "latest", returned_row_count: 2, row_count: 2 },
           },
@@ -2541,6 +2546,7 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
       if (path.endsWith("/trading-room/workspace")) {
         return send({ error: { code: "NOT_FOUND", message: "no saved workspace" } }, 404);
       }
+      if (path === "/bff/agora/interactions") return send({ data: { interaction_id: "int-1" } });
       return send({ data: { items: [] } });
     });
     await new Promise<void>((done) => mockBff.listen(0, "127.0.0.1", done));
@@ -2551,7 +2557,8 @@ test("zh-TW readback + backdrop interception + close unblocks event-row", async 
     const harness = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { TradingDeskLayout } from "/src/agora/TradingDeskLayout.tsx";
 import "/src/index.css";
 import i18n from "/src/i18n/index.ts";
 import { StrategyPerformancePage } from "/src/agora/pages/strategy-performance/StrategyPerformancePage.tsx";
@@ -2574,7 +2581,8 @@ const strategy = { strategy_id: "strat-001", strategy_spec_registry_id: "reg-001
   readiness_state: "ready", monitoring_state: "monitoring", pending_event_counts: {} };
 function App() {
   const { pathname } = useLocation();
-  if (pathname.startsWith("/agora/strategy-performance")) return h(StrategyPerformancePage);
+  if (pathname.startsWith("/agora/strategy-performance")) return h(Routes, null, h(Route, { element: h(TradingDeskLayout) },
+    h(Route, { path: "/agora/strategy-performance", element: h(StrategyPerformancePage) })));
   if (pathname.startsWith("/agora/strategy-workshop"))
     return h("div", { "data-testid": "consultation-context-banner" }, sessionStorage.getItem("consulted"));
   if (pathname === "/agora/trading-room")
@@ -2586,6 +2594,8 @@ i18n.changeLanguage("zh-TW").then(() => createRoot(document.getElementById("root
 `;
     const stubs: Record<string, string> = {
       "virtual:f04-harness": harness,
+      "virtual:f04-auth": `export const useAuth = () => ({ signOut() {}, user: { id: "op", email: "op@test.invalid", roles: ["operator"] },
+        session: null, status: "authenticated", loading: false });`,
       "virtual:f04-access": `export const useAgoraWriteAccess = () => ({ actorId: "op", agoraCapabilities: [], capabilities: [],
         roles: ["operator"], loading: false, interactionAllowed: true, interactionDisabledReason: null,
         writeAllowed: true, writeDisabledReason: null });`,
@@ -2608,6 +2618,7 @@ const server = await createServer({
   logLevel: "silent",
   define: { "import.meta.env.VITE_BFF_MODE": '"live"', "import.meta.env.VITE_BFF_BASE_URL": '""' },
   resolve: { alias: [
+    { find: /^@\\/lib\\/auth\\/AuthProvider$/, replacement: "virtual:f04-auth" },
     { find: /^@\\/agora\\/useAgoraWriteAccess$/, replacement: "virtual:f04-access" },
     { find: /^(@\\/lib\\/bff-v1|\\.\\.)\\/writeGate$/, replacement: "virtual:f04-write-gate" },
     { find: /^@\\/lib\\/bff-v1\\/agora\\/interaction$/, replacement: "virtual:f04-interaction" },
@@ -2646,16 +2657,19 @@ process.on("SIGTERM", () => process.exit(0));`,
     writeFileSync(
       join(dir, "flows.spec.ts"),
       `import { test, expect } from ${JSON.stringify(resolve(root, "node_modules/@playwright/test/index.mjs"))};
-import { blockHostedBffWrites, completePerformanceReceiptFlow, consultThenDecide } from ${JSON.stringify(resolve(root, "e2e/helpers/auth.ts"))};
+import { blockHostedBffWrites, completePerformanceReceiptFlow, consultThenDecide, verifyPerformancePanes } from ${JSON.stringify(resolve(root, "e2e/helpers/auth.ts"))};
 const url = ${JSON.stringify(viteUrl)};
 const writes = async (page) => (await (await page.request.get(url + "/bff/__control")).json()).writes;
 
 for (const preselected of [true, false]) {
   test("performance receipt survives reload, preselected=" + preselected, async ({ page }) => {
     await page.request.get(url + "/bff/__control?preselected=" + preselected);
+    let callerReceiptId;
     const result = await completePerformanceReceiptFlow(page, {
       feBaseUrl: url, bffBaseUrl: url, strategyId: "strat-fresh", headers: {},
+      onAction: async (action) => { callerReceiptId = (await action.json()).data.receipt_id; },
     });
+    expect(callerReceiptId).toBe("receipt-1");
     expect(result).toMatchObject({ receiptId: "receipt-1", suggestionId: "suggestion-1" });
     expect(await writes(page)).toEqual(["POST /bff/agora/trading-room/strategies/strat-fresh/performance/suggestions/suggestion-1/actions"]);
   });
@@ -2664,12 +2678,30 @@ for (const preselected of [true, false]) {
 test("consults then decides the same event", async ({ page }) => {
   await page.request.get(url + "/bff/__control?preselected=true");
   await page.goto(url + "/agora/trading-room/strat-fresh");
-  await consultThenDecide(page, { feBaseUrl: url, strategyId: "strat-fresh", eventId: "evt-1", question: "q" });
+  let interactionId;
+  await consultThenDecide(page, {
+    feBaseUrl: url, strategyId: "strat-fresh", eventId: "evt-1", question: "q",
+    onConsultation: async (consultation) => { interactionId = (await consultation.json()).data.interaction_id; },
+  });
+  expect(interactionId).toBe("int-1");
   expect(await writes(page)).toEqual([
     "POST /bff/agora/interactions",
     "POST /bff/agora/trading-room/decision-events/evt-1/decisions",
   ]);
 });
+
+for (const [width, height] of [[390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+  for (const empty of [false, true]) {
+    test("performance panes, width=" + width + " empty=" + empty, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.request.get(url + "/bff/__control?preselected=true&empty=" + empty);
+      await page.goto(url + "/agora/strategy-performance");
+      await page.getByTestId("trading-desk-tab-bar").waitFor();
+      expect(await verifyPerformancePanes(page, { narrow: width < 900 })).toBe(empty ? "empty" : "loaded");
+      expect(await writes(page)).toEqual([]);
+    });
+  }
+}
 
 const proposal = "POST /bff/agora/strategies/strat-001/trading-room/proposals";
 for (const guarded of [false, true]) {
@@ -2708,7 +2740,7 @@ for (const guarded of [false, true]) {
         child.on("close", (status) => done({ status, output }));
       });
       expect(run.status, `${run.output}\n${viteOutput}`).toBe(0);
-      expect(run.output).toContain("5 passed");
+      expect(run.output).toContain("13 passed");
     } finally {
       viteChild.kill("SIGKILL");
       mockBff.closeAllConnections();

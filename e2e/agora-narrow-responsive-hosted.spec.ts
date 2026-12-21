@@ -9,7 +9,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { blockHostedBffWrites, devLoginSession, installHostedDevLogin } from "./helpers/auth";
+import { blockHostedBffWrites, verifyPerformancePanes, devLoginSession, installHostedDevLogin } from "./helpers/auth";
 
 const FE_BASE_URL = (
   process.env.AG_UIPOL_011_FE_BASE_URL ||
@@ -387,18 +387,7 @@ test.describe("AG-UIPOL-011 hosted responsive parity", () => {
       await test.step("Performance foregrounds the decision and keeps outcome/list reachable", async () => {
         await page.goto(`${FE_BASE_URL}/agora/strategy-performance`);
         await expect(page.getByTestId("strategy-performance-page")).toBeVisible({ timeout: 60_000 });
-        const hasPerfEmpty = await page.getByTestId("strategy-performance-workshop-empty").isVisible();
-        if (hasPerfEmpty) {
-          await expect(page.getByTestId("strategy-performance-open-workshop")).toBeVisible();
-        } else if (narrow) {
-          await expect(page.getByTestId("performance-mobile-priority")).toBeVisible();
-          await expect(page.getByTestId("performance-decision-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Selected outcome|所選結果/ }).click();
-          await expect(page.getByTestId("performance-outcome-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Strategies|策略/ }).click();
-          await expect(page.getByTestId("performance-strategy-pane")).toBeVisible();
-          await page.getByRole("button", { name: /Decisions|決策/ }).click();
-        }
+        await verifyPerformancePanes(page, { narrow });
         budgets.performance = await expectContainedShell(page);
         captures.push(await capture(page, `${viewport.name}-strategy-performance`));
       });

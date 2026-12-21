@@ -1,5 +1,5 @@
 import { normalizeBearerToken as normalizeStrictBearerToken } from "../../scripts/lib/bearer-token.mjs";
-import type { Page, Route } from "@playwright/test";
+import type { Page, Response as PageResponse, Route } from "@playwright/test";
 
 export const DEFAULT_FE_OPERATOR_ID = "op-fe-gate";
 export const DEFAULT_FE_TENANT_ID = "tenant-dev";
@@ -1098,7 +1098,8 @@ export async function consultThenDecide(
     strategyId: string;
     eventId: string;
     question: string;
-    onConsultation?: () => Promise<void>;
+    /** Read the response body here: the reload below discards it. */
+    onConsultation: (consultation: PageResponse) => Promise<void>;
   },
 ) {
   const { eventId, strategyId } = options;
@@ -1123,7 +1124,7 @@ export async function consultThenDecide(
     .getByTestId("consultation-context-banner")
     .filter({ hasText: eventId })
     .waitFor({ timeout: 60_000 });
-  await options.onConsultation?.();
+  await options.onConsultation(consultation);
 
   await page.goto(`${options.feBaseUrl}/agora/trading-room/${encodeURIComponent(strategyId)}`);
   await openEvent();
@@ -1133,7 +1134,7 @@ export async function consultThenDecide(
   await page.getByTestId(`decide-approve-${eventId}`).click();
   const decision = await decisionResponse;
   await page.getByTestId("detail-decision-confirmed").waitFor({ timeout: 30_000 });
-  return { consultation, decision };
+  return { decision };
 }
 
 type LooseRecord = Record<string, unknown>;
@@ -1157,6 +1158,8 @@ export async function completePerformanceReceiptFlow(
     bffBaseUrl: string;
     strategyId: string;
     headers: Record<string, string>;
+    /** Read the response body here: the reload below discards it. */
+    onAction: (action: PageResponse) => Promise<void>;
   },
 ) {
   const { strategyId } = options;
@@ -1234,6 +1237,7 @@ export async function completePerformanceReceiptFlow(
     throw new Error("performance POST and receipt GET must bind the same canonical receipt");
   }
   await page.getByTestId(`performance-receipt-${receiptId}`).waitFor({ timeout: 30_000 });
+  await options.onAction(action);
 
   const reloadedDetail = get((path) => path === performancePath);
   await page.reload();
@@ -1257,5 +1261,29 @@ export async function completePerformanceReceiptFlow(
   ) {
     throw new Error("reloaded receipt readback must bind the same strategy, suggestion and receipt");
   }
-  return { action, receiptId, suggestionId };
+  return { receiptId, suggestionId };
+}
+
+/** Wait for Strategy Performance to finish loading, then walk its narrow panes. */
+export async function verifyPerformancePanes(page: Page, options: { narrow: boolean }) {
+  const empty = page.getByTestId("strategy-performance-workshop-empty");
+  const selector = page.getByTestId("performance-mobile-pane-selector");
+  // The page test id is also on the loading state, and the selector is
+  // CSS-hidden from 900px up, so wait for either to be attached.
+  await empty.or(selector).waitFor({ state: "attached", timeout: 60_000 });
+  if (await empty.isVisible()) {
+    await page.getByTestId("strategy-performance-open-workshop").waitFor();
+    return "empty";
+  }
+  if (!options.narrow) return "loaded";
+  // Scoped to the selector: the shell tab bar also has strategy-named buttons.
+  const show = (name: RegExp) => selector.getByRole("button", { name }).click();
+  await page.getByTestId("performance-mobile-priority").waitFor();
+  await page.getByTestId("performance-decision-pane").waitFor();
+  await show(/^(Selected outcome|所選結果)$/);
+  await page.getByTestId("performance-outcome-pane").waitFor();
+  await show(/^(Strategies|策略)$/);
+  await page.getByTestId("performance-strategy-pane").waitFor();
+  await show(/^(Decisions|決策)$/);
+  return "loaded";
 }

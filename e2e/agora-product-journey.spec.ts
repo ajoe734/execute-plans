@@ -1208,24 +1208,24 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
         "decision event",
       );
       expect(decisionEventId, "Decision event ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
-      const { consultation, decision } = await consultThenDecide(page, {
+      const { decision } = await consultThenDecide(page, {
         feBaseUrl: FE_BASE_URL,
         strategyId,
         eventId: decisionEventId,
         question: `Review the governed decision ${decisionEventId} for journey ${runMarker}.`,
-        onConsultation: async () => {
+        onConsultation: async (consultation) => {
+          const consultationMutation = await recordedMutation(
+            consultation,
+            ["interaction_id", "consultation_id", "session_id"],
+            "Decision consultation",
+          );
+          mutations.push(consultationMutation);
+          interactionId = consultationMutation.id;
           screenshots.push(
             await captureEvidenceScreenshot(page, runMarker, "04-consultation-workshop"),
           );
         },
       });
-      const consultationMutation = await recordedMutation(
-        consultation,
-        ["interaction_id", "consultation_id", "session_id"],
-        "Decision consultation",
-      );
-      mutations.push(consultationMutation);
-      interactionId = consultationMutation.id;
       expect(interactionId, "Interaction ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       mutations.push(
         await recordedMutationForKnownTarget(
@@ -1237,19 +1237,21 @@ test.describe(`${TASK_ID} strict-live browser journey`, () => {
     });
 
     await test.step("verify performance receipt persistence after reload", async () => {
-      const performance = await completePerformanceReceiptFlow(page, {
+      await completePerformanceReceiptFlow(page, {
         feBaseUrl: FE_BASE_URL,
         bffBaseUrl: BFF_BASE_URL,
         strategyId,
         headers: { Authorization: `Bearer ${token}`, "X-Tenant-Id": TENANT_ID },
+        onAction: async (action) => {
+          const performanceAction = await recordedMutation(
+            action,
+            ["receipt_id"],
+            "Performance learning action",
+          );
+          mutations.push(performanceAction);
+          performanceReceiptId = performanceAction.id;
+        },
       });
-      const performanceAction = await recordedMutation(
-        performance.action,
-        ["receipt_id"],
-        "Performance learning action",
-      );
-      mutations.push(performanceAction);
-      performanceReceiptId = performanceAction.id;
       expect(performanceReceiptId, "Performance receipt ID must be valid").toMatch(/^(?!.*unknown)[a-zA-Z0-9_.:-]+$/);
       screenshots.push(
         await captureEvidenceScreenshot(page, runMarker, "05-performance-reload-readback"),
