@@ -138,20 +138,34 @@ export interface LoadedPlugin {
   module: WidgetPluginModule;
 }
 
-/** Verify the bundled artifact's bytes against the pinned digest, then load it. */
+/** The build verifies bytes. Match the shipped loader metadata before import and exports before mount. */
 export async function loadPlugin(
   entry: PluginCatalogEntry,
   artifacts: Record<string, PluginArtifact> = BUNDLED_PLUGIN_ARTIFACTS,
 ): Promise<{ ok: true; plugin: LoadedPlugin } | { ok: false; reason: PluginBlockReason }> {
-  const artifact = artifacts[pluginKey(entry.plugin_id, entry.plugin_version)];
+  const key = pluginKey(entry.plugin_id, entry.plugin_version);
+  const artifact = artifacts[key];
   if (!artifact) return { ok: false, reason: "missing" };
   try {
-    // Digest authority is the generated Registry loader map (frozen source digest), compared to the pinned entry digest.
-    if (artifact.source_digest !== entry.artifact_digest) {
+    const legacy = key === "candidate-funnel-bars@1.0.0" || key === "candidate-funnel-bars@1.1.0";
+    if (legacy) {
+      if (artifact.source_digest !== entry.artifact_digest) return { ok: false, reason: "digest_mismatch" };
+    } else if (!entry.source_digest || artifact.source_digest !== entry.source_digest ||
+        artifact.artifact_digest !== entry.artifact_digest || entry.source_digest === entry.artifact_digest) {
       return { ok: false, reason: "digest_mismatch" };
+    } else if (artifact.host_api_version !== entry.host_api_version || !isSupportedPluginHostApi(entry.host_api_version)) {
+      return { ok: false, reason: "incompatible" };
     }
     const mod = await artifact.load();
     if (!mod?.default || typeof mod.default.mount !== "function") return { ok: false, reason: "load_failed" };
+    if (!legacy) {
+      const plugin = mod.default;
+      if (!("pluginId" in plugin) || plugin.pluginId !== entry.plugin_id ||
+          !("pluginVersion" in plugin) || plugin.pluginVersion !== entry.plugin_version ||
+          !("hostApiVersion" in plugin) || plugin.hostApiVersion !== entry.host_api_version) {
+        return { ok: false, reason: "incompatible" };
+      }
+    }
     return { ok: true, plugin: { entry, module: mod.default } };
   } catch {
     return { ok: false, reason: "load_failed" };
