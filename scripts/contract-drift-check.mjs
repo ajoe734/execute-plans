@@ -20,7 +20,7 @@ const generatedOutputPaths = [
 
 const schemaRootRel = "services/control-plane/specs/agora";
 const openapiRootRel = "services/control-plane/openapi";
-const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_17.json`;
+const defaultBundleIndexRel = `${schemaRootRel}/bundle_index.v1_18.json`;
 const widgetRegistryReleaseSourceRel = "specs/agora/widget_registry.release.json";
 // The release manifest is re-published for each Registry release: a frozen bundle keeps its
 // original pin and a later bundle in the chain re-pins the current bytes (mirrors Pantheon
@@ -32,6 +32,7 @@ const requiredWidgetRegistryVersions = [
   "widget_registry.v2",
   "widget_registry.v3",
   "widget_registry.v4",
+  "widget_registry.v5",
 ];
 
 const args = new Set(process.argv.slice(2));
@@ -117,7 +118,7 @@ export function frontendHandoffRelForVersion(bundleVersion) {
   return `docs/contracts/agora/frontend-generation-output.v${slug}.json`;
 }
 
-export function validateFrontendHandoff(root, handoff, contract, expectedContractFamily = "agora.v1.17") {
+export function validateFrontendHandoff(root, handoff, contract, expectedContractFamily = "agora.v1.18") {
   if (handoff.contract_family !== expectedContractFamily || handoff.generated !== true
     || handoff.frontend?.repo !== "ajoe734/execute-plans") {
     throw new Error(`Frontend generation handoff identity is invalid (expected ${expectedContractFamily})`);
@@ -140,7 +141,7 @@ export function validateFrontendHandoff(root, handoff, contract, expectedContrac
   assertGitBoundFiles(root, handoff.frontend.runtime_commit, hashes);
 }
 
-export function buildFrontendHandoff(root, contract, contractFamily = "agora.v1.17") {
+export function buildFrontendHandoff(root, contract, contractFamily = "agora.v1.18") {
   const runtimeCommit = gitText(root, ["rev-parse", "HEAD"]);
   const hashes = generatedFileHashes(root);
   // Binding happens after committing the generated output. This avoids both a
