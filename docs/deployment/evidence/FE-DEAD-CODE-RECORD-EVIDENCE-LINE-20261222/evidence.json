@@ -1,0 +1,28 @@
+{
+  "task_id": "FE-DEAD-CODE-RECORD-EVIDENCE-LINE-20261222",
+  "repository": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_commit": "f1fb05354079c0fdc0dd36f10af3156fab64d8bc",
+  "register_class": "RC4 WP4.6 (residual of FE-DEAD-CODE-CLEANUP-R2-20261215, execute-plans PR #1241)",
+  "change": {
+    "path": "docs/maintenance/frontend-dead-code-cleanup-2026-12-15.md",
+    "line": 7,
+    "before": "says the evidence file holds per-file before SHAs of the deleted files",
+    "after": "says what the evidence file holds: deleted modules grouped by reason with their former importers, the SHA-256 before deletion of the 3 deleted workflows, why kept files stay, and the verification results; deleted modules have no per-file hash and their content before deletion is at the base commit"
+  },
+  "checked_against": {
+    "file": "docs/deployment/evidence/FE-DEAD-CODE-CLEANUP-R2-20261215/evidence.json",
+    "deleted_module_groups": 7,
+    "deleted_modules": 40,
+    "per_module_hash_fields": 0,
+    "deleted_workflows_with_before_sha256": 3,
+    "has_preserved_concrete_consumers_with_reason": true,
+    "verification_entries": 9,
+    "deleted_modules_note": "40 modules; none has an importer left after the cleanup. File content before deletion is at base_commit."
+  },
+  "behavior_change": "none; documentation only",
+  "not_done": [
+    "no other line of the record is changed",
+    "no deployment"
+  ]
+}

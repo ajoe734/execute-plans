@@ -4,7 +4,7 @@
 
 基準為 `ajoe734/execute-plans@dev` `ec0eef45c033d7c2f9e5f6a740f1bd884bd3000b`。本清理 source patch 已完成並完成下述本地驗證，交付狀態為 **SOURCE_COMPLETE_PENDING_REVIEW_MERGE**（與 evidence.json 同一標籤）；此紀錄不表示已 review、merge、deploy 或完成 hosted 驗收。使用者明確要求把未完成工作任務化、檢查重複入口並刪除沒有執行的廢碼。
 
-此次實際移除 **40 個未使用 source modules、3 個退休主機限定的 manual workflows、16 個 direct dependencies**。package-lock 移除 39 個節點，沒有新增節點、保留節點變更或附帶版本升級。完整逐檔 before SHA、原 importers、保留原因與驗證結果在 [evidence.json](../deployment/evidence/FE-DEAD-CODE-CLEANUP-R2-20261215/evidence.json)。
+此次實際移除 **40 個未使用 source modules、3 個退休主機限定的 manual workflows、16 個 direct dependencies**。package-lock 移除 39 個節點，沒有新增節點、保留節點變更或附帶版本升級。[evidence.json](../deployment/evidence/FE-DEAD-CODE-CLEANUP-R2-20261215/evidence.json) 依刪除原因分組列出已刪 modules 與它們原本的 importers，並記錄 3 個已刪 workflows 刪除前的 SHA-256、保留檔案的原因與驗證結果。已刪 modules 沒有逐檔 SHA，刪除前的內容以 base commit 為準。
 
 ## 如何判斷可刪除
 
