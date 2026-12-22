@@ -1,0 +1,48 @@
+{
+  "task_id": "FE-PORTFOLIO-LEDGER-BOOK-REASONS-20261222",
+  "owner": "Claude",
+  "reviewer": "Antigravity2",
+  "register_class": "RC4 WP4.4",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent review pending; not merged or deployed; hosted acceptance (7) pending the operator acceptance task",
+  "base_sha": "f1fb05354079c0fdc0dd36f10af3156fab64d8bc",
+  "verified_source_sha256": {
+    "src/i18n/locales/en-US.ts": "662870a5639c84a0ee055cb456060d40485963c4cf10abe9146f05b34421d0c5",
+    "src/i18n/locales/zh-TW.ts": "e356d67dfe2ff788699e8062ac30a0249641a7650c471f9debf173d2a1daf23d",
+    "src/management/lib/portfolioSourceReason.test.ts": "5e5f931fc1607bd4788adb16a3c1bc954631c25a370f5bd668f3e8ce1c23293b",
+    "src/management/lib/portfolioSourceReason.ts": "d37bcdaf772c93217fa7643cc996f0c9e9859773a7ed709dbe0d4a855194649f",
+    "src/management/pages/oversight/PortfolioBook.test.tsx": "e6770b09f00a23eccdd42d0b5d78227f54e44388dd9530a5087faf084c2f76b5",
+    "src/management/pages/oversight/PortfolioBook.tsx": "6601227ecee699f4334b839d3fe0a347c1b4ff3ea57be8a1cffc2c609fa7cc85"
+  },
+  "code_provenance": "The five codes were read in ajoe734/pantheon origin/dev a388e81e6e16d56b66ea4fa9abff1e1ee9f8a1a3 services/telemetry/runtime_summary.py lines 96-97 and 839-841.",
+  "fixture_provenance": {
+    "positions_reasons": "RECORDED_WITHHELD_20261210T0827Z, already embedded in PortfolioBook.test.tsx, equals hit-20261210T0827Z/holdings.json (checked by JSON equality). The test copy replaces only the text paper_account_history_page_timeout: positions_unavailable_reason, and the reason and detail of the matching source issues in items and incidents.",
+    "valuation_reason": "The only holding in the 2026-12-10 recording has mark_status available. The BFF (services/control-plane/bff/pm12/service.py) sets mark_status unavailable, null mark_price/market_value/unrealized_pnl and last_known_mark_price whenever mark_unavailable_reason is present, so changing only the reason on that row gives a shape the BFF never sends, and the page ignores the reason there by design (existing test). The valuation test therefore uses the three recorded 2026-12-01 hosted rows, which have an unavailable quote, through the existing hostedRowsWithMarkState helper (it adds telemetry_stale false and the quote price recorded in the telemetry summaries). On top of that only mark_unavailable_reason is changed."
+  },
+  "acceptance_evidence": {
+    "1": "Table test asserts the exact zh-TW and en-US sentence for each of the four ledger_book_* codes and that the code is not in the text.",
+    "2": "All five paper_ledger_* refusal codes keep the ledger refused sentence in the same table test; that branch is unchanged.",
+    "3": "Page test in both languages: the mark price cell shows the last known quote and the new sentence; market value and unrealized PnL cells show only the no-price label.",
+    "4": "The existing table rows are unchanged and pass; unknown codes, including an unknown ledger_book_ code, keep the reason-code fallback; unknown valuation codes keep theirs. The five new codes are rows in the two existing table tests.",
+    "5": "Page tests find each positions sentence in all three placeholder rows and all three incident cards of the 2026-12-10 response, and the valuation sentence in the holdings rows of the 2026-12-01 response (see fixture_provenance.valuation_reason).",
+    "6": "No new helper file; codes are added to REASON_GROUPS/REASON_KEY and MARK_REASON_KEY. No BFF or telemetry change.",
+    "7": "Pending. No hosted check was made and no VM or SSH access was used.",
+    "8": "No existing test was deleted and no existing expectation was changed. The positions table test gained two not-contain assertions, and the unknown-code test gained two exact fallback assertions."
+  },
+  "changed_existing_assertions": [],
+  "negative_control": "With portfolioSourceReason.ts and PortfolioBook.tsx restored to the base version and the new tests kept: 15 failed, 86 passed (101). All 15 failures are the cases for the five new codes.",
+  "verification": [
+    "npm run typecheck: exit 0",
+    "npm run typecheck:agora: exit 0",
+    "npx eslint <6 changed source files>: exit 0",
+    "npx vitest run portfolioSourceReason.test.ts PortfolioBook.test.tsx i18nParity.test.ts i18n.guard.test.ts management-pm12.test.ts: 5 files, 149 passed",
+    "PANTHEON_CONTRACT_ROOT=<pantheon command runtime> npm run contract:drift: exit 0",
+    "python3 scripts/git/check_generated_files.py <6 changed source files>: exit 0"
+  ],
+  "not_verified_locally": [
+    "vite build: vite.config.ts requires the VITE_GCP_IDENTITY_* repository variables, which are not available in this worktree; Branch CI runs the build.",
+    "Full vitest suite: not run locally."
+  ],
+  "manifest_sync_required": false
+}

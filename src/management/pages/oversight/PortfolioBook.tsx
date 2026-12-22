@@ -157,7 +157,8 @@ type MarkReasonKey =
   | "markReasonCloseNotIn"
   | "markReasonNoUsableQuote"
   | "markReasonQuoteRejected"
-  | "markReasonLedgerIncomplete";
+  | "markReasonLedgerIncomplete"
+  | "markReasonAdjustedQuotePending";
 const MARK_REASON_KEY: Record<string, MarkReasonKey> = {
   missing_market_marks: "markReasonCloseNotIn",
   stale_or_future_market_marks: "markReasonCloseNotIn",
@@ -169,12 +170,14 @@ const MARK_REASON_KEY: Record<string, MarkReasonKey> = {
   flat_book_missing_fill_as_of: "markReasonLedgerIncomplete",
   invalid_drawdown_series: "markReasonLedgerIncomplete",
   invalid_ledger: "markReasonLedgerIncomplete",
+  corporate_action_quote_pending: "markReasonAdjustedQuotePending",
 };
 const MARK_REASON_DEFAULT: Record<MarkReasonKey, string> = {
   markReasonCloseNotIn: "The latest official close is not in yet; valuation resumes when it arrives.",
   markReasonNoUsableQuote: "No usable quote is available yet; valuation resumes when a new quote arrives.",
   markReasonQuoteRejected: "The quote data was rejected, so the position cannot be valued for now.",
   markReasonLedgerIncomplete: "The ledger is incomplete, so this position cannot be valued.",
+  markReasonAdjustedQuotePending: "After a split or stock dividend the adjusted quote has not arrived yet; valuation resumes when it does.",
 };
 
 const CONFIDENCE_TONE: Record<string, string> = {

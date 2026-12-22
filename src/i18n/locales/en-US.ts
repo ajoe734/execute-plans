@@ -7965,6 +7965,10 @@ export default {
       positionsReasonProjection: "Fill events have not been projected yet",
       positionsReasonRowLimit: "This account holds more positions than can be shown here",
       positionsReasonLedgerRefused: "Official paper ledger cannot be read right now",
+      positionsReasonBookMissing: "No official paper ledger is available for this account, so positions are not shown.",
+      positionsReasonBookSuperseded: "A newer strategy version has taken over this account; its positions are shown on the current version's row.",
+      positionsReasonBookAwaitingSwitch: "This account just switched to a new strategy version; positions appear once its first ledger arrives.",
+      positionsReasonBookPendingSwitch: "The new strategy version is reporting but its ledger has not arrived yet, so positions are withheld.",
       positionsReasonOther: "Positions are unavailable for now (reason code: {{code}})",
       positionsReasonUnknown: "Positions are unavailable for now",
       pnlToday: "PnL today",
@@ -8011,6 +8015,7 @@ export default {
       markReasonNoUsableQuote: "No usable quote is available yet; valuation resumes when a new quote arrives.",
       markReasonQuoteRejected: "The quote data was rejected, so the position cannot be valued for now.",
       markReasonLedgerIncomplete: "The ledger is incomplete, so this position cannot be valued.",
+      markReasonAdjustedQuotePending: "After a split or stock dividend the adjusted quote has not arrived yet; valuation resumes when it does.",
       markReasonOtherFmt: "Valuation is unavailable for now (reason code: {{code}})",
       confidence: {
         formal: "Formal attribution",
