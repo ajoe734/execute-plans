@@ -25,6 +25,10 @@ addGroup("loading", [
 addGroup("identity", ["fill_account_mismatch", "history_lineage_mismatch", "history_identity_mismatch"]);
 addGroup("projection", ["fill_event_gap"]);
 addGroup("rowLimit", ["position_row_limit"]);
+addGroup("bookMissing", ["ledger_book_missing"]);
+addGroup("bookSuperseded", ["ledger_book_superseded"]);
+addGroup("bookAwaitingSwitch", ["ledger_book_awaiting_after_binding_switch"]);
+addGroup("bookPendingSwitch", ["ledger_book_pending_after_binding_switch"]);
 
 const LEDGER_REFUSED_CODES = new Set([
   "paper_ledger_load_error",
@@ -41,6 +45,10 @@ const REASON_KEY: Record<string, string> = {
   projection: "positionsReasonProjection",
   rowLimit: "positionsReasonRowLimit",
   ledgerRefused: "positionsReasonLedgerRefused",
+  bookMissing: "positionsReasonBookMissing",
+  bookSuperseded: "positionsReasonBookSuperseded",
+  bookAwaitingSwitch: "positionsReasonBookAwaitingSwitch",
+  bookPendingSwitch: "positionsReasonBookPendingSwitch",
 };
 
 export function normalizeReasonCode(code: string | null | undefined): string {

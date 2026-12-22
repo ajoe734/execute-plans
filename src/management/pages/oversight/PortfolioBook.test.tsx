@@ -1677,6 +1677,7 @@ describe("PortfolioBookPage quote state vs telemetry state (FE-PORTFOLIO-MARK-ST
     ["flat_book_missing_fill_as_of", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
     ["invalid_drawdown_series", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
     ["invalid_ledger", "The ledger is incomplete, so this position cannot be valued.", "帳本資料不完整，所以無法為這個部位估值。"],
+    ["corporate_action_quote_pending", "After a split or stock dividend the adjusted quote has not arrived yet; valuation resumes when it does.", "股票分割或配股後，調整後的報價還沒進來，收到後會自動恢復估值。"],
   ])("explains valuation code %s in plain en-US and zh-TW without the raw code", async (code, en, zh) => {
     const [first] = hostedRowsWithMarkState();
     for (const [locale, sentence] of [["en-US", en], ["zh-TW", zh]] as const) {
@@ -2638,6 +2639,80 @@ describe("PortfolioBookPage recorded hosted timeout response (FE-PORTFOLIO-POSIT
       });
 
       expect(container.textContent).not.toMatch(/paper_account_|paper_ledger_|POSITIONS_UNAVAILABLE/);
+    },
+  );
+});
+
+const LEDGER_BOOK_REASONS = [
+  ["ledger_book_missing", "No official paper ledger is available for this account, so positions are not shown.", "這個帳戶沒有可讀的正式帳本，所以不顯示持倉。"],
+  ["ledger_book_superseded", "A newer strategy version has taken over this account; its positions are shown on the current version's row.", "這個帳戶已由較新的策略版本接手，持倉顯示在目前版本那一列。"],
+  ["ledger_book_awaiting_after_binding_switch", "This account just switched to a new strategy version; positions appear once its first ledger arrives.", "剛換成新的策略版本，正在等新版本的第一份帳本，收到後會自動顯示。"],
+  ["ledger_book_pending_after_binding_switch", "The new strategy version is reporting but its ledger has not arrived yet, so positions are withheld.", "新的策略版本已開始回報，但帳本還沒送到，所以暫不顯示持倉。"],
+] as const;
+const ADJUSTED_QUOTE_PENDING = {
+  "en-US": "After a split or stock dividend the adjusted quote has not arrived yet; valuation resumes when it does.",
+  "zh-TW": "股票分割或配股後，調整後的報價還沒進來，收到後會自動恢復估值。",
+} as const;
+
+// The 2026-12-10 hosted response with only its reason text replaced: the row
+// field, the matching source issue and the matching incident.
+function recordedWithReason(code: string) {
+  return JSON.parse(
+    JSON.stringify(RECORDED_WITHHELD_20261210T0827Z).replaceAll("paper_account_history_page_timeout", code),
+  );
+}
+
+describe("PortfolioBookPage ledger book reasons (FE-PORTFOLIO-LEDGER-BOOK-REASONS-20261222)", () => {
+  beforeEach(() => mocks.useV5Live.mockReset());
+  afterEach(async () => { await act(async () => { await i18n.changeLanguage("en-US"); }); });
+
+  it.each(
+    LEDGER_BOOK_REASONS.flatMap(([code, en, zh]) => [
+      [code, "en-US", en] as const,
+      [code, "zh-TW", zh] as const,
+    ]),
+  )("explains %s in the recorded placeholder rows and incident cards (%s)", async (code, locale, sentence) => {
+    await act(async () => { await i18n.changeLanguage(locale); });
+    const monitor = adaptPortfolioHoldingsMonitor(recordedWithReason(code));
+    expect(monitor.items.filter((row) => row.positionsUnavailableReason === code)).toHaveLength(3);
+    mocks.useV5Live.mockReturnValue({ loading: false, refresh: vi.fn(), data: monitor });
+    const { container } = renderPage();
+
+    const rows = screen.getAllByTestId("portfolio-positions-withheld");
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      expect(row).toHaveTextContent(WITHHELD_RUNTIMES[index]);
+      expect(row).toHaveTextContent(sentence);
+    });
+    const incidents = screen.getAllByTestId("portfolio-incident");
+    expect(incidents).toHaveLength(3);
+    incidents.forEach((card) => expect(card).toHaveTextContent(sentence));
+    expect(screen.getAllByTestId("portfolio-holding")).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/ledger_book_/);
+  });
+
+  // The recorded 2026-12-10 holding has a usable quote, and the BFF never sends
+  // a valuation reason on such a row. The recorded 2026-12-01 hosted rows are
+  // the ones with an unavailable quote, so only their reason is replaced here.
+  it.each(["en-US", "zh-TW"] as const)(
+    "explains corporate_action_quote_pending next to the last known quote and derives no value from it (%s)",
+    async (locale) => {
+      await act(async () => { await i18n.changeLanguage(locale); });
+      renderHostedMonitor(
+        hostedRowsWithMarkState().map((item) => ({ ...item, mark_unavailable_reason: "corporate_action_quote_pending" })),
+      );
+      const quotes = ["NT$227.50", "NT$2280", "NT$96.90"];
+      const rows = screen.getAllByTestId("portfolio-holding");
+      expect(rows).toHaveLength(3);
+      rows.forEach((row, index) => {
+        const cells = within(row).getAllByRole("cell");
+        expect(cells[3]).toHaveTextContent(quotes[index]);
+        expect(cells[3]).toHaveTextContent(ADJUSTED_QUOTE_PENDING[locale]);
+        const noPrice = locale === "en-US" ? "No price available" : "無可用報價";
+        expect(cells[4].textContent).toBe(noPrice);
+        expect(within(cells[5]).getByLabelText(noPrice)).toHaveTextContent("—");
+        expect(row).not.toHaveTextContent("corporate_action_quote_pending");
+      });
     },
   );
 });
