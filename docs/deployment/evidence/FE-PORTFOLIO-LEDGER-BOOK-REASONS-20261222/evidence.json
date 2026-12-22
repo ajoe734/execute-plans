@@ -6,7 +6,7 @@
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
   "status": "implementation_verified; independent review pending; not merged or deployed; hosted acceptance (7) pending the operator acceptance task",
-  "base_sha": "f1fb05354079c0fdc0dd36f10af3156fab64d8bc",
+  "base_sha": "093a74d50ca5c205c0fda70a032537bc75a136db",
   "verified_source_sha256": {
     "src/i18n/locales/en-US.ts": "662870a5639c84a0ee055cb456060d40485963c4cf10abe9146f05b34421d0c5",
     "src/i18n/locales/zh-TW.ts": "e356d67dfe2ff788699e8062ac30a0249641a7650c471f9debf173d2a1daf23d",
@@ -44,5 +44,10 @@
     "vite build: vite.config.ts requires the VITE_GCP_IDENTITY_* repository variables, which are not available in this worktree; Branch CI runs the build.",
     "Full vitest suite: not run locally."
   ],
-  "manifest_sync_required": false
+  "manifest_sync_required": false,
+  "ci_on_first_head": {
+    "head": "d063a1d96e3296f30503b431f6195870b334f9df",
+    "pull_request_run": "51086889725: pass (full vitest suite and build)",
+    "push_run": "51086872193: first attempt failed on one test, src/management/components/detail/StrategyPerformanceTab.test.tsx line 32 (no .recharts-line element yet). This task does not touch that file or component; the test passed 3 of 3 local runs and in the pull_request run, and the rerun of the failed job on the same head passed."
+  }
 }
