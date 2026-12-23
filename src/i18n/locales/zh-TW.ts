@@ -7942,6 +7942,10 @@ export default {
       positionsReasonProjection: "成交事件尚未投影到帳本",
       positionsReasonRowLimit: "此帳戶的持倉筆數超過可顯示上限",
       positionsReasonLedgerRefused: "目前無法讀取正式紙上帳本",
+      positionsReasonBookMissing: "這個帳戶沒有可讀的正式帳本，所以不顯示持倉。",
+      positionsReasonBookSuperseded: "這個帳戶已由較新的策略版本接手，持倉顯示在目前版本那一列。",
+      positionsReasonBookAwaitingSwitch: "剛換成新的策略版本，正在等新版本的第一份帳本，收到後會自動顯示。",
+      positionsReasonBookPendingSwitch: "新的策略版本已開始回報，但帳本還沒送到，所以暫不顯示持倉。",
       positionsReasonOther: "持倉暫時無法取得（原因代碼：{{code}}）",
       positionsReasonUnknown: "持倉暫時無法取得",
       pnlToday: "今日損益",
@@ -7988,6 +7992,7 @@ export default {
       markReasonNoUsableQuote: "目前沒有可用來估值的報價，收到新報價後會恢復估值。",
       markReasonQuoteRejected: "報價資料未通過檢查而被拒用，所以暫時無法估值。",
       markReasonLedgerIncomplete: "帳本資料不完整，所以無法為這個部位估值。",
+      markReasonAdjustedQuotePending: "股票分割或配股後，調整後的報價還沒進來，收到後會自動恢復估值。",
       markReasonOtherFmt: "暫時無法估值（原因代碼：{{code}}）",
       confidence: {
         formal: "正式歸因",

@@ -35,6 +35,22 @@ const EXPECTED = {
     en: "Official paper ledger cannot be read right now",
     zh: "目前無法讀取正式紙上帳本",
   },
+  bookMissing: {
+    en: "No official paper ledger is available for this account, so positions are not shown.",
+    zh: "這個帳戶沒有可讀的正式帳本，所以不顯示持倉。",
+  },
+  bookSuperseded: {
+    en: "A newer strategy version has taken over this account; its positions are shown on the current version's row.",
+    zh: "這個帳戶已由較新的策略版本接手，持倉顯示在目前版本那一列。",
+  },
+  bookAwaitingSwitch: {
+    en: "This account just switched to a new strategy version; positions appear once its first ledger arrives.",
+    zh: "剛換成新的策略版本，正在等新版本的第一份帳本，收到後會自動顯示。",
+  },
+  bookPendingSwitch: {
+    en: "The new strategy version is reporting but its ledger has not arrived yet, so positions are withheld.",
+    zh: "新的策略版本已開始回報，但帳本還沒送到，所以暫不顯示持倉。",
+  },
   neutral: {
     en: "Positions are unavailable for now",
     zh: "持倉暫時無法取得",
@@ -80,6 +96,11 @@ const ALL_MAPPED_CODES: ReadonlyArray<readonly [string, ReasonGroup]> = [
   ["paper_ledger_persist_error", "ledgerRefused"],
   ["paper_ledger_restore_error", "ledgerRefused"],
   ["paper_ledger_book_unsaved", "ledgerRefused"],
+  // No official ledger book to read positions from (4, no prefix)
+  ["ledger_book_missing", "bookMissing"],
+  ["ledger_book_superseded", "bookSuperseded"],
+  ["ledger_book_awaiting_after_binding_switch", "bookAwaitingSwitch"],
+  ["ledger_book_pending_after_binding_switch", "bookPendingSwitch"],
   // Invented / unknown codes with either prefix -> neutral (no guessed cause)
   ["paper_account_something_new", "neutral"],
   ["paper_account_invented_unmapped_reason", "neutral"],
@@ -94,6 +115,8 @@ describe("portfolioSourceReason", () => {
     expect(zhText).toBe(EXPECTED[group].zh);
     expect(enText).not.toMatch(/paper_account_|paper_ledger_/);
     expect(zhText).not.toMatch(/paper_account_|paper_ledger_/);
+    expect(enText).not.toContain(code);
+    expect(zhText).not.toContain(code);
   });
 
   it("does not promise that a timed-out or over-limit history read will finish by itself", () => {
@@ -132,6 +155,12 @@ describe("portfolioSourceReason", () => {
 
   it("shows the code after a generic sentence for unknown non-paper codes", () => {
     expect(formatPositionsReason("weird_code", tEn)).toContain("weird_code");
+    expect(formatPositionsReason("ledger_book_something_new", tEn)).toBe(
+      "Positions are unavailable for now (reason code: ledger_book_something_new)",
+    );
+    expect(formatPositionsReason("ledger_book_something_new", tZh)).toBe(
+      "持倉暫時無法取得（原因代碼：ledger_book_something_new）",
+    );
   });
 
   it("has words for every listed issue code", () => {
