@@ -1,12 +1,11 @@
 /**
  * PPL-ALLOC-009 exact-pair hosted acceptance.
  *
- * The governed API chain uses strict dev-login identities. Browser proof signs
- * in through the hosted GCP Identity Platform UI with a dedicated dev account;
- * it never injects a synthetic Firebase session. Tokens, passwords, and client
- * secrets remain in memory. Persisted evidence contains linked resource/request
- * identities, browser network metadata, console results, and accessibility
- * summaries only.
+ * The governed API chain and browser proof use strict governed dev-login
+ * client credentials; it never injects a synthetic Firebase session. Tokens,
+ * passwords, and client secrets remain in memory. Persisted evidence contains
+ * linked resource/request identities, browser network metadata, console
+ * results, and accessibility summaries only.
  */
 import AxeBuilder from "@axe-core/playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -17,35 +16,74 @@ import {
   type APIResponse,
   type Browser,
   type Page,
+  type Response,
   type TestInfo,
 } from "@playwright/test";
+import { installHostedDevLogin } from "./helpers/auth";
 import { bindPplAlloc009PromotionSubmission } from "./helpers/pplAlloc009PromotionSubmission";
 import { bindPplAlloc009RebalanceProposal } from "./helpers/pplAlloc009RebalanceResume";
 import { bindPplAlloc009RecommendationSnapshot } from "./helpers/pplAlloc009Recommendation";
 import { bindPplAlloc009SessionRotation } from "./helpers/pplAlloc009Session";
 
-const FE_BASE = String(process.env.PPL_ALLOC_009_FE_BASE_URL ?? "").replace(/\/+$/u, "");
-const BFF_BASE = String(process.env.PPL_ALLOC_009_BFF_BASE_URL ?? "").replace(/\/+$/u, "");
-const EXPECTED_FE_SHA = String(process.env.PPL_ALLOC_009_EXPECTED_FE_SHA ?? "").trim().toLowerCase();
-const EXPECTED_BFF_SHA = String(process.env.PPL_ALLOC_009_EXPECTED_BFF_SHA ?? "").trim().toLowerCase();
-const GCP_IDENTITY_API_KEY = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_API_KEY ?? "",
+const FE_BASE = String(
+  process.env.PPL_ALLOC_009_FE_BASE_URL
+    ?? process.env.PANTHEON_FE_BASE_URL
+    ?? "",
+).replace(/\/+$/u, "");
+const BFF_BASE = String(
+  process.env.PPL_ALLOC_009_BFF_BASE_URL
+    ?? process.env.PANTHEON_BROWSER_BFF_BASE_URL
+    ?? process.env.PANTHEON_BFF_BASE_URL
+    ?? "",
+).replace(/\/+$/u, "");
+const EXPECTED_FE_SHA = String(
+  process.env.PPL_ALLOC_009_EXPECTED_FE_SHA
+    ?? process.env.EXPECTED_FE_SHA
+    ?? process.env.PANTHEON_FRONTEND_SHA
+    ?? "",
+).trim().toLowerCase();
+const EXPECTED_BFF_SHA = String(
+  process.env.PPL_ALLOC_009_EXPECTED_BFF_SHA
+    ?? process.env.EXPECTED_BFF_SHA
+    ?? process.env.PANTHEON_BFF_SHA
+    ?? "",
+).trim().toLowerCase();
+const TENANT_ID = String(
+  process.env.PPL_ALLOC_009_TENANT_ID
+    ?? process.env.PANTHEON_BFF_TENANT_ID
+    ?? process.env.PANTHEON_TENANT_ID
+    ?? "tenant-dev",
 ).trim();
-const GCP_IDENTITY_EMAIL = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_EMAIL ?? "",
+const QUARTER = String(process.env.PPL_ALLOC_009_QUARTER ?? "").trim();
+const OPERATOR_CLIENT_ID = String(
+  process.env.PPL_ALLOC_009_OPERATOR_CLIENT_ID
+    ?? process.env.DEV_LOGIN_CLIENT_ID
+    ?? process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID
+    ?? "",
 ).trim();
-const GCP_IDENTITY_PASSWORD = String(
-  process.env.PPL_ALLOC_009_GCP_IDENTITY_PASSWORD ?? "",
+const OPERATOR_CLIENT_SECRET = String(
+  process.env.PPL_ALLOC_009_OPERATOR_CLIENT_SECRET
+    ?? process.env.DEV_LOGIN_CLIENT_SECRET
+    ?? process.env.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET
+    ?? "",
 );
-const TENANT_ID = String(process.env.PPL_ALLOC_009_TENANT_ID ?? "tenant-dev").trim();
-const QUARTER = String(process.env.PPL_ALLOC_009_QUARTER ?? "2026-Q3").trim();
-const OPERATOR_CLIENT_ID = String(process.env.PPL_ALLOC_009_OPERATOR_CLIENT_ID ?? "").trim();
-const OPERATOR_CLIENT_SECRET = String(process.env.PPL_ALLOC_009_OPERATOR_CLIENT_SECRET ?? "");
-const APPROVER_CLIENT_ID = String(process.env.PPL_ALLOC_009_APPROVER_CLIENT_ID ?? "").trim();
-const APPROVER_CLIENT_SECRET = String(process.env.PPL_ALLOC_009_APPROVER_CLIENT_SECRET ?? "");
-const RUN_KEY = String(process.env.PPL_ALLOC_009_RUN_KEY ?? "local").replace(/[^A-Za-z0-9._-]+/gu, "-");
+const APPROVER_CLIENT_ID = String(
+  process.env.PPL_ALLOC_009_APPROVER_CLIENT_ID
+    ?? process.env.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_ID
+    ?? "",
+).trim();
+const APPROVER_CLIENT_SECRET = String(
+  process.env.PPL_ALLOC_009_APPROVER_CLIENT_SECRET
+    ?? process.env.DEV_BFF_DEV_LOGIN_APPROVER_CLIENT_SECRET
+    ?? "",
+);
+const RUN_KEY = String(process.env.PPL_ALLOC_009_RUN_KEY ?? "")
+  .trim()
+  .replace(/[^A-Za-z0-9._-]+/gu, "-");
 const EVIDENCE_DIR = String(
-  process.env.PPL_ALLOC_009_EVIDENCE_DIR ?? "/tmp/ppl-alloc-009-hosted-acceptance",
+  process.env.PPL_ALLOC_009_EVIDENCE_DIR
+    ?? process.env.PANTHEON_AUDIT_OUT_DIR
+    ?? "/tmp/ppl-alloc-009-hosted-acceptance",
 );
 const BROWSER_DIAGNOSTIC_ONLY = (
   String(process.env.PPL_ALLOC_009_BROWSER_DIAGNOSTIC_ONLY ?? "false").trim().toLowerCase()
@@ -61,8 +99,8 @@ const DIAGNOSTIC_REBALANCE_ID = String(
   process.env.PPL_ALLOC_009_DIAGNOSTIC_REBALANCE_ID ?? "",
 ).trim();
 const HOSTED_REQUESTED = Boolean(FE_BASE && BFF_BASE && EXPECTED_FE_SHA && EXPECTED_BFF_SHA);
-const DEV_FE_HOST = "pantheon-lupin-dev-fe.35.201.204.12.sslip.io";
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
 
 type JsonRecord = Record<string, unknown>;
 type RequestEvidence = {
@@ -79,6 +117,7 @@ type NetworkEvidence = {
   host: string;
   method: string;
   path: string;
+  protocol: string;
   requestId: string | null;
   status: number;
 };
@@ -100,6 +139,7 @@ type StrictIdentity = {
   mfaVerified: boolean;
   operatorId: string;
   roles: string[];
+  tenantId: string;
   token: string;
 };
 
@@ -251,8 +291,13 @@ async function devLogin(
     `${input.expectedIdentity} operator id`,
   );
   const claims = bearerClaims(token);
+  const tenantId = requiredString(
+    record(me.tenant).id ?? me.tenant_id ?? me.tenantId,
+    `${input.expectedIdentity} tenant id`,
+  );
   expect(String(claims.sub ?? "")).toBe(operatorId);
-  expect(session.authenticated).not.toBe(false);
+  expect(session.authenticated).toBe(true);
+  expect(tenantId).toBe(TENANT_ID);
   expect(record(me.environment).auth_mode).toBe("strict");
   if (input.expectedIdentity === "operator_a") expect(roles).toContain("operator");
   if (input.expectedIdentity === "approver") expect(roles).toContain("approver");
@@ -267,6 +312,7 @@ async function devLogin(
     ),
     operatorId,
     roles,
+    tenantId,
     token,
   };
 }
@@ -275,8 +321,16 @@ async function assertExactPair(
   request: APIRequestContext,
   calls: RequestEvidence[],
 ): Promise<{ deployment: JsonRecord; version: JsonRecord }> {
-  expect(new URL(FE_BASE).hostname).toBe(DEV_FE_HOST);
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
+  expect(QUARTER, "explicit YYYY-QN quarter is required").toMatch(/^[0-9]{4}-Q[1-4]$/u);
+  expect(RUN_KEY, "explicit non-empty run key is required").not.toBe("");
+  expect(RUN_KEY.toLowerCase(), "local default run key is disallowed").not.toBe("local");
   expect(EXPECTED_FE_SHA).toMatch(/^[0-9a-f]{40}$/u);
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/u);
 
@@ -286,8 +340,15 @@ async function assertExactPair(
   calls.push(await requestEvidence(deploymentResponse, "deployment-manifest"));
   const deployment = await expectStatus(deploymentResponse, 200, "deployment manifest");
   const buildMode = record(deployment.buildMode);
+  expect(deployment.app).toBe("execute-plans");
+  expect(deployment.environment).toBe("pantheon-dev-fe");
+  expect(deployment.sourceBranch).toBe("dev");
   expect(String(deployment.commit ?? "").toLowerCase()).toBe(EXPECTED_FE_SHA);
   expect(String(deployment.bffCommit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+  const deploymentProfile = String(deployment.deploymentProfile ?? deployment.profile ?? "");
+  if (deploymentProfile) {
+    expect(deploymentProfile).toBe("read-only");
+  }
   expect(deployment.deploymentState).toBe("accepted");
   expect(buildMode.VITE_BFF_MODE).toBe("live");
   expect(buildMode.VITE_BFF_FALLBACK).toBe("strict");
@@ -299,6 +360,7 @@ async function assertExactPair(
   calls.push(await requestEvidence(versionResponse, "bff-version"));
   const version = await expectStatus(versionResponse, 200, "BFF version");
   const posture = record(version.config_posture);
+  expect(version.source_commit_known).toBe(true);
   expect(String(version.source_commit_sha ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
   expect(posture.auth_mode).toBe("strict");
   expect(posture.auth_stub).toBe(false);
@@ -306,17 +368,24 @@ async function assertExactPair(
   return { deployment, version };
 }
 
-async function installHostedSession(page: Page, fromRoute: string): Promise<void> {
-  expect(GCP_IDENTITY_API_KEY).toMatch(/^AIza[A-Za-z0-9_-]{35}$/u);
-  expect(GCP_IDENTITY_EMAIL).not.toBe("");
-  expect(GCP_IDENTITY_PASSWORD).not.toBe("");
+async function establishHostedSession(page: Page): Promise<void> {
+  expect(OPERATOR_CLIENT_ID).not.toBe("");
+  expect(OPERATOR_CLIENT_SECRET).not.toBe("");
+  expect(TENANT_ID).toBe("tenant-dev");
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId: OPERATOR_CLIENT_ID,
+    clientSecret: OPERATOR_CLIENT_SECRET,
+    feBaseUrl: FE_BASE,
+    tenantId: TENANT_ID,
+  });
+}
+
+async function openHostedRoute(page: Page, fromRoute: string): Promise<void> {
   await page.goto(
-    `${FE_BASE}/auth?from=${encodeURIComponent(fromRoute)}`,
+    `${FE_BASE}${fromRoute}`,
     { waitUntil: "domcontentloaded", timeout: 60_000 },
   );
-  await page.getByPlaceholder("Email").fill(GCP_IDENTITY_EMAIL);
-  await page.getByPlaceholder("Password").fill(GCP_IDENTITY_PASSWORD);
-  await page.getByRole("button", { exact: true, name: "Sign in" }).click();
   await page.waitForURL((url) => {
     return url.origin === FE_BASE
       && `${url.pathname}${url.search}` === fromRoute;
@@ -356,6 +425,7 @@ function observeBrowserDiagnostic(page: Page): BrowserDiagnosticObservation {
       host: url.hostname,
       method: response.request().method(),
       path: url.pathname,
+      protocol: url.protocol,
       requestId: null,
       status: response.status(),
     };
@@ -374,10 +444,11 @@ async function waitForRouteResponses(
   page: Page,
   expectedPaths: string[],
   navigate: () => Promise<void>,
-): Promise<void> {
+): Promise<Response[]> {
   const pending = expectedPaths.map((expectedPath) => page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return url.hostname === DEV_BFF_HOST
+    return url.protocol === "https:"
+      && url.hostname === DEV_BFF_HOST
       && url.pathname === expectedPath
       && response.request().method() === "GET";
   }, { timeout: 60_000 }));
@@ -388,6 +459,7 @@ async function waitForRouteResponses(
       .toBeLessThan(400);
     expect(await response.finished()).toBeNull();
   }
+  return responses;
 }
 
 async function inspectIsolatedRoute(
@@ -401,7 +473,26 @@ async function inspectIsolatedRoute(
   navigate: () => Promise<void>,
 ): Promise<JsonRecord> {
   const observed = observeBrowserDiagnostic(page);
-  await waitForRouteResponses(page, input.expectedBffPaths, navigate);
+  const responses = await waitForRouteResponses(
+    page,
+    ["/bff/me", ...input.expectedBffPaths],
+    navigate,
+  );
+  const meResponse = responses[0];
+  expect(meResponse.status(), "browser /bff/me status").toBe(200);
+  const mePayload = record(await meResponse.json());
+  const me = Object.keys(responseData(mePayload)).length > 0 ? responseData(mePayload) : mePayload;
+  const meSession = record(me.session);
+  const meTenantId = requiredString(
+    record(me.tenant).id ?? me.tenant_id ?? me.tenantId,
+    `${input.routeName} browser tenant id`,
+  );
+  const meRoles = Array.isArray(me.roles)
+    ? me.roles.filter((role): role is string => typeof role === "string").map((role) => role.toLowerCase())
+    : [];
+  expect(meSession.authenticated, `${input.routeName} browser session authenticated`).toBe(true);
+  expect(meTenantId, `${input.routeName} browser tenant id`).toBe(TENANT_ID);
+  expect(meRoles, `${input.routeName} browser roles`).toContain("operator");
   await expect(page).toHaveURL(`${FE_BASE}${input.route}`);
   await expect(page.locator("h1").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("tablist").first()).toBeVisible({ timeout: 30_000 });
@@ -420,7 +511,10 @@ async function inspectIsolatedRoute(
   await Promise.all(observed.pendingResponseReads);
   const unexpectedFailures = observed.requestFailures;
   const unexpectedResponses = observed.network.filter(
-    (response) => response.host !== DEV_BFF_HOST || response.status >= 400,
+    (response) =>
+      response.protocol !== "https:"
+      || response.host !== DEV_BFF_HOST
+      || response.status >= 400,
   );
 
   return {
@@ -440,6 +534,10 @@ async function inspectIsolatedRoute(
     requestFailures: observed.requestFailures.map((entry) => ({ ...entry })),
     route: input.route,
     routeName: input.routeName,
+    verifiedIdentity: {
+      roles: meRoles,
+      tenantId: meTenantId,
+    },
     verdict: {
       axePassed: seriousOrCritical.length === 0,
       consolePassed: observed.consoleErrors.length === 0,
@@ -466,7 +564,7 @@ async function runBrowserProof(
   const routeEvidence = Array.isArray(evidence.routes)
     ? evidence.routes.map(record)
     : [];
-  expect(routeEvidence).toHaveLength(3);
+  expect(routeEvidence).toHaveLength(2);
   for (const route of routeEvidence) {
     expect(route.error, `${String(route.routeName)} browser exception`).toBeUndefined();
     const verdict = record(route.verdict);
@@ -519,10 +617,11 @@ async function runIsolatedBrowserDiagnostic(
   for (const route of routes) {
     const page = await context.newPage();
     try {
+      await establishHostedSession(page);
       const evidence = await inspectIsolatedRoute(
         page,
         route,
-        () => installHostedSession(page, route.route),
+        () => openHostedRoute(page, route.route),
       );
       routeEvidence.push(evidence);
     } catch (error) {
@@ -537,11 +636,22 @@ async function runIsolatedBrowserDiagnostic(
   }
 
   await context.close();
+  const firstVerified = routeEvidence
+    .map((entry) => record(entry.verifiedIdentity))
+    .find((identity) => typeof identity.tenantId === "string" && Array.isArray(identity.roles));
+  const observedRoles = firstVerified && Array.isArray(firstVerified.roles)
+    ? firstVerified.roles.filter((role): role is string => typeof role === "string")
+    : ["operator"];
+  const observedTenantId = firstVerified && typeof firstVerified.tenantId === "string"
+    ? firstVerified.tenantId
+    : TENANT_ID;
   return {
     identity: {
-      provider: "gcp_identity_platform",
-      sessionBootstrap: "hosted_firebase_email_password_sign_in",
+      provider: "pantheon_bff_dev_login",
+      roles: observedRoles,
+      sessionBootstrap: "governed_dev_login_client_credentials",
       syntheticSession: false,
+      tenantId: observedTenantId,
     },
     routes: routeEvidence,
     viewport: input.viewport,
@@ -752,7 +862,7 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
       const evidence = record(viewport);
       return Array.isArray(evidence.routes) ? evidence.routes.map(record) : [];
     });
-    expect(routeEvidence).toHaveLength(6);
+    expect(routeEvidence).toHaveLength(4);
     for (const route of routeEvidence) {
       expect(route.error, `${String(route.routeName)} diagnostic exception`).toBeUndefined();
       const verdict = record(route.verdict);
@@ -789,9 +899,6 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
         realWritesEnabled: false,
       },
     });
-    expect(GCP_IDENTITY_API_KEY).toMatch(/^AIza[A-Za-z0-9_-]{35}$/u);
-    expect(GCP_IDENTITY_EMAIL).not.toBe("");
-    expect(GCP_IDENTITY_PASSWORD).not.toBe("");
     expect(OPERATOR_CLIENT_ID).not.toBe("");
     expect(OPERATOR_CLIENT_SECRET).not.toBe("");
     expect(APPROVER_CLIENT_ID).not.toBe("");
@@ -1293,7 +1400,7 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
     writeEvidenceFile({
       acceptance: {
         B1: "passed_governed_paper_only_chain",
-        B3: "in_progress_real_gcp_identity_browser",
+        B3: "in_progress_governed_dev_login_browser",
         realLiveCapitalAuthority: "disabled",
       },
       capturedAt: new Date().toISOString(),
@@ -1396,12 +1503,14 @@ test.describe("PPL-ALLOC-009 hosted paper allocation acceptance", () => {
           mfaVerified: approver.mfaVerified,
           operatorId: approver.operatorId,
           roles: approver.roles,
+          tenantId: approver.tenantId,
         },
         applyOperator: {
           identityClass: operator.identityClass,
           mfaVerified: operator.mfaVerified,
           operatorId: operator.operatorId,
           roles: operator.roles,
+          tenantId: operator.tenantId,
         },
         distinctApprovalAndApply: approver.operatorId !== operator.operatorId,
       },

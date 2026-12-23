@@ -3,8 +3,10 @@
 import type { WidgetPluginModule } from "./hostApi";
 
 export interface GeneratedPluginLoader {
-  /** sha256 of the reviewed module source, frozen when the map was generated (build parity is enforced by the manifest check). */
+  /** Reviewed input digest (module bytes only for historical source-only releases). */
   source_digest: string;
+  artifact_digest?: string;
+  host_api_version?: string;
   load: () => Promise<{ default: WidgetPluginModule }>;
 }
 
@@ -16,5 +18,11 @@ export const GENERATED_PLUGIN_LOADERS: Record<string, GeneratedPluginLoader> = {
   "candidate-funnel-bars@1.1.0": {
     source_digest: "sha256:f474cdac54732f94ebd8607cf9bbf0502502415c9320246323f207f0904c714f",
     load: () => import("./reviewed/candidateFunnelBars.1.1.0"),
+  },
+  "candidate-funnel-bars@1.2.0": {
+    source_digest: "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381",
+    artifact_digest: "sha256:0fc949f7f1b312367af0b0a7d4674c0309855ddf940e11b48357a89fd828dd45",
+    host_api_version: "1.0.0",
+    load: () => import("./reviewed/candidateFunnelBars.1.2.0"),
   },
 };

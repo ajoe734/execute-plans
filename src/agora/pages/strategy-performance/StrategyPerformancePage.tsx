@@ -236,18 +236,34 @@ function sourceStateClass(row: StrategyPerformanceRow): string {
   return "border-amber-400/35 bg-amber-400/10 text-amber-200";
 }
 
-function healthClass(status: string): string {
-  const normalized = status.toLowerCase();
-  if (normalized.includes("healthy") || normalized.includes("available") || normalized === "declared") {
-    return "border-emerald-400/30 bg-emerald-400/10 text-emerald-200";
+const HEALTH_STATUS_CLASSES = {
+  success: "border-emerald-400/30 bg-emerald-400/10 text-emerald-200",
+  error: "border-rose-400/35 bg-rose-400/10 text-rose-200",
+  warning: "border-amber-400/35 bg-amber-400/10 text-amber-200",
+  neutral: "border-[#2a2e38] bg-[#1e2330] text-[#c5cad2]",
+} as const;
+
+const HEALTH_STATUS_CLASS_MAP: ReadonlyMap<string, string> = new Map<string, string>([
+  ["ok", HEALTH_STATUS_CLASSES.success],
+  ["healthy", HEALTH_STATUS_CLASSES.success],
+  ["available", HEALTH_STATUS_CLASSES.success],
+  ["declared", HEALTH_STATUS_CLASSES.success],
+  ["unhealthy", HEALTH_STATUS_CLASSES.error],
+  ["unavailable", HEALTH_STATUS_CLASSES.error],
+  ["error", HEALTH_STATUS_CLASSES.error],
+  ["missing", HEALTH_STATUS_CLASSES.error],
+  ["degraded", HEALTH_STATUS_CLASSES.warning],
+  ["partial", HEALTH_STATUS_CLASSES.warning],
+  ["stale", HEALTH_STATUS_CLASSES.warning],
+]);
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function healthClass(status: string | null | undefined): string {
+  const normalized = typeof status === "string" ? status.trim().toLowerCase() : "";
+  if (!normalized) {
+    return HEALTH_STATUS_CLASSES.neutral;
   }
-  if (normalized.includes("missing") || normalized.includes("unavailable") || normalized.includes("error")) {
-    return "border-rose-400/35 bg-rose-400/10 text-rose-200";
-  }
-  if (normalized.includes("degraded") || normalized.includes("partial") || normalized.includes("stale")) {
-    return "border-amber-400/35 bg-amber-400/10 text-amber-200";
-  }
-  return "border-[#2a2e38] bg-[#1e2330] text-[#c5cad2]";
+  return HEALTH_STATUS_CLASS_MAP.get(normalized) ?? HEALTH_STATUS_CLASSES.neutral;
 }
 
 function availabilityClass(status: PerformanceAvailability | DetailDisplayState): string {

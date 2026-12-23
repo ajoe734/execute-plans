@@ -8,15 +8,17 @@ const e2eSpec = readFileSync(
 );
 
 describe("SRCM-P1-MGMT-UI hosted acceptance source contract", () => {
-  it("uses the established credentialed hosted browser auth/session harness without synthetic Firebase injection", () => {
+  it("uses the established credentialed hosted browser auth/session harness without synthetic Firebase or runtime-config secret injection", () => {
     expect(e2eSpec).not.toContain("gcpIdentityStoredUser");
     expect(e2eSpec).not.toContain("gcpIdentityStorageKey");
     expect(e2eSpec).not.toContain("window.sessionStorage.setItem");
     expect(e2eSpec).toContain("installHostedSession");
-    expect(e2eSpec).toContain("VITE_BFF_DEV_LOGIN_CLIENT_ID");
-    expect(e2eSpec).toContain("VITE_BFF_DEV_LOGIN_CLIENT_SECRET");
-    expect(e2eSpec).toContain("__PANTHEON_RUNTIME_CONFIG__");
-    expect(e2eSpec).toContain("__PANTHEON_BFF_RUNTIME__");
+    expect(e2eSpec).toContain("installHostedDevLogin");
+    expect(e2eSpec).not.toContain("VITE_BFF_DEV_LOGIN_CLIENT_ID");
+    expect(e2eSpec).not.toContain("VITE_BFF_DEV_LOGIN_CLIENT_SECRET");
+    expect(e2eSpec).not.toContain("PANTHEON_DEV_BFF_OIDC_CLIENT_SECRET");
+    expect(e2eSpec).not.toContain("__PANTHEON_RUNTIME_CONFIG__");
+    expect(e2eSpec).not.toContain("__PANTHEON_BFF_RUNTIME__");
   });
 
   it("binds deployment pair and exact /bff/version source commit sha in hosted test", () => {

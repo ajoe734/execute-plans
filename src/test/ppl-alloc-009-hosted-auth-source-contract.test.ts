@@ -11,16 +11,21 @@ const harness = readFileSync(
 );
 
 describe("PPL-ALLOC-009 hosted browser identity contract", () => {
-  it("uses the real hosted GCP Identity sign-in UI without synthetic storage", () => {
-    expect(harness).toContain("PPL_ALLOC_009_GCP_IDENTITY_EMAIL");
-    expect(harness).toContain("PPL_ALLOC_009_GCP_IDENTITY_PASSWORD");
-    expect(harness).toContain('page.getByPlaceholder("Email").fill(GCP_IDENTITY_EMAIL)');
-    expect(harness).toContain('page.getByPlaceholder("Password").fill(GCP_IDENTITY_PASSWORD)');
-    expect(harness).toContain(
-      'page.getByRole("button", { exact: true, name: "Sign in" }).click()',
-    );
-    expect(harness).toContain('provider: "gcp_identity_platform"');
+  it("uses governed dev-login client credentials without obsolete GCP Email login or synthetic storage", () => {
+    expect(harness).toContain("installHostedDevLogin");
+    expect(harness).toContain("OPERATOR_CLIENT_ID");
+    expect(harness).toContain("OPERATOR_CLIENT_SECRET");
+    expect(harness).toContain("TENANT_ID");
+    expect(harness).toContain('provider: "pantheon_bff_dev_login"');
+    expect(harness).toContain('sessionBootstrap: "governed_dev_login_client_credentials"');
     expect(harness).toContain("syntheticSession: false");
+    expect(harness).toContain('"/bff/me"');
+    expect(harness).toContain("expect(meTenantId, `${input.routeName} browser tenant id`).toBe(TENANT_ID)");
+    expect(harness).toContain('expect(meRoles, `${input.routeName} browser roles`).toContain("operator")');
+    expect(harness).not.toContain("PPL_ALLOC_009_GCP_IDENTITY_EMAIL");
+    expect(harness).not.toContain("PPL_ALLOC_009_GCP_IDENTITY_PASSWORD");
+    expect(harness).not.toContain('getByPlaceholder("Email")');
+    expect(harness).not.toContain('provider: "gcp_identity_platform"');
     expect(harness).not.toContain("gcpIdentityStoredUser");
     expect(harness).not.toContain("gcpIdentityStorageKey");
     expect(harness).not.toContain("window.sessionStorage.setItem");
@@ -38,7 +43,7 @@ describe("PPL-ALLOC-009 hosted browser identity contract", () => {
     expect(checkpoint).toBeGreaterThan(-1);
     expect(browserProof).toBeGreaterThan(checkpoint);
     expect(harness.slice(checkpoint, browserProof)).toContain(
-      'B3: "in_progress_real_gcp_identity_browser"',
+      'B3: "in_progress_governed_dev_login_browser"',
     );
     expect(harness.slice(checkpoint, browserProof)).toContain(
       "requestResponseEvidence: calls",
@@ -48,7 +53,8 @@ describe("PPL-ALLOC-009 hosted browser identity contract", () => {
   it("audits each route in its own authenticated page with completion barriers", () => {
     expect(harness).toContain("for (const route of routes)");
     expect(harness).toContain("const page = await context.newPage()");
-    expect(harness).toContain("() => installHostedSession(page, route.route)");
+    expect(harness).toContain("await establishHostedSession(page)");
+    expect(harness).toContain("() => openHostedRoute(page, route.route)");
     expect(harness).toContain("expect(await response.finished()).toBeNull()");
     expect(harness).toContain('page.on("requestfailed"');
     expect(harness).toContain('page.on("pageerror"');

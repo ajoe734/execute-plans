@@ -10,12 +10,17 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import {
+  assertHostedWriteCandidatePreflight,
   installHostedDevLogin,
   roleTokenFromEnv,
 } from "./helpers/auth";
 
 const FE_BASE = (process.env.PANTHEON_FE_BASE_URL ?? "").replace(/\/$/, "");
-const BFF_BASE = (process.env.PANTHEON_BFF_BASE_URL ?? "").replace(/\/$/, "");
+const BFF_BASE = (
+  process.env.PANTHEON_BROWSER_BFF_BASE_URL
+    ?? process.env.PANTHEON_BFF_BASE_URL
+    ?? ""
+).replace(/\/$/, "");
 const TENANT_ID = process.env.PANTHEON_TENANT_ID ?? "tenant-dev";
 const OPERATOR_TOKEN = roleTokenFromEnv("operator", [
   "PANTHEON_PERSONA_INTERACTION_OPERATOR_TOKEN",
@@ -30,6 +35,12 @@ const VIEWER_TOKEN = roleTokenFromEnv("viewer", [
 ]);
 const WRITE_PROOF = process.env.PANTHEON_PERSONA_INTERACTION_WRITE_PROOF === "1";
 const ENSURED_PERSONA_ID = String(process.env.PANTHEON_PERSONA_INTERACTION_PERSONA_ID ?? "").trim();
+const EXPECTED_FE_SHA = String(
+  process.env.EXPECTED_FE_SHA
+    ?? process.env.PANTHEON_FE_SHA
+    ?? process.env.PANTHEON_FRONTEND_SHA
+    ?? "",
+).trim().toLowerCase();
 const EXPECTED_BFF_SHA = String(
   process.env.PANTHEON_BFF_SHA
     ?? process.env.EXPECTED_BFF_SHA
@@ -56,8 +67,8 @@ const DEV_LOGIN_VIEWER_CLIENT_SECRET = String(
     ?? process.env.DEV_BFF_DEV_LOGIN_VIEWER_CLIENT_SECRET
     ?? "",
 ).trim();
-const DEV_BFF_HOST = "pantheon-lupin-dev-bff.35.201.204.12.sslip.io";
-const DEV_FE_HOST = "pantheon-lupin-dev-fe.35.201.204.12.sslip.io";
+const DEV_BFF_HOST = "api.dev.mvl-cap.tw";
+const DEV_FE_HOST = "app.dev.mvl-cap.tw";
 const EVIDENCE_DIR = `${process.env.PANTHEON_AUDIT_OUT_DIR ?? "/tmp/persona-hosted-proof"}/persona-pages`;
 
 async function capturePageEvidence(
@@ -75,7 +86,44 @@ async function capturePageEvidence(
   return filename;
 }
 
+function assertCanonicalHostedTarget(): void {
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol, `FE origin must use https: ${FE_BASE}`).toBe("https:");
+  expect(feUrl.hostname, `FE hostname must match ${DEV_FE_HOST}`).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol, `BFF origin must use https: ${BFF_BASE}`).toBe("https:");
+  expect(bffUrl.hostname, `BFF hostname must match ${DEV_BFF_HOST}`).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID, "Tenant must be tenant-dev").toBe("tenant-dev");
+  expect(EXPECTED_BFF_SHA, "Expected BFF SHA must be a full 40-hex commit SHA").toMatch(/^[0-9a-f]{40}$/u);
+}
+
+async function assertPersonaWriteCandidatePreflight(request: APIRequestContext): Promise<void> {
+  await assertHostedWriteCandidatePreflight({
+    feBaseUrl: FE_BASE,
+    bffBaseUrl: BFF_BASE,
+    expectedFeSha: EXPECTED_FE_SHA,
+    expectedBffSha: EXPECTED_BFF_SHA,
+    tenantId: TENANT_ID,
+    taskId: "PINT-PERSONA-INTERACTION-WRITE-PROOF",
+    request,
+  });
+}
+
+async function assertHostedBffPairBeforeAuth(request: APIRequestContext): Promise<void> {
+  assertCanonicalHostedTarget();
+  const versionResponse = await request.get(`${BFF_BASE}/bff/version`);
+  expect(versionResponse.ok(), `/bff/version returned ${versionResponse.status()}`).toBe(true);
+  const version = record(data(await versionResponse.json()));
+  expect(version.source_commit_known, "BFF /bff/version source_commit_known must be true").toBe(true);
+  expect(String(version.source_commit_sha ?? version.commit ?? "").toLowerCase()).toBe(EXPECTED_BFF_SHA);
+  expect(version.environment).toBe("dev");
+  const posture = record(version.config_posture);
+  expect(posture.auth_stub).toBe(false);
+  expect(posture.auth_mode).toBe("strict");
+}
+
 async function getOrMintOperatorToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   if (OPERATOR_TOKEN) {
     try {
       const res = await request.get(`${BFF_BASE}/bff/me`, { headers: headers(OPERATOR_TOKEN) });
@@ -108,6 +156,7 @@ async function getOrMintOperatorToken(request: APIRequestContext): Promise<strin
 }
 
 async function getOrMintViewerToken(request: APIRequestContext): Promise<string> {
+  assertCanonicalHostedTarget();
   if (VIEWER_TOKEN) {
     try {
       const res = await request.get(`${BFF_BASE}/bff/me`, { headers: headers(VIEWER_TOKEN) });
@@ -213,7 +262,10 @@ async function assertHostedBearerSession(
   expect(session.authenticated).toBe(true);
   const sessionKind = String(session.session_kind ?? session.sessionKind ?? me.session_kind ?? me.sessionKind).toLowerCase();
   expect(sessionKind).toBe("bearer");
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const bffUrl = new URL(BFF_BASE);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/);
   const meEnvironment = record(me.environment);
   expect(meEnvironment.name).toBe("dev");
@@ -245,8 +297,13 @@ async function installVerifiedHostedProofSession(
   role: "operator" | "viewer",
 ): Promise<void> {
   expect(WRITE_PROOF, "hosted session bootstrap is proof-only").toBe(true);
-  expect(new URL(FE_BASE).hostname).toBe(DEV_FE_HOST);
-  expect(new URL(BFF_BASE).hostname).toBe(DEV_BFF_HOST);
+  const feUrl = new URL(FE_BASE);
+  const bffUrl = new URL(BFF_BASE);
+  expect(feUrl.protocol).toBe("https:");
+  expect(feUrl.hostname).toBe(DEV_FE_HOST);
+  expect(bffUrl.protocol).toBe("https:");
+  expect(bffUrl.hostname).toBe(DEV_BFF_HOST);
+  expect(TENANT_ID).toBe("tenant-dev");
   expect(EXPECTED_BFF_SHA).toMatch(/^[0-9a-f]{40}$/);
   const clientId = role === "operator"
     ? DEV_LOGIN_OPERATOR_CLIENT_ID
@@ -256,7 +313,13 @@ async function installVerifiedHostedProofSession(
     : DEV_LOGIN_VIEWER_CLIENT_SECRET;
   expect(clientId, `${role} hosted dev-login client id is required`).not.toBe("");
   expect(clientSecret, `${role} hosted dev-login client secret is required`).not.toBe("");
-  await installHostedDevLogin(page, { clientId, clientSecret, tenantId: TENANT_ID });
+  await installHostedDevLogin(page, {
+    authPath: "/auth",
+    clientId,
+    clientSecret,
+    feBaseUrl: FE_BASE,
+    tenantId: TENANT_ID,
+  });
 }
 
 function personaId(row: JsonRecord): string {
@@ -405,18 +468,18 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   test.skip(!FE_BASE || !BFF_BASE, "requires hosted Pantheon FE and BFF URLs");
 
   test("operator resolves, checks eligibility, submits no-authority interaction, reads it back, and returns @desktop-full", async ({ page, request }, testInfo) => {
+    test.skip(!WRITE_PROOF, "requires explicit write-proof opt-in");
+    await assertPersonaWriteCandidatePreflight(request);
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
-    test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
+    test.skip(!operatorToken, "requires an operator token");
     test.setTimeout(180_000);
     await assertOperatorSession(request, operatorToken);
     const persona = await discoverEligiblePersona(request, operatorToken);
     const runMarker = randomUUID();
     const screenshots: string[] = [];
     await installVerifiedHostedProofSession(page, "operator");
-    await page.addInitScript(() => {
-      // runtimeEnv accepts this only on the allowlisted Pantheon dev host.
-      window.sessionStorage.setItem("pantheon.e2e.realWrites", "true");
-    });
+    await assertPersonaWriteCandidatePreflight(request);
 
     const personaListResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname === "/bff/personas"
@@ -561,15 +624,18 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("daily Persona measure supports durable modify, defer, accept-for-review, validation, reject, and reload @desktop-full", async ({ page, request }) => {
+    test.skip(!WRITE_PROOF, "requires explicit write-proof opt-in");
+    await assertPersonaWriteCandidatePreflight(request);
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
-    test.skip(!WRITE_PROOF || !operatorToken, "requires explicit write-proof opt-in and operator token");
+    test.skip(!operatorToken, "requires an operator token");
     test.setTimeout(360_000);
     const operatorSession = await assertOperatorSession(request, operatorToken);
     const { operatorId } = operatorSession;
     await discoverEligiblePersona(request, operatorToken);
     const target = await prepareImmutableStrategyWorkshop(request, operatorToken, operatorId);
     await installVerifiedHostedProofSession(page, "operator");
-    await page.addInitScript(() => window.sessionStorage.setItem("pantheon.e2e.realWrites", "true"));
+    await assertPersonaWriteCandidatePreflight(request);
     await page.goto(`${FE_BASE}/agora/strategy-workshop/${encodeURIComponent(target.workshopId)}`);
     await expect(page.getByTestId("servant-composer")).toBeVisible({ timeout: 30_000 });
 
@@ -687,6 +753,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("viewer sees no Workshop entry, a disabled trading button, and produces no interaction POST @desktop-full", async ({ page, request }) => {
+    await assertHostedBffPairBeforeAuth(request);
     const viewerToken = await getOrMintViewerToken(request);
     test.skip(!viewerToken, "requires an explicit or RBAC-matrix viewer token");
     test.setTimeout(120_000);
@@ -733,6 +800,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
   });
 
   test("mobile Persona detail remains usable without producing writes @mobile-basic", async ({ page, request }) => {
+    await assertHostedBffPairBeforeAuth(request);
     const operatorToken = await getOrMintOperatorToken(request);
     test.skip(!operatorToken, "requires an operator token for hosted readback");
     test.setTimeout(120_000);
@@ -745,6 +813,7 @@ test.describe("Persona Detail → canonical Workshop cross-repo proof", () => {
         browserInteractionPosts.push(path);
       }
     });
+    await page.setViewportSize({ width: 393, height: 852 });
     await installVerifiedHostedProofSession(page, "operator");
     await openPersonaDetail(page, persona);
     await expect(page.getByRole("button", { name: /^Talk with / })).toHaveCount(0);

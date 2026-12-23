@@ -32,6 +32,11 @@ on:
         required: false
         default: false
         type: boolean
+      narrow_responsive_readonly:
+        description: "F04 (AG-UIPOL-011): run only the read-only Agora narrow responsive parity spec (requires read-only deployment profile)"
+        required: false
+        default: false
+        type: boolean
       existing_workshop_id:
         description: "FE-WORKSHOP-SAME-RESOURCE-RESUME-20261010: optional canonical UUID of existing acknowledged workshop to resume/read back"
         required: false
@@ -76,12 +81,19 @@ jobs:
       PANTHEON_BFF_BASE_URL: ${{ inputs.bff_base_url }}
       PANTHEON_BROWSER_BFF_BASE_URL: ${{ inputs.bff_base_url }}
       PANTHEON_BFF_TENANT_ID: ${{ inputs.tenant_id }}
+      PANTHEON_TENANT_ID: ${{ inputs.tenant_id }}
       PANTHEON_HOSTED_E2E: "1"
       EXPECTED_FE_SHA: ${{ inputs.expected_fe_sha }}
       EXPECTED_BFF_SHA: ${{ inputs.expected_bff_sha }}
       PANTHEON_FE_SHA: ${{ inputs.expected_fe_sha }}
       PANTHEON_BFF_SHA: ${{ inputs.expected_bff_sha }}
       PANTHEON_EXPECTED_BFF_SHA: ${{ inputs.expected_bff_sha }}
+      AG_DYNUI_FULL_006_HOSTED: ${{ (inputs.workshop_persistence_only || inputs.narrow_responsive_readonly) && '0' || '1' }}
+      AG_UIPOL_011_FE_BASE_URL: ${{ inputs.fe_base_url }}
+      AG_UIPOL_011_BFF_BASE_URL: ${{ inputs.bff_base_url }}
+      AG_UIPOL_011_EXPECTED_FE_SHA: ${{ inputs.expected_fe_sha }}
+      AG_UIPOL_011_EXPECTED_BFF_SHA: ${{ inputs.expected_bff_sha }}
+      NARROW_RESPONSIVE_READONLY_E2E: ${{ inputs.narrow_responsive_readonly && '1' || '0' }}
       PANTHEON_AUDIT_OUT_DIR: .artifacts/PFG-AGORA-JOURNEY-E2E-20260820/${{ github.run_id }}-${{ github.run_attempt }}
       PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS: "1"
       DEV_LOGIN_CLIENT_ID: ${{ vars.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID || 'pantheon-dev-operator-a-v1' }}
@@ -96,8 +108,6 @@ jobs:
       GOVERNANCE_CASE_EXPECTED_VERSION: ${{ inputs.governance_case_expected_version || '' }}
       GOVERNANCE_CASE_TARGET_DIGEST: ${{ inputs.governance_case_target_digest || '' }}
       PANTHEON_PERSONA_INTERACTION_WRITE_PROOF: "1"
-      PFG_AGORA_JOURNEY_E2E_GCP_EMAIL: ${{ secrets.PFG_AGORA_JOURNEY_E2E_GCP_EMAIL }}
-      PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD: ${{ secrets.PFG_AGORA_JOURNEY_E2E_GCP_PASSWORD }}
       PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY: ${{ vars.VITE_GCP_IDENTITY_API_KEY }}
     steps:
       - name: Checkout dispatched revision
@@ -121,11 +131,15 @@ jobs:
             [[ "${GOVERNANCE_CASE_EXPECTED_VERSION:-}" =~ ^[0-9]+$ ]]
             [[ "${GOVERNANCE_CASE_TARGET_DIGEST:-}" =~ ^[a-zA-Z0-9_.:-]+$ ]]
           fi
+          if [[ "${WORKSHOP_PERSISTENCE_HOSTED_E2E}" == "1" && "${NARROW_RESPONSIVE_READONLY_E2E}" == "1" ]]; then
+            echo "::error::workshop_persistence_only and narrow_responsive_readonly are mutually exclusive." >&2
+            exit 1
+          fi
           if [[ -z "${DEV_LOGIN_CLIENT_SECRET}" ]]; then
             echo "::error::DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET is not provisioned; refusing to run an unauthenticated hosted journey." >&2
             exit 1
           fi
-          if [[ "${WORKSHOP_PERSISTENCE_HOSTED_E2E}" != "1" && -z "${DEV_LOGIN_VIEWER_CLIENT_SECRET}" ]]; then
+          if [[ "${WORKSHOP_PERSISTENCE_HOSTED_E2E}" != "1" && "${NARROW_RESPONSIVE_READONLY_E2E}" != "1" && -z "${DEV_LOGIN_VIEWER_CLIENT_SECRET}" ]]; then
             echo "::error::DEV_BFF_DEV_LOGIN_VIEWER_CLIENT_SECRET is not provisioned; refusing to run without viewer negative controls." >&2
             exit 1
           fi
@@ -145,6 +159,8 @@ jobs:
           served_bff="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).bffCommit || JSON.parse(process.argv[1]).bffSourceCommitSha || "")' "${served}")"
           served_profile="$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.deploymentProfile || d.profile || "")' "${served}")"
           real_writes="$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.buildMode?.VITE_BFF_REAL_WRITES || "")' "${served}")"
+          stub_writes="$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.buildMode?.VITE_BFF_ALLOW_DEV_STUB_WRITES || "")' "${served}")"
+          embedded_bearer="$(node -e 'const d=JSON.parse(process.argv[1]); process.stdout.write(d.buildMode?.VITE_BFF_EMBEDDED_BEARER_TOKEN || "")' "${served}")"
           if [[ "${served_fe}" != "${EXPECTED_FE_SHA}" ]]; then
             echo "live FE commit ${served_fe} does not match expected ${EXPECTED_FE_SHA}" >&2
             exit 1
@@ -153,22 +169,46 @@ jobs:
             echo "live BFF commit in deployment.json ${served_bff} does not match expected ${EXPECTED_BFF_SHA}" >&2
             exit 1
           fi
-          if [[ ("${served_profile}" != "operator-live" && "${served_profile}" != "write-proof") || "${real_writes}" != "true" ]]; then
+          if [[ "${NARROW_RESPONSIVE_READONLY_E2E}" == "1" ]]; then
+            if [[ "${served_profile}" != "read-only" || "${real_writes}" != "false" || "${stub_writes}" != "false" || "${embedded_bearer}" != "false" ]]; then
+              echo "narrow responsive parity requires read-only deployment with false write/bearer flags; got profile=${served_profile:-missing} VITE_BFF_REAL_WRITES=${real_writes:-missing} VITE_BFF_ALLOW_DEV_STUB_WRITES=${stub_writes:-missing} VITE_BFF_EMBEDDED_BEARER_TOKEN=${embedded_bearer:-missing}" >&2
+              exit 1
+            fi
+          elif [[ ("${served_profile}" != "operator-live" && "${served_profile}" != "write-proof") || "${real_writes}" != "true" ]]; then
             echo "hosted journey requires operator-live or write-proof real-writes deployment; got profile=${served_profile:-missing} VITE_BFF_REAL_WRITES=${real_writes:-missing}" >&2
             exit 1
           fi
 
           bff_version_res="$(curl -fsS "${PANTHEON_BROWSER_BFF_BASE_URL}/bff/version")"
-          live_bff_sha="$(node -e 'const v=JSON.parse(process.argv[1]); process.stdout.write(v.source_commit_sha || v.commit || "")' "${bff_version_res}")"
-          live_bff_known="$(node -e 'const v=JSON.parse(process.argv[1]); process.stdout.write(String(v.source_commit_known ?? ""))' "${bff_version_res}")"
-          if [[ "${live_bff_known}" != "true" ]]; then
-            echo "live BFF /bff/version source_commit_known is not true" >&2
-            exit 1
-          fi
-          if [[ "${live_bff_sha}" != "${EXPECTED_BFF_SHA}" ]]; then
-            echo "live BFF /bff/version source_commit_sha ${live_bff_sha} does not match expected ${EXPECTED_BFF_SHA}" >&2
-            exit 1
-          fi
+          live_bff_sha="$(node - "${bff_version_res}" <<'NODE'
+          const expected = String(process.env.EXPECTED_BFF_SHA || "").trim();
+          const parsed = JSON.parse(process.argv[2]);
+          const data =
+            parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
+            parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+              ? parsed.data
+              : parsed;
+          if (!data || typeof data !== "object" || Array.isArray(data)) {
+            console.error("live BFF /bff/version response is not a JSON object");
+            process.exit(1);
+          }
+          if (data.source_commit_known !== true) {
+            console.error(`live BFF /bff/version source_commit_known must be boolean true, got ${JSON.stringify(data.source_commit_known)}`);
+            process.exit(1);
+          }
+          const sha =
+            typeof data.source_commit_sha === "string"
+              ? data.source_commit_sha
+              : typeof data.commit === "string"
+                ? data.commit
+                : "";
+          if (sha !== expected) {
+            console.error(`live BFF /bff/version source_commit_sha ${sha} does not match expected ${expected}`);
+            process.exit(1);
+          }
+          process.stdout.write(sha);
+          NODE
+          )"
           echo "verified real-writes deployment.json binds fe=${served_fe} bff=${served_bff} to the expected exact pair"
 
       - name: Mint a short-lived operator bearer token via governed dev-login and prove operator readiness
@@ -194,7 +234,7 @@ jobs:
           node -e 'const r=JSON.parse(process.argv[1]); const d=r.data ?? r; if (d.ready !== true || d.authReady !== true) process.exit(1)' "${readiness}"
 
       - name: Mint a short-lived viewer bearer token via governed dev-login
-        if: "!inputs.workshop_persistence_only"
+        if: "!inputs.workshop_persistence_only && !inputs.narrow_responsive_readonly"
         shell: bash
         run: |
           set -euo pipefail
@@ -223,7 +263,7 @@ jobs:
         run: npx playwright install chromium --with-deps
 
       - name: Run real Agora product journey hosted spec
-        if: "!inputs.workshop_persistence_only"
+        if: "!inputs.workshop_persistence_only && !inputs.narrow_responsive_readonly"
         run: |
           set -euo pipefail
           npx playwright test e2e/agora-product-journey.spec.ts \
@@ -231,6 +271,52 @@ jobs:
             --retries=0 \
             --reporter=list \
             --trace=off
+
+      - name: Run real Agora winner branch live hosted spec
+        if: "!inputs.workshop_persistence_only && !inputs.narrow_responsive_readonly"
+        run: |
+          set -euo pipefail
+          results_file="${PANTHEON_AUDIT_OUT_DIR}/agora-winner-branch-results.json"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="${results_file}" \
+          npx playwright test e2e/agora-winner-branch-hosted.spec.ts \
+            --project=chromium \
+            --retries=0 \
+            --reporter=list,json \
+            --trace=off
+          node --input-type=module - "${results_file}" <<'NODE'
+          import fs from "node:fs";
+          const stats = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).stats || {};
+          const expected = Number(stats.expected || 0);
+          const skipped = Number(stats.skipped || 0);
+          const unexpected = Number(stats.unexpected || 0);
+          const flaky = Number(stats.flaky || 0);
+          if (expected < 1 || skipped !== 0 || unexpected !== 0 || flaky !== 0) {
+            throw new Error(`Agora winner branch requires >=1 passed with no skipped/unexpected/flaky; got ${JSON.stringify({ expected, skipped, unexpected, flaky })}`);
+          }
+          NODE
+
+      - name: Run real Agora narrow responsive parity hosted spec
+        if: inputs.narrow_responsive_readonly
+        run: |
+          set -euo pipefail
+          results_file="${PANTHEON_AUDIT_OUT_DIR}/agora-narrow-responsive-results.json"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="${results_file}" \
+          npx playwright test e2e/agora-narrow-responsive-hosted.spec.ts \
+            --project=chromium \
+            --retries=0 \
+            --reporter=list,json \
+            --trace=off
+          node --input-type=module - "${results_file}" <<'NODE'
+          import fs from "node:fs";
+          const stats = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).stats || {};
+          const expected = Number(stats.expected || 0);
+          const skipped = Number(stats.skipped || 0);
+          const unexpected = Number(stats.unexpected || 0);
+          const flaky = Number(stats.flaky || 0);
+          if (expected !== 4 || skipped !== 0 || unexpected !== 0 || flaky !== 0) {
+            throw new Error(`Agora narrow responsive parity requires 4/4 with no skipped/unexpected/flaky; got ${JSON.stringify({ expected, skipped, unexpected, flaky })}`);
+          }
+          NODE
 
       - name: Run real workshop persistence hosted spec
         if: inputs.workshop_persistence_only

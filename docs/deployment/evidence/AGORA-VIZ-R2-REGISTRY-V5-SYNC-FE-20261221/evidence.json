@@ -1,0 +1,77 @@
+{
+  "task_id": "AGORA-VIZ-R2-REGISTRY-V5-SYNC-FE-20261221",
+  "owner": "Codex",
+  "reviewer": "Antigravity",
+  "target_repo": "ajoe734/execute-plans",
+  "base_branch": "dev",
+  "base_sha": "45e361bb1ea7889e868159a388d43f241d589141",
+  "implementation_sha": "ce2a2bcec2d8ebea662dda5f5315172fba532f2c",
+  "scope": "Frontend source and generated contract only. No deployment, data changes, activation or hosted acceptance.",
+  "backend": {
+    "repo": "ajoe734/pantheon",
+    "task_id": "BE-PLUGIN-120-REGISTRY-RELEASE-20261221",
+    "pr": 9120,
+    "reviewed_head": "86f0f01e16e4fd876f4667324f3ccb3f7ba60c93",
+    "merge_sha": "8cfec4f16d23a56999920874eab927d4ebf4e8a7",
+    "evidence_blob": "b5f8871e5456c6b901a3003f205700fdedca92f8",
+    "checked_dev_sha": "8773570d8ac3973d4c8e6e81e2f98023f003837c",
+    "unchanged_contracts_through": "56b4f3d7e41f0ab57b7b78c659a8988f23204a5c",
+    "registry_commit": "81ca10a5578b8e0595245c7ae5c1fb4c617771cf",
+    "bundle_commit": "273b5f87935a8d05e0d37b8394e08399c4c830fd",
+    "bundle_version": "1.18",
+    "bundle_sha256": "ed95c2eed3f4c12c6d8b2a66f29c90cdde2cdb22d92241eb2a37af4c779c8051",
+    "schema_sha256": "9b8cb148426d3f027775dab1b9ef5c064e451565c0b4bec466ed721cd6e6705c",
+    "manifest_digest": "sha256:2773ea3fdb1767868562f9191700802b29cacc63fd3f8c625ed90e21a089a8c2",
+    "releases": {
+      "widget_registry.v1": "sha256:add7f379f4ff1f3c0c0930a566a269897cd497fb22ef53bbdfecb2b1d85c34d4",
+      "widget_registry.v2": "sha256:b0fc1962165f85580ad9115f9177dc1c524e1e3436674ac48f3d12f9d2b06225",
+      "widget_registry.v3": "sha256:54c230d014705382632182bbec96571fa4165588c9cf82089a18941d46502e2f",
+      "widget_registry.v4": "sha256:6ade78cd9a073ab390d416fe9fe412c62ff03fbe35773417cf8314cf362861bc",
+      "widget_registry.v5": "sha256:2a97ed76f9a2346c0ddd4ebe6724379747747e4b3e9f9210bbbcc5e2fb2b697b"
+    }
+  },
+  "plugin": {
+    "task_id": "FE-PLUGIN-120-RELEASE-CATALOG-20261221",
+    "pr": 1247,
+    "reviewed_head": "080f61948b4da67eaeedeb24bdf127ced39ae5ad",
+    "merge_sha": "7f026ba82688f979f13ee1602fe02a24e888c009",
+    "evidence_blob": "23827805445cf0c1b5796df17444704aeacae428",
+    "d1_reviewer": "Antigravity",
+    "provenance": "The archived #1247 task and #9120 evidence identify Antigravity as the actual D1 reviewer. The frozen catalog and original evidence retain the initial assignment to Claude.",
+    "plugin_id": "candidate-funnel-bars",
+    "plugin_version": "1.2.0",
+    "host_api_version": "1.0.0",
+    "emission_sha": "d82926295fbafabb3ac7c22ecef60aeef1bb289c",
+    "artifact_digest": "sha256:0fc949f7f1b312367af0b0a7d4674c0309855ddf940e11b48357a89fd828dd45",
+    "source_digest": "sha256:dc8f569bb91b35f7c43e40cd19f8bd0e27f979acf6ce5122a2a85b9eca961381",
+    "build_manifest_sha256": "bbbd405f9bb636718a1506df9eaf7c37e851cfb6920e94321b8c282bf858e388"
+  },
+  "generation": {
+    "output_commit": "f0b59cef1af9d0491682d90c28781354b189c4bb",
+    "generated_types_sha256": "2c25c1ee48541ffd7507ee09fe2f61b0da8892ccfbfdea4d40e1f8d58c321312",
+    "commands": [
+      "node scripts/contract-drift-check.mjs --write --summary",
+      "Commit generated files before binding.",
+      "node scripts/contract-drift-check.mjs --bind-handoff"
+    ],
+    "legacy_handoff": "The generator also rebinds frontend-generation-output.v1_13.json to the same generated output. The v1.13 backend contract identity is unchanged."
+  },
+  "verification": {
+    "environment": "Node v22.23.2 and npm 10.9.8. Set PANTHEON_CONTRACT_ROOT to Pantheon at checked_dev_sha with full history.",
+    "install": "npm ci --prefer-offline --no-audit --no-fund",
+    "parity": "Compared all five registries and registry.release.json with git show at the #9120 merge using cmp. All six match. git diff against the FE base is empty for v1 through v4. Catalog, loader and plugin sources match #1247.",
+    "drift": "node scripts/contract-drift-check.mjs --check passed with 62 schemas, 99 routes, 96 SHA-256 entries and five releases. npm run test:contract passed 12/12.",
+    "tests": "npm test -- src/agora/widgets/registry.test.ts src/agora/plugins src/lib/bff-v1/__tests__/contract-drift.test.ts src/test/contract-generation-provenance.test.ts src/agora/widgets/ChartSpecRenderer.plugin.test.tsx src/agora/widgets/WidgetDataResolver.test.ts src/agora/trading-room/WorkspaceGridEditor.test.tsx",
+    "result": "163/163 passed across 12 files, including v5 and v4 pin isolation, rollback, swapped digests, ABI mismatch, revocation, byte drift and Git provenance.",
+    "checks": [
+      "npm run typecheck:app",
+      "npm run typecheck:agora",
+      "node_modules/.bin/eslint scripts/contract-drift-check.mjs src/agora/widgets/registry{,.test}.ts src/lib/bff-v1/__tests__/contract-drift.test.ts",
+      "git diff --check origin/dev..HEAD"
+    ],
+    "build": "export VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false\nout=$(mktemp -d) && npm run build -- --outDir \"$out\" && node scripts/generate-plugin-manifest.mjs --check \"$out\"",
+    "result_build": "Build and graph check passed. The emitted manifest SHA-256 and the full 1.2.0 artifact match #1247. The canonical artifact digest, source digest and host API version match v5.",
+    "warnings": "React act warnings in host and workspace tests. Vite reported external output directory and large chunks.",
+    "review": "Independent review and CI are pending at evidence creation. Verify the exact PR head through the governed handoff and GitHub checks."
+  }
+}
