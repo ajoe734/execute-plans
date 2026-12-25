@@ -1282,6 +1282,7 @@ export default {
     outcome: {
       noTrade: "Held today",
       expiredHold: "Hold decision expired (no trade was missed)",
+      supersededHold: "Hold decision lapsed (no trade was missed)",
       deferred: "Reconciliation pending",
       preBrokerRejected: "Risk rejected ({{stage}} · not submitted): {{reason}}",
       brokerRejected: "Broker rejected ({{stage}}): {{reason}}",
@@ -1308,6 +1309,7 @@ export default {
       notSubmitted: "Not Submitted",
       reconciliationPending: "Reconciliation pending",
       pendingSettlement: "Waiting for next-session open",
+      superseded: "Lapsed: replaced by a newer publication",
     },
     figures: {
       required: "needs {{value}}",
@@ -1413,6 +1415,10 @@ export default {
       pending_settlementExpiresOnly: "Waiting for the next-session open price to settle: voided if the open has not arrived by {{expiresAt}} Taipei time",
       target_session_not_reconciled_by_expiry: "The next-session open price did not arrive before expiry",
       target_session_not_reconciled_by_expiryDetail: "The next-session open price did not arrive before expiry (decision day {{decisionDay}}, target session {{targetDay}}, expired at {{expiredAt}} Taipei time)",
+      superseded_by_publication: "The capital pool published a new version; this decision was replaced before the target open and no order was sent",
+      superseded_by_publicationDetail: "The capital pool published a new version at {{retiredAt}} Taipei time; this decision was replaced before the target open and no order was sent (decision day {{decisionDay}}, target session {{targetDay}})",
+      superseded_by_publicationPassed: "The capital pool published a new version; the target open had passed but was not settled when this decision was replaced, and no order was sent",
+      superseded_by_publicationPassedDetail: "The capital pool published a new version at {{retiredAt}} Taipei time; the target open had passed but was not settled when this decision was replaced, and no order was sent (decision day {{decisionDay}}, target session {{targetDay}})",
       runtime_unhealthy_at_reconciliation: "The runtime was unhealthy at reconciliation; it will be retried on the next scheduled tick",
       reconciliation_deferred_runtime_unhealthy: "The runtime was unhealthy at reconciliation; it will be retried on the next scheduled tick",
       reconciliation_identity_unverified: "The account identity could not be verified for reconciliation",

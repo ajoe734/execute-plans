@@ -10,6 +10,8 @@ import listParkedExpired from "./__fixtures__/recorded/list_parked_expired.json"
 import pendingBuyDetail from "./__fixtures__/recorded/detail_tj_e6eb7d82-395e-5d0d-95af-6c3b11db53b2.json";
 import expiredHoldDetail from "./__fixtures__/recorded/detail_tj_45cb6e82-3496-552e-af74-3ccafe0e4e3a.json";
 import pendingHoldDetail from "./__fixtures__/recorded/detail_tj_9eeb8979-9010-5624-bccc-e16631ebacbe.json";
+import supersededDetail from "./__fixtures__/recorded/detail_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json";
+import supersededTimeline from "./__fixtures__/recorded/timeline_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json";
 
 vi.mock("@/lib/auth/AuthProvider", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/auth/AuthProvider")>();
@@ -344,5 +346,64 @@ describe("FE-TRADE-JOURNEY-PARKED-EXPIRED-LABELS-20261127 recorded parked and ex
       ).length,
     ).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/Check market data refresh/)).toBeInTheDocument();
+  });
+
+  const beforeOpen =
+    "資金池於台北時間 2026-12-14 18:03:25 發布新版本，這筆決策在開盤前被取代、沒有送單（決策日 2026-12-14、目標開盤日 2026-12-15）";
+  const lapsed = "已失效：被較新的發布取代";
+
+  async function expectSuperseded(sentence: string, label: string) {
+    expect(await screen.findByRole("heading", { name: /2317 71/ })).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "這筆旅程的情況" });
+    expect(within(summary).getByText(sentence)).toBeInTheDocument();
+    expect(within(summary).queryByRole("link")).toBeNull();
+    expect(within(summary).getByText("不需要做任何事。")).toBeInTheDocument();
+    // header, summary, stage and timeline
+    expect(screen.getAllByText(sentence)).toHaveLength(4);
+    const stage = within(screen.getByLabelText("旅程階段")).getByLabelText(`交易決策: ${label}`);
+    expect(stage).toHaveTextContent(sentence);
+    expect(screen.getByText(`交易決策 · ${label}`)).toBeInTheDocument();
+    expect(screen.getByText("交易決策 · 等待隔日開盤價成交")).toBeInTheDocument();
+    expect(document.querySelector("header")).toHaveTextContent(label);
+    expect(readable()).not.toMatch(RAW_PARKED_EXPIRED_RE);
+    expect(readable()).not.toMatch(/已過期|檢查行情資料更新|隔日開盤價在期限前沒有進來|superseded_by_publication/);
+  }
+
+  it("renders the recorded superseded journey without expiry wording or a market data step", async () => {
+    renderDetail(supersededDetail, supersededTimeline.data.items);
+    await expectSuperseded(beforeOpen, lapsed);
+  });
+
+  it("says the target open had passed only when the BFF says so", async () => {
+    const sentence =
+      "資金池於台北時間 2026-12-14 18:03:25 發布新版本，這筆決策被取代時目標開盤時間已過但尚未結算，沒有送單（決策日 2026-12-14、目標開盤日 2026-12-15）";
+    const withFlag = (flag: boolean | undefined) => ({
+      ...supersededDetail,
+      data: {
+        ...supersededDetail.data,
+        outcome: {
+          ...supersededDetail.data.outcome,
+          reason_detail: { ...supersededDetail.data.outcome.reason_detail, target_open_before_retirement: flag },
+        },
+      },
+    });
+    renderDetail(withFlag(true), supersededTimeline.data.items);
+    await expectSuperseded(sentence, lapsed);
+    cleanup();
+    renderDetail(withFlag(undefined), supersededTimeline.data.items);
+    await expectSuperseded(beforeOpen, lapsed);
+  });
+
+  it("renders the superseded journey in en-US", async () => {
+    await i18n.changeLanguage("en-US");
+    renderDetail(supersededDetail, supersededTimeline.data.items);
+    expect(await screen.findByRole("heading", { name: /2317 71/ })).toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        "The capital pool published a new version at 2026-12-14 18:03:25 Taipei time; this decision was replaced before the target open and no order was sent (decision day 2026-12-14, target session 2026-12-15)",
+      ),
+    ).toHaveLength(4);
+    expect(screen.getByLabelText("Trade decision: Lapsed: replaced by a newer publication")).toBeInTheDocument();
+    expect(readable()).not.toMatch(/did not arrive|Check market data refresh|superseded_by_publication/);
   });
 });

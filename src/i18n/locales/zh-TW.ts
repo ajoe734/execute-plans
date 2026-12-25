@@ -1273,6 +1273,7 @@ export default {
     outcome: {
       noTrade: "本日觀望",
       expiredHold: "觀望決策已過期（沒有錯過交易）",
+      supersededHold: "觀望決策已失效（沒有錯過交易）",
       deferred: "對帳待確認",
       preBrokerRejected: "風控駁回（{{stage}} · 未送單）：{{reason}}",
       brokerRejected: "券商駁回（{{stage}}）：{{reason}}",
@@ -1299,6 +1300,7 @@ export default {
       notSubmitted: "未送單",
       reconciliationPending: "對帳待確認",
       pendingSettlement: "等待隔日開盤價成交",
+      superseded: "已失效：被較新的發布取代",
     },
     figures: {
       required: "需要 {{value}}",
@@ -1404,6 +1406,10 @@ export default {
       pending_settlementExpiresOnly: "等待隔日開盤價成交：若於台北時間 {{expiresAt}} 前開盤價未進來則失效",
       target_session_not_reconciled_by_expiry: "隔日開盤價在期限前沒有進來",
       target_session_not_reconciled_by_expiryDetail: "隔日開盤價在期限前沒有進來（決策日 {{decisionDay}}、目標開盤日 {{targetDay}}、過期時間 台北時間 {{expiredAt}}）",
+      superseded_by_publication: "資金池發布新版本，這筆決策在開盤前被取代、沒有送單",
+      superseded_by_publicationDetail: "資金池於台北時間 {{retiredAt}} 發布新版本，這筆決策在開盤前被取代、沒有送單（決策日 {{decisionDay}}、目標開盤日 {{targetDay}}）",
+      superseded_by_publicationPassed: "資金池發布新版本，這筆決策被取代時目標開盤時間已過但尚未結算，沒有送單",
+      superseded_by_publicationPassedDetail: "資金池於台北時間 {{retiredAt}} 發布新版本，這筆決策被取代時目標開盤時間已過但尚未結算，沒有送單（決策日 {{decisionDay}}、目標開盤日 {{targetDay}}）",
       runtime_unhealthy_at_reconciliation: "對帳時執行環境不健康，等待下次排程重新對帳",
       reconciliation_deferred_runtime_unhealthy: "對帳時執行環境不健康，等待下次排程重新對帳",
       reconciliation_identity_unverified: "無法確認對帳的帳戶身分",

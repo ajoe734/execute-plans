@@ -33,6 +33,7 @@ export const KNOWN_REASON_CODES = [
   "partially_filled",
   "pending_settlement",
   "target_session_not_reconciled_by_expiry",
+  "superseded_by_publication",
   "runtime_unhealthy_at_reconciliation",
   "reconciliation_deferred_runtime_unhealthy",
   "reconciliation_identity_unverified",
@@ -416,6 +417,13 @@ export function missingEvidenceText(missing: unknown, t: T): string {
   return t("tradeJourneys.outcome.insufficientEvidence", { fields: labels.join(sep) });
 }
 
+/** A pool publication retired the binding before the parked decision settled. */
+export const SUPERSEDED_REASON_CODE = "superseded_by_publication";
+
+export function isSupersededDecision(row: JourneyRow | null | undefined): boolean {
+  return (row?.outcome?.kind as string) === "expired" && row?.outcome?.reason_code === SUPERSEDED_REASON_CODE;
+}
+
 export function reasonText(
   code: string | null | undefined,
   detail: JourneyOutcome["reason_detail"],
@@ -478,6 +486,22 @@ export function reasonText(
     } else {
       const details = [decisionDay, targetDay, expiredAt].filter(Boolean);
       sentence = details.length > 0 ? `${base}（${details.join(sep)}）` : base;
+    }
+    const missingPhrase = missingEvidenceText(missingEvidence, t);
+    return missingPhrase ? `${sentence} · ${missingPhrase}` : sentence;
+  }
+  if (effectiveCode === SUPERSEDED_REASON_CODE) {
+    // Only the BFF can tell that the target open had passed; absent means it had not.
+    const key = `tradeJourneys.reasons.${SUPERSEDED_REASON_CODE}${record?.target_open_before_retirement === true ? "Passed" : ""}`;
+    const decisionDay = String(record?.decision_day ?? "").trim();
+    const targetDay = String(record?.target_day ?? "").trim();
+    const retiredAt = formatTaipeiDateTime(record?.retired_at ?? record?.expired_at);
+    let sentence: string;
+    if (decisionDay && targetDay && retiredAt) {
+      sentence = t(`${key}Detail`, { decisionDay, targetDay, retiredAt });
+    } else {
+      const details = [decisionDay, targetDay, retiredAt].filter(Boolean);
+      sentence = details.length > 0 ? `${t(key)}（${details.join(sep)}）` : t(key);
     }
     const missingPhrase = missingEvidenceText(missingEvidence, t);
     return missingPhrase ? `${sentence} · ${missingPhrase}` : sentence;
@@ -998,7 +1022,9 @@ export function outcomeView(row: JourneyRow, t: T): OutcomeView | undefined {
     case "expired": {
       const reason = reasonText(outcome.reason_code, outcome.reason_detail, t, outcome.missing_evidence, row.side);
       if (isHoldDecision(row)) {
-        const holdExpired = t("tradeJourneys.outcome.expiredHold");
+        const holdExpired = t(
+          isSupersededDecision(row) ? "tradeJourneys.outcome.supersededHold" : "tradeJourneys.outcome.expiredHold",
+        );
         return {
           kind: "expired",
           tone: "gray",
@@ -1611,6 +1637,7 @@ export function resolveDetailStagesAndTimeline(
 
     const baseView = stageStatusView(status, t, stage);
     let reason: string | undefined;
+    let superseded = false;
     if (stage !== "order_submission" || status !== "not_submitted") {
       const canUseTlEv =
         tlEv &&
@@ -1655,6 +1682,9 @@ export function resolveDetailStagesAndTimeline(
       ) {
         detail = row.outcome.reason_detail;
       }
+      superseded = code === SUPERSEDED_REASON_CODE;
+      // Stage events carry the recorded detail; the BFF adds target_open_before_retirement to the outcome only.
+      if (superseded && isSupersededDecision(row)) detail = row?.outcome?.reason_detail;
       const missing =
         stInfo?.missing_evidence !== undefined
           ? stInfo.missing_evidence
@@ -1667,8 +1697,9 @@ export function resolveDetailStagesAndTimeline(
         reason = reasonText(code, detail, t, missing, row?.side);
       }
     }
+    const stageLabel = superseded ? t("tradeJourneys.stageStatuses.superseded") : baseView.label;
     stageViews[stage] = {
-      label: status ? baseView.label : t("tradeJourneys.detail.unknownStatus"),
+      label: status ? stageLabel : t("tradeJourneys.detail.unknownStatus"),
       tone: baseView.tone,
       reason,
     };
@@ -1839,6 +1870,8 @@ export function resolveDetailStagesAndTimeline(
     ) {
       evDetail = row.outcome.reason_detail;
     }
+    const superseded = evCode === SUPERSEDED_REASON_CODE;
+    if (superseded && isSupersededDecision(row)) evDetail = row?.outcome?.reason_detail;
     const displayReason =
       evCode || (Array.isArray(ev.missing_evidence) && ev.missing_evidence.length > 0)
         ? reasonText(evCode, evDetail, t, ev.missing_evidence, row?.side)
@@ -1846,7 +1879,7 @@ export function resolveDetailStagesAndTimeline(
     return {
       ...ev,
       displayStage: stage,
-      displayStatusLabel: baseStatus,
+      displayStatusLabel: superseded ? t("tradeJourneys.stageStatuses.superseded") : baseStatus,
       displayReason,
     };
   });
