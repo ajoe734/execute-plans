@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  installHostedDevLogin,
   installOidcDevLogin,
   roleTokenFromEnv,
   targetsExternalE2eEnvironment,
@@ -27,11 +28,11 @@ const IS_HOSTED_FE = Boolean(
   FE_BASE_URL && targetsExternalE2eEnvironment({ PANTHEON_FE_BASE_URL: FE_BASE_URL }),
 );
 const AUTH_TOKEN = roleTokenFromEnv("operator", [
-  "PANTHEON_BFF_OPERATOR_A_TOKEN",
   "BFF_AUTH_TOKEN",
+  "PANTHEON_BFF_OPERATOR_A_TOKEN",
   "PANTHEON_BFF_SMOKE_BEARER_TOKEN",
 ]);
-const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "pantheon-dev";
+const TENANT_ID = process.env.PANTHEON_BFF_TENANT_ID || process.env.PANTHEON_TENANT_ID || "tenant-dev";
 const EVIDENCE_DIR = process.env.PANTHEON_AUDIT_OUT_DIR || "/tmp/ag-uipol-002";
 
 if (IS_HOSTED_FE && !AUTH_TOKEN) {
@@ -52,10 +53,26 @@ const ORIGINAL_IA_VIEWPORTS = [
 ] as const;
 
 const TABS = [
-  { name: "trading-room", path: "/agora/trading-room" },
-  { name: "strategy-workshop", path: "/agora/strategy-workshop" },
-  { name: "strategy-performance", path: "/agora/strategy-performance" },
+  "trading-room", "strategy-workshop", "strategy-performance",
 ] as const;
+
+async function openHostedTab(page: Page, name: typeof TABS[number]) {
+  await page.goto(`${FE_BASE_URL}/agora/${name}`);
+  await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("trading-desk-main")).toBeVisible();
+  await expect(page.getByTestId(`trading-desk-tab-${name}`)).toHaveAttribute("aria-current", "page");
+
+  // Wait for real content. The loading shell has different scroll ownership.
+  if (name === "trading-room") {
+    await expect(page.getByTestId("trading-room-workspace-shell")
+      .or(page.getByTestId("trading-room-workspace-empty"))).toBeVisible({ timeout: 30_000 });
+  } else if (name === "strategy-performance") {
+    await expect(page.getByTestId("strategy-performance-page").locator("header")
+      .or(page.getByTestId("strategy-performance-workshop-empty"))).toBeVisible({ timeout: 30_000 });
+  } else {
+    await expect(page.getByTestId("strategy-workshop-runtime-header")).toBeVisible({ timeout: 30_000 });
+  }
+}
 
 async function expectSinglePageScrollOwner(page: Page): Promise<void> {
   const dimensions = await page.evaluate(() => {
@@ -74,6 +91,7 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
       documentWidth: scroller.scrollWidth,
       bodyHeight: document.body.scrollHeight,
       bodyWidth: document.body.scrollWidth,
+      hasWorkspace: Boolean(main.querySelector('[data-testid="trading-room-workspace-shell"]')),
       mainHeight: main.getBoundingClientRect().height,
       mainOverflowX: getComputedStyle(main).overflowX,
       mainOverflowY: getComputedStyle(main).overflowY,
@@ -91,11 +109,24 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
   // the never-scroll shell; short ones (below 820 px high, 900 px and wider)
   // scroll the document and give the work area about one screen.
   const shortViewport = dimensions.viewportWidth >= 900 && dimensions.viewportHeight <= 819;
+  // responsive.css gives desktop workspace grids to the document at every
+  // height. Neither the shell nor main may clip the grid or scroll separately.
+  const desktopGrid = dimensions.viewportWidth >= 900 && dimensions.hasWorkspace;
+  if (desktopGrid) {
+    expect(dimensions.shellOverflow).toBe("visible");
+    expect(dimensions.mainOverflowX).toBe("visible");
+    expect(dimensions.mainOverflowY).toBe("visible");
+    expect(dimensions.documentHeight).toBeGreaterThanOrEqual(dimensions.shellHeight - 1);
+    expect(dimensions.shellHeight).toBeGreaterThanOrEqual(dimensions.viewportHeight - 1);
+  } else {
+    expect(dimensions.mainOverflowX).toBe("hidden");
+    expect(dimensions.mainOverflowY).toBe("auto");
+  }
   if (shortViewport) {
     expect(dimensions.documentHeight, "short viewport: the document scrolls").toBeGreaterThan(dimensions.viewportHeight + 1);
     expect(dimensions.mainHeight, "short viewport: work area is about one screen").toBeGreaterThanOrEqual(dimensions.viewportHeight - 48);
     expect(dimensions.shellOverflow).toBe("visible");
-  } else {
+  } else if (!desktopGrid) {
     expect(dimensions.documentHeight, "document.scrollingElement must not scroll vertically").toBeLessThanOrEqual(dimensions.viewportHeight + 1);
     expect(dimensions.bodyHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
     expect(dimensions.shellHeight).toBeLessThanOrEqual(dimensions.viewportHeight + 1);
@@ -103,8 +134,6 @@ async function expectSinglePageScrollOwner(page: Page): Promise<void> {
   }
   expect(dimensions.documentWidth, "document.scrollingElement must not scroll horizontally").toBeLessThanOrEqual(dimensions.viewportWidth + 1);
   expect(dimensions.bodyWidth).toBeLessThanOrEqual(dimensions.viewportWidth + 1);
-  expect(dimensions.mainOverflowX).toBe("hidden");
-  expect(dimensions.mainOverflowY).toBe("auto");
   // The tab bar never scrolls vertically (it used to overflow by 1 px).
   expect(dimensions.tabBarOverflowY, "tab bar overflow-y").toBe("hidden");
   expect(dimensions.tabBarScrollHeight, "tab bar vertical overflow").toBeLessThanOrEqual(dimensions.tabBarClientHeight);
@@ -117,25 +146,27 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
   );
   test.setTimeout(120_000);
 
+  test.beforeEach(async ({ page }) => {
+    expect(FE_BASE_URL).toBe("https://app.dev.mvl-cap.tw");
+    expect(TENANT_ID).toBe("tenant-dev");
+    await installHostedDevLogin(page, {
+      authPath: "/agora/auth",
+      clientId: process.env.DEV_LOGIN_CLIENT_ID ?? "",
+      clientSecret: process.env.DEV_LOGIN_CLIENT_SECRET ?? "",
+      feBaseUrl: FE_BASE_URL,
+      tenantId: TENANT_ID,
+    });
+  });
+
   for (const viewport of VIEWPORTS) {
     for (const tab of TABS) {
-      test(`${tab.name} has one page scroll owner at ${viewport.name}`, async ({ page }, testInfo) => {
+      test(`${tab} has one page scroll owner at ${viewport.name}`, async ({ page }, testInfo) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await installOidcDevLogin(page, {
-          goto: false,
-          pageBaseUrl: FE_BASE_URL,
-          tenantId: TENANT_ID,
-          token: AUTH_TOKEN,
-        });
-
-        await page.goto(`${FE_BASE_URL}${tab.path}`);
-        await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByTestId("trading-desk-main")).toBeVisible();
+        await openHostedTab(page, tab);
         await expectSinglePageScrollOwner(page);
 
-        if (tab.name === "strategy-workshop") {
+        if (tab === "strategy-workshop") {
           const runtimeHeader = page.getByTestId("strategy-workshop-runtime-header");
-          await expect(runtimeHeader).toBeVisible({ timeout: 30_000 });
           await expect(runtimeHeader.locator("h1, h2, h3, h4, h5, h6")).toHaveCount(0);
 
           // FE-AGORA-SCROLL-OWNERS-20261201: the list path alone never showed
@@ -146,7 +177,7 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
             const workshopId = await firstWorkshop.getAttribute("data-workshop-id");
             expect(workshopId, "listed workshop id").toBeTruthy();
             await firstWorkshop.click();
-            await expect(page).toHaveURL(new RegExp(`/agora/strategy-workshop/${encodeURIComponent(workshopId!)}$`));
+            await expect(page).toHaveURL(`${FE_BASE_URL}/agora/strategy-workshop/${encodeURIComponent(workshopId!)}`);
             await expect(page.getByTestId("strategy-workshop-page-session")).toBeVisible({ timeout: 30_000 });
             await expect(page.getByTestId("servant-composer-input")).toBeVisible();
             await expectSinglePageScrollOwner(page);
@@ -154,9 +185,9 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
         }
 
         mkdirSync(EVIDENCE_DIR, { recursive: true });
-        const screenshotPath = `${EVIDENCE_DIR}/ag-uipol-002-${tab.name}-${viewport.name}.png`;
+        const screenshotPath = `${EVIDENCE_DIR}/ag-uipol-002-${tab}-${viewport.name}.png`;
         await page.screenshot({ path: screenshotPath });
-        await testInfo.attach(`ag-uipol-002-${tab.name}-${viewport.name}`, {
+        await testInfo.attach(`ag-uipol-002-${tab}-${viewport.name}`, {
           path: screenshotPath,
           contentType: "image/png",
         });
@@ -169,15 +200,7 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
       page,
     }, testInfo) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await installOidcDevLogin(page, {
-        goto: false,
-        pageBaseUrl: FE_BASE_URL,
-        tenantId: TENANT_ID,
-        token: AUTH_TOKEN,
-      });
-
-      await page.goto(`${FE_BASE_URL}/agora/trading-room`);
-      await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+      await openHostedTab(page, "trading-room");
       await expectSinglePageScrollOwner(page);
 
       const tabBar = page.getByTestId("trading-desk-tab-bar");
@@ -226,15 +249,7 @@ test.describe("AG-UIPOL-002 hosted standalone Agora shell", () => {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 1600, height: 960 });
-    await installOidcDevLogin(page, {
-      goto: false,
-      pageBaseUrl: FE_BASE_URL,
-      tenantId: TENANT_ID,
-      token: AUTH_TOKEN,
-    });
-
-    await page.goto(`${FE_BASE_URL}/agora/trading-room`);
-    await expect(page.getByTestId("agora-standalone-shell")).toBeVisible({ timeout: 30_000 });
+    await openHostedTab(page, "trading-room");
     await expect(page.getByTestId("trading-desk-global-drawers")).toBeVisible();
 
     mkdirSync(EVIDENCE_DIR, { recursive: true });
