@@ -679,3 +679,67 @@ test("excludes standalone /qa and /audits platform pages while keeping PlatformS
   assert.deepEqual(shellResult.routeIds, fullIds);
   assert.deepEqual(shellResult.sharedTriggers, ["src/platform/PlatformShell.tsx"]);
 });
+
+test("selects exact minimal routes for ResearchReasonText, researchPresentation, and meetingDisplay", async () => {
+  const manifest = await getManifest();
+
+  const reasonText = selectAffectedManagementRoutes(
+    ["src/management/pages/ResearchReasonText.tsx"],
+    manifest,
+  );
+  assert.equal(reasonText.mode, "affected");
+  assert.equal(reasonText.reason, "route-source-changed");
+  assert.deepEqual(reasonText.routeIds, ["experiments"]);
+  assert.deepEqual(reasonText.sharedTriggers, []);
+  assert.deepEqual(reasonText.unmappedManagementPaths, []);
+  assert.equal(
+    runCli(["--file", "src/management/pages/ResearchReasonText.tsx", "--format", "csv"]).trim(),
+    "experiments",
+  );
+
+  const expectedSharedPresentationRoutes = [
+    "human-inbox",
+    "meetings",
+    "experiments",
+    "alpha-factory",
+    "personas",
+  ];
+  for (const filePath of [
+    "src/management/pages/researchPresentation.ts",
+    "src/management/pages/meetings/meetingDisplay.ts",
+  ]) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "affected", filePath);
+    assert.equal(result.reason, "route-source-changed", filePath);
+    assert.deepEqual(result.routeIds, expectedSharedPresentationRoutes, filePath);
+    assert.deepEqual(result.sharedTriggers, [], filePath);
+    assert.deepEqual(result.unmappedManagementPaths, [], filePath);
+  }
+});
+
+test("reports gated-write for loops-execution and incident-detail sub-routes and their selected parents", async () => {
+  const manifest = await getManifest();
+  const loopsExecution = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES.find(
+    (route) => route.id === "loops-execution",
+  );
+  const incidentDetail = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES.find(
+    (route) => route.id === "incident-detail",
+  );
+  assert.equal(loopsExecution?.writeMode, "gated-write");
+  assert.equal(incidentDetail?.writeMode, "gated-write");
+
+  for (const [filePath, expectedId] of [
+    ["src/management/pages/v5/ExecutionLoop.tsx", "loops"],
+    ["src/management/pages/v5/LoopRunDrawer.tsx", "loops"],
+    ["src/management/pages/IncidentDetail.tsx", "incidents"],
+  ]) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "affected", filePath);
+    assert.equal(result.reason, "route-source-changed", filePath);
+    assert.deepEqual(result.routeIds, [expectedId], filePath);
+    assert.equal(result.routes.length, 1, filePath);
+    assert.equal(result.routes[0].writeMode, "gated-write", filePath);
+    assert.deepEqual(result.sharedTriggers, [], filePath);
+    assert.deepEqual(result.unmappedManagementPaths, [], filePath);
+  }
+});

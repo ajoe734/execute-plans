@@ -632,4 +632,66 @@ describe("FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV route contract & guards", (
     expect(manifest.MANAGEMENT_SHARED_SHELL_PATHS).toContain("src/platform/");
     expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).toContain("src/platform/pages/");
   });
+
+  it("classifies loops-execution and incident-detail sub-routes as gated-write alongside their parents", () => {
+    const sidebarItems = MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items);
+    const loopsParent = sidebarItems.find((item) => item.id === "loops");
+    const incidentsParent = sidebarItems.find((item) => item.id === "incidents");
+    const loopsExecution = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES.find((r) => r.id === "loops-execution");
+    const incidentDetail = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES.find((r) => r.id === "incident-detail");
+
+    expect(loopsParent?.writeMode).toBe("gated-write");
+    expect(loopsExecution).toMatchObject({
+      id: "loops-execution",
+      path: "/management/loops/execution",
+      parentRouteId: "loops",
+      writeMode: "gated-write",
+    });
+    expect(loopsExecution?.sourcePaths).toContain("src/management/pages/v5/ExecutionLoop.tsx");
+    expect(loopsExecution?.sourcePaths).toContain("src/management/pages/v5/LoopRunDrawer.tsx");
+
+    expect(incidentsParent?.writeMode).toBe("gated-write");
+    expect(incidentDetail).toMatchObject({
+      id: "incident-detail",
+      path: "/management/incidents/:id",
+      parentRouteId: "incidents",
+      writeMode: "gated-write",
+    });
+    expect(incidentDetail?.sourcePaths).toContain("src/management/pages/IncidentDetail.tsx");
+  });
+
+  it("maps ResearchReasonText, researchPresentation, and meetingDisplay only to their actual consuming routes", () => {
+    const sidebarItems = MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items);
+    const nonSidebarRoutes = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES;
+
+    const sidebarWith = (sourcePath: string) =>
+      sidebarItems.filter((item) => item.sourcePaths.includes(sourcePath)).map((item) => item.id);
+    const nonSidebarWith = (sourcePath: string) =>
+      nonSidebarRoutes.filter((route) => route.sourcePaths.includes(sourcePath)).map((route) => route.id);
+
+    expect(sidebarWith("src/management/pages/ResearchReasonText.tsx")).toEqual(["experiments"]);
+    expect(nonSidebarWith("src/management/pages/ResearchReasonText.tsx")).toEqual(["experiment-detail"]);
+
+    expect(sidebarWith("src/management/pages/researchPresentation.ts")).toEqual([
+      "human-inbox",
+      "meetings",
+      "experiments",
+      "alpha-factory",
+      "personas",
+    ]);
+    expect(sidebarWith("src/management/pages/meetings/meetingDisplay.ts")).toEqual([
+      "human-inbox",
+      "meetings",
+      "experiments",
+      "alpha-factory",
+      "personas",
+    ]);
+
+    for (const excludedId of ["evolution", "strategies"]) {
+      const route = sidebarItems.find((item) => item.id === excludedId);
+      expect(route?.sourcePaths).not.toContain("src/management/pages/ResearchReasonText.tsx");
+      expect(route?.sourcePaths).not.toContain("src/management/pages/researchPresentation.ts");
+      expect(route?.sourcePaths).not.toContain("src/management/pages/meetings/meetingDisplay.ts");
+    }
+  });
 });

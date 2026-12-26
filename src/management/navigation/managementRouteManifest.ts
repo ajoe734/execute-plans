@@ -487,9 +487,6 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
           "src/management/pages/Lists.tsx",
           "src/management/pages/EvolutionDetail.tsx",
           "src/management/pages/oversight/evolutionJournalFocus.ts",
-          "src/management/pages/ResearchReasonText.tsx",
-          "src/management/pages/researchPresentation.ts",
-          "src/management/pages/meetings/meetingDisplay.ts",
           "src/management/components/discovery/",
           "src/routes/management/registry.tsx",
         ],
@@ -596,9 +593,6 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         sourcePaths: [
           "src/management/pages/Lists.tsx",
           "src/management/pages/StrategyDetail.tsx",
-          "src/management/pages/ResearchReasonText.tsx",
-          "src/management/pages/researchPresentation.ts",
-          "src/management/pages/meetings/meetingDisplay.ts",
           "src/management/navigation/tradeJourneyLinks.ts",
           "src/management/components/discovery/",
           "src/routes/management/registry.tsx",
@@ -1271,7 +1265,7 @@ export const MANAGEMENT_NON_SIDEBAR_ROUTES: readonly ManagementNonSidebarRoute[]
       "src/routes/management/v5.tsx",
     ],
     emptyDataPolicy: "may-be-empty",
-    writeMode: "read-only",
+    writeMode: "gated-write",
     maxLatencyMs: 8000,
   },
   {
@@ -1548,7 +1542,7 @@ export const MANAGEMENT_NON_SIDEBAR_ROUTES: readonly ManagementNonSidebarRoute[]
       "src/routes/management/operations.tsx",
     ],
     emptyDataPolicy: "may-be-empty",
-    writeMode: "read-only",
+    writeMode: "gated-write",
     maxLatencyMs: 8000,
   },
   {
