@@ -5,15 +5,15 @@
   "reviewer": "Codex",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "base_sha": "81592ce5d2af2a527ace88265b9ad18996146579",
+  "base_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "feb9a1abc44ee8fba477fa7ceecb6ab3cacd7c5d",
+  "implementation_commit": "4e589a9248ce2c1d75cd589adfc2122aeaad15c5",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
-    "src/management/navigation/managementRouteManifest.ts": "d7dd28c5d2190e5dc3df6a2885c6505c64a642fcaff715a3a5f52c8988b1e602",
+    "src/management/navigation/managementRouteManifest.ts": "6a9b009c2700d7ee1c5f7b86061fbd9bd24cc371d3e81d333789983cd9090c31",
     "src/management/navigation/managementRouteManifest.test.ts": "0f8965faf3135abbf1e4432124d382a78e903b02b4c3f9b3baead3132ed09b21",
-    "scripts/select-affected-management-specs.mjs": "3823040892ebcbe369708384d336be90bf24293bdddf8ca64ae34fa50286adf2",
-    "scripts/select-affected-management-specs.test.mjs": "23aa04127b365a5b3f90d93015554e456af7c929408a913c15a1887eaa27835a"
+    "scripts/select-affected-management-specs.mjs": "971226c557452d0f6140f60064d84370d0e6527ff86ca0775f39b1aa54a02463",
+    "scripts/select-affected-management-specs.test.mjs": "8524b000e57182076cca1fb963ec8506111c26dc0eccf6b82b36c74b68316a14"
   },
   "route_inventory": {
     "sidebar_route_count": 50,
@@ -114,117 +114,154 @@
     "compatibility_redirect_route_count": 21,
     "retired_center_tab_count": 1
   },
-  "negative_controls": {
-    "pre_fix_vitest_command": "npx vitest run src/management/navigation/managementRouteManifest.test.ts",
-    "pre_fix_exit_code": 1,
-    "pre_fix_summary": "Test Files 1 failed (1); Tests 3 failed | 25 passed (28)",
-    "pre_fix_failures": [
-      "Contract completeness guard failed with 332 errors across 4 canonical centers and 50 sidebar items (missing lifecycle, ownerDomain, sourcePaths, emptyDataPolicy, writeMode, maxLatencyMs).",
-      "Non-sidebar/redirect/shared-shell guard failed: MANAGEMENT_NON_SIDEBAR_ROUTES must be defined.",
-      "App.tsx bidirectional registration guard failed with 51 unregistered mounted /management/* routes (30 non-sidebar + 21 compatibility redirects)."
-    ],
-    "permanent_negative_control_tests": [
-      "validateRouteContractFields catches invalid lifecycle, empty sourcePaths, and omitted maxLatencyMs.",
-      "findUnregisteredAppRoutes catches injected /management/unregistered-canary route in App.tsx source.",
-      "findPathreonTypos catches injected 'Pathreon Management Cockpit' string."
-    ]
-  },
+  "review_fixes_applied": [
+    "Compacted evidence.json from 608 lines to <=400 lines to pass diff_budget.py, dropping obsolete prior-base history and duplicate logs.",
+    "Added missing cross-route and Agora-shared sourcePaths (learning.ts, learning/shared.tsx, operationalReadiness.ts, useAgoraWriteAccess.ts, identity.ts, interaction.ts, tradeJourneyLinks.ts, expressionReason.ts, oversight/_core.tsx, personaFleetDataSources.ts, paperPolicyApproval.ts, case-file, ooda/packets.ts, researchPresentation.ts, meetingDisplay.ts, evolutionJournalFocus.ts, ResearchReasonText.tsx) and transitive shared-shell dependencies while keeping src/lib/bff-v1/agora/ excluded so unrelated Agora files still return none.",
+    "Updated selectAffectedManagementRoutes() with resolveFullSelection() so shared-surface-changed and unmapped-management-source full selections retain matched parentless non-sidebar routes (studio-formula, studio-skill-sandbox, knowledge) and their descriptors."
+  ],
   "selector_verification": {
-    "manifest_loader": "tsx/esm/api tsImport (same pattern as scripts/lib/management-routes.mjs; zero parallel route list)",
-    "fixed_cases": {
-      "src/management/pages/oversight/PortfolioExposure.tsx": {
+    "manifest_loader": "tsx/esm/api tsImport (no parallel route list; zero @/ imports in manifest)",
+    "tracked_management_files": 342,
+    "unmapped_management_files_count": 0,
+    "key_cases": {
+      "src/lib/bff-v1/agora/learning.ts": {
         "mode": "affected",
         "reason": "route-source-changed",
+        "route_count": 3,
+        "routeIds": [
+          "persona-memory-review",
+          "persona-lab",
+          "persona-feedback"
+        ]
+      },
+      "src/agora/pages/learning/shared.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 3,
+        "routeIds": [
+          "persona-memory-review",
+          "persona-lab",
+          "persona-feedback"
+        ]
+      },
+      "src/lib/bff-v1/agora/operationalReadiness.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "data-sources"
+        ]
+      },
+      "src/agora/useAgoraWriteAccess.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "meetings",
+          "persona-memory-review",
+          "persona-lab",
+          "persona-feedback",
+          "personas"
+        ]
+      },
+      "src/lib/bff-v1/agora/identity.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "meetings",
+          "persona-memory-review",
+          "persona-lab",
+          "persona-feedback",
+          "personas"
+        ]
+      },
+      "src/lib/bff-v1/agora/interaction.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "personas"
+        ]
+      },
+      "src/lib/bff-v1/agora/tradingRoom.ts": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/management/navigation/tradeJourneyLinks.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 11,
+        "routeIds": [
+          "cockpit",
+          "trade-journeys",
+          "human-inbox",
+          "trading-pulse",
+          "rankings-center",
+          "governance-decisions",
+          "strategies",
+          "personas",
+          "deployments",
+          "runtimes",
+          "incidents"
+        ]
+      },
+      "src/management/lib/expressionReason.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
         "routeIds": [
           "performance-center"
         ]
       },
-      "src/management/pages/oversight/QuarterlyRanking.tsx": {
+      "src/management/pages/oversight/_core.tsx": {
         "mode": "affected",
         "reason": "route-source-changed",
+        "route_count": 7,
         "routeIds": [
-          "rankings-center"
+          "cockpit",
+          "persona-fleet",
+          "human-inbox",
+          "trading-pulse",
+          "performance-center",
+          "evolution-journal",
+          "evidence"
         ]
       },
-      "src/management/pages/RiskCenter.tsx": {
+      "src/management/pages/oversight/personaFleetDataSources.ts": {
         "mode": "affected",
         "reason": "route-source-changed",
+        "route_count": 2,
         "routeIds": [
-          "risk-center"
+          "persona-fleet",
+          "data-sources"
         ]
       },
-      "src/management/pages/Operations.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "routeIds": [
-          "incidents",
-          "jobs",
-          "alerts",
-          "approvals",
-          "audit"
+      "src/management/pages/studios/FormulaStudio.tsx + src/management/ManagementLayout.tsx": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 51,
+        "extra_non_sidebar": [
+          "studio-formula"
         ]
       },
-      "src/management/ManagementLayout.tsx": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "routeCount": 50
-      },
-      "src/lib/bff-v1/client.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "routeCount": 50
-      },
-      "src/management/navigation/managementRouteManifest.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "routeCount": 50
-      },
-      "src/management/pages/v5/useV5Live.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "routeCount": 50
-      },
-      "src/management/lib/unregisteredSharedUtil.ts": {
+      "src/management/pages/studios/FormulaStudio.tsx + src/management/lib/unregisteredSharedUtil.ts": {
         "mode": "full",
         "reason": "unmapped-management-source",
-        "routeCount": 50
-      },
-      "R100 src/management/pages/RiskCenter.tsx -> RiskCenterV2.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "routeIds": [
-          "risk-center"
-        ]
-      },
-      "D src/management/pages/RiskCenter.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "routeIds": [
-          "risk-center"
-        ]
-      },
-      "README.md": {
-        "mode": "none",
-        "reason": "no-management-routes-affected",
-        "routeIds": []
-      },
-      "src/management/pages/oversight/PortfolioExposure.test.tsx": {
-        "mode": "none",
-        "reason": "no-management-routes-affected",
-        "routeIds": [],
-        "ignoredPaths": [
-          "src/management/pages/oversight/PortfolioExposure.test.tsx"
+        "route_count": 51,
+        "extra_non_sidebar": [
+          "studio-formula"
         ]
       }
     },
-    "actual_git_diff_origin_dev_to_anchor": {
-      "command": "node scripts/select-affected-management-specs.mjs --base origin/dev --head HEAD --format json",
-      "head_sha": "feb9a1abc44ee8fba477fa7ceecb6ab3cacd7c5d",
-      "exit_code": 0,
+    "actual_git_diff_origin_dev_to_head": {
       "mode": "full",
       "reason": "shared-surface-changed",
       "route_count": 50,
       "changedPaths": [
+        "docs/deployment/evidence/FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV/evidence.json",
         "scripts/select-affected-management-specs.mjs",
         "src/management/navigation/managementRouteManifest.ts"
       ],
@@ -237,221 +274,27 @@
         "scripts/select-affected-management-specs.test.mjs",
         "src/management/navigation/managementRouteManifest.test.ts"
       ]
-    },
-    "new_base_comparison": {
-      "per_file_mappings": {
-        "src/management/pages/Lists.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "risk-center",
-            "governance-decisions",
-            "experiments",
-            "evolution",
-            "persona-memory-review",
-            "persona-lab",
-            "persona-feedback",
-            "strategies",
-            "personas",
-            "artifacts",
-            "deployments"
-          ]
-        },
-        "src/management/pages/governance/ConsultRulesPage.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "consult-rules"
-          ]
-        },
-        "src/management/pages/governance/PermissionMatrixPage.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "permissions"
-          ]
-        },
-        "src/management/pages/governance/RoutePoliciesList.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "governance-policies"
-          ]
-        },
-        "src/management/pages/oversight/Ep5CanaryReadiness.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "readiness-ep5"
-          ]
-        },
-        "src/management/pages/phase2/LineageExplorer.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "lineage"
-          ]
-        },
-        "src/management/hooks/useManagementNlContext.ts": {
-          "mode": "full",
-          "reason": "shared-surface-changed",
-          "routeCount": 50,
-          "sharedTriggers": [
-            "src/management/hooks/useManagementNlContext.ts"
-          ]
-        },
-        "src/components/management/LoopTruthView.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "loops"
-          ]
-        },
-        "src/management/pages/oversight/dataSources/DataSourceReceiptPanel.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "data-sources"
-          ]
-        },
-        "src/management/pages/oversight/dataSources/DataSourceRunsPanel.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "data-sources"
-          ]
-        },
-        "src/management/pages/phase2/AlphaFactoryBoard.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "alpha-factory"
-          ]
-        },
-        "src/management/pages/phase2/GovernanceQueue.tsx": {
-          "mode": "affected",
-          "reason": "route-source-changed",
-          "routeIds": [
-            "governance-queue"
-          ]
-        }
-      },
-      "real_git_diff_pr_1263": {
-        "range": "81592ce5d2af2a527ace88265b9ad18996146579...a8a3269cf207425d6f21eca19010aca041de7266",
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "changedPaths": [
-          "docs/deployment/evidence/FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226/evidence.json",
-          "src/i18n/locales/en-US.ts",
-          "src/i18n/locales/zh-TW.ts",
-          "src/management/hooks/useManagementNlContext.ts",
-          "src/management/pages/governance/ConsultRulesPage.tsx",
-          "src/management/pages/governance/PermissionMatrixPage.tsx",
-          "src/management/pages/governance/RoutePoliciesList.tsx",
-          "src/management/pages/Lists.tsx",
-          "src/management/pages/oversight/Ep5CanaryReadiness.tsx",
-          "src/management/pages/phase2/LineageExplorer.tsx"
-        ],
-        "sharedTriggers": [
-          "src/i18n/locales/en-US.ts",
-          "src/i18n/locales/zh-TW.ts",
-          "src/management/hooks/useManagementNlContext.ts"
-        ],
-        "unmappedManagementPaths": [],
-        "ignoredPaths": [
-          "src/lib/v5/management/__tests__/i18nParity.test.ts",
-          "src/management/pages/governance/GovernanceErrorStates.test.tsx",
-          "src/management/pages/Lists.test.tsx",
-          "src/management/pages/ObjectListPage.test.tsx",
-          "src/management/pages/oversight/Ep5CanaryReadiness.test.tsx",
-          "src/management/pages/phase2/LineageExplorer.test.tsx"
-        ]
-      },
-      "real_git_diff_pr_1264": {
-        "range": "a8a3269cf207425d6f21eca19010aca041de7266...875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "changedPaths": [
-          "docs/deployment/evidence/FE-MGMT-DATASOURCES-LOOPS-ALPHA-20261226/evidence.json",
-          "src/components/management/LoopTruthView.tsx",
-          "src/i18n/locales/en-US.ts",
-          "src/i18n/locales/zh-TW.ts",
-          "src/management/pages/oversight/dataSources/DataSourceReceiptPanel.tsx",
-          "src/management/pages/oversight/dataSources/DataSourceRunsPanel.tsx",
-          "src/management/pages/phase2/AlphaFactoryBoard.tsx",
-          "src/management/pages/phase2/GovernanceQueue.tsx"
-        ],
-        "sharedTriggers": [
-          "src/i18n/locales/en-US.ts",
-          "src/i18n/locales/zh-TW.ts"
-        ],
-        "unmappedManagementPaths": [],
-        "ignoredPaths": [
-          "src/components/management/LoopTruthView.test.tsx",
-          "src/management/pages/DataSourcesPage.test.tsx",
-          "src/management/pages/phase2/AlphaFactoryBoard.test.tsx"
-        ]
-      },
-      "real_git_diff_origin_dev_to_head": {
-        "range": "origin/dev...HEAD",
-        "origin_dev_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "changedPaths": [
-          "docs/deployment/evidence/FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV/evidence.json",
-          "scripts/select-affected-management-specs.mjs",
-          "src/management/navigation/managementRouteManifest.ts"
-        ],
-        "sharedTriggers": [
-          "scripts/select-affected-management-specs.mjs",
-          "src/management/navigation/managementRouteManifest.ts"
-        ],
-        "unmappedManagementPaths": [],
-        "ignoredPaths": [
-          "scripts/select-affected-management-specs.test.mjs",
-          "src/management/navigation/managementRouteManifest.test.ts"
-        ]
-      }
     }
   },
   "verification": [
     {
-      "command": "npx vitest run src/management/navigation/managementRouteManifest.test.ts src/test/accept-management-route-attribution.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/management/pages/meetings/meetings.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/__tests__/fullOperationAssembly.test.tsx",
+      "command": "npx vitest run --maxWorkers=2 src/management/navigation/managementRouteManifest.test.ts src/test/accept-management-route-attribution.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/management/pages/meetings/meetings.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/__tests__/fullOperationAssembly.test.tsx src/test/accept-management-honest-not-found.test.ts",
       "exit_code": 0,
-      "passed_files": 6,
-      "passed_tests": 192,
-      "breakdown": {
-        "src/management/navigation/managementRouteManifest.test.ts": 28,
-        "src/management/pages/centers/PerformanceCenterPage.test.tsx": 3,
-        "src/management/__tests__/fullOperationAssembly.test.tsx": 16,
-        "src/management/pages/persona-tools/personaTools.pages.test.tsx": 23,
-        "src/management/pages/meetings/meetings.test.tsx": 62,
-        "src/test/accept-management-route-attribution.test.ts": 60
-      }
-    },
-    {
-      "command": "npx vitest run src/test/accept-management-honest-not-found.test.ts",
-      "exit_code": 0,
-      "passed_files": 1,
-      "passed_tests": 39
+      "result": "7 files, 231 tests passed (manifest 28, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39)"
     },
     {
       "command": "node --test scripts/select-affected-management-specs.test.mjs",
       "exit_code": 0,
-      "passed_tests": 8,
-      "failed_tests": 0
-    },
-    {
-      "command": "node --input-type=module -e 'import { expectedCanonicalPath } from \"./scripts/lib/management-routes.mjs\"; console.log(\"tsImport check:\", expectedCanonicalPath(\"/management/capital-live\"));'",
-      "exit_code": 0,
-      "output": "tsImport check: /management/governance-decisions"
+      "result": "11 passed, 0 failed"
     },
     {
       "command": "node --check scripts/select-affected-management-specs.mjs scripts/select-affected-management-specs.test.mjs",
       "exit_code": 0
+    },
+    {
+      "command": "node --input-type=module tsImport check (scripts/lib/management-routes.mjs)",
+      "exit_code": 0,
+      "output": "/management/governance-decisions"
     },
     {
       "command": "npm run typecheck:app",
@@ -462,7 +305,16 @@
       "exit_code": 0
     },
     {
+      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
+      "exit_code": 0,
+      "result": "verified post-commit (evidence.json <= 400 lines)"
+    },
+    {
       "command": "python3 scripts/git/check_generated_files.py <5 scoped files>",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD",
       "exit_code": 0
     }
   ],
@@ -478,14 +330,8 @@
       "MANAGEMENT_SHARED_SHELL_EXCLUDES"
     ],
     "selector_cli": "node scripts/select-affected-management-specs.mjs --base origin/dev --head HEAD --format json|csv|lines",
-    "selector_notes": "Returns mode ('full' | 'affected' | 'none'), reason, canonically ordered deduplicated routeIds, and route descriptor metadata (id, path, kind, parentRouteId, lifecycle, ownerDomain, emptyDataPolicy, writeMode, maxLatencyMs) for the parent task's 4-worker Playwright fixture matrix, branch-ci.yml wiring, and Tier 2 crawl."
+    "selector_notes": "Returns mode ('full'|'affected'|'none'), reason, canonically ordered deduplicated routeIds, and route descriptor metadata (id, path, kind, parentRouteId, lifecycle, ownerDomain, emptyDataPolicy, writeMode, maxLatencyMs) for the parent task's 4-worker Playwright matrix, branch-ci.yml wiring, and Tier 2 crawl."
   },
-  "scope_notes": [
-    "Only the 5 declared artifact paths are modified/added in this PR; no pages, i18n locales, CI workflows, Playwright config, or hosted crawler were modified.",
-    "No @/ path-alias imports were added to managementRouteManifest.ts (only lucide-react) to preserve bare-Node tsx/esm/api tsImport compatibility.",
-    "Pathreon typo guard in managementRouteManifest.test.ts covers managementRouteManifest.ts, App.tsx, ManagementLayout.tsx, and src/routes/management/*.tsx; locale and NL-context Pathreon cleanup remains owned by sibling task FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226.",
-    "Cross-page imports verified during mapping: src/management/pages/v5/useV5Live.ts and src/management/components/detail/ are classified in MANAGEMENT_SHARED_SHELL_PATHS; discovery/, governance/, MeetingActionCards.tsx, meetingDisplay.ts, researchPresentation.ts, and Lists.tsx are attached to every consuming route."
-  ],
   "runtime_budget": {
     "new_persistent_writers": 0,
     "new_bff_calls": 0,
@@ -495,114 +341,5 @@
   "not_verified_locally": [
     "Full repository Vitest suite and Vite build (left to Branch CI)",
     "Playwright 4-worker fixture matrix, branch-ci.yml integration, and Tier 2 hosted crawl (owned by parent task FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226)"
-  ],
-  "prior_candidate_head": "3ceb9a7b29710df465cf3a3e957f2e28587d8ebb",
-  "rate_limit_and_handoff_audit": {
-    "prior_handoff_failure_ts": "2026-12-26T17:47:14Z",
-    "prior_handoff_error": "GitHub HTTP 403 secondary rate limit",
-    "side_effects_on_pr_1265": {
-      "state": "OPEN",
-      "headRefOid": "3ceb9a7b29710df465cf3a3e957f2e28587d8ebb",
-      "autoMergeRequest": null,
-      "reviews_count": 0,
-      "comments_count": 0,
-      "review_requests_count": 0,
-      "canonical_review_pr": null,
-      "canonical_review_decision_intent": null
-    },
-    "current_github_rate_limit": {
-      "core": {
-        "limit": 5000,
-        "remaining": 4826,
-        "used": 174,
-        "reset": 1798316629
-      },
-      "graphql": {
-        "limit": 5000,
-        "remaining": 4423,
-        "used": 577,
-        "reset": 1798314454
-      }
-    }
-  },
-  "base_refresh": {
-    "previous_base_sha": "81592ce5d2af2a527ace88265b9ad18996146579",
-    "refreshed_base_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
-    "includes_ancestors": [
-      "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-      "a8a3269cf207425d6f21eca19010aca041de7266"
-    ],
-    "merge_commit": "94a4ad0d9555096ec3c759c532018ef8b6493407",
-    "incremental_test_commit": "1f46660ff48e5d4817f6860b4ad733666875f795",
-    "prior_verified_source_sha256": {
-      "src/management/navigation/managementRouteManifest.ts": "d7dd28c5d2190e5dc3df6a2885c6505c64a642fcaff715a3a5f52c8988b1e602",
-      "src/management/navigation/managementRouteManifest.test.ts": "0f8965faf3135abbf1e4432124d382a78e903b02b4c3f9b3baead3132ed09b21",
-      "scripts/select-affected-management-specs.mjs": "3823040892ebcbe369708384d336be90bf24293bdddf8ca64ae34fa50286adf2",
-      "scripts/select-affected-management-specs.test.mjs": "c99dc76b2c2dd721a339d153618628e08abcb912cdcc52021cb04b56865ce1ee"
-    },
-    "tracked_management_files": 342,
-    "unmapped_management_files_count": 0
-  },
-  "incremental_verification": [
-    {
-      "command": "npx vitest run src/management/navigation/managementRouteManifest.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/test/accept-management-route-attribution.test.ts",
-      "exit_code": 0,
-      "passed_files": 3,
-      "passed_tests": 91,
-      "breakdown": {
-        "src/management/navigation/managementRouteManifest.test.ts": 28,
-        "src/management/pages/centers/PerformanceCenterPage.test.tsx": 3,
-        "src/test/accept-management-route-attribution.test.ts": 60
-      },
-      "note": "Passed in initial merged-tree batch (task-39); the other 3 files in that batch had 4 5000ms timeouts caused by concurrent typecheck:app CPU load and were rerun cleanly without competing load."
-    },
-    {
-      "command": "npx vitest run --maxWorkers=2 src/management/__tests__/fullOperationAssembly.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/pages/meetings/meetings.test.tsx",
-      "exit_code": 0,
-      "passed_files": 3,
-      "passed_tests": 101,
-      "breakdown": {
-        "src/management/__tests__/fullOperationAssembly.test.tsx": 16,
-        "src/management/pages/persona-tools/personaTools.pages.test.tsx": 23,
-        "src/management/pages/meetings/meetings.test.tsx": 62
-      }
-    },
-    {
-      "command": "npx vitest run --maxWorkers=2 src/test/accept-management-honest-not-found.test.ts",
-      "exit_code": 0,
-      "passed_files": 1,
-      "passed_tests": 39
-    },
-    {
-      "command": "node --test scripts/select-affected-management-specs.test.mjs",
-      "exit_code": 0,
-      "passed_tests": 9,
-      "failed_tests": 0
-    },
-    {
-      "command": "node --check scripts/select-affected-management-specs.mjs scripts/select-affected-management-specs.test.mjs",
-      "exit_code": 0
-    },
-    {
-      "command": "node --input-type=module -e 'import { expectedCanonicalPath } from \"./scripts/lib/management-routes.mjs\"; console.log(\"tsImport check:\", expectedCanonicalPath(\"/management/capital-live\"));'",
-      "exit_code": 0,
-      "output": "tsImport check: /management/governance-decisions"
-    },
-    {
-      "command": "npm run typecheck:app",
-      "exit_code": 0
-    },
-    {
-      "command": "npx eslint src/management/navigation/managementRouteManifest.ts src/management/navigation/managementRouteManifest.test.ts",
-      "exit_code": 0
-    },
-    {
-      "command": "python3 scripts/git/check_generated_files.py <5 scoped files>",
-      "exit_code": 0
-    },
-    {
-      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD",
-      "exit_code": 0
-    }
   ]
 }
