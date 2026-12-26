@@ -27,6 +27,11 @@ on:
         required: true
         default: "tenant-dev"
         type: string
+      agora_shell_only:
+        description: "AG-UIPOL-002 only (13 cases, includes operator command and feedback on an accepted writable dev pair)"
+        required: false
+        default: false
+        type: boolean
       srcm_readonly_only:
         description: "F04 (SRCM): run only the read-only Management Data Source Control Center unmocked hosted spec (requires read-only deployment profile)"
         required: false
@@ -96,6 +101,7 @@ jobs:
       DEV_LOGIN_CLIENT_ID: ${{ vars.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_ID || 'pantheon-dev-operator-a-v1' }}
       DEV_LOGIN_CLIENT_SECRET: ${{ secrets.DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET }}
       PANTHEON_PUBLIC_GCP_IDENTITY_API_KEY: ${{ vars.VITE_GCP_IDENTITY_API_KEY }}
+      AGORA_SHELL_ONLY: ${{ inputs.agora_shell_only && '1' || '0' }}
       SRCM_READONLY_ONLY_E2E: ${{ inputs.srcm_readonly_only && '1' || '0' }}
       PPL_ALLOCATION_MODE: ${{ inputs.ppl_allocation_mode || 'none' }}
       PPL_ALLOC_009_FE_BASE_URL: ${{ inputs.fe_base_url }}
@@ -129,6 +135,10 @@ jobs:
           [[ "${PANTHEON_BFF_TENANT_ID}" == "tenant-dev" ]]
           if [[ -z "${DEV_LOGIN_CLIENT_SECRET}" ]]; then
             echo "::error::DEV_BFF_DEV_LOGIN_OPERATOR_A_CLIENT_SECRET is not provisioned; refusing to run an unauthenticated hosted journey." >&2
+            exit 1
+          fi
+          if [[ "${AGORA_SHELL_ONLY:-0}" == "1" && ( "${SRCM_READONLY_ONLY_E2E:-0}" == "1" || "${PPL_ALLOCATION_MODE:-none}" != "none" ) ]]; then
+            echo "::error::agora_shell_only cannot be combined with SRCM or PPL acceptance." >&2
             exit 1
           fi
           if [[ "${SRCM_READONLY_ONLY_E2E:-0}" == "1" && "${PPL_ALLOCATION_MODE:-none}" != "none" ]]; then
@@ -200,7 +210,12 @@ jobs:
             echo "embedded bearer token must be false; got ${embedded_bearer:-missing}" >&2
             exit 1
           fi
-          if [[ "${PPL_ALLOCATION_MODE:-none}" != "none" ]]; then
+          if [[ "${AGORA_SHELL_ONLY:-0}" == "1" ]]; then
+            if [[ ( "${served_profile}" != "operator-live" && "${served_profile}" != "write-proof" ) || "${deployment_state}" != "accepted" || "${real_writes}" != "true" || "${stub_writes}" != "false" ]]; then
+              echo "::error::Agora command and feedback require an accepted writable dev profile without stub writes." >&2
+              exit 1
+            fi
+          elif [[ "${PPL_ALLOCATION_MODE:-none}" != "none" ]]; then
             if [[ "${served_profile}" != "read-only" || "${real_writes}" != "false" || "${stub_writes}" != "false" || "${deployment_state}" != "accepted" ]]; then
               echo "PPL acceptance requires accepted read-only deployment with false write flags; got profile=${served_profile:-missing} state=${deployment_state:-missing} real_writes=${real_writes:-missing} stub_writes=${stub_writes:-missing}" >&2
               exit 1
@@ -286,10 +301,67 @@ jobs:
       - name: Install Chromium
         run: npx playwright install chromium --with-deps
 
+      - name: Run AG-UIPOL-002 hosted standalone Agora shell
+        if: inputs.agora_shell_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${PANTHEON_AUDIT_OUT_DIR}"
+          # Keep raw browser captures and Playwright diagnostics out of the upload.
+          scratch="$(mktemp -d "${RUNNER_TEMP}/agora-shell.XXXXXX")"
+          args=('e2e/agora-shell-hosted\.spec\.ts$' --project=chromium
+            --grep 'AG-UIPOL-002 hosted standalone Agora shell' --retries=0 --trace=off)
+          npx playwright test "${args[@]}" --list --reporter=list
+          result=0
+          PANTHEON_AUDIT_OUT_DIR="${scratch}" PLAYWRIGHT_JSON_OUTPUT_FILE="${scratch}/results.json" \
+            npx playwright test "${args[@]}" --reporter=list,json || result=$?
+          node --input-type=module - "${scratch}/results.json" <<'NODE'
+          import fs from "node:fs";
+          const { stats, suites } = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          const cases = suites.flatMap(file => file.suites ?? [])
+            .filter(suite => suite.title === "AG-UIPOL-002 hosted standalone Agora shell")
+            .flatMap(suite => suite.specs.map(spec => ({
+              title: spec.title, status: spec.tests[0]?.results[0]?.status ?? "not-run",
+            })));
+          const { EXPECTED_FE_SHA: fe, EXPECTED_BFF_SHA: bff, PANTHEON_AUDIT_OUT_DIR: dir } = process.env;
+          // Shared dev may have moved while Chromium was running.
+          async function read(url) {
+            const response = await fetch(url, { redirect: "error", cache: "no-store" });
+            if (!response.ok) throw new Error(`Version probe failed: HTTP ${response.status}`);
+            return response.json();
+          }
+          const deployment = await read(`${process.env.PANTHEON_FE_BASE_URL}/deployment.json`);
+          const version = await read(`${process.env.PANTHEON_BROWSER_BFF_BASE_URL}/bff/version`);
+          const live = version.data ?? version;
+          const samePair = deployment.commit === fe && (deployment.bffCommit || deployment.bffSourceCommitSha) === bff
+            && live.source_commit_known === true && (live.source_commit_sha ?? live.commit) === bff;
+          const proof = JSON.stringify({ fe, bff, samePair, stats, cases }, null, 2);
+          if (Buffer.byteLength(proof) > 4096) throw new Error("Agora evidence exceeds 4 KiB");
+          console.log(proof);
+          fs.writeFileSync(`${dir}/agora-shell.json`, proof);
+          if (!samePair) throw new Error("Hosted FE/BFF changed during Agora acceptance");
+          const passed = new Set(cases.filter(c => c.status === "passed").map(c => c.title));
+          for (const viewport of ["desktop-narrow", "desktop-short", "desktop-wide"]) {
+            for (const tab of ["trading-room", "strategy-workshop", "strategy-performance"]) {
+              if (!passed.has(`${tab} has one page scroll owner at ${viewport}`)) {
+                throw new Error(`Missing scroll proof for ${tab} at ${viewport}`);
+              }
+            }
+          }
+          if (passed.size !== 13 || stats.expected !== 13 || stats.skipped !== 0 || stats.unexpected !== 0 || stats.flaky !== 0) {
+            throw new Error("AG-UIPOL-002 requires 13/13 passes, including the header and drawer cases");
+          }
+          NODE
+          exit "${result}"
+
       - name: Run real Management + Management AI product journey hosted specs
         if: inputs.ppl_allocation_mode == 'none' && !inputs.srcm_readonly_only
         run: |
           set -euo pipefail
+          if [[ "${AGORA_SHELL_ONLY}" == "1" ]]; then
+            echo "Standalone Agora dispatch excludes Management journeys."
+            exit 0
+          fi
           npx playwright test \
             e2e/management-product-journey.spec.ts \
             e2e/management-ai-product-journey.spec.ts \
