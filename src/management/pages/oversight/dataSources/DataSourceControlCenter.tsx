@@ -40,6 +40,7 @@ import {
 import {
   MISSING_DATA_SOURCE_FIELD_LABEL,
   cleanSourceToken,
+  datasetTokens,
   extractDataSourceEnvelopeItems,
   fmtToken,
   isV2,
@@ -93,7 +94,7 @@ function sourceMatchesV2(dto: ManagementDataSourceV2DTO, sourceFocus: string): b
     dto.definition?.provider,
     dto.source_class,
     ...(dto.instance?.markets ?? []),
-    ...(dto.instance?.datasets ?? []),
+    ...(dto.instance?.datasets ?? []).flatMap(datasetTokens),
   ]
     .map((v) => cleanSourceToken(v))
     .filter((v): v is string => Boolean(v));
