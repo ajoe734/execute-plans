@@ -742,3 +742,79 @@ describe("DataSourceDetailDrawer — datasets, offering reason and last record t
     );
   });
 });
+
+describe("DataSourceInstancesTable — not-offered sources and datasets (FE-DATA-SOURCE-LIST-NOT-OFFERED-20261226)", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en-US");
+  });
+
+  function renderRow({ observed = {}, datasets = [] as unknown[], lifecycle = "enabled", scheduleOn = true }) {
+    // Same adapter the list read uses.
+    const row = adaptDataSourceV2OrLegacy(
+      {
+        source_instance_id: "collector-tw-macro-dgbas",
+        definition: { provider: "DGBAS" },
+        instance: { datasets },
+        desired: { desired_lifecycle: lifecycle, schedule: { enabled: scheduleOn } },
+        observed: { health_state: "healthy", ...observed },
+      },
+      0,
+    );
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <DataSourceInstancesTable records={[row]} onSelectSource={vi.fn()} onExecuteAction={vi.fn()} />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+  }
+
+  it("shows the not-offered badge and host reason instead of a healthy, running row", () => {
+    renderRow({
+      observed: {
+        collector_offering: { offered: false, reason: "upstream returned 403 for /cpi", collector_status: "partial" },
+      },
+    });
+
+    expect(screen.getByText("Not offered")).toBeInTheDocument();
+    expect(screen.getByText("Host reason: upstream returned 403 for /cpi")).toBeInTheDocument();
+    expect(screen.queryByText("healthy")).not.toBeInTheDocument();
+    expect(screen.getByText(i18n.t("mgmt.dataSources.liveOn"))).not.toHaveClass("text-status-success");
+  });
+
+  it("says so when the host reports no reason", () => {
+    renderRow({ observed: { collector_offering: { offered: false, reason: null, collector_status: null } } });
+
+    expect(screen.getByText("Not offered")).toBeInTheDocument();
+    expect(screen.getByText("The host did not report a reason.")).toBeInTheDocument();
+  });
+
+  it("keeps the running badges for an offered source", () => {
+    renderRow({ observed: { collector_offering: { offered: true, reason: null, collector_status: "ok" } } });
+
+    expect(screen.queryByText("Not offered")).not.toBeInTheDocument();
+    expect(screen.getByText("enabled")).toBeInTheDocument();
+    expect(screen.getByText("healthy")).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("mgmt.dataSources.liveOn"))).toHaveClass("text-status-success");
+  });
+
+  it("keeps the paused badges for an offered source", () => {
+    renderRow({
+      lifecycle: "disabled",
+      scheduleOn: false,
+      observed: { collector_offering: { offered: true, reason: null, collector_status: "ok" } },
+    });
+
+    expect(screen.queryByText("Not offered")).not.toBeInTheDocument();
+    expect(screen.getByText("disabled")).toBeInTheDocument();
+    expect(screen.getByText("healthy")).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("mgmt.dataSources.liveOff"))).toHaveClass("text-muted-foreground");
+  });
+
+  it("lists object-shaped datasets by name, never [object Object]", () => {
+    renderRow({ datasets: ["tw_price_daily", { name: "Monthly revenue" }, { dataset_id: "tw_cpi" }, {}] });
+
+    expect(screen.getByText("tw_price_daily / Monthly revenue / tw_cpi")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("[object Object]");
+  });
+});
