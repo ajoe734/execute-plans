@@ -5,14 +5,14 @@
 // Overview relies on. Never renders degraded/fallback exposure data as a
 // formal "covered" claim; missing telemetry stays a diagnostic, not a
 // dropped row or `nan` metric.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ManagementTableScroll } from "@/management/components/ManagementTableScroll";
-import { mgmt, type ManagementDataConfidence } from "@/lib/bff-v1/management";
+import { mgmt, type ManagementDataConfidence, type ManagementPortfolioExposureItem } from "@/lib/bff-v1/management";
 import { useV5Live } from "@/management/pages/v5/useV5Live";
 import { canonicalCenterUrl } from "@/management/navigation/managementRouteManifest";
 import type { PortfolioHoldingFilters, PortfolioHoldingsMonitor } from "@/lib/v5/management/portfolio";
@@ -27,11 +27,17 @@ const EMPTY_HOLDINGS: PortfolioHoldingsMonitor = {
   },
 };
 
-const fmtUsd = (n?: number) =>
-  n === undefined || !Number.isFinite(n)
-    ? "—"
-    : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
-const fmtHoldingMoney = (n?: number | null, currency?: string | null) => {
+const poolCurrency = (item: ManagementPortfolioExposureItem) => {
+  const code = item.currency?.trim().toUpperCase();
+  if (code) return code;
+  // Older paper pools have no market field. Only infer TWD for identifiable TW pools.
+  const label = `${item.capitalPoolId} ${item.name} ${item.status}`.replaceAll("_", " ");
+  const paper = item.paperRuntimeCount > 0 || /\bpaper\b|模擬/i.test(label);
+  const taiwan = /\b(tw|twd|twse|tpex|taiwan)\b|[台臺][股灣]/i.test(label);
+  return paper && taiwan && item.liveRuntimeCount === 0 ? "TWD" : undefined;
+};
+
+const fmtMoney = (n?: number | null, currency?: string | null) => {
   if (n === undefined || n === null || !Number.isFinite(n)) return "—";
   const amount = Object.is(n, -0) ? 0 : n;
   const code = currency?.trim().toUpperCase();
@@ -71,6 +77,7 @@ const riskTone = (state: string) => RISK_STATE_TONE[state] ?? RISK_STATE_TONE.un
 export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean } = {}) => {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
+  const [showArchived, setShowArchived] = useState(false);
 
   const focusedPool = (params.get("capital_pool_id") ?? params.get("pool"))?.trim() || undefined;
   const personaId = params.get("persona_id")?.trim() || undefined;
@@ -104,7 +111,21 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
     setParams(next, { replace: true });
   };
 
-  const items = data?.items ?? [];
+  const pools = (data?.items ?? []).map((pool) => ({ ...pool, currency: poolCurrency(pool) }));
+  const current: ManagementPortfolioExposureItem[] = [];
+  const archived: ManagementPortfolioExposureItem[] = [];
+  for (const pool of pools) {
+    if (/^(archived|retired)$/i.test(pool.status.trim())) archived.push(pool);
+    else current.push(pool);
+  }
+  const items = showArchived ? [...current, ...archived] : current;
+  // The server rollup spans the full response, independent of table visibility.
+  const summaryCurrency = pools.every((pool) => pool.currency === pools[0].currency) ? pools[0]?.currency : undefined;
+  const confidence = data?.dataConfidence === "formal" && (
+    data.summary.unknownExposureCount > 0 ||
+    !Number.isFinite(data.summary.riskBudgetTotal) ||
+    !pools.some((pool) => Number.isFinite(pool.riskBudget))
+  ) ? "partial" : data?.dataConfidence ?? "unavailable";
 
   return (
     <section className={embedded ? "space-y-6" : "p-6 space-y-6"} aria-label={t("performanceCenter.tabs.exposure")}>
@@ -132,8 +153,8 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
       {data ? (
         <Card className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className={confidenceTone(data.dataConfidence)}>
-              {t(`mgmt.portfolio.confidence.${data.dataConfidence}`)}
+            <Badge variant="outline" className={confidenceTone(confidence)}>
+              {t(`mgmt.portfolio.confidence.${confidence}`)}
             </Badge>
             {focusedPool ? (
               <>
@@ -151,15 +172,15 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              [t("mgmt.portfolio.riskBudgetTotal"), fmtUsd(data.summary.riskBudgetTotal)],
-              [t("mgmt.portfolio.currentExposureTotal"), fmtUsd(data.summary.currentExposureTotal)],
-              [t("mgmt.portfolio.availableBudgetTotal"), fmtUsd(data.summary.availableBudgetTotal)],
+              [t("mgmt.portfolio.riskBudgetTotal"), fmtMoney(data.summary.riskBudgetTotal, summaryCurrency)],
+              [t("mgmt.portfolio.currentExposureTotal"), fmtMoney(data.summary.currentExposureTotal, summaryCurrency)],
+              [t("mgmt.portfolio.availableBudgetTotal"), fmtMoney(data.summary.availableBudgetTotal, summaryCurrency)],
               [t("mgmt.portfolio.riskBudgetUtilization"), fmtPct(data.summary.riskBudgetUtilization)],
               [t("mgmt.portfolio.overBudgetCount"), fmtNum(data.summary.overBudgetCount)],
               [t("mgmt.portfolio.nearLimitCount"), fmtNum(data.summary.nearLimitCount)],
               [t("mgmt.portfolio.unknownExposureCount"), fmtNum(data.summary.unknownExposureCount)],
               [t("mgmt.portfolio.telemetryRuntimeCount"), fmtNum(data.summary.telemetryRuntimeCount)],
-              [t("mgmt.portfolio.totalPnl"), fmtUsd(data.summary.totalPnl)],
+              [t("mgmt.portfolio.totalPnl"), fmtMoney(data.summary.totalPnl, summaryCurrency)],
               [t("mgmt.portfolio.latestTelemetryAt"), data.summary.latestTelemetryAt ?? "—"],
             ].map(([label, value]) => (
               <div key={label as string} className="rounded border border-border p-3">
@@ -171,38 +192,51 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
         </Card>
       ) : null}
 
-      <Card>
-        <header className="px-4 py-2 border-b border-border">
+      <Card className="min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">{t("mgmt.portfolio.poolsTitle")}</h2>
+          {archived.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-pressed={showArchived}
+              onClick={() => setShowArchived((shown) => !shown)}
+            >
+              {showArchived
+                ? t("mgmt.fleet.filter.hideArchived")
+                : t("mgmt.fleet.filter.showArchivedFmt", { count: archived.length })}
+            </Button>
+          )}
         </header>
-        <ManagementTableScroll minScrollWidth={1200}>
-          <table className="w-full min-w-[1200px] text-sm">
+        <ManagementTableScroll>
+          <table className="w-full min-w-[1040px] text-sm">
             <thead className="text-left text-xs uppercase tracking-wider text-muted-foreground border-b border-border">
               <tr>
-                {["Pool", "Status", "Risk budget", "Current exposure", "Available budget", "Utilization", "Risk state", "PnL", "Runtimes", "Telemetry", "Actions"].map((heading) => (
+                {["Pool", "Status", "Risk budget", "Current exposure", "Available budget", "Utilization", "Risk state", "PnL", "Runtimes", "Telemetry"].map((heading) => (
                   <th key={heading} className="px-3 py-2">{heading}</th>
                 ))}
+                <th className="sticky right-0 z-10 bg-card px-3 py-2">Actions</th>
               </tr>
             </thead>
             <tbody>
               {items.map((item) => (
                 <tr key={item.id} className="border-b border-border/50 align-top" data-testid="exposure-pool-row">
-                  <td className="px-3 py-3">
+                  <td className="min-w-32 max-w-52 [overflow-wrap:anywhere] px-3 py-3">
                     <div className="font-medium text-foreground">{item.name}</div>
                     <div className="text-xs text-muted-foreground font-mono">{item.capitalPoolId}</div>
                   </td>
                   <td className="px-3 py-3">
                     <Badge variant="outline">{item.status}</Badge>
                   </td>
-                  <td className="px-3 py-3 font-mono">{fmtUsd(item.riskBudget)}</td>
-                  <td className="px-3 py-3 font-mono">{fmtUsd(item.currentExposure)}</td>
-                  <td className="px-3 py-3 font-mono">{fmtUsd(item.availableBudget)}</td>
+                  <td className="px-3 py-3 font-mono">{fmtMoney(item.riskBudget, item.currency)}</td>
+                  <td className="px-3 py-3 font-mono">{fmtMoney(item.currentExposure, item.currency)}</td>
+                  <td className="px-3 py-3 font-mono">{fmtMoney(item.availableBudget, item.currency)}</td>
                   <td className="px-3 py-3 font-mono">{fmtPct(item.riskBudgetUtilization)}</td>
                   <td className="px-3 py-3">
                     <Badge variant="outline" className={riskTone(item.riskState)}>{item.riskState}</Badge>
                   </td>
                   <td className={`px-3 py-3 font-mono ${(item.pnl ?? 0) < 0 ? "text-status-failed" : "text-status-success"}`}>
-                    {fmtUsd(item.pnl)}
+                    {fmtMoney(item.pnl, item.currency)}
                   </td>
                   <td className="px-3 py-3 font-mono text-xs">
                     {item.activeRuntimeCount}/{item.runtimeCount}
@@ -217,7 +251,7 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
                       <Badge variant="outline" className="bg-status-warning/15 text-status-warning border-status-warning/30">no telemetry</Badge>
                     )}
                   </td>
-                  <td className="px-3 py-3">
+                  <td className="sticky right-0 z-10 bg-card px-3 py-3 whitespace-nowrap">
                     <div className="flex flex-col items-start gap-1">
                       {item.capitalPoolId !== focusedPool ? (
                         <button
@@ -299,14 +333,14 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
                     <tr key={row.holdingId} className="border-b border-border/50" data-testid="exposure-holding-row">
                       <td className="px-3 py-3 font-mono text-foreground whitespace-nowrap">{row.symbol}</td>
                       <td className="px-3 py-3 font-mono whitespace-nowrap">
-                        {fmtHoldingMoney(row.marketValue, row.currency ?? "USD")}
+                        {fmtMoney(row.marketValue, row.currency)}
                       </td>
                       <td
                         className={`px-3 py-3 font-mono whitespace-nowrap ${
                           (row.unrealizedPnl ?? 0) < 0 ? "text-status-failed" : "text-status-success"
                         }`}
                       >
-                        {fmtHoldingMoney(row.unrealizedPnl, row.currency ?? "USD")}
+                        {fmtMoney(row.unrealizedPnl, row.currency)}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         {instrumentKindLabel ? (
@@ -334,7 +368,7 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
                       </td>
                       <td className="px-3 py-3 font-mono whitespace-nowrap">
                         {typeof row.marginReserved === "number" && Number.isFinite(row.marginReserved)
-                          ? fmtHoldingMoney(row.marginReserved, row.currency ?? "USD")
+                          ? fmtMoney(row.marginReserved, row.currency)
                           : "—"}
                       </td>
                       <td className="px-3 py-3 font-mono whitespace-nowrap">

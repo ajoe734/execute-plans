@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ void i18n.changeLanguage("en-US");
 function renderPage(initialEntry = "/management/performance?tab=exposure") {
   return render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter initialEntries={[initialEntry]}>
+      <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/management/performance" element={<PortfolioExposurePage />} />
         </Routes>
@@ -63,23 +63,109 @@ const monitor: ManagementPortfolioExposureMonitor = {
   sourceIssues: [],
 };
 
+function renderExposure(data: ManagementPortfolioExposureMonitor) {
+  mocks.useV5Live.mockImplementation((_loader, _deps, { cacheKey }) => ({
+    loading: false,
+    refresh: vi.fn(),
+    data: cacheKey.includes(".exposure.") ? data : undefined,
+  }));
+  renderPage();
+}
+
 describe("PortfolioExposurePage", () => {
   beforeEach(() => {
     mocks.useV5Live.mockReset();
   });
 
   it("renders the capital pool rollup without nan or undefined metrics", () => {
-    mocks.useV5Live
-      .mockReturnValueOnce({ loading: false, refresh: vi.fn(), data: monitor })
-      .mockReturnValueOnce({ loading: false, refresh: vi.fn(), data: undefined });
-
-    renderPage();
+    renderExposure(monitor);
 
     expect(screen.getAllByTestId("exposure-pool-row")).toHaveLength(2);
     expect(screen.getByText("Formal attribution")).toBeInTheDocument();
     expect(screen.getByText("92.0%")).toBeInTheDocument();
+    expect(screen.getByText("-$18,000")).toBeInTheDocument();
     expect(screen.queryByText(/nan/i)).not.toBeInTheDocument();
     expect(screen.queryByText("undefined")).not.toBeInTheDocument();
+  });
+
+  it("uses explicit currency and the TW paper fallback for all exposure amounts", () => {
+    renderExposure({
+      ...monitor,
+      items: [
+        { ...monitor.items[0], currency: " twd ", pnl: -12000.25 },
+        { ...monitor.items[1], currency: undefined, capitalPoolId: "pool_tw_paper", paperRuntimeCount: 1 },
+      ],
+    });
+
+    for (const value of ["NT$100", "NT$92", "NT$8", "-NT$18,000"]) {
+      expect(screen.getByText(value)).toBeInTheDocument();
+    }
+    const [alpha, beta] = screen.getAllByTestId("exposure-pool-row");
+    for (const value of ["NT$60", "NT$58", "NT$2", "-NT$12,000.25"]) {
+      expect(within(alpha).getByText(value)).toBeInTheDocument();
+    }
+    expect(within(beta).getByText("-NT$6,000")).toBeInTheDocument();
+  });
+
+  it("respects a paper pool's explicit currency without assigning it to mixed totals or unknown pools", () => {
+    renderExposure({
+      ...monitor,
+      items: [
+        { ...monitor.items[0], currency: undefined },
+        { ...monitor.items[1], currency: "EUR", name: "TW Paper", paperRuntimeCount: 1 },
+      ],
+    });
+    expect(screen.getByText("-€6,000")).toBeInTheDocument();
+    expect(screen.getByText("-12,000")).toBeInTheDocument();
+    expect(screen.getByText("-18,000")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["unknown exposures", { ...monitor, summary: { ...monitor.summary, unknownExposureCount: 1 } }],
+    ["no pool budgets", { ...monitor, items: monitor.items.map((pool) => ({ ...pool, riskBudget: undefined })) }],
+    ["no total budget", { ...monitor, summary: { ...monitor.summary, riskBudgetTotal: undefined } }],
+  ] as const)("downgrades formal attribution for %s", (_reason, data) => {
+    renderExposure(data);
+    expect(screen.queryByText("Formal attribution")).not.toBeInTheDocument();
+    expect(screen.getByText("Partial data")).toHaveClass("text-status-warning");
+  });
+
+  it("does not upgrade degraded source confidence when exposure is unknown", () => {
+    renderExposure({ ...monitor, dataConfidence: "degraded", summary: { ...monitor.summary, unknownExposureCount: 2 } });
+    expect(screen.getByText("Degraded data")).toHaveClass("text-status-failed");
+  });
+
+  it("toggles archived rows after current pools without changing the mixed-currency rollup", () => {
+    renderExposure({
+      ...monitor,
+      items: [
+        { ...monitor.items[0], name: "Hosted all12", status: "archived" },
+        { ...monitor.items[1], status: "paper", currency: "TWD" },
+      ],
+    });
+    expect(screen.queryByText("Hosted all12")).not.toBeInTheDocument();
+    expect(screen.getByTestId("exposure-pool-row")).toHaveTextContent("Beta Pool");
+    expect(screen.getByText("-18,000")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Archived (1)" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    const rows = screen.getAllByTestId("exposure-pool-row");
+    expect(rows[0]).toHaveTextContent("Beta Pool");
+    expect(rows[1]).toHaveTextContent("Hosted all12");
+    expect(screen.getByText("-18,000")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Hide archived" }));
+    expect(screen.queryByText("Hosted all12")).not.toBeInTheDocument();
+  });
+
+  it("pins the actions header and both controls to the scroll viewport's right edge", () => {
+    renderExposure(monitor);
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toHaveClass("sticky", "right-0");
+    for (const row of screen.getAllByTestId("exposure-pool-row")) {
+      const cell = within(row).getByRole("button", { name: "Focus pool" }).closest("td");
+      expect(cell).toHaveClass("sticky", "right-0");
+      expect(cell).toContainElement(within(row).getByRole("link", { name: "View holdings" }));
+    }
   });
 
   it("shows the pool focus badge and links holdings back to overview when a pool is focused", () => {
