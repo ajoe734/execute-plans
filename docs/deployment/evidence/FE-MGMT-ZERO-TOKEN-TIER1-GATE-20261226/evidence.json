@@ -1,0 +1,167 @@
+{
+  "task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
+  "owner": "Codex",
+  "reviewer": "Claude",
+  "target": "ajoe734/execute-plans:dev",
+  "base": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
+  "verified_head": "0bcec77e2fc7c21e0e2cac254e059125d2b519d3",
+  "verified_source_sha256": {
+    ".github/workflows/branch-ci.yml": "abbc5df99246dbf613d32ca4a615210750f7d13f9a60803f5e07f444444f807a",
+    "e2e/management-page-matrix.spec.ts": "59447bd36aeb982bb08ad3c3af09655c2f7472161c5ef527b7d6ba5e8f82c370",
+    "playwright.config.ts": "a4f696f784c9e56abb967c8168e494bf25d24aa03e8215b17214b8380a4c3d3d",
+    "scripts/accept-management-hosted-production.mjs": "46aef8864401b077f961fd5db7414db04f3de9ab2605b2933dfcbc8254b05132",
+    "scripts/select-affected-management-specs.mjs": "3823040892ebcbe369708384d336be90bf24293bdddf8ca64ae34fa50286adf2",
+    "scripts/select-affected-management-specs.test.mjs": "23aa04127b365a5b3f90d93015554e456af7c929408a913c15a1887eaa27835a",
+    "src/management/navigation/managementRouteManifest.test.ts": "0f8965faf3135abbf1e4432124d382a78e903b02b4c3f9b3baead3132ed09b21",
+    "src/management/navigation/managementRouteManifest.ts": "d7dd28c5d2190e5dc3df6a2885c6505c64a642fcaff715a3a5f52c8988b1e602"
+  },
+  "composition": {
+    "source_pr": 1265,
+    "source_head": "c9488365a060e2a9f6712d93b27cbff29afa3e4e",
+    "scope": "Four manifest/selector files byte-identical to the separate development candidate awaiting independent review. git merge-tree --write-tree HEAD c9488365a returned 0. Separate child evidence excluded. This worker cannot record a review on a different task lease.",
+    "integration_status": "Parent for independent review. No merge, live browser proof or deployment claimed."
+  },
+  "acceptance": {
+    "manifest": "50 sidebar items, four canonical centers and 30 non-sidebar entries. Guard checks route fields, source existence, mounted App routes, redirect inventory and spelling. Locale parity guards cover display strings.",
+    "selection": "Git name-status -z with rename detection over origin/dev...HEAD. Single-page and group matches use sourcePaths. Shell/client/manifest produce the full sidebar matrix. Tracked management files must all map in the Node suite. The standalone selector also conservatively returns full for unregistered management sources.",
+    "tier1": "PRs to dev only. Branch CI reuses dist. Browser requests are intercepted, mutations blocked and auth synthetic. Checks final path/tab, nonempty main, loading and error states, console/page errors, text and decoded links, document/main overflow and visible enabled button bindings. Binding checks detect missing or empty handlers without executing actions. They do not prove arbitrary callback behavior.",
+    "tier2": "Existing honesty gate includes raw_object and raw_object_link. Excludes stream/events, EventSource and text/event-stream from finite body waits while retaining HTTP status checks. Ordered page pool defaults to one, opt in with PANTHEON_ACCEPT_CONCURRENCY=2 through 4. Existing advisory/deploy policy unchanged."
+  },
+  "checks": [
+    {
+      "command": "npm ci --prefer-offline --no-audit --no-fund",
+      "exit_status": 0
+    },
+    {
+      "command": "node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_status": 0,
+      "passed": 9
+    },
+    {
+      "command": "vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/navigation/ src/lib/v5/management/__tests__/i18nParity.test.ts src/test/accept-management-honest-not-found.test.ts src/test/accept-management-route-attribution.test.ts src/test/strict-browser-auth-source-contract.test.ts src/test/aggregate-release-gate-hosted-auth.test.ts src/test/aggregate-release-gate-auth-truth.test.ts src/test/deploy-safe-defaults.test.ts src/test/paired-release-workflow.test.ts",
+      "exit_status": 0,
+      "passed": 284
+    },
+    {
+      "command": "vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/test/public-build-auth-contract.test.ts",
+      "exit_status": 0,
+      "passed": 82
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_status": 0
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npx --no-install vite build --outDir \"$DIST\"",
+      "exit_status": 0,
+      "result": "Temporary output directory. Existing large chunk warning."
+    },
+    {
+      "command": "PANTHEON_FIXTURE_E2E_DIST_DIR=\"$DIST\" PANTHEON_MANAGEMENT_ROUTE_IDS=\"$(node scripts/select-affected-management-specs.mjs --format csv)\" npx --no-install playwright test --project=management-page-matrix --reporter=list --output=\"$(mktemp -d)\"",
+      "workers": 4,
+      "passed": 58,
+      "exit_status": 0,
+      "route_ids": 50,
+      "urls": [
+        "/management/alerts",
+        "/management/alpha-factory",
+        "/management/approvals",
+        "/management/artifacts",
+        "/management/audit",
+        "/management/channels",
+        "/management/cockpit",
+        "/management/data-sources",
+        "/management/deployments",
+        "/management/evidence",
+        "/management/evolution",
+        "/management/evolution-journal",
+        "/management/experiments",
+        "/management/governance",
+        "/management/governance-decisions?tab=capital",
+        "/management/governance-decisions?tab=policy",
+        "/management/governance/consult",
+        "/management/governance/memory",
+        "/management/governance/permissions",
+        "/management/governance/policies",
+        "/management/hooks",
+        "/management/human-inbox",
+        "/management/incidents",
+        "/management/jobs",
+        "/management/lineage",
+        "/management/llm-provider-auth",
+        "/management/loops",
+        "/management/mcp",
+        "/management/meetings?tab=history",
+        "/management/meetings?tab=proposals",
+        "/management/meetings?tab=rules",
+        "/management/meetings?tab=upcoming",
+        "/management/performance?tab=attribution",
+        "/management/performance?tab=exposure",
+        "/management/performance?tab=overview",
+        "/management/performance?tab=shadow",
+        "/management/persona-fleet",
+        "/management/persona-intent",
+        "/management/persona-tools/feedback",
+        "/management/persona-tools/lab",
+        "/management/persona-tools/memory",
+        "/management/personas",
+        "/management/postmortems",
+        "/management/rankings?tab=quarterly",
+        "/management/rankings?tab=rolling",
+        "/management/readiness/bff-ha",
+        "/management/readiness/broker-live",
+        "/management/readiness/ep5",
+        "/management/readiness/strict-publish",
+        "/management/risk",
+        "/management/runtimes",
+        "/management/settings",
+        "/management/skills",
+        "/management/strategies",
+        "/management/tools",
+        "/management/trade-journeys",
+        "/management/trading-pulse",
+        "/management/workflows"
+      ]
+    },
+    {
+      "command": "node scripts/select-affected-management-specs.mjs --file src/management/pages/RiskCenter.tsx --format csv",
+      "exit_status": 0,
+      "ids": [
+        "risk-center"
+      ],
+      "single_page_playwright_exit_status": 0,
+      "single_page_passed": 1,
+      "local_batch_seconds_including_node_tests": 37
+    },
+    {
+      "command": "npx --no-install eslint src/management/navigation/managementRouteManifest{,.test}.ts scripts/select-affected-management-specs{,.test}.mjs scripts/accept-management-hosted-production.mjs e2e/management-page-matrix.spec.ts playwright.config.ts",
+      "exit_status": 0
+    },
+    {
+      "command": "git diff --check origin/dev && python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD && python3 scripts/git/check_generated_files.py $(git diff --name-only origin/dev)",
+      "exit_status": 0
+    }
+  ],
+  "diagnostics": [
+    "Initial matrix identified incomplete endpoint fixtures. Corrected fixtures and reran all 58 cases. Another focused run included the three standalone non-sidebar pages and passed all 14 selected cases.",
+    "Initial combined Vitest invocation reported 366 passing tests but exited 1 on RPC onTaskUpdate timeout. Only the two completed reruns above count as passing.",
+    "Temporary Chromium control exercised inspectPage with an unbound button, empty callback, disabled and functional controls, oversized content, NaN and an encoded object link. Correct detections, exit 0.",
+    "Temporary Node VM harness ran the maintained crawlBatch/crawlRoute on eight synthetic routes in four Chromium pages. Peak four in flight, ordered per-page results, finite JSON only beside stream/events and a custom SSE response. Verified raw text, raw href and percent-encoded href findings and safe default for absent, invalid, fractional and out-of-range settings. Exit 0. No hosted credentials used."
+  ],
+  "manifest_sync_required": true,
+  "runtime_budget": {
+    "trigger": "Existing component-merge job, pull_request to dev, one matrix step up to six minutes, four workers, no retries. Existing hosted acceptance trigger and files unchanged.",
+    "hosted_count": 0,
+    "hosted_bytes": 0,
+    "growth_bytes_per_day": 0,
+    "persistent_cap_bytes": 0,
+    "retention": "No additional hosted files or uploads. Test output lives on an ephemeral GitHub runner and is removed with the job. Local verification output is under worker TMPDIR.",
+    "cleanup": "Runner teardown and supervisor scratch cleanup. Existing hosted reports keep existing retention and path.",
+    "proposed_manifest_entry": {
+      "owner": "execute-plans",
+      "kind": "ephemeral CI validation",
+      "pattern": "test-results/**",
+      "bound_proof": "GitHub hosted runner only. No upload, no hosted persistence. Step timeout 6 min, 4 workers, 0 retries."
+    }
+  }
+}
