@@ -609,3 +609,73 @@ test("selects exact owning routes for narrowed detail, governance, studio, perso
   assert.deepEqual(fixtureResult.unmappedManagementPaths, []);
   assert.deepEqual(fixtureResult.ignoredPaths, fixturePaths);
 });
+
+test("reports gated-write descriptor for evolution-journal via paperPolicyApproval.ts", async () => {
+  const manifest = await getManifest();
+  const result = selectAffectedManagementRoutes(
+    ["src/management/pages/oversight/paperPolicyApproval.ts"],
+    manifest,
+  );
+  assert.equal(result.mode, "affected");
+  assert.equal(result.reason, "route-source-changed");
+  assert.deepEqual(result.routeIds, ["evolution-journal"]);
+  assert.equal(result.routes.length, 1);
+  assert.deepEqual(result.routes[0], {
+    id: "evolution-journal",
+    path: "/management/evolution-journal",
+    kind: "sidebar",
+    parentRouteId: null,
+    lifecycle: "active",
+    ownerDomain: "research-and-evolution",
+    emptyDataPolicy: "may-be-empty",
+    writeMode: "gated-write",
+    maxLatencyMs: 8000,
+  });
+});
+
+test("excludes standalone /qa and /audits platform pages while keeping PlatformShell full", async () => {
+  const manifest = await getManifest();
+  const fullIds = manifest.MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+
+  for (const standalonePage of [
+    "src/platform/pages/QAChecklist.tsx",
+    "src/platform/pages/AuditViewer.tsx",
+  ]) {
+    const solo = selectAffectedManagementRoutes([standalonePage], manifest);
+    assert.equal(solo.mode, "none", standalonePage);
+    assert.equal(solo.reason, "no-management-routes-affected", standalonePage);
+    assert.deepEqual(solo.routeIds, [], standalonePage);
+    assert.deepEqual(solo.routes, [], standalonePage);
+    assert.deepEqual(solo.sharedTriggers, [], standalonePage);
+    assert.deepEqual(solo.unmappedManagementPaths, [], standalonePage);
+
+    const mixed = selectAffectedManagementRoutes(
+      [standalonePage, "src/management/pages/RiskCenter.tsx"],
+      manifest,
+    );
+    assert.equal(mixed.mode, "affected", standalonePage);
+    assert.equal(mixed.reason, "route-source-changed", standalonePage);
+    assert.deepEqual(mixed.routeIds, ["risk-center"], standalonePage);
+    assert.deepEqual(mixed.sharedTriggers, [], standalonePage);
+    assert.deepEqual(mixed.unmappedManagementPaths, [], standalonePage);
+  }
+
+  const bothMixed = selectAffectedManagementRoutes(
+    [
+      "src/platform/pages/QAChecklist.tsx",
+      "src/platform/pages/AuditViewer.tsx",
+      "src/management/pages/RiskCenter.tsx",
+    ],
+    manifest,
+  );
+  assert.equal(bothMixed.mode, "affected");
+  assert.deepEqual(bothMixed.routeIds, ["risk-center"]);
+  assert.deepEqual(bothMixed.sharedTriggers, []);
+
+  const shellResult = selectAffectedManagementRoutes(["src/platform/PlatformShell.tsx"], manifest);
+  assert.equal(shellResult.mode, "full");
+  assert.equal(shellResult.reason, "shared-surface-changed");
+  assert.equal(shellResult.routeIds.length, 50);
+  assert.deepEqual(shellResult.routeIds, fullIds);
+  assert.deepEqual(shellResult.sharedTriggers, ["src/platform/PlatformShell.tsx"]);
+});

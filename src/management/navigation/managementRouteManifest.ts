@@ -473,7 +473,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
           "src/routes/management/oversight.tsx",
         ],
         emptyDataPolicy: "may-be-empty",
-        writeMode: "read-only",
+        writeMode: "gated-write",
         maxLatencyMs: 8000,
       },
       {
@@ -1764,10 +1764,12 @@ export const MANAGEMENT_SHARED_SHELL_PATHS: readonly string[] = [
 ];
 
 /** Subtrees beneath MANAGEMENT_SHARED_SHELL_PATHS that do not affect the live
- *  management runtime matrix (Agora-only client and mock fixtures). */
+ *  management runtime matrix (Agora-only client, mock fixtures, and standalone
+ *  /qa and /audits platform pages). */
 export const MANAGEMENT_SHARED_SHELL_EXCLUDES: readonly string[] = [
   "src/lib/bff-v1/agora/",
   "src/lib/bff-v1/mocks/",
+  "src/platform/pages/",
 ];
 
 export interface LegacyRedirectRule {

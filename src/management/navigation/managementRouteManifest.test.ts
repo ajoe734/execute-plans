@@ -620,4 +620,16 @@ describe("FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV route contract & guards", (
       { file: "canary.ts", line: 1, snippet: 'const label = "Pathreon Management Cockpit";' },
     ]);
   });
+
+  it("classifies evolution-journal as gated-write and excludes standalone platform pages from shared shell", () => {
+    const evolutionJournal = MANAGEMENT_SIDEBAR_GROUPS
+      .flatMap((g) => g.items)
+      .find((item) => item.id === "evolution-journal");
+    expect(evolutionJournal?.writeMode).toBe("gated-write");
+    expect(evolutionJournal?.sourcePaths).toContain("src/management/pages/oversight/paperPolicyApproval.ts");
+    expect(evolutionJournal?.sourcePaths).toContain("src/management/pages/oversight/_core.tsx");
+
+    expect(manifest.MANAGEMENT_SHARED_SHELL_PATHS).toContain("src/platform/");
+    expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).toContain("src/platform/pages/");
+  });
 });
