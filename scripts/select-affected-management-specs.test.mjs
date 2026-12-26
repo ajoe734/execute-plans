@@ -369,3 +369,180 @@ test("maps refreshed origin/dev page and shared-hook changes accurately with zer
   }
   assert.deepEqual(unmapped, []);
 });
+
+test("maps cross-route and Agora-shared imports while keeping unrelated Agora files none", async () => {
+  const manifest = await getManifest();
+  const cases = [
+    [
+      "src/lib/bff-v1/agora/learning.ts",
+      ["persona-memory-review", "persona-lab", "persona-feedback"],
+    ],
+    [
+      "src/agora/pages/learning/shared.tsx",
+      ["persona-memory-review", "persona-lab", "persona-feedback"],
+    ],
+    ["src/lib/bff-v1/agora/operationalReadiness.ts", ["data-sources"]],
+    [
+      "src/agora/useAgoraWriteAccess.ts",
+      [
+        "meetings",
+        "persona-memory-review",
+        "persona-lab",
+        "persona-feedback",
+        "personas",
+      ],
+    ],
+    [
+      "src/lib/bff-v1/agora/identity.ts",
+      [
+        "meetings",
+        "persona-memory-review",
+        "persona-lab",
+        "persona-feedback",
+        "personas",
+      ],
+    ],
+    ["src/lib/bff-v1/agora/interaction.ts", ["personas"]],
+    [
+      "src/management/navigation/tradeJourneyLinks.ts",
+      [
+        "cockpit",
+        "trade-journeys",
+        "human-inbox",
+        "trading-pulse",
+        "rankings-center",
+        "governance-decisions",
+        "strategies",
+        "personas",
+        "deployments",
+        "runtimes",
+        "incidents",
+      ],
+    ],
+    ["src/management/lib/expressionReason.ts", ["performance-center"]],
+    [
+      "src/management/pages/oversight/_core.tsx",
+      [
+        "cockpit",
+        "persona-fleet",
+        "human-inbox",
+        "trading-pulse",
+        "performance-center",
+        "evolution-journal",
+        "evidence",
+      ],
+    ],
+    [
+      "src/management/pages/oversight/personaFleetDataSources.ts",
+      ["persona-fleet", "data-sources"],
+    ],
+    ["src/management/pages/oversight/paperPolicyApproval.ts", ["evolution-journal"]],
+    ["src/management/components/case-file/CaseFileViewPanel.tsx", ["meetings", "personas"]],
+    ["src/lib/ooda/packets.ts", ["persona-intent"]],
+  ];
+
+  for (const [filePath, expectedIds] of cases) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "affected", filePath);
+    assert.equal(result.reason, "route-source-changed", filePath);
+    assert.deepEqual(result.routeIds, expectedIds, filePath);
+    assert.deepEqual(result.sharedTriggers, [], filePath);
+    assert.deepEqual(result.unmappedManagementPaths, [], filePath);
+  }
+
+  const unrelatedAgora = [
+    "src/lib/bff-v1/agora/tradingRoom.ts",
+    "src/lib/bff-v1/agora/workshops.ts",
+    "src/agora/pages/trading-room/TradingRoomPage.tsx",
+    "src/agora/pages/strategy-workshop/StrategyWorkshopPage.tsx",
+  ];
+  for (const filePath of unrelatedAgora) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "none", filePath);
+    assert.equal(result.reason, "no-management-routes-affected", filePath);
+    assert.deepEqual(result.routeIds, [], filePath);
+  }
+});
+
+test("preserves matched parentless non-sidebar routes and descriptors in full mode", async () => {
+  const manifest = await getManifest();
+  const fullIds = manifest.MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+  const cases = [
+    [
+      "src/management/pages/studios/FormulaStudio.tsx",
+      "studio-formula",
+      "/management/studios/formula",
+      "hidden",
+    ],
+    [
+      "src/management/pages/studios/SkillSandboxStudio.tsx",
+      "studio-skill-sandbox",
+      "/management/studios/skill-sandbox",
+      "hidden",
+    ],
+    [
+      "src/management/pages/phase2/KnowledgeInbox.tsx",
+      "knowledge",
+      "/management/knowledge",
+      "dormant",
+    ],
+  ];
+
+  for (const [filePath, expectedId, expectedPath, expectedLifecycle] of cases) {
+    const single = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(single.mode, "affected", filePath);
+    assert.deepEqual(single.routeIds, [expectedId], filePath);
+
+    const mixed = selectAffectedManagementRoutes(
+      [filePath, "src/management/ManagementLayout.tsx"],
+      manifest,
+    );
+    assert.equal(mixed.mode, "full", filePath);
+    assert.equal(mixed.reason, "shared-surface-changed", filePath);
+    assert.equal(mixed.routeIds.length, fullIds.length + 1, filePath);
+    assert.equal(mixed.routes.length, fullIds.length + 1, filePath);
+    assert.equal(new Set(mixed.routeIds).size, mixed.routeIds.length, filePath);
+    for (const id of fullIds) {
+      assert.ok(mixed.routeIds.includes(id), `${filePath} missing sidebar id ${id}`);
+    }
+    assert.ok(mixed.routeIds.includes(expectedId), `${filePath} missing ${expectedId}`);
+    const descriptor = mixed.routes.find((r) => r.id === expectedId);
+    assert.ok(descriptor, `${filePath} missing descriptor for ${expectedId}`);
+    assert.equal(descriptor.kind, "non-sidebar", filePath);
+    assert.equal(descriptor.parentRouteId, null, filePath);
+    assert.equal(descriptor.path, expectedPath, filePath);
+    assert.equal(descriptor.lifecycle, expectedLifecycle, filePath);
+  }
+
+  const allThreeMixed = selectAffectedManagementRoutes(
+    [
+      "src/management/pages/studios/FormulaStudio.tsx",
+      "src/management/pages/studios/SkillSandboxStudio.tsx",
+      "src/management/pages/phase2/KnowledgeInbox.tsx",
+      "src/management/ManagementLayout.tsx",
+    ],
+    manifest,
+  );
+  assert.equal(allThreeMixed.mode, "full");
+  assert.equal(allThreeMixed.reason, "shared-surface-changed");
+  assert.equal(allThreeMixed.routeIds.length, fullIds.length + 3);
+  assert.equal(allThreeMixed.routes.length, fullIds.length + 3);
+
+  const unmappedMixed = selectAffectedManagementRoutes(
+    [
+      "src/management/pages/studios/FormulaStudio.tsx",
+      "src/management/lib/unregisteredSharedUtil.ts",
+    ],
+    manifest,
+  );
+  assert.equal(unmappedMixed.mode, "full");
+  assert.equal(unmappedMixed.reason, "unmapped-management-source");
+  assert.equal(unmappedMixed.routeIds.length, fullIds.length + 1);
+  assert.equal(unmappedMixed.routes.length, fullIds.length + 1);
+  const studioDescriptor = unmappedMixed.routes.find((r) => r.id === "studio-formula");
+  assert.ok(studioDescriptor);
+  assert.equal(studioDescriptor.kind, "non-sidebar");
+  assert.equal(studioDescriptor.parentRouteId, null);
+  assert.equal(studioDescriptor.path, "/management/studios/formula");
+  assert.equal(studioDescriptor.lifecycle, "hidden");
+});

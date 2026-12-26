@@ -182,7 +182,6 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   }
 
   const fullMatrixIds = [...canonicalOrder];
-  const fullMatrixRoutes = fullMatrixIds.map((id) => descriptorById.get(id));
 
   for (const route of nonSidebarRoutes) {
     if (!route.parentRouteId && !descriptorById.has(route.id)) {
@@ -261,12 +260,25 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   const normalizedIgnored = sortedUnique(ignoredPaths);
   const normalizedConsidered = sortedUnique(consideredPaths);
 
+  const resolveFullSelection = () => {
+    const routeIds = [...new Set([...fullMatrixIds, ...matchedIds])].sort(
+      (a, b) =>
+        (orderIndex.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (orderIndex.get(b) ?? Number.MAX_SAFE_INTEGER),
+    );
+    return {
+      routeIds,
+      routes: routeIds.map((id) => descriptorById.get(id)),
+    };
+  };
+
   if (normalizedSharedTriggers.length > 0) {
+    const full = resolveFullSelection();
     return {
       mode: "full",
       reason: "shared-surface-changed",
-      routeIds: fullMatrixIds,
-      routes: fullMatrixRoutes,
+      routeIds: full.routeIds,
+      routes: full.routes,
       changedPaths: normalizedConsidered,
       sharedTriggers: normalizedSharedTriggers,
       unmappedManagementPaths: normalizedUnmapped,
@@ -275,11 +287,12 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   }
 
   if (normalizedUnmapped.length > 0) {
+    const full = resolveFullSelection();
     return {
       mode: "full",
       reason: "unmapped-management-source",
-      routeIds: fullMatrixIds,
-      routes: fullMatrixRoutes,
+      routeIds: full.routeIds,
+      routes: full.routes,
       changedPaths: normalizedConsidered,
       sharedTriggers: normalizedSharedTriggers,
       unmappedManagementPaths: normalizedUnmapped,
