@@ -85,10 +85,10 @@ function Unavailable({ reason, testId, title }: { reason?: string | null; testId
   const { t } = useTranslation();
   return (
     <div role="status" data-testid={testId}
-         className="rounded border border-dashed border-border p-2 text-sm text-muted-foreground">
+         className="min-w-0 break-words rounded border border-dashed border-border p-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {title ? <span className="mr-1 font-medium text-foreground">{title} ·</span> : null}
       {t("caseFile.unavailable")}
-      <span className="ml-2 font-mono text-xs" data-testid={`${testId}-reason`}>
+      <span className="ml-2 font-mono text-xs [overflow-wrap:anywhere]" data-testid={`${testId}-reason`}>
         ({reason || t("caseFile.reasonNotRecorded")})
       </span>
     </div>
