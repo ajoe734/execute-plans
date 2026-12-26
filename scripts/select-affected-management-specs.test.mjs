@@ -298,3 +298,74 @@ test("integrates with real git diff --name-status --find-renames -z and CLI form
   assert.equal(sharedJson.reason, "shared-surface-changed");
   assert.equal(sharedJson.routeIds.length, 50);
 });
+
+test("maps refreshed origin/dev page and shared-hook changes accurately with zero unmapped management files", async () => {
+  const manifest = await getManifest();
+  const fullIds = manifest.MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+
+  // Files changed in PR #1263 (a8a3269cf) and PR #1264 (875a7fa22)
+  const routeCases = [
+    [
+      "src/management/pages/Lists.tsx",
+      [
+        "risk-center",
+        "governance-decisions",
+        "experiments",
+        "evolution",
+        "persona-memory-review",
+        "persona-lab",
+        "persona-feedback",
+        "strategies",
+        "personas",
+        "artifacts",
+        "deployments",
+      ],
+    ],
+    ["src/management/pages/governance/ConsultRulesPage.tsx", ["consult-rules"]],
+    ["src/management/pages/governance/PermissionMatrixPage.tsx", ["permissions"]],
+    ["src/management/pages/governance/RoutePoliciesList.tsx", ["governance-policies"]],
+    ["src/management/pages/oversight/Ep5CanaryReadiness.tsx", ["readiness-ep5"]],
+    ["src/management/pages/phase2/LineageExplorer.tsx", ["lineage"]],
+    ["src/components/management/LoopTruthView.tsx", ["loops"]],
+    ["src/management/pages/oversight/dataSources/DataSourceReceiptPanel.tsx", ["data-sources"]],
+    ["src/management/pages/oversight/dataSources/DataSourceRunsPanel.tsx", ["data-sources"]],
+    ["src/management/pages/phase2/AlphaFactoryBoard.tsx", ["alpha-factory"]],
+    ["src/management/pages/phase2/GovernanceQueue.tsx", ["governance-queue"]],
+  ];
+
+  for (const [filePath, expectedIds] of routeCases) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "affected", filePath);
+    assert.equal(result.reason, "route-source-changed", filePath);
+    assert.deepEqual(result.routeIds, expectedIds, filePath);
+    assert.deepEqual(result.sharedTriggers, [], filePath);
+    assert.deepEqual(result.unmappedManagementPaths, [], filePath);
+  }
+
+  // Shared hook changed in PR #1263 (a8a3269cf) upgrades to full matrix
+  const sharedHookResult = selectAffectedManagementRoutes(
+    ["src/management/hooks/useManagementNlContext.ts"],
+    manifest,
+  );
+  assert.equal(sharedHookResult.mode, "full");
+  assert.equal(sharedHookResult.reason, "shared-surface-changed");
+  assert.deepEqual(sharedHookResult.routeIds, fullIds);
+  assert.deepEqual(sharedHookResult.sharedTriggers, [
+    "src/management/hooks/useManagementNlContext.ts",
+  ]);
+  assert.deepEqual(sharedHookResult.unmappedManagementPaths, []);
+
+  // Every tracked file under src/management/ on the refreshed tree maps cleanly
+  const mgmtFiles = runGit(["ls-files", "src/management/"], process.cwd())
+    .split(/\r?\n/)
+    .filter(Boolean);
+  assert.ok(mgmtFiles.length > 0, "expected tracked files under src/management/");
+  const unmapped = [];
+  for (const filePath of mgmtFiles) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    if (result.unmappedManagementPaths.length > 0) {
+      unmapped.push(filePath);
+    }
+  }
+  assert.deepEqual(unmapped, []);
+});
