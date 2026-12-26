@@ -1,12 +1,32 @@
 // 2026-05-22 Pack PM-i18n — i18n parity for Management revamp surface.
 // Ensures every mgmt.* key exists in both locales with matching shape.
 import { describe, it, expect } from "vitest";
+import { renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import en from "@/i18n/locales/en-US";
 import zh from "@/i18n/locales/zh-TW";
+import { useManagementNlContext } from "@/management/hooks/useManagementNlContext";
 import {
   SUPPORTED_ATTRIBUTION_DIMENSIONS,
   UNSUPPORTED_ATTRIBUTION_DIMENSIONS,
 } from "@/lib/v5/management/performanceAttribution";
+
+function collectStringLeaves(
+  obj: Record<string, unknown>,
+  prefix = "",
+  out: Array<[string, string]> = [],
+): Array<[string, string]> {
+  for (const [k, v] of Object.entries(obj)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (typeof v === "string") {
+      out.push([key, v]);
+    } else if (v && typeof v === "object" && !Array.isArray(v)) {
+      collectStringLeaves(v as Record<string, unknown>, key, out);
+    }
+  }
+  return out;
+}
 
 function flatten(obj: Record<string, unknown>, prefix = "", out: Set<string> = new Set()): Set<string> {
   for (const [k, v] of Object.entries(obj)) {
@@ -525,5 +545,52 @@ describe("Pack PM-i18n parity", () => {
     expect(zh.common.nameMissing).toBe("名稱未登記");
     expect(en.incident.evidenceTimeline).toBe("Evidence timeline");
     expect(zh.incident.evidenceTimeline).toBe("證據時間軸");
+  });
+
+  it("contains zero user-visible Pathreon typos in both locales and useManagementNlContext (FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226)", () => {
+    const enHits = collectStringLeaves(en as unknown as Record<string, unknown>).filter(([, value]) =>
+      /pathreon/i.test(value),
+    );
+    const zhHits = collectStringLeaves(zh as unknown as Record<string, unknown>).filter(([, value]) =>
+      /pathreon/i.test(value),
+    );
+    expect(enHits).toEqual([]);
+    expect(zhHits).toEqual([]);
+
+    expect(en.nav.oneRingCockpit).toBe("Pantheon Management Cockpit");
+    expect(en.nav.pathreonManagement).toBe("Pantheon Management");
+    expect(en.mgmt.cockpit.title).toBe("Pantheon Management Cockpit");
+    expect(zh.mgmt.cockpit.title).toBe("Pantheon Management 駕駛艙");
+    expect(en.mgmt.nl.drawerInputAria).toBe("Ask Pantheon Management");
+    expect(zh.mgmt.nl.drawerInputAria).toBe("詢問 Pantheon Management");
+
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(MemoryRouter, { initialEntries: ["/management/cockpit"] }, children);
+    const { result } = renderHook(() => useManagementNlContext(), { wrapper });
+    expect(result.current.pageLabel).toBe("Pantheon Management Cockpit");
+    expect(result.current.pageLabel).not.toMatch(/pathreon/i);
+  });
+
+  it("includes non-retired strategy All label, EP5 export reason, governance error keys, and lineage candidate error keys in both locales", () => {
+    const newKeys = [
+      "strategy.list.filter.allNonRetired",
+      "mgmt.readiness.exportUnavailableReason",
+      "governance.policies.loadErrorTitle",
+      "governance.policies.loadErrorBody",
+      "governance.consult.loadErrorTitle",
+      "governance.consult.loadErrorBody",
+      "governance.consult.personasLoadError",
+      "governance.permissions.loadErrorTitle",
+      "governance.permissions.loadErrorBody",
+      "lineageExplorer.candidatesLoadError",
+      "lineageExplorer.candidatesSourceStrategies",
+      "lineageExplorer.candidatesSourcePersonas",
+    ];
+    for (const k of newKeys) {
+      expect(enKeys.has(k), `en missing ${k}`).toBe(true);
+      expect(zhKeys.has(k), `zh missing ${k}`).toBe(true);
+    }
+    expect(en.strategy.list.filter.allNonRetired).toBe("All (excl. retired)");
+    expect(zh.strategy.list.filter.allNonRetired).toBe("全部（不含已退役）");
   });
 });

@@ -136,13 +136,13 @@ export default {
     liveStrategyMonitor: "Live Strategy Monitor",
     deploymentRegistry: "Deployment Registry",
     deploymentMonitor: "Deployment Monitor",
-    // 2026-05-20 PM-1 — Pathreon Management visible labels. Old `oneRingCockpit`
+    // 2026-05-20 PM-1 — Pantheon Management visible labels. Old `oneRingCockpit`
     // key retained for back-compat but value rewritten; new canonical key is
     // `managementCockpit`.
-    oneRingCockpit: "Pathreon Management Cockpit",
+    oneRingCockpit: "Pantheon Management Cockpit",
     managementCockpit: "Management Cockpit",
-    pathreonManagement: "Pathreon Management",
-    askManagement: "Ask Pathreon Management",
+    pathreonManagement: "Pantheon Management",
+    askManagement: "Ask Pantheon Management",
     tradeJourneys: "Trade Journeys",
     personaFleet: "Persona Fleet",
     humanInbox: "Human Inbox",
@@ -189,7 +189,7 @@ export default {
     closedLoopOs: "Closed-Loop OS",
     legacy: "Legacy",
     // 2026-05-20 revamp §5.1 groups.
-    oversight: "Pathreon Management",
+    oversight: "Pantheon Management",
     liveReadiness: "Live Readiness",
     advancedRegistry: "Advanced Registry",
     performanceLeague: "Performance & League",
@@ -1775,6 +1775,7 @@ export default {
       filter: {
         groupLabel: "Strategy state filter",
         default: "Default (hide drafts)",
+        allNonRetired: "All (excl. retired)",
       },
       column: {
         operationalStatus: "Run Status",
@@ -2106,6 +2107,8 @@ export default {
     policies: {
       title: "Route Policies",
       subtitle: "Persona → tool/MCP/skill routing rules with versioning and approvals.",
+      loadErrorTitle: "Route policies are unavailable",
+      loadErrorBody: "Could not load route policies from the BFF. This is a read failure, not an empty policy list.",
     },
     policy: {
       editor: "Editor",
@@ -2150,6 +2153,8 @@ export default {
     permissions: {
       title: "Permission Matrix",
       subtitle: "Persona × Tool / MCP / Skill / Lifecycle action grants. Cycle cells to edit.",
+      loadErrorTitle: "Permission matrix is unavailable",
+      loadErrorBody: "Could not load permission matrices from the BFF. This is a read failure, not an empty matrix.",
     },
     memory: {
       title: "Memory Governance",
@@ -2186,6 +2191,9 @@ export default {
       deliberativeTitle: "Deliberative Meetings (M1–M9 — Multi-Round Persona Meetings)",
       deliberativeDesc: "Deliberative meetings (MT-1 to MT-6) never gate execution. They run pre-read interpretations, independent Round 1, anonymised Round 2 with red-team devil's advocate, and chair synthesis into existing governed entry points.",
       openMeetingsRulesTab: "Open Meetings Rules & Budget Tab",
+      loadErrorTitle: "Consult rules are unavailable",
+      loadErrorBody: "Could not load gate-panel consult rules from the BFF. This is a read failure, not zero rules.",
+      personasLoadError: "Persona directory could not be loaded; raw persona IDs are shown until it recovers.",
     },
   },
   handoff: {
@@ -5755,6 +5763,9 @@ export default {
     types: "Types",
     unavailable: "Lineage surface unavailable.",
     hasMore: "Default graph capped (has_more): enter a root entity ID to inspect a specific lineage subgraph.",
+    candidatesLoadError: "Could not load strategy or persona lookup candidates from the BFF ({{sources}}). You can still enter a root ID directly or retry.",
+    candidatesSourceStrategies: "strategies",
+    candidatesSourcePersonas: "personas",
   },
   knowledge: {
     subtitle: "Read-only view of research notes, insight cards, and institutional memory entries.",
@@ -6492,7 +6503,7 @@ export default {
     stubNotice: "Stub page — implementation lands in M2/M3 of the 2026-05-20 revamp plan.",
   },
   oneRing: {
-    title: "Pathreon Management Cockpit",
+    title: "Pantheon Management Cockpit",
     subtitle: "Is the AI trading organisation healthy? Who needs me right now?",
     autonomyState: "Autonomy",
     humanPending: "Human pending",
@@ -6611,7 +6622,7 @@ export default {
       submitFailed: "Submission failed: {{message}}",
     },
     cockpit: {
-      title: "Pathreon Management Cockpit",
+      title: "Pantheon Management Cockpit",
       subtitle: "Is the AI trading organisation healthy? Who needs me right now?",
       criticalAnomalies: "Critical Anomalies",
       noCriticalAnomalies: "No critical anomalies.",
@@ -7866,6 +7877,7 @@ export default {
       canProceedFalse: "can_proceed: false",
       primaryBlockerFmt: "Primary blocker: {{r}}",
       ep5Title: "EP5 Canary Readiness",
+      exportUnavailableReason: "No readiness packet payload is available to export yet.",
     },
     anomaly: {
       whyLabel: "Why:",
@@ -7880,7 +7892,7 @@ export default {
       currentPageFmt: "Current page:",
       selectedFmt: "Selected:",
       drawerPlaceholder: "e.g. who needs me right now?",
-      drawerInputAria: "Ask Pathreon Management",
+      drawerInputAria: "Ask Pantheon Management",
       drawerOpenAria: "Open management assistant",
       strictModeWarning: "Strict mode never silently falls back to mock. See ruling §1.",
       refused: "refused",

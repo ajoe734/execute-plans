@@ -789,7 +789,7 @@ export const StrategiesList = () => {
             id === "default"
               ? t("strategy.list.filter.default")
               : id === "all"
-                ? t("common.all")
+                ? t("strategy.list.filter.allNonRetired")
                 : t(`status.${id}`, { defaultValue: id });
           // Numbers print only when the owner sent visible_state_counts. The
           // active tab prints its own pager total (page_info.total), which the
