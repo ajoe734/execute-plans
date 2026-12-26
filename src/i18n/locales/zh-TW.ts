@@ -130,11 +130,11 @@ export default {
     liveStrategyMonitor: "Live Strategy 監測",
     deploymentRegistry: "部署列表",
     deploymentMonitor: "部署監測",
-    // 2026-05-20 PM-1 — Pathreon Management 可見名稱。
-    oneRingCockpit: "Pathreon Management 駕駛艙",
+    // 2026-05-20 PM-1 — Pantheon Management 可見名稱。
+    oneRingCockpit: "Pantheon Management 駕駛艙",
     managementCockpit: "管理駕駛艙",
-    pathreonManagement: "Pathreon Management",
-    askManagement: "詢問 Pathreon Management",
+    pathreonManagement: "Pantheon Management",
+    askManagement: "詢問 Pantheon Management",
     tradeJourneys: "交易旅程",
     personaFleet: "Persona 艦隊",
     humanInbox: "人類收件匣",
@@ -181,7 +181,7 @@ export default {
     closedLoopOs: "閉環 OS",
     legacy: "Legacy（舊版）",
     // 2026-05-20 改版 §5.1 群組。
-    oversight: "Pathreon Management",
+    oversight: "Pantheon Management",
     liveReadiness: "Live 就緒",
     advancedRegistry: "進階登錄",
     performanceLeague: "績效與排名",
@@ -1760,6 +1760,7 @@ export default {
       filter: {
         groupLabel: "策略狀態篩選",
         default: "預設（隱藏草稿）",
+        allNonRetired: "全部（不含已退役）",
       },
       column: {
         runtime: "執行狀態",
@@ -2088,6 +2089,8 @@ export default {
     policies: {
       title: "路由策略",
       subtitle: "Persona → tool/MCP/skill 的路由規則，含版本與審批。",
+      loadErrorTitle: "無法讀取路由策略",
+      loadErrorBody: "無法從 BFF 讀取路由策略。這是 API 讀取失敗，不代表目前沒有策略。",
     },
     policy: {
       editor: "編輯器",
@@ -2132,6 +2135,8 @@ export default {
     permissions: {
       title: "權限矩陣",
       subtitle: "Persona × Tool / MCP / Skill / 生命週期動作。點選 cell 編輯授權等級。",
+      loadErrorTitle: "無法讀取權限矩陣",
+      loadErrorBody: "無法從 BFF 讀取權限矩陣資料。這是 API 讀取失敗，不代表目前沒有權限設定。",
     },
     memory: {
       title: "記憶治理",
@@ -2168,6 +2173,9 @@ export default {
       deliberativeTitle: "討論型會議 (Deliberative Meetings — M1–M9 多輪演進與歸因討論)",
       deliberativeDesc: "討論型會議（MT-1 至 MT-6）本身不審查或放行任何事：經會前解讀、第一輪獨立表態、第二輪匿名回應與紅隊唱反調後，由主席彙整提案交由既有正式入口與關卡。",
       openMeetingsRulesTab: "前往會議中心規則與額度分頁",
+      loadErrorTitle: "無法讀取協作規則",
+      loadErrorBody: "無法從 BFF 讀取審查型會診規則。這是 API 讀取失敗，不代表目前規則數為 0。",
+      personasLoadError: "無法讀取 Persona 目錄；恢復前暫時顯示原始 Persona ID。",
     },
   },
   handoff: {
@@ -5734,6 +5742,9 @@ export default {
     types: "型別",
     unavailable: "血緣服務不可用。",
     hasMore: "預設血緣圖已達上限（has_more）：請輸入根節點 ID 檢視特定子圖。",
+    candidatesLoadError: "無法從 BFF 載入血緣查詢候選清單（{{sources}}）。您仍可直接輸入根節點 ID 查詢或點擊重試。",
+    candidatesSourceStrategies: "策略清單",
+    candidatesSourcePersonas: "Persona 清單",
   },
   knowledge: {
     subtitle: "研究筆記、洞察卡與機構記憶的唯讀檢視。",
@@ -6472,7 +6483,7 @@ export default {
     stubNotice: "占位頁 — 將在 2026-05-20 改版計畫 M2/M3 落地實作。",
   },
   oneRing: {
-    title: "Pathreon Management 駕駛艙",
+    title: "Pantheon Management 駕駛艙",
     subtitle: "整個 AI 交易組織健康嗎？誰需要我？",
     autonomyState: "自治狀態",
     humanPending: "待人類處理",
@@ -6591,7 +6602,7 @@ export default {
       submitFailed: "送審失敗：{{message}}",
     },
     cockpit: {
-      title: "Pathreon Management 駕駛艙",
+      title: "Pantheon Management 駕駛艙",
       subtitle: "整個 AI 交易組織健康嗎？誰需要我？",
       criticalAnomalies: "Critical 異常",
       noCriticalAnomalies: "目前無 critical 異常。",
@@ -7845,6 +7856,10 @@ export default {
       canProceedFalse: "can_proceed: false",
       primaryBlockerFmt: "主要阻擋：{{r}}",
       ep5Title: "EP5 Canary 就緒度",
+      exportUnavailableReason: "目前尚未載入可匯出的就緒度封包資料。",
+      exportStaleReason: "重新整理失敗導致就緒度資料過期，暫時停用封包匯出。",
+      refreshFailedStaleTitle: "重新整理失敗 — 目前顯示的是過期就緒度資料",
+      refreshFailedStaleBody: "最新的即時就緒度重新載入失敗。目前顯示的資料可能已過期，在重新載入成功前已停用封包匯出。",
     },
     anomaly: {
       whyLabel: "原因：",
@@ -7859,7 +7874,7 @@ export default {
       currentPageFmt: "目前頁面：",
       selectedFmt: "選取：",
       drawerPlaceholder: "例如：誰需要我？",
-      drawerInputAria: "詢問 Pathreon Management",
+      drawerInputAria: "詢問 Pantheon Management",
       drawerOpenAria: "開啟 Management 助理",
       strictModeWarning: "Strict 模式絕不會靜默退回 mock，詳見裁示 §1。",
       refused: "已拒絕",
