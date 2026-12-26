@@ -1,0 +1,67 @@
+{
+  "task_id": "FE-EXPOSURE-CURRENCY-AND-CONFIDENCE-20261226",
+  "owner": "Codex",
+  "reviewer": "Claude2",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "ccc1cf54d3b5cafe9c0b45375a41c1610ad93073",
+  "implementation_commit": "bf7923faf4428ae0efd24f5bb6adf55da57bae3c",
+  "route": "/management/performance?tab=exposure",
+  "status": "Local verification candidate for independent review",
+  "acceptance": {
+    "currency": "Explicit pool currency takes priority. For missing currency, identifiable Taiwan paper pools without live runtimes use TWD. Other unknown amounts and mixed or unknown currency totals keep their numeric value without a currency label. The exposure adapter supplies currency per pool only. There is no FX conversion.",
+    "confidence": "Formal changes to partial for unknown exposure, a missing total budget or no finite pool budgets. Existing lower confidence stays unchanged.",
+    "archive": "Archived and retired pools start hidden. The localized count button appends them after current pools and hides them again. Totals describe the full server response.",
+    "actions": "The header and action cells stay at the right of the scroll region. Pool identifiers wrap."
+  },
+  "verification": [
+    {
+      "command": "npm test -- src/management/pages/oversight/PortfolioExposure.test.tsx",
+      "passed": 12,
+      "exit_code": 0
+    },
+    {
+      "command": "npm test -- src/management/pages/oversight/PortfolioExposure.test.tsx src/management/pages/centers/PerformanceCenterPage.test.tsx",
+      "passed": 15,
+      "exit_code": 0,
+      "notes": "Existing center suite emits React Router v7 future flag warnings."
+    },
+    {
+      "command": "node_modules/.bin/eslint src/management/pages/oversight/PortfolioExposure.tsx src/management/pages/oversight/PortfolioExposure.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0
+    }
+  ],
+  "browser_check": {
+    "browser": "Playwright Chromium 159.0.8154.6",
+    "scope": "Local Vite fixture with ManagementLayout, PerformanceCenterPage, production table CSS, mocked useV5Live and floating panel, zh-TW",
+    "fixture": "Archived row followed by a current TWD pool with a 91-character ID and current exposure of 1234567890.50",
+    "viewport_px": [
+      1440,
+      900
+    ],
+    "table_viewport_px": 1150,
+    "table_content_px": 1451,
+    "scroll_left_px": [
+      0,
+      151,
+      301
+    ],
+    "observed": "One row initially, two after the archived toggle. Header right edge at 1414.83 to 1415px. Both controls ended at or before 1403px and passed center hit tests at all offsets. Focus pool set capital_pool_id and View holdings navigated to tab=overview.",
+    "exit_code": 0
+  },
+  "runtime_budget": {
+    "new_persistent_writers": 0,
+    "new_bff_calls": 0,
+    "new_jobs": 0
+  },
+  "manifest_sync_required": false,
+  "not_verified_locally": [
+    "Hosted browser and BFF",
+    "Dev deployment",
+    "Full repository suite"
+  ]
+}
