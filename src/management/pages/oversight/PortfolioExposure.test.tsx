@@ -128,13 +128,17 @@ describe("PortfolioExposurePage", () => {
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
-      const table = screen.getByRole("table").outerHTML;
-      await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: table }));
-      await page.goto("https://example.test/management/performance?tab=exposure");
+      await page.setContent(screen.getByRole("table").outerHTML);
+      await page.evaluate(() => {
+        document.addEventListener("click", (event) => {
+          event.preventDefault();
+          document.title = (event.target as HTMLAnchorElement).getAttribute("href") ?? "";
+        }, { once: true });
+      });
       await page.keyboard.press("Tab");
-      expect(await page.locator(":focus").textContent()).toBe("Alpha Pool");
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Alpha Pool");
       await page.keyboard.press("Enter");
-      await page.waitForURL("https://example.test/management/capital/pool-alpha", { timeout: 3000 });
+      expect(await page.title()).toBe("/management/capital/pool-alpha");
     } finally {
       await browser.close();
     }
