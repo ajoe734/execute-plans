@@ -40,6 +40,17 @@ export interface DataSourceRunsPanelProps {
   onSelectSource?: (sourceId: string) => void;
 }
 
+/** One pill per source instance; a provider shared by several instances also shows the instance id. */
+export function sourcePills(sources: ManagementDataSourceV2DTO[]): Array<{ id: string; label: string }> {
+  const byId = new Map(sources.map((s) => [s.source_instance_id || s.connector_id, s.provider]));
+  const providers = [...byId.values()];
+  return [...byId].map(([id, provider]) => {
+    if (!provider) return { id, label: id };
+    const shared = providers.indexOf(provider) !== providers.lastIndexOf(provider);
+    return { id, label: shared ? `${provider} · ${id}` : provider };
+  });
+}
+
 export function DataSourceRunsPanel({ sources, onSelectSource }: DataSourceRunsPanelProps) {
   const { t } = useTranslation();
   const [selectedSourceId, setSelectedSourceId] = useState<string>(
@@ -89,21 +100,17 @@ export function DataSourceRunsPanel({ sources, onSelectSource }: DataSourceRunsP
             {t("mgmt.dataSources.runs.selectSource")}:
           </span>
           <div className="flex gap-1.5 flex-wrap">
-            {sources.map((s) => {
-              const id = s.source_instance_id || s.connector_id;
-              const isSelected = id === selectedSourceId;
-              return (
-                <Button
-                  key={id}
-                  size="sm"
-                  variant={isSelected ? "default" : "outline"}
-                  className="h-8 text-xs font-mono"
-                  onClick={() => setSelectedSourceId(id)}
-                >
-                  {s.provider || id}
-                </Button>
-              );
-            })}
+            {sourcePills(sources).map(({ id, label }) => (
+              <Button
+                key={id}
+                size="sm"
+                variant={id === selectedSourceId ? "default" : "outline"}
+                className="h-8 text-xs font-mono"
+                onClick={() => setSelectedSourceId(id)}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
         </div>
 

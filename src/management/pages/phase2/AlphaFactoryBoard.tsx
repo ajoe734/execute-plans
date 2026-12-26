@@ -68,10 +68,19 @@ function includes(list: readonly string[], value: string | null | undefined): va
   return typeof value === "string" && list.includes(value);
 }
 
+const TIME_BUDGET_CODE = "run_time_budget_exhausted";
+
+/** True when the header of a recorded reason (before any ";" detail) carries the time budget code. */
+function hitTimeBudget(code: string | null | undefined): boolean {
+  return Boolean(code?.split(";", 1)[0].split(":").some((part) => part.trim() === TIME_BUDGET_CODE));
+}
+
 /** Plain text for a failure code; the raw code is returned only when the code is unknown. */
 function alphaReasonText(code: string | null | undefined, t: TFn): { text: string; raw: string | null } | null {
   const raw = code?.trim();
   if (!raw) return null;
+  // Checked first: a wrapper such as template_search_unavailable must not hide the time budget.
+  if (hitTimeBudget(raw)) return { text: t(`alphaFactory.reasons.${TIME_BUDGET_CODE}`), raw: null };
   if (raw.split(";", 1)[0].split(":").some((part) => includes(KNOWN_REASON_TOKENS, part.trim()))) return demandReasonText(raw, t);
   const token = raw.split(";", 1)[0].split(":").map((part) => part.trim()).reverse().find((part) => includes(KNOWN_REASON_CODES, part));
   if (token) return { text: t(`alphaFactory.reasons.${token}`), raw: null };
@@ -95,7 +104,8 @@ function documentCheckText(reason: string | null | undefined, t: TFn): { text: s
 function ReasonLine({ code, fallback, testId }: { code: string | null | undefined; fallback?: string | null; testId: string }) {
   const t = useT();
   // The short projection code omits integrity counts; retain the recorded detail.
-  const detailedCode = includes(KNOWN_REASON_TOKENS, code) && fallback?.split(";", 1)[0].split(":").map((part) => part.trim()).includes(code)
+  const detailedCode = hitTimeBudget(fallback) ||
+    (includes(KNOWN_REASON_TOKENS, code) && fallback?.split(";", 1)[0].split(":").map((part) => part.trim()).includes(code))
     ? fallback : code;
   const reason = alphaReasonText(detailedCode, t) ?? alphaReasonText(fallback, t);
   if (!reason) return null;
@@ -451,6 +461,32 @@ function EmptyLane({ testId, children }: { testId: string; children: ReactNode }
   );
 }
 
+/** Cards rendered per step, so a long backlog does not put every card in the DOM. */
+const CARD_PAGE_SIZE = 20;
+
+function CappedCards({ cards, testId, className = "space-y-2" }: { cards: ReactNode[]; testId: string; className?: string }) {
+  const t = useT();
+  const [limit, setLimit] = useState(CARD_PAGE_SIZE);
+  if (cards.length === 0) return null;
+  const remaining = cards.length - limit;
+  return (
+    <>
+      <div className={className}>{cards.slice(0, limit)}</div>
+      {remaining > 0 && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="w-full"
+          data-testid={testId}
+          onClick={() => setLimit((n) => n + CARD_PAGE_SIZE)}
+        >
+          {t("alphaFactory.showMore", { count: remaining })}
+        </Button>
+      )}
+    </>
+  );
+}
+
 export const AlphaFactoryBoardPage = () => {
   const t = useT();
   const nav = useNavigate();
@@ -535,12 +571,13 @@ export const AlphaFactoryBoardPage = () => {
       return (
         <>
           <LaneUnavailable read={buckets.reads.demands} testId="alpha-factory-unavailable-discovered" />
-          {buckets.discovered.map((item) => (
-            <PipelineItemCard key={item.id} item={item} measureFor={measureFor} />
-          ))}
-          {buckets.discoveredCards.map((c) => (
-            <AdmissionCard key={c.id} c={c} col="discovered" />
-          ))}
+          <CappedCards
+            testId="alpha-factory-show-more-discovered"
+            cards={[
+              ...buckets.discovered.map((item) => <PipelineItemCard key={item.id} item={item} measureFor={measureFor} />),
+              ...buckets.discoveredCards.map((c) => <AdmissionCard key={c.id} c={c} col="discovered" />),
+            ]}
+          />
           {!unavailable && laneCount(col) === 0 && (
             <EmptyLane testId="alpha-factory-empty-discovered">{t("alphaFactory.empty.discovered")}</EmptyLane>
           )}
@@ -553,12 +590,13 @@ export const AlphaFactoryBoardPage = () => {
       return (
         <>
           <LaneUnavailable read={buckets.reads.runs} testId="alpha-factory-unavailable-scaffolded" />
-          {buckets.searches.map((item) => (
-            <PipelineItemCard key={item.id} item={item} measureFor={measureFor} />
-          ))}
-          {buckets.scaffolded.map((c) => (
-            <AdmissionCard key={c.id} c={c} col="scaffolded" />
-          ))}
+          <CappedCards
+            testId="alpha-factory-show-more-scaffolded"
+            cards={[
+              ...buckets.searches.map((item) => <PipelineItemCard key={item.id} item={item} measureFor={measureFor} />),
+              ...buckets.scaffolded.map((c) => <AdmissionCard key={c.id} c={c} col="scaffolded" />),
+            ]}
+          />
           {!unavailable && laneCount(col) === 0 && (
             <EmptyLane testId="alpha-factory-empty-scaffolded">{t("alphaFactory.empty.scaffolded")}</EmptyLane>
           )}
@@ -571,9 +609,10 @@ export const AlphaFactoryBoardPage = () => {
     const runsUnavailable = buckets.reads.runs.status !== "ok";
     return (
       <>
-        {buckets.replicated.map((c) => (
-          <AdmissionCard key={c.id} c={c} col="replicated" />
-        ))}
+        <CappedCards
+          testId="alpha-factory-show-more-replicated"
+          cards={buckets.replicated.map((c) => <AdmissionCard key={c.id} c={c} col="replicated" />)}
+        />
         {buckets.replicated.length === 0 &&
           (runsUnavailable ? (
             <LaneUnavailable read={buckets.reads.runs} testId="alpha-factory-unavailable-replicated" />
@@ -652,11 +691,11 @@ export const AlphaFactoryBoardPage = () => {
                       {t("alphaFactory.documentChecked.empty")}
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
-                      {buckets.documentChecked.map((c) => (
-                        <AdmissionCard key={c.id} c={c} col="document_checked" />
-                      ))}
-                    </div>
+                    <CappedCards
+                      testId="alpha-factory-show-more-document-checked"
+                      className="grid grid-cols-1 lg:grid-cols-3 gap-2"
+                      cards={buckets.documentChecked.map((c) => <AdmissionCard key={c.id} c={c} col="document_checked" />)}
+                    />
                   )}
                 </div>
               </details>
