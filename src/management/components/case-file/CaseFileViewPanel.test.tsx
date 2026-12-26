@@ -1,9 +1,57 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import i18n from "@/i18n";
-import { readCaseFileView } from "@/lib/bff-v1/caseFile";
+import { readCaseFileView, type CaseFileView } from "@/lib/bff-v1/caseFile";
 import { CaseFileViewPanel } from "./CaseFileViewPanel";
 import { caseFile, meetingActionReasons, meetingActionTickets, meetingActionView, packetView, panelView } from "./__tests__/fixtures";
+
+const mrItem = (
+  id: string,
+  excerpt: string,
+  over: Partial<{ kind: string; source_owner: string | null; source_id: string }> = {},
+) => ({
+  item_id: id,
+  kind: over.kind ?? "meeting_action_result",
+  excerpt,
+  source_owner: "source_owner" in over ? over.source_owner : "research-svc",
+  source_id: over.source_id ?? id.split(":").pop() ?? id,
+  retrieval_mode: "owner_link",
+  retrieval_score: null,
+});
+
+const MR_RES_A = "facts:meeting_action_result:rt-action-978778a2e816de5292558b64c31fb79e";
+const MR_RES_B = "facts:meeting_action_result:rt-action-c8c0934c075a98f5d94f4bf7f44faacd";
+const MR_RES_MT2 = "facts:meeting_action_result:rt-action-ac71eba28b4007b1941a4c4adceab910";
+const MR_RES_SHARED = "facts:meeting_action_result:rt-action-shared";
+const MR_TICKET_ONLY = "facts:meeting_action_ticket:rt-action-02c80692d05b699eefcffe7e2a8ee4dc";
+
+const makeMeetingResultView = (
+  decisions: CaseFileView["decisions"],
+  extraItems: ReturnType<typeof mrItem>[] = [],
+): CaseFileView => ({
+  status: "ok",
+  case_files: [{
+    ...caseFile,
+    groups: {
+      ...caseFile.groups,
+      facts: {
+        status: "ok",
+        reason: null,
+        items: [
+          ...caseFile.groups.facts.items,
+          mrItem(MR_RES_A, "EXCERPT_MUST_NOT_BECOME_REASON_A"),
+          mrItem(MR_RES_B, "EXCERPT_MUST_NOT_BECOME_REASON_B (supplement v5)"),
+          mrItem(MR_RES_MT2, "[submitted; persona:p] [awaiting_chair_review; not_adopted] EXCERPT_MT2"),
+          mrItem(MR_TICKET_ONLY, "Open ticket only", { kind: "meeting_action_ticket" }),
+          ...extraItems,
+        ],
+        unavailable: [],
+        truncated: false,
+      },
+    },
+  }],
+  decisions,
+});
 
 afterEach(async () => { cleanup(); await i18n.changeLanguage("zh-TW"); });
 
@@ -106,5 +154,361 @@ describe("CaseFileViewPanel", () => {
     expect(document.activeElement?.id).toBe("cf-p-cf-2-facts:1");
     expect(screen.queryByTestId("v-decision-1-cite-facts:1")).toBeNull();
     expect(screen.getByTestId("v-decision-1-unavailable-facts:1")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["zh-TW", "本次未採取行動 · 引用 2 筆會議成果", "決定原因"],
+    ["en-US", "No action this cycle · 2 meeting result(s) cited", "Decision reason"],
+  ])("shows readable no_action summary, authorized reason, and both meeting-result citations in %s", async (locale, header, reasonLabel) => {
+    await i18n.changeLanguage(locale);
+    const reasonText = "等待補件 v5 與基線覆核，暫不調整部位。\n<tag> & keep literal text";
+    const view = makeMeetingResultView([
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        case_file_scope: "cycle",
+        reason: reasonText,
+        cited_item_ids: [MR_RES_A, MR_RES_B, "facts:1"],
+        unresolved_item_ids: [],
+      },
+    ]);
+    render(<CaseFileViewPanel read={readCaseFileView(view)} scope="p" testId="v" />);
+    const row = screen.getByTestId("v-decision-0");
+    expect(row.textContent).toContain(header);
+    expect(row.textContent).not.toContain("no_action · no_action");
+    const reasonEl = within(row).getByTestId("v-decision-0-reason");
+    expect(reasonEl.textContent).toBe(`${reasonLabel}: ${reasonText}`);
+    expect(reasonEl.querySelector("tag")).toBeNull();
+    expect(row.textContent).not.toContain("EXCERPT_MUST_NOT_BECOME_REASON");
+    for (const id of [MR_RES_A, MR_RES_B]) {
+      fireEvent.click(within(row).getByRole("button", { name: id }));
+      expect(document.activeElement?.id).toBe(`cf-p-${id}`);
+    }
+  });
+
+  it("keeps pending chair-review MT2 wording neutral without claiming approval or trade", () => {
+    const view = makeMeetingResultView([
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "MT2 成果仍在待審狀態，本次維持觀望。",
+        cited_item_ids: [MR_RES_MT2, "facts:1"],
+        unresolved_item_ids: [],
+      },
+    ]);
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+    const row = screen.getByTestId("v-decision-0");
+    expect(row.textContent).toContain("本次未採取行動 · 引用 1 筆會議成果");
+    expect(within(row).getByTestId("v-decision-0-reason").textContent).toBe(
+      "決定原因: MT2 成果仍在待審狀態，本次維持觀望。",
+    );
+    expect(row.textContent).not.toMatch(/已通過|已核准|已提案|已交易|已調整配置|因果|approved|executed/i);
+    fireEvent.click(within(row).getByRole("button", { name: MR_RES_MT2 }));
+    expect(document.activeElement?.id).toBe(`cf-p-${MR_RES_MT2}`);
+  });
+
+  it("keeps distinct reasons isolated when different decisions cite the same meeting result", () => {
+    const view = makeMeetingResultView([
+      {
+        kind: "meeting_action",
+        status: "rejected",
+        case_file_id: "cf-1",
+        reason: "MEETING_ACTION_REASON_ONLY",
+        cited_item_ids: [MR_RES_MT2],
+        unresolved_item_ids: [],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "NO_ACTION_REASON_ONE",
+        cited_item_ids: [MR_RES_MT2],
+        unresolved_item_ids: [],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: null,
+        cited_item_ids: [MR_RES_MT2],
+        unresolved_item_ids: [],
+      },
+    ]);
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+    const row0 = screen.getByTestId("v-decision-0");
+    const row1 = screen.getByTestId("v-decision-1");
+    const row2 = screen.getByTestId("v-decision-2");
+    expect(within(row0).getByTestId("v-decision-0-reason").textContent).toBe("決定原因: MEETING_ACTION_REASON_ONLY");
+    expect(row0.textContent).not.toContain("NO_ACTION_REASON_ONE");
+    expect(within(row1).getByTestId("v-decision-1-reason").textContent).toBe("決定原因: NO_ACTION_REASON_ONE");
+    expect(row1.textContent).not.toContain("MEETING_ACTION_REASON_ONLY");
+    expect(within(row2).getByTestId("v-decision-2-reason").textContent).toBe("決定原因: 無可顯示的理由");
+    expect(row2.textContent).not.toContain("NO_ACTION_REASON_ONE");
+    expect(row2.textContent).not.toContain("MEETING_ACTION_REASON_ONLY");
+    expect(row2.textContent).not.toContain("EXCERPT_MT2");
+    for (const row of [row0, row1, row2]) {
+      fireEvent.click(within(row).getByRole("button", { name: MR_RES_MT2 }));
+      expect(document.activeElement?.id).toBe(`cf-p-${MR_RES_MT2}`);
+    }
+  });
+
+  it.each([
+    ["zh-TW", "決定原因", "無可顯示的理由", "無適用條目原因"],
+    ["en-US", "Decision reason", "No displayable reason", "None-applicable reason"],
+  ])("shows explicit no-displayable-reason for legacy/blank/non-string reasons in %s and preserves none_applicable_reason", async (locale, reasonLabel, missingLabel, noneApplicableLabel) => {
+    await i18n.changeLanguage(locale);
+    const view = makeMeetingResultView([
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        cited_item_ids: [MR_RES_A],
+        unresolved_item_ids: [],
+        none_applicable_reason: "quiet day context",
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: null,
+        cited_item_ids: [MR_RES_A],
+        unresolved_item_ids: [],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "  \n\t ",
+        cited_item_ids: [MR_RES_A],
+        unresolved_item_ids: [],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: { text: "BAD_NON_STRING_REASON" } as unknown as string,
+        cited_item_ids: [MR_RES_A],
+        unresolved_item_ids: [],
+      },
+    ]);
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+    for (let n = 0; n < 4; n += 1) {
+      const row = screen.getByTestId(`v-decision-${n}`);
+      expect(within(row).getByTestId(`v-decision-${n}-reason`).textContent).toBe(`${reasonLabel}: ${missingLabel}`);
+      expect(row.textContent).not.toContain("EXCERPT_MUST_NOT_BECOME_REASON_A");
+    }
+    expect(screen.getByTestId("v-decision-0").textContent).toContain(`${noneApplicableLabel}: quiet day context`);
+    expect(screen.queryByText(/BAD_NON_STRING_REASON/)).toBeNull();
+  });
+
+  it("keeps resolved meeting-result display with unresolved badges and blocks unresolved-only rows", () => {
+    const view = makeMeetingResultView([
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "HENGYUE_AUTHORIZED_REASON",
+        cited_item_ids: [MR_RES_A, MR_RES_A, "facts:1"],
+        unresolved_item_ids: ["facts:missing-1", "lessons:missing-2"],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "UNRESOLVED_ONLY_PRIVATE",
+        cited_item_ids: [],
+        unresolved_item_ids: ["facts:meeting_action_result:rt-action-gone"],
+      },
+    ]);
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+    const row0 = screen.getByTestId("v-decision-0");
+    expect(row0.textContent).toContain("本次未採取行動 · 引用 1 筆會議成果");
+    expect(within(row0).getByTestId("v-decision-0-reason").textContent).toBe("決定原因: HENGYUE_AUTHORIZED_REASON");
+    expect(within(row0).getByTestId("v-decision-0-unresolved-facts:missing-1")).toBeInTheDocument();
+    expect(within(row0).getByTestId("v-decision-0-unresolved-lessons:missing-2")).toBeInTheDocument();
+
+    const row1 = screen.getByTestId("v-decision-1");
+    expect(row1.textContent).toContain("no_action · no_action");
+    expect(within(row1).queryByTestId("v-decision-1-reason")).toBeNull();
+    expect(within(row1).getByTestId("v-decision-1-unresolved-facts:meeting_action_result:rt-action-gone")).toBeInTheDocument();
+    expect(screen.queryByText(/UNRESOLVED_ONLY_PRIVATE/)).toBeNull();
+  });
+
+  it("checks qualification strictly within the bound case_file_id across case files sharing an item_id", () => {
+    const cf1 = {
+      ...caseFile,
+      case_file_id: "cf-1",
+      groups: {
+        ...caseFile.groups,
+        facts: {
+          status: "ok",
+          reason: null,
+          items: [mrItem(MR_RES_SHARED, "non-qualifying copy", { kind: "fact", source_owner: "memory" })],
+          unavailable: [],
+          truncated: false,
+        },
+      },
+    };
+    const cf2 = {
+      ...caseFile,
+      case_file_id: "cf-2",
+      groups: {
+        ...caseFile.groups,
+        facts: {
+          status: "ok",
+          reason: null,
+          items: [mrItem(MR_RES_SHARED, "qualifying research-svc copy")],
+          unavailable: [],
+          truncated: false,
+        },
+      },
+    };
+    const view: CaseFileView = {
+      status: "ok",
+      case_files: [cf1, cf2],
+      decisions: [
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "CF1_SHOULD_NOT_LEAK",
+          cited_item_ids: [MR_RES_SHARED],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-2",
+          reason: "CF2_AUTHORIZED_REASON",
+          cited_item_ids: [MR_RES_SHARED],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: null,
+          reason: "UNBOUND_NULL_SHOULD_NOT_LEAK",
+          cited_item_ids: [MR_RES_SHARED],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "",
+          reason: "UNBOUND_EMPTY_SHOULD_NOT_LEAK",
+          cited_item_ids: [MR_RES_SHARED],
+          unresolved_item_ids: [],
+        },
+      ],
+    };
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+
+    expect(screen.getByTestId("v-decision-0").textContent).toContain("no_action · no_action");
+    expect(screen.queryByTestId("v-decision-0-reason")).toBeNull();
+    expect(screen.queryByText(/CF1_SHOULD_NOT_LEAK/)).toBeNull();
+
+    const row1 = screen.getByTestId("v-decision-1");
+    expect(row1.textContent).toContain("本次未採取行動 · 引用 1 筆會議成果");
+    expect(within(row1).getByTestId("v-decision-1-reason").textContent).toBe("決定原因: CF2_AUTHORIZED_REASON");
+    fireEvent.click(within(row1).getByRole("button", { name: MR_RES_SHARED }));
+    expect(document.activeElement?.id).toBe(`cf-p-cf-2-${MR_RES_SHARED}`);
+
+    for (const idx of [2, 3]) {
+      expect(screen.getByTestId(`v-decision-${idx}`).textContent).toContain("no_action · no_action");
+      expect(screen.queryByTestId(`v-decision-${idx}-reason`)).toBeNull();
+    }
+    expect(screen.queryByText(/UNBOUND_NULL_SHOULD_NOT_LEAK/)).toBeNull();
+    expect(screen.queryByText(/UNBOUND_EMPTY_SHOULD_NOT_LEAK/)).toBeNull();
+  });
+
+  it("does not expose reasons for non-qualifying no_action citations or unexpected statuses", () => {
+    const view = makeMeetingResultView(
+      [
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "NO_ACTION_PRIVATE_NOTE",
+          cited_item_ids: ["facts:1"],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "TICKET_ONLY_PRIVATE",
+          cited_item_ids: [MR_TICKET_ONLY],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "WRONG_OWNER_MEMORY_PRIVATE",
+          cited_item_ids: ["facts:meeting_action_result:rt-wrong-mem"],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "WRONG_OWNER_AGORA_PRIVATE",
+          cited_item_ids: ["facts:meeting_action_result:rt-wrong-agora"],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "WRONG_OWNER_NULL_PRIVATE",
+          cited_item_ids: ["facts:meeting_action_result:rt-wrong-null"],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "PREFIX_SPOOF_PRIVATE",
+          cited_item_ids: ["facts:meeting_action_result:rt-spoof"],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "deferred",
+          case_file_id: "cf-1",
+          reason: "DEFERRED_STATUS_PRIVATE",
+          cited_item_ids: [MR_RES_A],
+          unresolved_item_ids: [],
+        },
+      ],
+      [
+        mrItem("facts:meeting_action_result:rt-wrong-mem", "wrong owner", { source_owner: "memory" }),
+        mrItem("facts:meeting_action_result:rt-wrong-agora", "wrong owner", { source_owner: "agora" }),
+        mrItem("facts:meeting_action_result:rt-wrong-null", "wrong owner", { source_owner: null }),
+        mrItem("facts:meeting_action_result:rt-spoof", "spoof prefix", { kind: "fact", source_owner: "research-svc" }),
+      ],
+    );
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+
+    for (let n = 0; n < 6; n += 1) {
+      expect(screen.getByTestId(`v-decision-${n}`).textContent).toContain("no_action · no_action");
+      expect(screen.queryByTestId(`v-decision-${n}-reason`)).toBeNull();
+    }
+    expect(screen.getByTestId("v-decision-6").textContent).toContain("no_action · deferred");
+    expect(screen.queryByTestId("v-decision-6-reason")).toBeNull();
+
+    for (const leaked of [
+      "NO_ACTION_PRIVATE_NOTE",
+      "TICKET_ONLY_PRIVATE",
+      "WRONG_OWNER_MEMORY_PRIVATE",
+      "WRONG_OWNER_AGORA_PRIVATE",
+      "WRONG_OWNER_NULL_PRIVATE",
+      "PREFIX_SPOOF_PRIVATE",
+      "DEFERRED_STATUS_PRIVATE",
+    ]) {
+      expect(screen.queryByText(new RegExp(leaked))).toBeNull();
+    }
   });
 });

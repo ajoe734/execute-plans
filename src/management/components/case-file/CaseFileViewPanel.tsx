@@ -8,34 +8,77 @@ import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import type {
-  CaseFile, CaseFileCitations, CaseFileDecision, CaseFileGroup, CaseFileRead, CaseFileView,
+  CaseFile, CaseFileCitations, CaseFileDecision, CaseFileGroup, CaseFileItem, CaseFileRead, CaseFileView,
 } from "@/lib/bff-v1/caseFile";
 import { readCaseFileView } from "@/lib/bff-v1/caseFile";
 
 const anchorId = (scope: string, itemId: string) => `cf-${scope}-${itemId}`;
 const dash = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 
-function DecisionSummary({ decision: d, testId }: { decision: CaseFileDecision; testId: string }) {
+const isVisibleMeetingActionResult = (item: CaseFileItem) =>
+  item.kind === "meeting_action_result" && item.source_owner === "research-svc";
+
+const boundMeetingResultCount = (cases: CaseFile[], d: CaseFileDecision): number => {
+  if (typeof d.case_file_id !== "string" || !d.case_file_id.trim()) return 0;
+  if (!Array.isArray(d.cited_item_ids) || d.cited_item_ids.length === 0) return 0;
+  const targetCase = cases.find((c) => c.case_file_id === d.case_file_id);
+  if (!targetCase) return 0;
+  const qualifiedIds = new Set<string>();
+  for (const group of Object.values(targetCase.groups ?? {})) {
+    for (const item of group?.items ?? []) {
+      if (isVisibleMeetingActionResult(item)) qualifiedIds.add(item.item_id);
+    }
+  }
+  const citedQualified = new Set<string>();
+  for (const id of d.cited_item_ids) {
+    if (qualifiedIds.has(id)) citedQualified.add(id);
+  }
+  return citedQualified.size;
+};
+
+function DecisionSummary({
+  decision: d,
+  testId,
+  meetingResultCount = 0,
+}: {
+  decision: CaseFileDecision;
+  testId: string;
+  meetingResultCount?: number;
+}) {
   const { t } = useTranslation();
-  if (d.kind !== "meeting_action") return <>{dash(d.kind)} · {dash(d.status)}</>;
-  const statuses = new Map([
-    ["declined", t("caseFile.meetingActionDeclined")],
-    ["submitted", t("caseFile.meetingActionSubmitted")],
-    ["adjudicated", t("caseFile.meetingActionAdjudicated")],
-    ["rejected", t("caseFile.meetingActionRejected")],
-  ]);
   const reason = typeof d.reason === "string" && d.reason.trim() ? d.reason : null;
-  return (
-    <>
-      {t("caseFile.meetingAction")} · {statuses.get(d.status ?? "") ?? dash(d.status)}
-      {reason || d.status === "declined" || d.status === "rejected" ? (
-        <p className="mt-1 whitespace-pre-wrap text-sm" data-testid={`${testId}-reason`}>
+  if (d.kind === "meeting_action") {
+    const statuses = new Map([
+      ["declined", t("caseFile.meetingActionDeclined")],
+      ["submitted", t("caseFile.meetingActionSubmitted")],
+      ["adjudicated", t("caseFile.meetingActionAdjudicated")],
+      ["rejected", t("caseFile.meetingActionRejected")],
+    ]);
+    return (
+      <>
+        {t("caseFile.meetingAction")} · {statuses.get(d.status ?? "") ?? dash(d.status)}
+        {reason || d.status === "declined" || d.status === "rejected" ? (
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]" data-testid={`${testId}-reason`}>
+            <span className="font-medium">{t("caseFile.decisionReason")}: </span>
+            <span>{reason ?? t("caseFile.reasonNotRecorded")}</span>
+          </p>
+        ) : null}
+      </>
+    );
+  }
+  const isNoActionStatus = d.status === "no_action" || d.status === null || d.status === undefined || d.status === "";
+  if (d.kind === "no_action" && isNoActionStatus && meetingResultCount > 0) {
+    return (
+      <>
+        {t("caseFile.noActionThisCycle")} · {t("caseFile.meetingResultCited", { count: meetingResultCount })}
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]" data-testid={`${testId}-reason`}>
           <span className="font-medium">{t("caseFile.decisionReason")}: </span>
-          <span>{reason ?? t("caseFile.reasonNotRecorded")}</span>
+          <span>{reason ?? t("caseFile.noDisplayableReason")}</span>
         </p>
-      ) : null}
-    </>
-  );
+      </>
+    );
+  }
+  return <>{dash(d.kind)} · {dash(d.status)}</>;
 }
 
 function Unavailable({ reason, testId, title }: { reason?: string | null; testId: string; title?: string }) {
@@ -67,22 +110,22 @@ function Citations({ resolve, c, testId }: {
     return <span data-testid={`${testId}-uncited`} className="text-xs text-destructive">{t("caseFile.uncited")}</span>;
   }
   return (
-    <span data-testid={`${testId}-cites`} className="inline-flex flex-wrap gap-1 text-xs">
+    <span data-testid={`${testId}-cites`} className="inline-flex max-w-full flex-wrap gap-1 text-xs">
       {c.cited_item_ids.map((id) => resolve(id) === null ? (
         <span key={id} data-testid={`${testId}-unavailable-${id}`}
-              className="rounded border border-destructive px-1 font-mono text-destructive"
+              className="max-w-full rounded border border-destructive px-1 text-left font-mono text-destructive [overflow-wrap:anywhere]"
               title={t("caseFile.unresolvedHint")}>
           {id} · {t("caseFile.unresolved")}
         </span>
       ) : (
         <button key={id} type="button" onClick={() => jump(id)} data-testid={`${testId}-cite-${id}`}
-                className="rounded border border-border px-1 font-mono underline">
+                className="max-w-full rounded border border-border px-1 text-left font-mono underline [overflow-wrap:anywhere]">
           {id}
         </button>
       ))}
       {c.unresolved_item_ids.map((id) => (
         <span key={id} data-testid={`${testId}-unresolved-${id}`}
-              className="rounded border border-destructive px-1 font-mono text-destructive"
+              className="max-w-full rounded border border-destructive px-1 text-left font-mono text-destructive [overflow-wrap:anywhere]"
               title={t("caseFile.unresolvedHint")}>
           {id} · {t("caseFile.unresolved")}
         </span>
@@ -109,9 +152,9 @@ function Group({ scope, name, group }: { scope: string; name: string; group: Cas
           {group.items.map((i) => (
             <li key={i.item_id} id={anchorId(scope, i.item_id)} tabIndex={-1}
                 data-testid={`case-file-item-${scope}-${i.item_id}`}
-                className="rounded border border-border p-2 text-sm">
+                className="min-w-0 break-words rounded border border-border p-2 text-sm [overflow-wrap:anywhere]">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <code>{i.item_id}</code>
+                <code className="min-w-0 break-words [overflow-wrap:anywhere]">{i.item_id}</code>
                 <Badge variant="outline">{dash(i.kind)}</Badge>
                 <span data-testid={`case-file-item-${scope}-${i.item_id}-mode`}>
                   {t("caseFile.retrieval")}: {dash(i.retrieval_mode)}
@@ -121,7 +164,7 @@ function Group({ scope, name, group }: { scope: string; name: string; group: Cas
                   {t("caseFile.source")}: {dash(i.source_owner)} / {dash(i.source_id)}
                 </span>
               </div>
-              <p className="mt-1">{dash(i.excerpt)}</p>
+              <p className="mt-1 [overflow-wrap:anywhere]">{dash(i.excerpt)}</p>
             </li>
           ))}
         </ul>
@@ -199,7 +242,11 @@ export function CaseFileViewPanel({
           <ul className="space-y-1">
             {v.decisions.map((d, n) => (
               <li key={n} data-testid={`${testId}-decision-${n}`} className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">
-                <DecisionSummary decision={d} testId={`${testId}-decision-${n}`} />
+                <DecisionSummary
+                  decision={d}
+                  testId={`${testId}-decision-${n}`}
+                  meetingResultCount={boundMeetingResultCount(cases, d)}
+                />
                 {" "}{cite(d, `${testId}-decision-${n}`, d.case_file_id)}
                 {d.none_applicable_reason ? (
                   <span className="ml-2 text-xs text-muted-foreground">
