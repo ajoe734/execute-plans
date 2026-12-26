@@ -1,0 +1,41 @@
+{
+  "task_id": "FE-DATA-SOURCE-LIST-NOT-OFFERED-20261226",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "46d908a91f410280c4c239fda607a0616e5acd98",
+  "status": "candidate; independent review and CI pending; not merged or deployed; hosted browser check not done",
+  "verified_source_sha256": {
+    "src/management/pages/oversight/dataSources/DataSourceInstancesTable.tsx": "0195bdb1858aad0c23a4a8f4f14a468e0044b7a5e77c7d58bd8358847c1cad1b",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx": "fd1c4099b9b255eef1ca252130e05de7dccb6b26a58d847d3675d70182c2dcab"
+  },
+  "behaviour": {
+    "not_offered": "resolveNotOffered (from PR #1258) decides. The health badge is replaced by the Not offered badge, the host reason (or no-reason text) is shown as subtext, and the schedule badge loses its ok colour. Lifecycle, reconciliation and schedule On/Off text are unchanged.",
+    "offered": "Health, lifecycle and schedule badges are unchanged.",
+    "datasets": "Source column lists readable dataset names via joinOrDash; the line is omitted when none is readable.",
+    "reuse": "No model or i18n change was needed."
+  },
+  "verification": [
+    "npm ci, then npx vitest run src/i18n src/management/pages/oversight/dataSources src/lib/bff-v1/managementDataSources.test.ts: 2 files, 66 passed",
+    "npm run typecheck: exit 0",
+    "npm run typecheck:agora: exit 0",
+    "npx eslint <changed source files>: exit 0",
+    "python3 scripts/git/check_generated_files.py <changed source files>: exit 0"
+  ],
+  "negative_control": "DataSourceInstancesTable.tsx from base with the new tests: 3 failed, 19 passed (22). The two offered running/paused control cases pass on base, as intended.",
+  "not_verified_locally": [
+    "full npm run test and vite build: left to Branch CI",
+    "hosted BFF and browser behaviour"
+  ],
+  "known_gaps": [
+    "Summary counts (v2ToLegacyRecord) and the persona-focused table do not consider collector_offering",
+    "Pre-existing: lifecycle, health, reconciliation and credential badges pass a tone key (ok/warn) as className instead of toneClass[...], so they render uncoloured",
+    "The task artifacts list holds most paths as one newline-joined entry"
+  ],
+  "runtime_budget": {
+    "recurring_jobs": 0,
+    "new_bff_calls": 0
+  },
+  "manifest_sync_required": false
+}
