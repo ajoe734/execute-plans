@@ -195,7 +195,8 @@ export function buildManifest(allow, graphs, recipeDigest) {
       files: g
         ? g.files
             .map((f) => ({ path: f.path, kind: f.kind, bytes: f.data.length, sha256: sha256Hex(f.data) }))
-            .sort((a, b) => a.path.localeCompare(b.path))
+            // Code-point order (not locale collation): must match the backend's Python sorted(paths).
+            .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
         : [],
     };
   });
