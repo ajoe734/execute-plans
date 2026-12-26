@@ -1,14 +1,15 @@
 # FE-RC6-PKT004-LEGACY-DISPOSITION-20261227 — RC6 資本明細複驗與 49 張歷史前端單盤點報告
 
-- **產生時間 (UTC)**: `2026-12-26T18:36:03Z`
-- **Owner / Reviewer**: `Antigravity` / `Claude2`
-- **候選版本 (`execute-plans`)**: `a8a3269cf207425d6f21eca19010aca041de7266`（含 PR `#1262`、`#1263`；在途 PR `#1264` 尚未合併）
+- **產生時間 (UTC)**: `2026-12-26T19:58:57Z`
+- **Owner / Reviewer**: `Antigravity` / `Claude`
+- **候選版本 (`execute-plans`)**: `875a7fa2233c14986bcdbe06e1a9bf7f4749d86a`（含 PR `#1262`、`#1263`、`#1264` 已合併至 `dev`）
 - **Hosted dev 前端**: `de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d`（`accepted` @ `2026-12-26T17:29:40Z`，gate `51966825434` / controller `51974486158`）
 - **Hosted dev BFF**: `f393f43e8122830e827b88e06913344cfa84309a`
-- **Command runtime**: `ecd7b53bb6aed2f0a9756165fb8445516e814d8f`
-- **版本落差聲明**: 候選版本 `a8a3269cf` 領先線上 `de1ea94c0b7d` 共 2 個 merge commit；本次 Vitest 與 `typecheck:app` 屬**本地確定性驗證**，不宣告線上 `accepted`。
+- **Command runtime**: `4ae1b11f637f14ac5b9db0e8b69f97c378769405`
+- **版本落差聲明**: 候選版本 `875a7fa22` 領先線上 `de1ea94c0b7d` 共 3 個 first-parent merge commit（PR `#1262`、`#1263`、`#1264`）；本次 Vitest 與 `typecheck:app` 屬**本地確定性驗證**，不宣告線上 `accepted`。
 - **唯讀合規**: 僅讀取 `ajoe734/front-ai-trading-system` 49 張 open issue 標題／標籤／中繼資料與 Pantheon 既有協調紀錄；未讀取或重啟舊庫程式、未對外更新任何議題、未修改任何交易／資金／發布設定或產品程式碼。
 - **驗證口徑區分**: 本次對話僅於候選版本實際重跑 8 組資本／綁定相關 Vitest（104/104 tests）與 `npm run typecheck:app`；其餘非資本舊功能標示之 `verified` 係引用倉庫既有測試檔、已合併 PR 與已歸檔任務紀錄，並未於本次對話逐一重跑。
+- **規格路徑與精簡格式說明**: `legacy-disposition.json` 內之 `approved_specs` 路徑（`docs/bff/*`、`docs/screens/*`、`docs/pantheon-handoffs/*`、`docs/pantheon-delivery/*`、`support/sidecars/*`）均屬 `ajoe734/pantheon` repo，已統一加上 `pantheon:` 前綴（`AGENTS.md` 則標註 `execute-plans:`）。為符合 `diff_budget.py` 單一 evidence 檔 400 行上限，`legacy-disposition.json` 已縮減為摘要型 JSON（214 行；精簡前完整輸出保留於 git 歷史 `d54bd85218efd6c865b8c528c4afb6a74942bcb6`）。
 
 ## 1. 總覽統計
 
@@ -31,24 +32,24 @@
 
 | 命令 | Exit | 結果摘要 |
 |---|---:|---|
-| `npm ci --prefer-offline --no-audit --no-fund` | `0` | added 957 packages in 2m; git status --short empty |
-| `npx vitest run src/management/pages/CapitalPoolDetail.test.tsx src/management/pages/centers/GovernanceDecisionsPage.test.tsx src/management/components/detail/PersonaCapitalBindingTab.test.tsx src/management/pages/capitalPoolsFleetFallback.test.ts src/lib/bff-v1/__tests__/capitalPools.test.ts src/management/pages/oversight/PortfolioExposure.test.tsx src/management/navigation/managementRouteManifest.test.ts src/management/pages/ObjectListPage.test.tsx --reporter=default` | `0` | 8 passed (8) test files, 104 passed (104) tests in 30.03s |
-| `npm run typecheck:app` | `0` | tsc -p tsconfig.app.json --noEmit passed with exit code 0 |
+| `npx vitest run src/management/pages/CapitalPoolDetail.test.tsx src/management/pages/centers/GovernanceDecisionsPage.test.tsx src/management/components/detail/PersonaCapitalBindingTab.test.tsx src/management/pages/capitalPoolsFleetFallback.test.ts src/lib/bff-v1/__tests__/capitalPools.test.ts src/management/pages/oversight/PortfolioExposure.test.tsx src/management/navigation/managementRouteManifest.test.ts src/management/pages/ObjectListPage.test.tsx --reporter=default` | `0` | 8 passed (8) test files, 104 passed (104) tests in 21.17s (on refreshed `875a7fa22`) |
+| `npm run typecheck:app` | `0` | tsc -p tsconfig.app.json --noEmit passed with exit code 0 (on refreshed `875a7fa22`) |
+| `python3 "$PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py" --base origin/dev --head HEAD` | `0` | production +0 / test +0; each evidence file <= 400 added lines |
 
 ## 3. 完整處置表（49 張舊前端單 + `#409` + `#21` + `#3927`）
 
 | Feature ID | 議題 / 對照 | 處置 | 現行驗證 | 現行 `execute-plans` 入口 | 既有證據 / 缺口 | 承接卡 |
 |---|---|---|---|---|---|---|
-| `PKT-004-capital-binding-drilldowns` | #15 (ui-done, `evidenced_gap`); ajoe734/execute-plans#409; ajoe734/pantheon#21; archived PKT-004 (fd754607f) | `evidenced_gap` | `evidenced_gap` | `/management/governance-decisions?tab=capital`, `/management/capital/:id` … | CapitalPoolDetail.test.tsx (local pass on a8a3269cf); GovernanceDecisionsPage.test.tsx (local pass) | FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227 (new Supervisor follow-up) |
+| `PKT-004-capital-binding-drilldowns` | #15 (ui-done, `evidenced_gap`); ajoe734/execute-plans#409; ajoe734/pantheon#21; archived PKT-004 (fd754607f) | `evidenced_gap` | `evidenced_gap` | `/management/governance-decisions?tab=capital`, `/management/capital/:id` … | CapitalPoolDetail.test.tsx (local pass on 875a7fa22); GovernanceDecisionsPage.test.tsx (local pass) | FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227 (new Supervisor follow-up) |
 | `F-042` | #1 (frontend-feedback, `superseded`); #2 (lovable-prompt, `duplicate`); #2 duplicates #1 for Lovable prompt handoff | `superseded` | `verified` | `/management/human-inbox`, `/management/human-inbox/:id` … | src/management/pages/oversight/HumanGateDetail.test.tsx; src/management/pages/oversight/HumanInboxPage.test.tsx | Existing Human Inbox / Governance Review flow (no new card) |
 | `PKT-001-deployment-review` | #3 (backend-delivery, `superseded`) | `superseded` | `unverified` | `/management/deployments`, `/management/deployments/:id` | src/management/pages/DeploymentDetail.test.tsx; missing_original_evidence: no standalone deployment-review console test or operator/deployment-review caller | FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227 (see PKT-007 for diff gap; deployment review itself superseded by DeploymentDetail + GovernanceReview) |
-| `PKT-001-governance-review-queue` | #4 (lovable-ui-task, `verified`) | `verified` | `verified` | `/management/governance`, `/management/governance/:id` | src/management/pages/Operations.test.tsx; src/management/pages/approvalsNoPermission.test.tsx | ajoe734/execute-plans#1264 (open PR for SLA clip fix; no duplicate card) |
+| `PKT-001-governance-review-queue` | #4 (lovable-ui-task, `verified`) | `verified` | `verified` | `/management/governance`, `/management/governance/:id` | src/management/pages/Operations.test.tsx; src/management/pages/approvalsNoPermission.test.tsx | ajoe734/execute-plans#1264 (merged 875a7fa22 for SLA clip fix; no duplicate card) |
 | `PKT-002-incident-action-drawer` | #5 (ui-done, `verified`) | `verified` | `verified` | `/management/incidents/:id` | src/management/pages/IncidentDetail.tradeJourneys.test.tsx; src/management/pages/RiskCenter.test.tsx | Existing IncidentDetail surface (no new card) |
 | `PKT-002-incident-detail` | #6 (ui-done, `verified`) | `verified` | `verified` | `/management/incidents/:id` | src/management/pages/IncidentDetail.tradeJourneys.test.tsx; src/management/pages/Operations.test.tsx | Existing IncidentDetail surface (no new card) |
 | `PKT-002-incident-home` | #7 (backend-delivery, `verified`) | `verified` | `verified` | `/management/incidents` | src/management/pages/Operations.test.tsx (paging, degraded notice, unavailable state, resolved label) | Existing IncidentsPage surface (no new card) |
 | `PKT-003-evolution-center` | #8 (lovable-ui-task, `verified`) | `verified` | `verified` | `/management/evolution`, `/management/evolution/:id` … | src/management/pages/EvolutionDetail.test.tsx; src/management/pages/EvolutionDetail.savedConstraint.test.tsx | Existing Evolution pages (no new card) |
 | `PKT-003-lineage-view` | #9 (ui-done, `verified`) | `verified` | `verified` | `/management/lineage`, `embedded in detail pages` | src/management/pages/phase2/LineageExplorer.test.tsx; src/platform/components/LineageGraph.test.tsx | ajoe734/execute-plans#1263 (merged at a8a3269cf; error/retry fixed) |
-| `PKT-003-post-incident-review` | #10 (ui-done, `evidenced_gap`); problem-register.md RC6 residual: postmortem status route lacks auth/actor/order check and no page offers a review flow | `evidenced_gap` | `evidenced_gap` | `/management/postmortems` | src/management/pages/phase2/PostmortemLibrary.test.tsx (read-only list/detail); src/lib/bff-v1/postmortemClient.test.ts | POSTMORTEM-REVIEW-FLOW-20261227 (new Supervisor cross-repo follow-up: BFF auth/actor/order first, then FE) |
+| `PKT-003-post-incident-review` | #10 (ui-done, `evidenced_gap`); RC6 residual: owner service `pantheon:services/postmortems/main.py:1165` (`POST /api/postmortems/{postmortem_id}/status`) lacks auth/tenant/actor checks; `incident.py:1988` lacks lifecycle order check; BFF `postmortems/router.py` is GET-only (L81, L143); no FE review UI | `evidenced_gap` | `evidenced_gap` | `/management/postmortems` | src/management/pages/phase2/PostmortemLibrary.test.tsx (read-only list/detail); src/lib/bff-v1/postmortemClient.test.ts; owner service & BFF route inspection | POSTMORTEM-REVIEW-FLOW-20261227 (new Supervisor cross-repo follow-up: harden owner service + add BFF proxy first, then FE) |
 | `PKT-005-degradation-banner` | #11 (backend-delivery, `verified`) | `verified` | `verified` | `global shell (PlatformShell & AgoraLayout)` | src/components/layout/LiveStatusBanner.test.tsx | Existing LiveStatusBanner substrate (no new card) |
 | `PKT-005-sse-substrate` | #12 (backend-delivery, `verified`) | `verified` | `verified` | `global SSE substrate` | src/lib/bff-v1/__tests__/sse.test.ts; e2e/08-sse-reconnect.spec.ts | Existing liveSse substrate (no new card) |
 | `PKT-004-persona-management` | #13 (lovable-ui-task, `superseded`); archived PKT-004 | `superseded` | `verified` | `/management/personas`, `/management/personas/:id` … | src/management/pages/PersonaDetail.test.ts; src/management/pages/PersonaOnboarding.test.ts | Existing PersonaDetail / PersonaOnboarding pages (no new card) |
@@ -61,7 +62,7 @@
 | `PKT-consultation-workbench` | #21 (spec-request, `superseded`) | `superseded` | `superseded_by_architecture` | `/management/meetings`, `/management/governance/consult` … | src/management/pages/meetings/meetings.test.tsx; src/agora/pages/learning/CommitteePage.test.tsx | Superseded by CW-01..04 & MeetingsCenter (no new card) |
 | `PKT-knowledge-workbench` | #22 (spec-request, `superseded`) | `superseded` | `superseded_by_architecture` | `/management/knowledge`, `/management/evidence` … | src/management/pages/phase2/KnowledgeInbox.test.tsx; src/management/pages/oversight/EvidenceExplorerPage.test.tsx | MEMORY-KNOWLEDGE-HOSTED-ACCEPTANCE-20261113 (existing hosted acceptance card) |
 | `PKT-010-runtime-state-board` | #23 (ui-done, `verified`) | `verified` | `verified` | `/management/runtimes` | src/management/pages/Runtimes.test.tsx | Existing RuntimesPage (no new card) |
-| `PKT-011-health-status-board` | #24 (ui-done, `superseded`) | `superseded` | `verified` | `/management/loops`, `/management/cockpit` … | src/components/management/LoopTruthView.test.tsx; src/management/pages/oversight/Ep5CanaryReadiness.test.tsx | ajoe734/execute-plans#1263 (merged) & #1264 (open PR; no duplicate card) |
+| `PKT-011-health-status-board` | #24 (ui-done, `superseded`) | `superseded` | `verified` | `/management/loops`, `/management/cockpit` … | src/components/management/LoopTruthView.test.tsx; src/management/pages/oversight/Ep5CanaryReadiness.test.tsx | ajoe734/execute-plans#1263 (merged a8a3269cf) & #1264 (merged 875a7fa22; no duplicate card) |
 | `PKT-012-alerts-rail` | #25 (ui-done, `verified`) | `verified` | `verified` | `/management/alerts` | src/management/pages/Operations.test.tsx | Existing AlertsPage (no new card) |
 | `PKT-013-operator-home` | #26 (ui-done, `superseded`) | `superseded` | `verified` | `/management/cockpit (canonical landing; /overview, /command-center, /one-ring redirect here)` | src/management/pages/oversight/CockpitOverview.test.tsx; src/management/components/cockpit/__tests__/CockpitReadModel.test.tsx | Existing Cockpit overview (no new card; brand typo fixed in PR #1263) |
 | `PKT-014-paper-live-drift` | #27 (ui-done, `superseded`) | `superseded` | `unverified` | `/management/strategies/:id (Paper vs Live tab); no standalone /paper-live-drift route` | missing_original_evidence: StrategyPaperLiveTab.tsx has no dedicated unit test file; trading-pulse consistency currently in flight | BFF-MGMT-PNL-AND-PULSE-CONSISTENCY-20261226 (existing active BFF card for pulse/PnL consistency) |
@@ -72,7 +73,7 @@
 | `CW-03-committee-board` | #37 (ui-done, `verified`) | `verified` | `verified` | `/agora/committee`, `/management/meetings` | src/agora/pages/learning/CommitteePage.test.tsx; src/agora/pages/learning/learning.pages.test.tsx | Existing CommitteePage (no new card) |
 | `CW-04-redteam-memo` | #40 (ui-done, `superseded`) | `superseded` | `verified` | `/agora/committee (dissent memo section)` | src/agora/pages/learning/learning.pages.test.tsx (memo-dissent-1 red-team dissent assertion) | Existing CommitteePage memos/dissent (no new card) |
 | `RW-01-research-ticket` | #31 (ui-done, `superseded`) | `superseded` | `verified` | `/management/experiments`, `/management/experiments/:id` | src/management/pages/ResearchList.test.tsx; src/management/pages/ResearchDetail.test.tsx | Existing Experiments pages (no new card) |
-| `RW-02-search` | #33 (ui-done, `superseded`) | `superseded` | `unverified` | `/management/experiments`, `/management/alpha-factory` … | src/management/pages/phase2/AlphaFactoryBoard.test.tsx; src/lib/bff-v1/__tests__/searchResults.test.ts | ajoe734/execute-plans#1264 (open PR for AlphaFactory; BFF route retired) |
+| `RW-02-search` | #33 (ui-done, `superseded`) | `superseded` | `unverified` | `/management/experiments`, `/management/alpha-factory` … | src/management/pages/phase2/AlphaFactoryBoard.test.tsx; src/lib/bff-v1/__tests__/searchResults.test.ts | ajoe734/execute-plans#1264 (merged 875a7fa22 for AlphaFactory; BFF route retired) |
 | `RW-03-analyze` | #38 (lovable-ui-task, `unverified`) | `unverified` | `unverified` | `/management/experiments/:id (no /research/analyze route)`, `/agora/strategy-workshop` | missing_original_evidence: zero FE callers for /api/v1/research/analysis or /bff/research-analyses in execute-plans src/ | EVOLUTION-RESEARCH-OWNER-CAPTURE-20261226 / ongoing Research consolidation (no duplicate FE card opened pending product confirmation) |
 | `RW-04-experiment-launch` | #35 (ui-done, `verified`) | `verified` | `verified` | `/management/experiments`, `/management/experiments/:id` … | src/management/pages/ResearchDetail.test.tsx; src/agora/pages/strategy-workshop/ResearchPlanPanel.test.tsx | Existing Experiments & ResearchPlanPanel (no new card) |
 | `RW-05-artifact-compare` | #46 (ui-done, `verified`); #48 (lovable-prompt, `duplicate`); #48 duplicates #46 as Lovable prompt issue | `verified` | `verified` | `/management/artifacts/:id (Diff tab)` | src/management/pages/ArtifactDetail.test.tsx | Existing ArtifactDetail & ArtifactDiffPanel (no new card; #48 duplicate of #46) |
@@ -91,7 +92,7 @@
 ## 4. 沿用既有在途卡片（不重複開卡）
 
 - `ajoe734/execute-plans#1263`（已合併於 `a8a3269cf`）：Pantheon 品牌錯字、Strategies 非退役分頁標籤、EP5 refresh/export handlers、RoutePolicies/ConsultRules/PermissionMatrix/LineageExplorer 錯誤重試。
-- `ajoe734/execute-plans#1264`（Open PR）：DataSources pills、LoopTruthView badges、AlphaFactory 分頁與文案、GovernanceQueue 1440px 欄位。
+- `ajoe734/execute-plans#1264`（已合併於 `875a7fa22`）：DataSources pills、LoopTruthView badges、AlphaFactory 分頁與文案、GovernanceQueue 1440px 欄位。
 - `BFF-MGMT-PNL-AND-PULSE-CONSISTENCY-20261226`（`in_progress`）：exposure PnL、holdings scope、trading pulse 小計與 hold stage。
 - `MEMORY-KNOWLEDGE-HOSTED-ACCEPTANCE-20261113`（`in_progress`）：記憶與知識庫 hosted 驗收（KW-01/02/04）。
 - `FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV`（`in_progress`）與 `OPS-MGMT-CROSS-PAGE-INVARIANT-PROBE-20261226-DEV`（`review`）。
@@ -112,14 +113,18 @@
   - Focused Vitest suites, npm run typecheck:app, eslint on touched files, npm run test:contract, and governed dev build pass.
   - Preserve cross-family independent review and required CI checks; zero trading, capital-limit, or release mutations.
 
-### `POSTMORTEM-REVIEW-FLOW-20261227`（`pantheon (BFF first) -> execute-plans (FE follow-up)` / `RC6` / `P2`）
+### `POSTMORTEM-REVIEW-FLOW-20261227`（`pantheon (owner service + new BFF proxy first) -> execute-plans (FE follow-up)` / `RC6` / `P2`）
 - 涵蓋功能: `PKT-003-post-incident-review`（front-ai-trading-system#10）
-- 入口: `/management/postmortems`, `BFF postmortem status transition route (requires auth, actor, and state-order enforcement before FE mutation UI)`
-- 預計檔案: `pantheon:services/control-plane/bff/postmortems/router.py`, `execute-plans:src/lib/bff-v1/postmortemClient.ts`, `execute-plans:src/management/pages/phase2/PostmortemLibrary.tsx`, `execute-plans:src/management/pages/phase2/PostmortemLibrary.test.tsx`
+- 入口:
+  - `pantheon:POST /api/postmortems/{postmortem_id}/status`（owner service `services/postmortems/main.py:1165` `update_status` — 目前無認證／tenant／actor 依賴；`services/incident/incident.py:1988` 未強制狀態轉移順序）
+  - `pantheon:POST /api/v1/postmortems/{report_id}/status`（擬於 `services/control-plane/bff/postmortems/router.py` 新增之認證 BFF 代理路由；現行該檔僅有兩個 GET：L81 與 L143）
+  - `execute-plans:/management/postmortems`（`PostmortemLibrary.tsx` 審閱／狀態轉移 UI，呼叫上述新 BFF 代理路由）
+- 預計檔案: `pantheon:services/postmortems/main.py`, `pantheon:services/postmortems/models.py`, `pantheon:services/incident/incident.py`, `pantheon:services/postmortems/test_main_routes.py`, `pantheon:services/control-plane/bff/postmortems/router.py`, `pantheon:services/control-plane/bff/postmortems/service.py`, `pantheon:services/control-plane/bff/ports/lifecycle_telemetry_governance.py`, `pantheon:services/control-plane/bff/tests/test_postmortem_router.py`, `execute-plans:src/lib/bff-v1/postmortemClient.ts`, `execute-plans:src/management/pages/phase2/PostmortemLibrary.tsx`, `execute-plans:src/management/pages/phase2/PostmortemLibrary.test.tsx`
 - 驗收條件:
-  - Enforce authentication, actor identity, and valid lifecycle transition ordering (draft -> review -> approved -> published) on the BFF postmortem status route.
-  - Expose read/transition UI in PostmortemLibrary.tsx gated by backend permissions and realWritesEnabled, keeping infrastructure incidents hidden by default.
-  - Deterministic BFF + Vitest tests, cross-family independent review, and required CI checks.
+  - Harden owner service `pantheon:services/postmortems/main.py:1165` (`POST /api/postmortems/{postmortem_id}/status`) with mandatory write/review authentication, verified tenant boundary, and verified actor identity attribution, and enforce strict lifecycle transition order (`draft -> review -> approved -> published`) in `pantheon:services/incident/incident.py` (`update_postmortem_status`), rejecting unauthenticated, wrong-role, cross-tenant, and out-of-order transitions.
+  - Add an authenticated, role-gated BFF proxy route (`POST /api/v1/postmortems/{report_id}/status`) in `pantheon:services/control-plane/bff/postmortems/router.py`, `service.py`, and `ports/lifecycle_telemetry_governance.py` forwarding verified actor/tenant context to the owner service while preserving the existing GET L81/L143 read routes and default hiding of infrastructure drafts.
+  - Expose review/status-transition UI in `execute-plans:src/management/pages/phase2/PostmortemLibrary.tsx` via `src/lib/bff-v1/postmortemClient.ts` against the new BFF proxy route (never calling the owner service directly), gated by backend permissions and `realWritesEnabled`.
+  - Pass deterministic pytest tests in `pantheon:services/postmortems/test_main_routes.py` (auth/actor/tenant/transition-order + existing EVO-003 delivery tests) and `pantheon:services/control-plane/bff/tests/test_postmortem_router.py`, plus `execute-plans:src/management/pages/phase2/PostmortemLibrary.test.tsx`, `typecheck:app`, cross-family independent review, and required CI checks.
 
 ### `FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227`（`execute-plans` / `RC6` / `P3`）
 - 涵蓋功能: `PKT-007-deployment-diff`, `PKT-008-rollback-review`（front-ai-trading-system#18, front-ai-trading-system#19）

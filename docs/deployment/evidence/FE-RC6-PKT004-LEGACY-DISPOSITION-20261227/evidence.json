@@ -2,13 +2,13 @@
   "schema_version": "pantheon.task-evidence.v1",
   "task_id": "FE-RC6-PKT004-LEGACY-DISPOSITION-20261227",
   "owner": "Antigravity",
-  "reviewer": "Claude2",
+  "reviewer": "Claude",
   "target_repo": "execute-plans",
   "merge_target": "dev",
-  "base_sha": "a8a3269cf207425d6f21eca19010aca041de7266",
+  "base_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
   "branch": "task/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227",
   "status": "ready_for_review",
-  "timestamp": "2026-12-26T18:36:03Z",
+  "timestamp": "2026-12-26T19:58:57Z",
   "manifest_sync_required": false,
   "runtime_budget": {
     "new_writers": 0,
@@ -18,9 +18,9 @@
   },
   "scope": {
     "delivered": [
-      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/legacy-disposition.json (49 legacy open issues + #409 + #21 + #3927 + archived PKT-004 merged into 48 feature groups with exact counts, specs, current execute-plans mapping, BFF status, evidence, and owning cards).",
-      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/README.md (human-readable audit report, Capital/Binding re-verification table, complete 49+#409 disposition table, active cards, and Supervisor follow-up specs).",
-      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/evidence.json (canonical review manifest with exact candidate vs hosted versions and Vitest/typecheck verification)."
+      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/legacy-disposition.json (compact 214-line summary JSON within diff_budget.py 400-line cap; covers 49 legacy open issues + #409 + #21 + #3927 + archived PKT-004 across 48 feature groups, with pantheon:-prefixed approved_specs and corrected POSTMORTEM-REVIEW-FLOW-20261227 spec).",
+      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/README.md (human-readable audit report aligned with legacy-disposition.json, refreshed base, and corrected postmortem owner/BFF routes).",
+      "docs/deployment/evidence/FE-RC6-PKT004-LEGACY-DISPOSITION-20261227/evidence.json (canonical review manifest with exact candidate vs hosted versions and fresh Vitest/typecheck/diff_budget verification)."
     ],
     "not_changed": [
       "Zero product source code edits in execute-plans or pantheon.",
@@ -31,66 +31,16 @@
     ]
   },
   "candidate_and_hosted_versions": {
-    "candidate_frontend_sha": "a8a3269cf207425d6f21eca19010aca041de7266",
+    "candidate_frontend_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
     "hosted_frontend_sha": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
     "hosted_frontend_state": "accepted (2026-12-26T17:29:40Z, gate 51966825434, controller 51974486158)",
     "hosted_bff_sha": "f393f43e8122830e827b88e06913344cfa84309a",
-    "command_runtime_sha": "ecd7b53bb6aed2f0a9756165fb8445516e814d8f",
-    "caveat": "Candidate a8a3269cf is 2 merges ahead of hosted de1ea94c0b7d; local Vitest/typecheck results do NOT claim hosted acceptance."
+    "command_runtime_sha": "4ae1b11f637f14ac5b9db0e8b69f97c378769405",
+    "caveat": "Candidate 875a7fa22 is 3 first-parent merges ahead of hosted de1ea94c0b7d (includes PR #1262, #1263, #1264); local Vitest/typecheck results do NOT claim hosted acceptance."
   },
   "summary_counts": {
     "legacy_open_issues_total": 49,
-    "legacy_issue_numbers": [
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      14,
-      15,
-      16,
-      17,
-      18,
-      19,
-      20,
-      21,
-      22,
-      23,
-      24,
-      25,
-      26,
-      27,
-      28,
-      29,
-      30,
-      31,
-      32,
-      33,
-      34,
-      35,
-      36,
-      37,
-      38,
-      39,
-      40,
-      41,
-      42,
-      43,
-      44,
-      45,
-      46,
-      47,
-      48,
-      52
-    ],
+    "legacy_issue_numbers": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 52],
     "cross_repo_reference_issues": [
       "ajoe734/execute-plans#409",
       "ajoe734/pantheon#21",
@@ -119,60 +69,55 @@
     }
   },
   "acceptance_mapping": {
-    "ac1_legacy_49_and_409_disposition": "All 49 legacy open issues (#1-#48, #52) plus execute-plans#409, pantheon#21, pantheon#3927, and archived PKT-004 are mapped into 48 feature groups in legacy-disposition.json and README.md. Per-issue counts: {'evidenced_gap': 4, 'superseded': 21, 'duplicate': 2, 'verified': 19, 'unverified': 3}. Per-feature counts: {'evidenced_gap': 4, 'superseded': 22, 'verified': 19, 'unverified': 3}. Items lacking original proof are explicitly marked unverified or evidenced_gap (never falsely passed).",
-    "ac2_capital_binding_reverification": "CP-01..CP-04 re-verified on candidate a8a3269cf207425d6f21eca19010aca041de7266 via 8 focused Vitest suites + npm run typecheck:app (see verification array) plus code-level inspection of CapitalPoolDetail.tsx, BindingsMatrix.tsx, PersonaCapitalBindingTab.tsx, PortfolioExposure.tsx, paths.ts, and Pantheon BFF runtime/router.py.",
-    "ac3_owning_cards_and_supervisor_followups": "Every evidenced gap maps either to an existing active card (#1263, #1264, BFF-MGMT-PNL-AND-PULSE-CONSISTENCY-20261226, MEMORY-KNOWLEDGE-HOSTED-ACCEPTANCE-20261113) or to one of 3 unique executable Supervisor follow-up task specs in legacy-disposition.json#supervisor_followup_tasks with entry points, files, acceptance criteria, independent review, and CI requirements."
+    "ac1_legacy_49_and_409_disposition": "All 49 legacy open issues (#1-#48, #52) plus execute-plans#409, pantheon#21, pantheon#3927, and archived PKT-004 are mapped into 48 feature groups in legacy-disposition.json (compact summary, pantheon:-prefixed approved_specs) and README.md. Per-issue counts: {'evidenced_gap': 4, 'superseded': 21, 'duplicate': 2, 'verified': 19, 'unverified': 3}. Per-feature counts: {'evidenced_gap': 4, 'superseded': 22, 'verified': 19, 'unverified': 3}. Items lacking original proof are explicitly marked unverified or evidenced_gap.",
+    "ac2_capital_binding_reverification": "CP-01..CP-04 re-verified on refreshed candidate 875a7fa2233c14986bcdbe06e1a9bf7f4749d86a via 8 focused Vitest suites (104/104) + npm run typecheck:app plus code-level inspection of CapitalPoolDetail.tsx, BindingsMatrix.tsx, PersonaCapitalBindingTab.tsx, PortfolioExposure.tsx, paths.ts, and Pantheon BFF runtime/router.py.",
+    "ac3_owning_cards_and_supervisor_followups": "Every evidenced gap maps either to an existing card (#1263, #1264 merged, BFF-MGMT-PNL-AND-PULSE-CONSISTENCY-20261226, MEMORY-KNOWLEDGE-HOSTED-ACCEPTANCE-20261113) or to one of 3 unique executable Supervisor follow-up task specs in legacy-disposition.json#supervisor_followup_tasks (POSTMORTEM-REVIEW-FLOW-20261227 corrected to owner service services/postmortems/main.py:1165 + incident.py:1988 + new BFF proxy route in GET-only postmortems/router.py L81/L143 + tests)."
   },
   "verification": [
     {
-      "command": "npm ci --prefer-offline --no-audit --no-fund",
-      "exit_code": 0,
-      "summary": "added 957 packages in 2m; git status --short empty"
-    },
-    {
       "command": "npx vitest run src/management/pages/CapitalPoolDetail.test.tsx src/management/pages/centers/GovernanceDecisionsPage.test.tsx src/management/components/detail/PersonaCapitalBindingTab.test.tsx src/management/pages/capitalPoolsFleetFallback.test.ts src/lib/bff-v1/__tests__/capitalPools.test.ts src/management/pages/oversight/PortfolioExposure.test.tsx src/management/navigation/managementRouteManifest.test.ts src/management/pages/ObjectListPage.test.tsx --reporter=default",
       "exit_code": 0,
-      "summary": "8 passed (8) test files, 104 passed (104) tests in 30.03s",
+      "summary": "8 passed (8) test files, 104 passed (104) tests in 21.17s",
       "suites": [
         {
           "file": "src/management/pages/capitalPoolsFleetFallback.test.ts",
           "tests": 9,
-          "duration": "179ms"
+          "duration": "79ms"
         },
         {
           "file": "src/management/navigation/managementRouteManifest.test.ts",
           "tests": 23,
-          "duration": "79ms"
+          "duration": "52ms"
         },
         {
           "file": "src/lib/bff-v1/__tests__/capitalPools.test.ts",
           "tests": 7,
-          "duration": "77ms"
+          "duration": "56ms"
         },
         {
           "file": "src/management/pages/oversight/PortfolioExposure.test.tsx",
           "tests": 13,
-          "duration": "1837ms"
+          "duration": "1379ms"
         },
         {
           "file": "src/management/components/detail/PersonaCapitalBindingTab.test.tsx",
           "tests": 2,
-          "duration": "418ms"
+          "duration": "282ms"
         },
         {
           "file": "src/management/pages/centers/GovernanceDecisionsPage.test.tsx",
           "tests": 9,
-          "duration": "1781ms"
+          "duration": "1079ms"
         },
         {
           "file": "src/management/pages/CapitalPoolDetail.test.tsx",
           "tests": 9,
-          "duration": "3913ms"
+          "duration": "1818ms"
         },
         {
           "file": "src/management/pages/ObjectListPage.test.tsx",
           "tests": 32,
-          "duration": "11208ms"
+          "duration": "9051ms"
         }
       ]
     },
@@ -180,6 +125,16 @@
       "command": "npm run typecheck:app",
       "exit_code": 0,
       "summary": "tsc -p tsconfig.app.json --noEmit passed with exit code 0"
+    },
+    {
+      "command": "python3 \"$PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py\" --base origin/dev --head HEAD",
+      "exit_code": 0,
+      "summary": "production +0 / test +0; each evidence file strictly <= 400 added lines"
+    },
+    {
+      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD",
+      "exit_code": 0,
+      "summary": "All non-merge commit subjects and required trailers valid"
     }
   ],
   "residual_findings": [
@@ -191,7 +146,7 @@
     {
       "id": "POSTMORTEM-REVIEW-FLOW-20261227",
       "register_class": "RC6",
-      "summary": "Already noted in problem-register.md RC6: postmortem status transition route lacks auth/actor/order check and PostmortemLibrary.tsx has no review flow."
+      "summary": "Owner service pantheon:services/postmortems/main.py:1165 (POST /api/postmortems/{postmortem_id}/status, update_status) lacks auth/tenant/actor dependencies; pantheon:services/incident/incident.py:1988 (update_postmortem_status) lacks strict draft->review->approved->published order enforcement; BFF pantheon:services/control-plane/bff/postmortems/router.py exposes only two GET routes (L81, L143) with no status transition proxy route; execute-plans:PostmortemLibrary.tsx has no review/transition UI."
     },
     {
       "id": "FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227",
