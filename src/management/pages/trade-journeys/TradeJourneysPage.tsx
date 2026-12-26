@@ -11,6 +11,7 @@ import {
   instrumentFiguresText,
   isHoldDecision,
   isPreBrokerRefusal,
+  isSupersededDecision,
   journeyTitle,
   nextStepHref,
   outcomeView,
@@ -113,7 +114,11 @@ function Status({ row }: { row: JourneyRow }) {
       : ok
         ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         : "bg-muted text-muted-foreground";
-  const label = statusKey ? t(`tradeJourneys.statuses.${statusKey}`, { defaultValue: statusKey }) : "";
+  const label = isSupersededDecision(row)
+    ? t("tradeJourneys.stageStatuses.superseded")
+    : statusKey
+      ? t(`tradeJourneys.statuses.${statusKey}`, { defaultValue: statusKey })
+      : "";
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs ${tone}`}>
       {bad || warn ? <AlertTriangle size={13} /> : ok ? <CheckCircle2 size={13} /> : <CircleDashed size={13} />}

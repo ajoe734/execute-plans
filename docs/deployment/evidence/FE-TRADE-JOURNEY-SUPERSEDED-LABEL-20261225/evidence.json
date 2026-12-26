@@ -1,0 +1,56 @@
+{
+  "task_id": "FE-TRADE-JOURNEY-SUPERSEDED-LABEL-20261225",
+  "owner": "Claude",
+  "reviewer": "Antigravity2",
+  "register_class": "WP6.1 / WP6.3 instance (3)",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent review pending; not merged or deployed; hosted acceptance (8) pending",
+  "base_sha": "3e7414bb17f9a2b9e73f36608f05a1b725420c99",
+  "backend_read": "ajoe734/pantheon merge 86f7d100fb (#9300), services/control-plane/bff/trade_journeys.py _outcome, _timeline_event, _stage_events",
+  "verified_source_sha256": {
+    "src/i18n/locales/en-US.ts": "33c69fcc98b6e7942de1d457dccb6d21f99de8f51a70ab6917e0902d31ee919c",
+    "src/i18n/locales/zh-TW.ts": "102ee764b983a788290cfb8846297699f533144f037a702c19308f70dc3ce086",
+    "src/management/pages/trade-journeys/journeyReadable.ts": "2b13e331ed75d2b19be71684afdec5a2828f29a302efdf14715f931e53548ab4",
+    "src/management/pages/trade-journeys/TradeJourneysPage.tsx": "f1a60dc84677a4ef1ac6b015891bc3a68a50f181024d22c662fe11fcb47ce826",
+    "src/management/pages/trade-journeys/TradeJourneysPage.parkedExpired.test.tsx": "c79fe4d17ba5ece5212de7200005926c06cdf7ccda883c6607007fa44270a4ab",
+    "src/management/pages/trade-journeys/__fixtures__/recorded/detail_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json": "3ff8c09a333a73cd018202ba841e03c170c6251440b6160ef2d0f17e9b61053c",
+    "src/management/pages/trade-journeys/__fixtures__/recorded/timeline_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json": "3c75c010c9fd2af2f22e598b602421c35588891c9bc30f13e95fddad92542a4e"
+  },
+  "fixture_provenance": {
+    "sources_sha256": {
+      "detail_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json": "330020df8dccefc9f0b372a4e3ee748fd5e79fa279303740afeed7ccef9a70d0",
+      "timeline_tj_f16478e6-aa28-593f-aa88-08b23f8195e6.json": "20dd610b197898954442d1bef9a15caed1e97aa0f72d59291bfa5f218cf8b357"
+    },
+    "edits": "listed in the _fixture_header key of each fixture (JSON has no comments)"
+  },
+  "acceptance_evidence": {
+    "1": "superseded_by_publication added to KNOWN_REASON_CODES. The recorded-journey test finds the sentence 4 times (header, summary, decision stage, timeline) and the superseded label on the header chip, stage chip and timeline item. Stage and timeline take reason_detail from the outcome, because only the outcome carries target_open_before_retirement.",
+    "2": "Test covers true, false (recorded) and absent.",
+    "3": "next_step null: no link in the summary and the no-action text. The existing ordinary BUY and HOLD expiry assertions, including the market data link, are unchanged and pass.",
+    "4": "zh-TW chip is the cockpit supersededByPublication text; en-US uses the same meaning. A superseded HOLD is prefixed with the new outcome.supersededHold key instead of the expired wording.",
+    "5": "Two recorded fixtures of tj_f16478e6-aa28-593f-aa88-08b23f8195e6; ordinary expiry uses the existing detail_tj_45cb6e82 fixture.",
+    "6": "No change under src/lib/bff-v1.",
+    "7": "No recurring job, emitter, writer or new BFF call.",
+    "8": "Pending. No hosted check was made and no VM or SSH access was used.",
+    "9": "No existing test was deleted and no existing assertion was changed; 3 tests were added."
+  },
+  "changed_existing_assertions": [],
+  "negative_control": "With the four source files restored to the base and the new tests and fixtures kept: 3 failed, 5 passed (8). The 3 failures are the new tests.",
+  "verification": [
+    "npx vitest run src/management/pages/trade-journeys src/i18n: 10 files, 126 passed",
+    "npm run typecheck: exit 0",
+    "npm run typecheck:agora: exit 0",
+    "npx eslint <5 changed source files>: exit 0",
+    "PANTHEON_CONTRACT_ROOT=<pantheon command runtime> npm run contract:drift: exit 0",
+    "python3 scripts/git/check_generated_files.py <5 changed source files>: exit 0"
+  ],
+  "not_verified_locally": [
+    "vite build and the full vitest suite: left to Branch CI"
+  ],
+  "runtime_budget": {
+    "recurring_jobs": 0,
+    "new_bff_calls": 0
+  },
+  "manifest_sync_required": false
+}
