@@ -8,10 +8,167 @@ import { RiskBadge } from "@/platform/components/RiskBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { bffV1 } from "@/lib/bff-v1";
-import type { RoutePolicy } from "@/lib/bff-v1";
+import {
+  asRecord,
+  liveDetailFrom,
+  liveItemsFrom,
+  paths,
+  recordString,
+  strictLiveRead,
+  type RoutePolicy,
+  type UnknownRecord,
+} from "@/lib/bff-v1";
 import { useT } from "@/platform/hooks";
 import { safeDateTime } from "@/lib/utils";
+
+const UNAVAILABLE_STATUSES = new Set(["unavailable", "error", "failed"]);
+
+function getRoutePoliciesUnavailableReason(raw: unknown): string | null {
+  const root = asRecord(raw);
+  if (!root) return null;
+  const meta = asRecord(root.meta);
+  const data = asRecord(root.data);
+  const summary = asRecord(data?.summary);
+  const surfaces = asRecord(meta?.surfaces);
+  const surface = asRecord(surfaces?.route_policies) ?? asRecord(surfaces?.routePolicies);
+  const degradation = asRecord(meta?.degradation);
+
+  const surfaceStatus = recordString(surface, "status")?.toLowerCase() ?? "";
+  const metaStatus = recordString(meta, "status")?.toLowerCase() ?? "";
+  const summaryStatus = recordString(summary, "status")?.toLowerCase() ?? "";
+
+  const surfaceSource = recordString(surface, "source")?.toLowerCase() ?? "";
+  const metaSource = recordString(meta, "source")?.toLowerCase() ?? "";
+  const summarySource = recordString(summary, "source")?.toLowerCase() ?? "";
+
+  const hasUnavailableStatus =
+    UNAVAILABLE_STATUSES.has(surfaceStatus) ||
+    UNAVAILABLE_STATUSES.has(metaStatus) ||
+    UNAVAILABLE_STATUSES.has(summaryStatus);
+
+  const hasMissingSource =
+    (surfaceSource === "missing" && surfaceStatus !== "ok") ||
+    (metaSource === "missing" && metaStatus !== "ok") ||
+    (summarySource === "missing" && summaryStatus !== "ok");
+
+  if (!hasUnavailableStatus && !hasMissingSource) {
+    return null;
+  }
+
+  return (
+    recordString(surface, "message", "reason") ??
+    recordString(degradation, "reason", "message") ??
+    recordString(meta, "reason", "message") ??
+    recordString(summary, "message", "reason") ??
+    (surfaceStatus || metaStatus || summaryStatus || "unavailable")
+  );
+}
+
+const routePolicyIdentifier = (policy: UnknownRecord | undefined): string | undefined => {
+  const direct = recordString(policy, "id", "policy_id", "policyId");
+  if (direct) return direct;
+  const personaId = recordString(policy, "personaId", "persona_id");
+  const version = recordString(policy, "version", "policy_version", "policyVersion");
+  return personaId ? `persona:${personaId}:${version ?? "current"}` : undefined;
+};
+
+function synthesizePersonaRoutePolicy(persona: UnknownRecord, stored?: UnknownRecord): UnknownRecord {
+  const personaId =
+    recordString(stored, "personaId", "persona_id") ??
+    recordString(persona, "id", "persona_id", "personaId") ??
+    "";
+  const version = recordString(stored, "version", "policy_version", "policyVersion") ?? "v1";
+  const policy: UnknownRecord = {
+    personaId,
+    version,
+    rules: Array.isArray(stored?.rules) ? stored.rules : [],
+    consult_policy:
+      stored?.consult_policy ?? stored?.consultPolicy ?? persona.consult_policy ?? persona.consultPolicy ?? null,
+    name: recordString(stored, "name", "title") ?? recordString(persona, "name", "title", "label") ?? personaId,
+    owner:
+      recordString(stored, "owner", "owner_id") ??
+      recordString(persona, "owner", "owner_id", "ownerId") ??
+      "pantheon-bff",
+    state:
+      recordString(stored, "state", "status") ??
+      recordString(persona, "state", "status", "lifecycle_state") ??
+      "approved",
+    risk:
+      recordString(stored, "risk", "risk_level") ??
+      recordString(persona, "risk", "risk_level", "riskLevel") ??
+      "low",
+    updatedAt:
+      recordString(stored, "updatedAt", "updated_at") ??
+      recordString(persona, "updatedAt", "updated_at") ??
+      "",
+    ...stored,
+  };
+  policy.personaId = personaId;
+  policy.version = version;
+  if (!Array.isArray(policy.rules)) policy.rules = [];
+  policy.id = routePolicyIdentifier(policy) ?? `persona:${personaId}:${version}`;
+  return policy;
+}
+
+async function loadRoutePoliciesWithSourceStatus(): Promise<{ rows: RoutePolicy[]; error: string | null }> {
+  try {
+    const rawEnvelope = await strictLiveRead<unknown>(
+      "routePolicies.list",
+      { method: "GET", path: paths.routePolicies(), query: { page_size: 200 } },
+      (body) => body,
+    );
+    const unavailableReason = getRoutePoliciesUnavailableReason(rawEnvelope);
+    if (unavailableReason) {
+      return { rows: [], error: unavailableReason };
+    }
+    const storedItems = liveItemsFrom<UnknownRecord>(rawEnvelope);
+    const personas = await strictLiveRead<UnknownRecord[]>(
+      "routePolicies.list",
+      { method: "GET", path: paths.personas() },
+      liveItemsFrom<UnknownRecord>,
+    );
+    const personaById = new Map(personas.map((p) => [recordString(p, "id", "persona_id", "personaId") ?? "", p]));
+    const covered = new Set<string>();
+    const policies = storedItems.map((item) => {
+      const pid = recordString(item, "personaId", "persona_id") ?? "";
+      if (pid) covered.add(pid);
+      return synthesizePersonaRoutePolicy(personaById.get(pid) ?? {}, item);
+    });
+    for (const [pid, persona] of personaById) {
+      if (pid && !covered.has(pid)) policies.push(synthesizePersonaRoutePolicy(persona));
+    }
+    return { rows: policies as unknown as RoutePolicy[], error: null };
+  } catch (err) {
+    if ((err as { status?: number })?.status !== 404 && !(err instanceof Error && /404/.test(err.message))) {
+      throw err;
+    }
+    const personas = await strictLiveRead<UnknownRecord[]>(
+      "routePolicies.list",
+      { method: "GET", path: paths.personas() },
+      liveItemsFrom<UnknownRecord>,
+    );
+    const personaIds = Array.from(
+      new Set(
+        personas
+          .map((persona) => recordString(persona, "id", "persona_id", "personaId"))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const batches = await Promise.all(
+      personaIds.map((personaId) =>
+        strictLiveRead<UnknownRecord[]>(
+          "routePolicies.list",
+          { method: "GET", path: paths.personaRoutePolicy(personaId) },
+          (body) => {
+            const detail = asRecord(liveDetailFrom<UnknownRecord>(body));
+            return detail ? [synthesizePersonaRoutePolicy({ id: personaId }, detail)] : [];
+          },
+        ),
+      ),
+    );
+    return { rows: batches.flat() as unknown as RoutePolicy[], error: null };
+  }
+}
 
 export const RoutePoliciesList = () => {
   const t = useT();
@@ -25,12 +182,16 @@ export const RoutePoliciesList = () => {
     let alive = true;
     setLoading(true);
     setError(null);
-    bffV1.routePolicies
-      .list()
-      .then((items) => {
+    loadRoutePoliciesWithSourceStatus()
+      .then((result) => {
         if (!alive) return;
-        setRows(items);
-        setError(null);
+        if (result.error) {
+          setRows([]);
+          setError(result.error);
+        } else {
+          setRows(result.rows);
+          setError(null);
+        }
       })
       .catch((err) => {
         if (!alive) return;

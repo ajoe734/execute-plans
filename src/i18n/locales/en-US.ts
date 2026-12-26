@@ -7878,6 +7878,9 @@ export default {
       primaryBlockerFmt: "Primary blocker: {{r}}",
       ep5Title: "EP5 Canary Readiness",
       exportUnavailableReason: "No readiness packet payload is available to export yet.",
+      exportStaleReason: "Packet export is disabled while readiness data is stale after a refresh failure.",
+      refreshFailedStaleTitle: "Refresh failed — showing stale readiness data",
+      refreshFailedStaleBody: "The latest live readiness reload failed. Displayed readiness data may be stale, and packet export is disabled until a live refresh succeeds.",
     },
     anomaly: {
       whyLabel: "Why:",

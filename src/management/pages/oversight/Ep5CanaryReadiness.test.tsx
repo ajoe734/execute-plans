@@ -4,9 +4,18 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "@/i18n";
 import { mgmt } from "@/lib/bff-v1";
+import { liveStatus } from "@/lib/bff-v1/liveStatus";
+import ep5Fixture from "@/lib/bff-v1/__tests__/fixtures/hosted-20261020/readiness-ep5.json";
 import type { ReadinessPageModel } from "@/lib/v5/management/readiness";
 import { __resetV5LiveCacheForTests } from "@/management/pages/v5/useV5Live";
 import { Ep5CanaryReadinessPage } from "./Ep5CanaryReadiness";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
 function buildReadinessModel(overrides?: Partial<ReadinessPageModel>): ReadinessPageModel {
   return {
@@ -183,5 +192,65 @@ describe("Ep5CanaryReadinessPage action controls (FE-MGMT-BRAND-STRATEGIES-DEAD-
 
     expect(await screen.findByText("EP4 governed paper proof")).toBeInTheDocument();
     expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("flags stale data and disables packet export when a live refresh returns HTTP 503, then clears after recovery", async () => {
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
+
+    let calls = 0;
+    const origCreateObjectURL = URL.createObjectURL;
+    const createUrlMock = vi.fn(() => "blob:should-not-export-stale");
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: createUrlMock });
+
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("/bff/management/readiness/ep5")) {
+          calls += 1;
+          if (calls === 1) {
+            return jsonResponse(ep5Fixture);
+          }
+          if (calls === 2) {
+            return jsonResponse({ detail: "503 readiness refresh failed" }, 503);
+          }
+          return jsonResponse(ep5Fixture);
+        }
+        return jsonResponse({ detail: `Unexpected request: ${url}` }, 500);
+      });
+
+      renderEp5();
+
+      expect(await screen.findByText("EP5 prerequisite evidence bundle")).toBeInTheDocument();
+      const exportBtn = screen.getByTestId("ep5-export-packet");
+      expect(exportBtn).toBeEnabled();
+      expect(screen.queryByTestId("ep5-refresh-error")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId("ep5-refresh-readiness"));
+
+      const staleAlert = await screen.findByTestId("ep5-refresh-error");
+      expect(staleAlert).toHaveAttribute("role", "alert");
+      expect(staleAlert).toHaveTextContent("Refresh failed — showing stale readiness data");
+      expect(screen.getByTestId("ep5-export-packet")).toBeDisabled();
+      expect(screen.getByTestId("ep5-export-packet")).toHaveAttribute(
+        "title",
+        "Packet export is disabled while readiness data is stale after a refresh failure.",
+      );
+      fireEvent.click(screen.getByTestId("ep5-export-packet"));
+      expect(createUrlMock).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId("ep5-refresh-readiness"));
+
+      await waitFor(() => {
+        expect(calls).toBe(3);
+        expect(screen.queryByTestId("ep5-refresh-error")).not.toBeInTheDocument();
+        expect(screen.getByTestId("ep5-export-packet")).toBeEnabled();
+      });
+    } finally {
+      Object.defineProperty(URL, "createObjectURL", { configurable: true, writable: true, value: origCreateObjectURL });
+      vi.unstubAllEnvs();
+      liveStatus._reset();
+    }
   });
 });

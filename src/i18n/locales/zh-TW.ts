@@ -7855,6 +7855,9 @@ export default {
       primaryBlockerFmt: "主要阻擋：{{r}}",
       ep5Title: "EP5 Canary 就緒度",
       exportUnavailableReason: "目前尚未載入可匯出的就緒度封包資料。",
+      exportStaleReason: "重新整理失敗導致就緒度資料過期，暫時停用封包匯出。",
+      refreshFailedStaleTitle: "重新整理失敗 — 目前顯示的是過期就緒度資料",
+      refreshFailedStaleBody: "最新的即時就緒度重新載入失敗。目前顯示的資料可能已過期，在重新載入成功前已停用封包匯出。",
     },
     anomaly: {
       whyLabel: "原因：",

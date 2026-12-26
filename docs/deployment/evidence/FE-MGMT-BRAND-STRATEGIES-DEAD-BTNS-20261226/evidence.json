@@ -5,20 +5,20 @@
   "reviewer": "Codex",
   "target_repo": "execute-plans",
   "merge_target": "dev",
-  "base_sha": "ccc1cf54d3b5cafe9c0b45375a41c1610ad93073",
+  "base_sha": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
   "branch": "task/FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226",
   "status": "ready_for_review",
-  "timestamp": "2026-12-26T15:14:00Z",
+  "timestamp": "2026-12-26T16:14:00Z",
   "scope": {
     "delivered": [
-      "Replaced all 7 user-visible Pathreon brand typos with Pantheon in src/i18n/locales/en-US.ts and src/i18n/locales/zh-TW.ts (preserving internal key nav.pathreonManagement) and in src/management/hooks/useManagementNlContext.ts (/management/cockpit pageLabel). Added Vitest guards in src/lib/v5/management/__tests__/i18nParity.test.ts asserting zero user-visible Pathreon strings across both locales and confirming useManagementNlContext returns Pantheon Management Cockpit.",
-      "Updated /management/strategies All filter tab label in src/management/pages/Lists.tsx from common.all to strategy.list.filter.allNonRetired ('All (excl. retired)' / '全部（不含已退役）'), matching BFF_API_CONTRACT.md line 1138 and extractStrategyStateCounts().allCount (non-retired total). Updated existing assertions in Lists.test.tsx and ObjectListPage.test.tsx and added a regression test covering retired=4306 alongside non-retired total=120 in both locales.",
-      "Wired Refresh Readiness and Export Packet handlers in src/management/pages/oversight/Ep5CanaryReadiness.tsx via useV5Live with the same cacheKey/subcomponents as LiveReadinessPage (without modifying LiveReadinessPage.tsx). Refresh triggers live reload including from the unavailable state; Export Packet downloads pantheon.ep5-canary-readiness-packet.v1 JSON and revokes the object URL when payload exists, or renders explicitly disabled with explanatory title when checklist/packets/blockers are empty. Added Ep5CanaryReadiness.test.tsx.",
-      "Replaced silent .catch(() => setRows([])) / missing catches in RoutePoliciesList.tsx, ConsultRulesPage.tsx, PermissionMatrixPage.tsx, and LineageExplorer.tsx with explicit role='alert' error states, meta/surface unavailability checks (for consult_rules and permissions), non-blocking personas load warning and caught catalogue rejection in ConsultRulesPage, Promise.allSettled partial/full failure banner in LineageExplorer, and working retry buttons. Added GovernanceErrorStates.test.tsx and two new tests in LineageExplorer.test.tsx."
+      "Replaced all 7 user-visible Pathreon brand typos with Pantheon in src/i18n/locales/en-US.ts and src/i18n/locales/zh-TW.ts (preserving internal key nav.pathreonManagement) and in src/management/hooks/useManagementNlContext.ts (/management/cockpit pageLabel), with Vitest guards in src/lib/v5/management/__tests__/i18nParity.test.ts.",
+      "Updated /management/strategies All filter tab label in src/management/pages/Lists.tsx to strategy.list.filter.allNonRetired ('All (excl. retired)' / '全部（不含已退役）'), matching BFF_API_CONTRACT.md line 1138 and extractStrategyStateCounts().allCount, with updated assertions in Lists.test.tsx and ObjectListPage.test.tsx.",
+      "Wired Refresh Readiness and Export Packet handlers in src/management/pages/oversight/Ep5CanaryReadiness.tsx via useV5Live with explicit disabled/tooltip state when no payload exists. Review fix: destructured error from useV5Live, rendered role='alert' banner (ep5-refresh-error when stale, ep5-readiness-error when unavailable), and disabled packet export while data is stale after a refresh failure (with matching en-US.ts and zh-TW.ts keys).",
+      "Replaced silent .catch(() => setRows([])) / missing catches in RoutePoliciesList.tsx, ConsultRulesPage.tsx, PermissionMatrixPage.tsx, and LineageExplorer.tsx with explicit role='alert' error states and retry controls. Review fix: RoutePoliciesList.tsx now reads GET /bff/route-policies raw envelope and preserves meta/surfaces.route_policies/data.summary source status; unavailable/error/failed status or source='missing' renders explicit error + retry without fetching /bff/personas or synthesizing default persona policies, while readable ok and degraded empty lists continue rendering empty.noResults. Added fetch-layer Vitest coverage in GovernanceErrorStates.test.tsx (including verbatim hosted-20261020 fixture replay) and Ep5CanaryReadiness.test.tsx."
     ],
     "not_changed": [
       "No backend or BFF changes",
-      "No edits to LiveReadinessPage.tsx, scripts/check-management-naming.ts, scripts/check-agora-boundary.ts, or src/lib/bff-v1/management.ts",
+      "No edits to src/lib/bff-v1/governance.ts, LiveReadinessPage.tsx, scripts/check-management-naming.ts, scripts/check-agora-boundary.ts, or src/lib/bff-v1/management.ts",
       "Internal i18n key nav.pathreonManagement retained for backwards compatibility",
       "No new recurring jobs, emitters, or persistent writers (manifest_sync_required not applicable)"
     ]
@@ -42,31 +42,36 @@
     "docs/deployment/evidence/FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226/evidence.json"
   ],
   "verification": {
-    "npm_ci": "npm ci --prefer-offline --no-audit --no-fund (exit 0; added 957 packages in 24s)",
     "vitest": {
-      "summary": "8/8 suites, 188/188 tests passed",
+      "summary": "10/10 suites, 203/203 tests passed",
       "suites": {
-        "src/lib/v5/management/__tests__/i18nParity.test.ts": "19/19 passed (initial run)",
-        "src/management/pages/Lists.test.tsx": "30/30 passed (initial run)",
-        "src/management/pages/oversight/Ep5CanaryReadiness.test.tsx": "4/4 passed (initial run)",
-        "src/management/pages/oversight/LiveOnlyFallbacks.test.tsx": "24/24 passed (initial run)",
-        "src/management/pages/phase2/LineageExplorer.test.tsx": "8/8 passed (initial run)",
-        "src/management/pages/meetings/meetings.test.tsx": "62/62 passed (initial run)",
-        "src/management/pages/ObjectListPage.test.tsx": "32/32 passed (after updating line 2425 'All' assertion to 'All (excl. retired)')",
-        "src/management/pages/governance/GovernanceErrorStates.test.tsx": "9/9 passed (after updating retry assertion for duplicate 'Default Paper Policy' cell to assert 'rp-1' + getAllByText)"
+        "src/lib/bff-v1/__tests__/routePolicies.test.ts": "1/1 passed",
+        "src/lib/v5/management/__tests__/i18nParity.test.ts": "19/19 passed",
+        "src/lib/bff-v1/__tests__/seedTaxonomy.test.ts": "9/9 passed",
+        "src/management/pages/oversight/Ep5CanaryReadiness.test.tsx": "5/5 passed (includes fetch-layer 503 refresh stale alert + disabled export + recovery)",
+        "src/management/pages/governance/GovernanceErrorStates.test.tsx": "13/13 passed (includes 6 fetch-layer RoutePoliciesList tests: 503, 200 unavailable/missing w/ & w/o personas, hosted-20261020 replay, degraded empty, ok empty)",
+        "src/management/pages/oversight/LiveOnlyFallbacks.test.tsx": "24/24 passed",
+        "src/management/pages/phase2/LineageExplorer.test.tsx": "8/8 passed",
+        "src/management/pages/ObjectListPage.test.tsx": "32/32 passed",
+        "src/management/pages/meetings/meetings.test.tsx": "62/62 passed",
+        "src/management/pages/Lists.test.tsx": "30/30 passed"
       }
     },
     "typecheck": "npm run typecheck (exit 0; 0 errors)",
-    "eslint": "./node_modules/.bin/eslint across all 15 code/test files (exit 0; 0 errors, 26 pre-existing react-refresh/only-export-components warnings in Lists.tsx and LineageExplorer.tsx; final re-check on edited ObjectListPage.test.tsx and GovernanceErrorStates.test.tsx exited 0 with 0 errors and 0 warnings)",
+    "eslint": "./node_modules/.bin/eslint on all 6 review-fix edited files (exit 0; 0 errors, 0 warnings)",
     "naming_guards": "npx tsx scripts/check-management-naming.ts && npx tsx scripts/check-agora-boundary.ts (exit 0; both passed)",
-    "governed_dev_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build (exit 0; 7068 modules transformed, built in 1m 31s)",
+    "governed_dev_build": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build (exit 0; 7068 modules transformed, built in 4m 14s)",
     "whitespace_check": "git diff --check (exit 0)",
-    "commit_trailers": "python3 scripts/git/check_commit_trailers.py --message-file $TMPDIR/FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226-msg.txt (exit 0; TRAILERS_OK)"
+    "commit_trailers": "python3 scripts/git/check_commit_trailers.py --message-file $TMPDIR/FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226-review-fix-msg.txt (exit 0; subject_len=70)"
   },
   "residual_findings": [
     {
       "id": "rf-pathreon-comments-and-internal-keys",
-      "description": "Out-of-scope historical references to Pathreon remain in non-visible comments/scripts/internal identifiers (e.g., src/lib/v5/management/cockpit.ts:1, src/management/pages/oversight/_core.tsx:134, scripts/check-management-naming.ts, scripts/check-agora-boundary.ts, src/lib/bff-v1/management.ts:3226 default owner 'pathreon-management', and internal i18n key nav.pathreonManagement). Left unchanged to keep strict task scope and avoid breaking existing tests/contracts."
+      "description": "Out-of-scope historical references to Pathreon remain in non-visible comments/scripts/internal identifiers (e.g., src/lib/v5/management/cockpit.ts:1, src/management/pages/oversight/_core.tsx:134, scripts/check-management-naming.ts, scripts/check-agora-boundary.ts, src/lib/bff-v1/management.ts:3226 default owner 'pathreon-management', and internal i18n key nav.pathreonManagement). Left unchanged to keep strict task scope."
+    },
+    {
+      "id": "rf-route-policies-adapter-discards-meta",
+      "description": "src/lib/bff-v1/governance.ts:liveRoutePolicies() still discards /bff/route-policies envelope meta via liveItemsFrom before synthesizing default persona policies. RoutePoliciesList.tsx preserves source status locally to avoid widening task scope or breaking routePolicies.test.ts; adapter-level preservation should be handled in a dedicated task if other consumers adopt listRoutePolicies()."
     }
   ]
 }

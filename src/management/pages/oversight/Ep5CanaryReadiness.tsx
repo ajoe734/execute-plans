@@ -19,20 +19,23 @@ export const Ep5CanaryReadinessPage = () => {
   const { t } = useTranslation();
   const title = t("mgmt.readiness.ep5Title");
   const loadEp5 = useCallback(() => mgmt.readiness.ep5LiveOnly(), []);
-  const { data: page, loading, refreshing, refresh } = useV5Live(loadEp5, [title], {
+  const { data: page, loading, refreshing, error, refresh } = useV5Live(loadEp5, [title], {
     cacheKey: `oversight.readiness.${title}`,
   });
 
+  const refreshError = error ? (error instanceof Error ? error.message : String(error)) : null;
+  const isStale = Boolean(page && refreshError);
   const hasExportPayload = Boolean(
     page && (page.packets.length > 0 || page.checklist.length > 0 || page.blockers.length > 0),
   );
+  const canExport = hasExportPayload && !isStale;
 
   const handleRefresh = () => {
     refresh();
   };
 
   const handleExportPacket = () => {
-    if (!page || !hasExportPayload) return;
+    if (!page || !canExport) return;
     const payload = {
       schema: "pantheon.ep5-canary-readiness-packet.v1",
       exportedAt: new Date().toISOString(),
@@ -58,7 +61,11 @@ export const Ep5CanaryReadinessPage = () => {
         <header>
           <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
         </header>
-        <Card className="p-4 space-y-3">
+        <Card
+          role={!loading && refreshError ? "alert" : undefined}
+          data-testid={!loading && refreshError ? "ep5-readiness-error" : undefined}
+          className="p-4 space-y-3"
+        >
           <div>
             <h2 className="text-sm font-semibold text-foreground">
               {loading
@@ -70,6 +77,9 @@ export const Ep5CanaryReadinessPage = () => {
                 ? t("mgmt.liveOnly.loadingBody", { defaultValue: "Waiting for live BFF data." })
                 : t("mgmt.liveOnly.unavailableBody", { defaultValue: "This page does not render seed, demo, or non-production fallback data." })}
             </p>
+            {!loading && refreshError ? (
+              <p className="mt-1 text-mono text-xs text-muted-foreground">{refreshError}</p>
+            ) : null}
           </div>
           <div>
             <Button
@@ -92,6 +102,21 @@ export const Ep5CanaryReadinessPage = () => {
   return (
     <section className="p-6 space-y-4" aria-label={title}>
       <ReadinessHeader model={page.header} />
+      {isStale ? (
+        <Card
+          role="alert"
+          data-testid="ep5-refresh-error"
+          className="border-status-failed/40 bg-status-failed/5 p-4 space-y-1"
+        >
+          <div className="text-sm font-semibold text-foreground">
+            {t("mgmt.readiness.refreshFailedStaleTitle")}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("mgmt.readiness.refreshFailedStaleBody")}
+          </p>
+          <p className="text-mono text-xs text-muted-foreground">{refreshError}</p>
+        </Card>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" asChild>
           <Link to="/management/evidence">{t("mgmt.actions.viewEvidence")}</Link>
@@ -116,8 +141,14 @@ export const Ep5CanaryReadinessPage = () => {
           size="sm"
           data-testid="ep5-export-packet"
           onClick={handleExportPacket}
-          disabled={!hasExportPayload}
-          title={!hasExportPayload ? t("mgmt.readiness.exportUnavailableReason") : undefined}
+          disabled={!canExport}
+          title={
+            isStale
+              ? t("mgmt.readiness.exportStaleReason")
+              : !hasExportPayload
+                ? t("mgmt.readiness.exportUnavailableReason")
+                : undefined
+          }
         >
           {t("mgmt.actions.exportPacket")}
         </Button>
