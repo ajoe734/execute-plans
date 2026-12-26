@@ -74,6 +74,16 @@ const RISK_STATE_TONE: Record<string, string> = {
 };
 const riskTone = (state: string) => RISK_STATE_TONE[state] ?? RISK_STATE_TONE.unknown;
 
+function PoolName({ item }: { item: ManagementPortfolioExposureItem }) {
+  const id = item.capitalPoolId?.trim();
+  if (!id || id === "." || id === "..") return item.name;
+  return (
+    <Link className="text-primary hover:underline" to={`/management/capital/${encodeURIComponent(id)}`}>
+      {item.name}
+    </Link>
+  );
+}
+
 export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean } = {}) => {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
@@ -222,7 +232,7 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
               {items.map((item) => (
                 <tr key={item.id} className="border-b border-border/50 align-top" data-testid="exposure-pool-row">
                   <td className="min-w-32 max-w-52 [overflow-wrap:anywhere] px-3 py-3">
-                    <div className="font-medium text-foreground">{item.name}</div>
+                    <div className="font-medium text-foreground"><PoolName item={item} /></div>
                     <div className="text-xs text-muted-foreground font-mono">{item.capitalPoolId}</div>
                   </td>
                   <td className="px-3 py-3">

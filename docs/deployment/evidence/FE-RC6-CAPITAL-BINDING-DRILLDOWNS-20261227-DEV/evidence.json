@@ -1,0 +1,51 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227-DEV",
+  "development_for": "FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227",
+  "owner": "Codex",
+  "reviewer": "Claude",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227-DEV",
+  "merge_target": "dev",
+  "base_sha": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a",
+  "status": "ready_for_review",
+  "timestamp": "2026-12-26T21:27:22Z",
+  "tested_source_sha": "9642dc3d844627988c9f152e7feed72414f64bf6",
+  "tested_blobs": {
+    "src/management/pages/oversight/PortfolioExposure.tsx": "ce88109efa368f6b22d2027651816ab6ac033268",
+    "src/management/pages/oversight/PortfolioExposure.test.tsx": "afb70266dae545bdff2d21848a92c51fb9f24dec"
+  },
+  "acceptance": [
+    "Alpha and Beta names use capitalPoolId for /management/capital/:id. The distinct exposure row IDs remain React keys.",
+    "MemoryRouter resolves the encoded Unicode, space, slash, query, fragment and percent characters as one ID. Empty, whitespace and dot segments leave the name as text.",
+    "Chromium tabs to Alpha and activates its href with Enter on the rendered table markup. The router test separately verifies the destination parameter.",
+    "Focus pool, Show all pools, per-pool View holdings links, empty and unavailable states, currency and archived row rules are covered."
+  ],
+  "verification": [
+    {
+      "command": "npm test -- src/management/pages/oversight/PortfolioExposure.test.tsx src/management/pages/centers/PerformanceCenterPage.test.tsx",
+      "exit_code": 0,
+      "summary": "25 passed across 2 files, including 22 exposure tests and 3 performance center tests."
+    },
+    {
+      "command": "npx --no-install eslint src/management/pages/oversight/PortfolioExposure.tsx src/management/pages/oversight/PortfolioExposure.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0
+    }
+  ],
+  "ci": {
+    "record": "GitHub Branch CI Gate runs on the PR head frozen at governed handoff. See the PR Checks tab and the handoff for run IDs.",
+    "independent_review": "Claude via Pantheon canonical review gate before supervisor MERGE",
+    "status_at_manifest_commit": "pending"
+  },
+  "parent_integration": {
+    "entry": "Performance Center exposure tab, PortfolioExposure.tsx pool name cell to src/App.tsx capital/:id (CapitalPoolDetailRoute)",
+    "version": "Use the execute-plans dev merge commit containing the approved PR head. Record the merge SHA at owner closeout.",
+    "retained_by_parent": ["CP-03", "CP-04", "Persona", "detail integration", "full build", "external acceptance"]
+  },
+  "manifest_sync_required": false,
+  "runtime_budget": { "new_writers": 0, "new_jobs": 0, "new_emitters": 0 }
+}
