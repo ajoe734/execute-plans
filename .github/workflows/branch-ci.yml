@@ -295,6 +295,23 @@ jobs:
       - name: Bundle credential scan
         run: npm run scan:bundle-credentials
 
+      # Reuse the scanned PR bundle. No new deploy or hosted checks.
+      - name: Management affected pages (read-only fixtures)
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        timeout-minutes: 6
+        env:
+          PANTHEON_FIXTURE_E2E_DIST_DIR: dist
+        run: |
+          set -euo pipefail
+          node --test scripts/select-affected-management-specs.test.mjs
+          ids=$(node scripts/select-affected-management-specs.mjs --format csv)
+          if [[ -z "$ids" ]]; then
+            echo "No affected management pages"
+            exit 0
+          fi
+          echo "Management routes: $ids"
+          PANTHEON_MANAGEMENT_ROUTE_IDS="$ids" npx --no-install playwright test --project=management-page-matrix --reporter=list
+
       # Same isolated loopback fixture Playwright suite as the Pantheon FE-BFF
       # Integration Gate's `fixture_e2e` step, through the single shared runner
       # definition, so a browser fixture regression fails the PR instead.
