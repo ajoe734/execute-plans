@@ -1,0 +1,32 @@
+{
+  "task_id": "FE-MGMT-DATASOURCES-LOOPS-ALPHA-20261226",
+  "owner": "Claude2",
+  "reviewer": "Codex2",
+  "verified_head": "7989e0a1d07c03b3350d388f99d9ee23707d5ec5",
+  "base": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
+  "manifest_sync_required": false,
+  "acceptance": {
+    "1_source_pills": "Runs and receipts panels render one pill per source instance; a provider shared by several instances is labelled 'provider · source_instance_id'. The pills live in these two panels, so DataSourcesPage.tsx is unchanged.",
+    "2_loop_truth": "A loop counts as live only if accepted_as_live, not operator_truth.degraded, maturity not unobserved/degraded and controller health not degraded. Otherwise live-proof badges are neutral and read '(not accepted as live)'; live counts and filters use the same rule.",
+    "3_alpha_factory": "run_time_budget_exhausted has en-US and zh-TW plain text, including when wrapped by another code. Every card list renders 20 at a time with Show more; lane totals are unchanged. TemplateEvaluationsPanel is not paginated.",
+    "4_governance_sla": "Per-column minimum widths and wrapping for long kind/subject/requester values."
+  },
+  "checks": [
+    { "command": "npm run typecheck:app", "exit_status": 0 },
+    {
+      "command": "npx vitest run src/management/pages/DataSourcesPage src/components/management/LoopTruthView src/management/pages/phase2 src/management/pages/oversight/dataSources src/management/pages/Operations.test.tsx src/management/pages/approvalsNoPermission src/i18n src/management/pages/v5",
+      "exit_status": 0,
+      "result": "13 files, 187 tests passed"
+    }
+  ],
+  "layout_measurement_1440x900": {
+    "method": "Temporary Playwright spec (not committed) against a local Vite server with loopback auth and two fixture approval rows; zh-TW UI.",
+    "visible_region_right_px": 1414,
+    "before": { "scroll_width_px": 1440, "client_width_px": 1118, "sla_header_right_px": 1539 },
+    "after": { "scroll_width_px": 1118, "client_width_px": 1118, "sla_header_right_px": 1255, "created_header_right_px": 1399 }
+  },
+  "not_verified": [
+    "No hosted or live-BFF check; the duplicate pills, loop badges and card cap are covered by component tests only.",
+    "Full repository test suite not run."
+  ]
+}
