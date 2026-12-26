@@ -4,27 +4,33 @@
   "reviewer": "Claude2",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "base_sha": "ccc1cf54d3b5cafe9c0b45375a41c1610ad93073",
-  "implementation_commit": "bf7923faf4428ae0efd24f5bb6adf55da57bae3c",
+  "base_sha": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
+  "implementation_commit": "c6d958d13089fde2c1582ebfdd6b5092ccd93c8f",
   "route": "/management/performance?tab=exposure",
   "status": "Local verification candidate for independent review",
   "acceptance": {
     "currency": "Explicit pool currency takes priority. For missing currency, identifiable Taiwan paper pools without live runtimes use TWD. Other unknown amounts and mixed or unknown currency totals keep their numeric value without a currency label. The exposure adapter supplies currency per pool only. There is no FX conversion.",
     "confidence": "Formal changes to partial for unknown exposure, a missing total budget or no finite pool budgets. Existing lower confidence stays unchanged.",
-    "archive": "Archived and retired pools start hidden. The localized count button appends them after current pools and hides them again. Totals describe the full server response.",
+    "archive": "Archived and retired pools start hidden. The localized count button appends them after current pools and hides them again. When all matches are hidden the table explains how many were excluded. Totals describe the full server response.",
     "actions": "The header and action cells stay at the right of the scroll region. Pool identifiers wrap."
   },
   "verification": [
     {
       "command": "npm test -- src/management/pages/oversight/PortfolioExposure.test.tsx",
-      "passed": 12,
+      "passed": 13,
       "exit_code": 0
     },
     {
       "command": "npm test -- src/management/pages/oversight/PortfolioExposure.test.tsx src/management/pages/centers/PerformanceCenterPage.test.tsx",
-      "passed": 15,
+      "passed": 16,
       "exit_code": 0,
       "notes": "Existing center suite emits React Router v7 future flag warnings."
+    },
+    {
+      "command": "npm test -- src/management/components/detail/StrategyPerformanceTab.test.tsx",
+      "passed": 6,
+      "exit_code": 0,
+      "notes": "On the previous head 2906a1949, PR run 51964053802 failed only the initial .recharts-line count at line 32, while push run 51964048529 passed. The separate chart suite passed locally after refreshing dev. No chart code or tests changed."
     },
     {
       "command": "node_modules/.bin/eslint src/management/pages/oversight/PortfolioExposure.tsx src/management/pages/oversight/PortfolioExposure.test.tsx",
@@ -36,6 +42,7 @@
     }
   ],
   "browser_check": {
+    "implementation_commit": "bf7923faf4428ae0efd24f5bb6adf55da57bae3c",
     "browser": "Playwright Chromium 159.0.8154.6",
     "scope": "Local Vite fixture with ManagementLayout, PerformanceCenterPage, production table CSS, mocked useV5Live and floating panel, zh-TW",
     "fixture": "Archived row followed by a current TWD pool with a 91-character ID and current exposure of 1234567890.50",
