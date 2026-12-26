@@ -30,7 +30,10 @@ export function normalizeRepoPath(rawPath) {
 export function isTestOnlyPath(rawPath) {
   const normalized = normalizeRepoPath(rawPath);
   if (!normalized) return false;
-  return /(?:^|\/)__tests__\//.test(normalized) || /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(normalized);
+  return (
+    /(?:^|\/)(?:__tests__|__fixtures__|__evidence__)\//.test(normalized) ||
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(normalized)
+  );
 }
 
 function matchesPattern(filePath, pattern) {

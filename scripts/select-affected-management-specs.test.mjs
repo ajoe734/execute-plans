@@ -80,7 +80,11 @@ test("shared shell, client, manifest, and unmapped management changes upgrade to
     "src/management/navigation/managementRouteManifest.ts",
     "src/App.tsx",
     "src/i18n/locales/zh-TW.ts",
-    "src/management/components/detail/StrategyCostsTab.tsx",
+    "src/config/deploymentRuntime.ts",
+    "src/config/publicBuildAuth.ts",
+    "src/config/publicGcpIdentity.ts",
+    "src/integrations/gcp/identity.ts",
+    "src/lib/useMockRealtime.ts",
     "src/management/pages/v5/useV5Live.ts",
     "scripts/select-affected-management-specs.mjs",
   ];
@@ -545,4 +549,63 @@ test("preserves matched parentless non-sidebar routes and descriptors in full mo
   assert.equal(studioDescriptor.parentRouteId, null);
   assert.equal(studioDescriptor.path, "/management/studios/formula");
   assert.equal(studioDescriptor.lifecycle, "hidden");
+});
+
+test("selects exact owning routes for narrowed detail, governance, studio, persona, and readiness components", async () => {
+  const manifest = await getManifest();
+  const cases = [
+    ["src/management/components/detail/StrategyCostsTab.tsx", ["strategies"]],
+    ["src/management/components/detail/useStrategyPaperResults.ts", ["strategies"]],
+    ["src/management/components/detail/PersonaIdentityTab.tsx", ["personas"]],
+    ["src/management/components/detail/ArtifactDiffPanel.tsx", ["artifacts"]],
+    ["src/management/components/detail/DeploymentStagesPanel.tsx", ["deployments"]],
+    ["src/management/components/detail/EvolutionCandidatesTab.tsx", ["evolution"]],
+    ["src/management/components/detail/BindingsMatrix.tsx", ["governance-decisions"]],
+    ["src/management/components/detail/RebalanceWorkflowTab.tsx", ["governance-decisions"]],
+    ["src/management/components/detail/McpRegistryPanel.tsx", ["mcp"]],
+    ["src/management/components/detail/ToolSchemaPanel.tsx", ["tools"]],
+    ["src/management/components/detail/ActivityMonitor.tsx", ["personas", "tools", "mcp"]],
+    ["src/management/components/detail/MetricFreezeBadge.tsx", ["governance-decisions", "strategies"]],
+    ["src/management/components/detail/RuleDescription.tsx", ["strategies", "personas"]],
+    ["src/management/components/detail/strategyRuleText.ts", ["strategies", "personas"]],
+    ["src/management/components/detail/VersionDiffViewer.tsx", ["strategies", "personas"]],
+    ["src/management/components/CapabilityDetailEmptyState.tsx", ["tools", "mcp", "skills"]],
+    ["src/management/components/governance/PermissionMatrix.tsx", ["permissions"]],
+    ["src/management/components/governance/PolicyValidatorPanel.tsx", ["governance-queue"]],
+    ["src/management/components/governance/PolicyVersionDiff.tsx", ["governance-policies"]],
+    ["src/management/components/governance/RoutePolicyEditor.tsx", ["governance-policies"]],
+    ["src/management/components/studios/FormulaEditor.tsx", ["studio-formula"]],
+    ["src/management/components/studios/MetricLibrary.tsx", ["studio-formula"]],
+    ["src/management/components/persona/PersonaCyclePanel.tsx", ["personas"]],
+    ["src/management/lib/personaReadiness.ts", ["personas"]],
+    [
+      "src/management/pages/oversight/LiveReadinessPage.tsx",
+      ["readiness-broker-live", "readiness-bff-ha", "readiness-strict-publish"],
+    ],
+    ["src/management/pages/oversight/Ep5CanaryReadiness.tsx", ["readiness-ep5"]],
+    [
+      "src/management/components/readiness/ReadinessHeader.tsx",
+      ["readiness-ep5", "readiness-broker-live", "readiness-bff-ha", "readiness-strict-publish"],
+    ],
+  ];
+
+  for (const [filePath, expectedIds] of cases) {
+    const result = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(result.mode, "affected", filePath);
+    assert.equal(result.reason, "route-source-changed", filePath);
+    assert.deepEqual(result.routeIds, expectedIds, filePath);
+    assert.deepEqual(result.sharedTriggers, [], filePath);
+    assert.deepEqual(result.unmappedManagementPaths, [], filePath);
+  }
+
+  const fixturePaths = [
+    "src/management/components/detail/__fixtures__/poolRules.ts",
+    "src/management/components/detail/__fixtures__/strategyPaperResults.ts",
+  ];
+  const fixtureResult = selectAffectedManagementRoutes(fixturePaths, manifest);
+  assert.equal(fixtureResult.mode, "none");
+  assert.equal(fixtureResult.reason, "no-management-routes-affected");
+  assert.deepEqual(fixtureResult.routeIds, []);
+  assert.deepEqual(fixtureResult.unmappedManagementPaths, []);
+  assert.deepEqual(fixtureResult.ignoredPaths, fixturePaths);
 });
