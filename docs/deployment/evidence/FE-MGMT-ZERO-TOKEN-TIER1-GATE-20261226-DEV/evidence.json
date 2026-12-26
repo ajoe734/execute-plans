@@ -5,15 +5,15 @@
   "reviewer": "Codex",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "base_sha": "875a7fa2233c14986bcdbe06e1a9bf7f4749d86a",
+  "base_sha": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "29bb8979d852f26a310f8b08556884e7fbc40617",
+  "implementation_commit": "3da420a68089e344bd138c2d89d278ec14269340",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
-    "src/management/navigation/managementRouteManifest.ts": "ab1a515e114535a88660966079b397c228fa3dfed07b2ecfdc7a49ab0c3da24c",
-    "src/management/navigation/managementRouteManifest.test.ts": "0f8965faf3135abbf1e4432124d382a78e903b02b4c3f9b3baead3132ed09b21",
+    "src/management/navigation/managementRouteManifest.ts": "2ae7098ad4d27cc2fa6ee0cf65ce3d67a81a459903baf41f8221592e51e08f7e",
+    "src/management/navigation/managementRouteManifest.test.ts": "d845a62a325aa61487bcb7c0d49529bfd3984dea0bc842922d13397576234140",
     "scripts/select-affected-management-specs.mjs": "e01dafbe98a7ec4983a41c08a9ceedb8991c8128040dc9a5ba1bc6126531a3a4",
-    "scripts/select-affected-management-specs.test.mjs": "b59a3fc04f82f5f083dde74996aa8423be2ce788a3d3892bdaf1d8ec86c8efc9"
+    "scripts/select-affected-management-specs.test.mjs": "9dbaab3e4b143b146e8f94e5075d5d09ed2bd94a4301f6fd5cd81c7d95522fd7"
   },
   "route_inventory": {
     "sidebar_route_count": 50,
@@ -115,31 +115,67 @@
     "retired_center_tab_count": 1
   },
   "review_fixes_applied": [
-    "Added src/config/ (covering deploymentRuntime.ts, publicBuildAuth.ts, publicGcpIdentity.ts) and src/lib/useMockRealtime.ts to MANAGEMENT_SHARED_SHELL_PATHS so pre-render runtime config validators and PlatformShell ticker upgrade to full/50.",
-    "Removed src/management/components/detail/ and CapabilityDetailEmptyState.tsx from MANAGEMENT_SHARED_SHELL_PATHS and mapped every component file onto its exact owning MANAGEMENT_NON_SIDEBAR_ROUTES *-detail entry.",
-    "Narrowed over-broad sourcePaths: removed personaReadiness.ts and components/persona/ from persona-fleet and persona-onboarding; removed LiveReadinessPage.tsx from readiness-ep5; replaced components/governance/ with exact files on governance-queue, governance-review-detail, governance-policies, governance-policy-detail, and permissions; removed components/studios/ from studio-skill-sandbox.",
-    "Treated __fixtures__ and __evidence__ directories as ignored test-only paths in isTestOnlyPath() alongside __tests__ so fixture-only files never trigger unmapped full runs.",
-    "Added exact-set regression tests covering 27 narrowed detail/governance/studio/persona/readiness components, 2 fixture-only paths, and shared config/identity/realtime full triggers; kept evidence.json <= 400 lines for diff_budget.py."
+    "PR #1265 @b308ff5495a8 AC1: changed evolution-journal writeMode from read-only to gated-write (matches EvolutionJournalDecisionDetail in _core.tsx:4983 / :4223-4228 calling decideEvolutionReview behind role, realWritesEnabled, paperGate, pending, and memo guards; real writes remain disabled by default). Added manifest assertion and selector descriptor assertion for paperPolicyApproval.ts.",
+    "PR #1265 @b308ff5495a8 AC3: added src/platform/pages/ to MANAGEMENT_SHARED_SHELL_EXCLUDES so standalone /qa (QAChecklist.tsx) and /audits (AuditViewer.tsx) pages return none/0 while PlatformShell.tsx and shared src/platform/ modules still trigger full/50. Added manifest and selector regression tests for solo none/0, mixed with RiskCenter.tsx -> risk-center, and PlatformShell.tsx -> full/50.",
+    "Synced branch with latest execute-plans origin/dev (9c88299c65769eae0f2ec51afc42e6a9dc59a24a, including de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d).",
+    "Prior fixes retained: src/config/ and src/lib/useMockRealtime.ts in MANAGEMENT_SHARED_SHELL_PATHS; components/detail/ and CapabilityDetailEmptyState.tsx mapped to owning detail routes; narrowed persona/readiness/studio/governance sourcePaths; __fixtures__/__evidence__ ignored as test-only paths."
   ],
   "selector_verification": {
     "manifest_loader": "tsx/esm/api tsImport (no parallel route list; zero @/ imports in manifest)",
     "tracked_management_files": 342,
     "unmapped_management_files_count": 0,
     "key_cases": {
+      "src/management/pages/oversight/paperPolicyApproval.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "evolution-journal"
+        ],
+        "writeMode": "gated-write"
+      },
+      "src/platform/pages/QAChecklist.tsx": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/AuditViewer.tsx": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/QAChecklist.tsx + src/management/pages/RiskCenter.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "risk-center"
+        ]
+      },
+      "src/platform/pages/AuditViewer.tsx + src/management/pages/RiskCenter.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "risk-center"
+        ]
+      },
+      "src/platform/PlatformShell.tsx": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 50,
+        "sharedTriggers": [
+          "src/platform/PlatformShell.tsx"
+        ]
+      },
       "src/config/publicBuildAuth.ts": {
         "mode": "full",
         "reason": "shared-surface-changed",
         "route_count": 50,
         "sharedTriggers": [
           "src/config/publicBuildAuth.ts"
-        ]
-      },
-      "src/config/publicGcpIdentity.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "src/config/publicGcpIdentity.ts"
         ]
       },
       "src/lib/useMockRealtime.ts": {
@@ -158,58 +194,12 @@
           "strategies"
         ]
       },
-      "src/management/components/detail/ActivityMonitor.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 3,
-        "routeIds": [
-          "personas",
-          "tools",
-          "mcp"
-        ]
-      },
-      "src/management/components/CapabilityDetailEmptyState.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 3,
-        "routeIds": [
-          "tools",
-          "mcp",
-          "skills"
-        ]
-      },
       "src/management/components/governance/PermissionMatrix.tsx": {
         "mode": "affected",
         "reason": "route-source-changed",
         "route_count": 1,
         "routeIds": [
           "permissions"
-        ]
-      },
-      "src/management/components/studios/FormulaEditor.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "studio-formula"
-        ]
-      },
-      "src/management/components/persona/PersonaCyclePanel.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "personas"
-        ]
-      },
-      "src/management/pages/oversight/LiveReadinessPage.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 3,
-        "routeIds": [
-          "readiness-broker-live",
-          "readiness-bff-ha",
-          "readiness-strict-publish"
         ]
       },
       "src/management/components/detail/__fixtures__/poolRules.ts": {
@@ -227,12 +217,6 @@
           "persona-lab",
           "persona-feedback"
         ]
-      },
-      "src/lib/bff-v1/agora/tradingRoom.ts": {
-        "mode": "none",
-        "reason": "no-management-routes-affected",
-        "route_count": 0,
-        "routeIds": []
       },
       "src/management/pages/studios/FormulaStudio.tsx + src/management/ManagementLayout.tsx": {
         "mode": "full",
@@ -265,19 +249,19 @@
   },
   "verification": [
     {
-      "command": "npx vitest run --maxWorkers=2 src/management/navigation/managementRouteManifest.test.ts src/test/accept-management-route-attribution.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/management/pages/meetings/meetings.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/__tests__/fullOperationAssembly.test.tsx src/test/accept-management-honest-not-found.test.ts",
+      "command": "npx vitest run --maxWorkers=2 src/management/navigation/managementRouteManifest.test.ts src/test/accept-management-route-attribution.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/management/pages/meetings/meetings.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/__tests__/fullOperationAssembly.test.tsx src/test/accept-management-honest-not-found.test.ts src/management/pages/oversight/EvolutionJournalPage.test.tsx",
       "exit_code": 0,
-      "result": "7 files, 231 tests passed (manifest 28, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39)"
+      "result": "8 files, 281 tests passed (manifest 29, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39, EvolutionJournalPage 49)"
     },
     {
       "command": "node --test scripts/select-affected-management-specs.test.mjs",
       "exit_code": 0,
-      "result": "12 passed, 0 failed"
+      "result": "14 passed, 0 failed"
     },
     {
-      "command": "7 direct CLI probes (publicBuildAuth, publicGcpIdentity, StrategyCostsTab, PermissionMatrix, FormulaEditor, PersonaCyclePanel, LiveReadinessPage)",
+      "command": "6 direct CLI probes (paperPolicyApproval, QAChecklist, AuditViewer, QAChecklist+RiskCenter, AuditViewer+RiskCenter, PlatformShell)",
       "exit_code": 0,
-      "result": "exact expected mode/count/routeIds for all 7"
+      "result": "exact expected mode/count/routeIds/writeMode for all 6"
     },
     {
       "command": "node --check scripts/select-affected-management-specs.mjs scripts/select-affected-management-specs.test.mjs",
