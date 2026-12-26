@@ -158,6 +158,18 @@ describe("PortfolioExposurePage", () => {
     expect(screen.queryByText("Hosted all12")).not.toBeInTheDocument();
   });
 
+  it("explains an archive-only result and lets the user reveal all matching pools", () => {
+    renderExposure({
+      ...monitor,
+      items: [{ ...monitor.items[0], status: "archived" }, { ...monitor.items[1], status: "retired" }],
+    });
+    expect(screen.queryByTestId("exposure-pool-row")).not.toBeInTheDocument();
+    const message = screen.getByText("Archived capital pools excluded (2)");
+    fireEvent.click(screen.getByRole("button", { name: "Archived (2)" }));
+    expect(message).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("exposure-pool-row")).toHaveLength(2);
+  });
+
   it("pins the actions header and both controls to the scroll viewport's right edge", () => {
     renderExposure(monitor);
     expect(screen.getByRole("columnheader", { name: "Actions" })).toHaveClass("sticky", "right-0");

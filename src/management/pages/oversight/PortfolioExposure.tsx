@@ -282,7 +282,9 @@ export const PortfolioExposurePage = ({ embedded = false }: { embedded?: boolean
                   <td className="px-3 py-8 text-center text-muted-foreground" colSpan={11}>
                     {data === undefined
                       ? "Exposure source is unavailable."
-                      : "No capital pools match the current filters."}
+                      : archived.length > 0
+                        ? t("riskCenter.archivedPoolsExcludedWithCount", { count: archived.length })
+                        : "No capital pools match the current filters."}
                   </td>
                 </tr>
               ) : null}
