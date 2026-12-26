@@ -692,6 +692,25 @@ describe("DataSourceDetailDrawer — datasets, offering reason and last record t
     );
   });
 
+  it("opens by instance id alone, before the detail read has supplied a source", async () => {
+    vi.spyOn(managementDataSourceReads, "detail").mockResolvedValue({
+      data: normalizeManagementDataSourceDetail({
+        source_instance_id: "collector-tw-macro-dgbas",
+        instance: { datasets: [{ dataset_id: "tw_cpi" }] },
+      }),
+    } as Awaited<ReturnType<typeof managementDataSourceReads.detail>>);
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <DataSourceDetailDrawer open onOpenChange={vi.fn()} sourceInstanceId="collector-tw-macro-dgbas" />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+
+    expect(await screen.findByText("tw_cpi")).toBeInTheDocument();
+  });
+
   it("labels the fallback as last ingest success when no record time is reported", () => {
     renderDrawer({ observed: { freshness: { last_success_at: "2026-12-14T03:00:00Z" } } });
 
