@@ -186,6 +186,7 @@ export function datasetTokens(entry?: DataSourceDatasetEntry | null): string[] {
       ? [entry]
       : [entry?.name, entry?.label, entry?.dataset, entry?.normalized_dataset, entry?.dataset_id, entry?.id];
   return candidates
+    .filter((v): v is string => typeof v === "string")
     .map((v) => cleanSourceToken(v))
     .filter((v): v is string => Boolean(v));
 }
@@ -203,9 +204,12 @@ export function resolveNotOffered(
   dto?: ManagementDataSourceV2DTO | null,
 ): { reason?: string } | null {
   const lastRun = dto?.observed?.last_run;
-  if (dto?.offered !== false && lastRun?.collector_offered !== false) return null;
+  const offering = dto?.observed?.collector_offering ?? dto?.lineage_summary?.health?.collector_offering;
+  const unprojected = dto?.offered !== false && lastRun?.collector_offered !== false;
+  if ((offering?.offered ?? unprojected) !== false) return null;
   return {
     reason: [
+      offering?.reason,
       dto?.offered_reason,
       lastRun?.offering_reason,
       lastRun?.paused_reason,

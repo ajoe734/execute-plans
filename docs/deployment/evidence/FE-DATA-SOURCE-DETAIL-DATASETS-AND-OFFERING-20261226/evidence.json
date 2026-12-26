@@ -7,37 +7,34 @@
   "target_branch": "dev",
   "status": "new candidate after return; independent re-review and CI pending; not merged or deployed; hosted browser check not done",
   "base_sha": "6d206155fbce7069aab51908f7ae41fb1800357d",
-  "backend_read": "ajoe734/pantheon origin/dev bc1c9438f5: services/source_ingestion/source_management_commands.py build_unoffered_collector_observed_state (observed.last_run.collector_offered/offering_reason/paused_reason); services/control-plane/bff/console_gap/datasources.py detail and list compose (observed passed through)",
+  "backend_read": "ajoe734/pantheon 8e207cb98 (merge of PR #9348): services/control-plane/bff/console_gap/datasources.py _project_collector_offering / _project_source_views emit observed.collector_offering and lineage_summary.health.collector_offering ({offered: bool|null, reason, collector_status}) on list and detail; no top-level offered/offered_reason",
   "verified_source_sha256": {
     "src/i18n/locales/en-US.ts": "56759a02642ddc443ecc9dbcd45ee554463d58381a1f479b14910d0574ac2d98",
     "src/i18n/locales/zh-TW.ts": "067bb9cd9001320cf51216ec8c652f0d10f3b42770569cac54a983fcade7072b",
-    "src/lib/bff-v1/managementDataSources.ts": "85b07bedbcccef7a1af068e4778b0de398c2b949bfd9015b21ee341f7fadaf17",
-    "src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx": "983b6784b06b4cd2c4a1ea7dcb25166292549d6931a81ccadc1150d520c96535",
+    "src/lib/bff-v1/managementDataSources.ts": "7eb4c2775b69dc53d21d609d0de27f3d4fa4d80e0bd035a273418dd46ea7b7c0",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx": "63868277dc9ba656ddd8163054eb419afd0436023861cb900742c4e462f3edf2",
     "src/management/pages/oversight/dataSources/DataSourceControlCenter.tsx": "f34d15a96321fd9486f2f66aaa354068b633c44bb8efab05e0d1ab3b45f5520b",
     "src/management/pages/oversight/dataSources/DataSourceDetailDrawer.tsx": "85543aac091c5ccb4ac2d3d332c72526e729c47c5aad637385b6154b403c0a83",
-    "src/management/pages/oversight/dataSources/dataSourceModels.ts": "5ab1275eb013087cfbe1dde66c2984417740e14977e6375c4174bae26b85427a"
+    "src/management/pages/oversight/dataSources/dataSourceModels.ts": "800224b2acf909efecc92408cd22cfe3c4d05a49388552b524fdfffc566999c6"
   },
   "acceptance_evidence": {
-    "1": "joinOrDash reads string and object entries (name, label, dataset, normalized_dataset, dataset_id, id); entries with none are dropped. The control center source focus filter matches the same tokens.",
-    "2": "Drawer header shows a Not offered badge and a banner with the host reason when observed.last_run.collector_offered is false (current BFF) or a top-level offered is false. The health badge value is left as the BFF reports it.",
+    "1": "joinOrDash reads string and object entries (name, label, dataset, normalized_dataset, dataset_id, id); entries with none are dropped. The control center source focus filter matches the same tokens. Non-string nested fields are ignored.",
+    "2": "Drawer header shows a Not offered badge and a banner with the host reason. The verdict comes from observed.collector_offering, else lineage_summary.health.collector_offering (BFF PR #9348); when neither carries a boolean, observed.last_run.collector_offered or a top-level offered is used. The health badge value is left as the BFF reports it.",
     "3": "Overview and observed freshness cards show age and last_record_at, else last_ingested_at. When neither is reported (current BFF) they show last_success_at labelled as last ingest success, not as a record time.",
     "4": "See verification.",
     "5": "This file. Review and merge pending."
   },
   "negative_control": "Base sources with the new test file: 5 failed, 8 passed (13).",
   "verification": [
-    "npx vitest run src/i18n src/management/pages/oversight/dataSources src/lib/bff-v1/managementDataSources.test.ts: 2 files, 58 passed",
-    "npm run test -- --shard=1/4..4/4 with the literal env of CI step 13: shards 1-3 exit 0 (3607 passed); shard 4 exit 1 (1063 passed, 1 failed: retired-workflow-obligations-f04 live-binding guards hit its own 15s timeout, also alone). That test file is unchanged from origin/dev and passed in CI on the returned head",
-    "npx vitest run src/management/components/detail/StrategyPerformanceTab.test.tsx: 6 passed",
+    "npm ci, then npx vitest run src/i18n src/management/pages/oversight/dataSources src/lib/bff-v1/managementDataSources.test.ts: 2 files, 61 passed",
     "npm run typecheck: exit 0",
     "npm run typecheck:agora: exit 0",
     "npx eslint <changed source files>: 0 errors, 3 react-refresh warnings in DataSourceControlCenter.tsx",
     "PANTHEON_CONTRACT_ROOT=<pantheon command runtime> npm run contract:drift: exit 0",
-    "python3 scripts/git/check_generated_files.py <changed source files>: exit 0",
-    "npx tsx scripts/check-i18n.ts (run on ff41ad93b): exit 1 on base and branch with the same 105 missing keys and 27 hardcoded candidates"
+    "python3 scripts/git/check_generated_files.py <changed source files>: exit 0"
   ],
   "not_verified_locally": [
-    "vite build: left to Branch CI",
+    "full npm run test and vite build: left to Branch CI for this head",
     "hosted BFF and browser behaviour"
   ],
   "known_gaps": [
@@ -58,5 +55,11 @@
     "conclusion": "CI failure not reproduced and not attributed to this change. The new head exists only for the drawer crash below."
   },
   "defect_fixed_after_return": "Opening the drawer by instance id alone (?instance= deep link, or a selection without a row object) threw 'Cannot read properties of null (reading lineage_summary)' while the detail read was loading. The same unguarded access is on origin/dev. Regression test fails without the fix (1 failed | 13 passed) and passes with it.",
-  "drawer_path_check": "Temporary test (not committed): DataSourceControlCenter with ?instance= opening the drawer, detail read mocked; en-US and zh-TW for full (string and object datasets, not offered with reason, last success, age), paused reason, and all-values-missing. 6 passed; no [object Object], missing translation key, nan or undefined."
+  "drawer_path_check": "Temporary test (not committed): DataSourceControlCenter with ?instance= opening the drawer, detail read mocked; en-US and zh-TW for full (string and object datasets, not offered with reason, last success, age), paused reason, and all-values-missing. 6 passed; no [object Object], missing translation key, nan or undefined.",
+  "negative_control_second_return": "dataSourceModels.ts from 66ee551c8 with the new test file: 3 failed, 14 passed (17): object-shaped datasets with a nested non-string field and both offering projection shapes.",
+  "second_return_record": {
+    "returned_head": "66ee551c8",
+    "reason_given": "drawer did not read the offering projection merged in BFF PR #9348",
+    "fix": "added the collector_offering types and read them in resolveNotOffered; added projection and null-verdict tests; datasetTokens skips non-string fields"
+  }
 }

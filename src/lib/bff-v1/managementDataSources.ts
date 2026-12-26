@@ -109,6 +109,13 @@ export interface SourceDesiredState {
   updated_at?: string;
 }
 
+/** BFF projection of the Collector host's offering verdict; `offered` is null when none was recorded. */
+export interface SourceCollectorOffering {
+  offered: boolean | null;
+  reason: string | null;
+  collector_status: string | null;
+}
+
 export interface SourceObservedState {
   schema_version?: string;
   source_instance_id: string;
@@ -145,6 +152,7 @@ export interface SourceObservedState {
     offering_reason?: string | null;
     paused_reason?: string | null;
   };
+  collector_offering?: SourceCollectorOffering;
   dlq_unresolved_count?: number;
   quota?: Record<string, unknown>;
   usage?: Record<string, unknown>;
@@ -185,7 +193,7 @@ export interface ManagementDataSourceV2DTO {
     markets?: string[];
     universe_policy_ref?: string;
     /** Discovery projection: health incl. pause reasons, data.gov.tw attribution. */
-    health?: Record<string, unknown>;
+    health?: Record<string, unknown> & { collector_offering?: SourceCollectorOffering };
     attribution?: { provider?: string; text?: string } | null;
   };
 }

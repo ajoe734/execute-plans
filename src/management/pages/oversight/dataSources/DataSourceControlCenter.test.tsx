@@ -644,6 +644,7 @@ describe("DataSourceDetailDrawer — datasets, offering reason and last record t
           { dataset_id: "tw_valuation" },
           { label: "Broker top" },
           {},
+          { name: { en: "nested" } },
         ],
       },
     });
@@ -660,6 +661,25 @@ describe("DataSourceDetailDrawer — datasets, offering reason and last record t
       { observed: { health_state: "healthy", last_run: { collector_offered: false, offering_reason: "upstream returned 403" } } },
     ],
     ["offered flag", { offered: false, offered_reason: "upstream returned 403", observed: { health_state: "healthy" } }],
+    [
+      "observed offering projection",
+      {
+        observed: {
+          health_state: "degraded",
+          collector_offering: { offered: false, reason: "upstream returned 403", collector_status: "partial" },
+        },
+      },
+    ],
+    [
+      "lineage health offering projection",
+      {
+        lineage_summary: {
+          health: {
+            collector_offering: { offered: false, reason: "upstream returned 403", collector_status: null },
+          },
+        },
+      },
+    ],
   ])("shows the not-offered state and host reason from the %s", (_shape, raw) => {
     renderDrawer(raw);
 
@@ -669,8 +689,11 @@ describe("DataSourceDetailDrawer — datasets, offering reason and last record t
     expect(screen.getByText("Not offered")).toBeInTheDocument();
   });
 
-  it("shows no not-offered state for an offered source", () => {
-    renderDrawer({ observed: { health_state: "healthy" } });
+  it.each([
+    ["no offering field", undefined],
+    ["a null offering verdict", { offered: null, reason: null, collector_status: null }],
+  ])("shows no not-offered state with %s", (_case, collector_offering) => {
+    renderDrawer({ observed: { health_state: "healthy", collector_offering } });
 
     expect(screen.queryByTestId("data-source-not-offered")).not.toBeInTheDocument();
   });
