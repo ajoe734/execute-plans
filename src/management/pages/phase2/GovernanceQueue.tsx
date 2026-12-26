@@ -146,7 +146,7 @@ export const GovernanceQueuePage = () => {
                 ),
               },
               { key: "kind", minWidth: 100, header: t("table.kind"), cell: (r) => <span className="text-mono text-xs break-all">{r.kind}</span> },
-              { key: "subject", minWidth: 200, header: t("table.subject"), cell: (r) => <div className="font-medium break-words [overflow-wrap:anywhere]">{r.subject}</div> },
+              { key: "subject", minWidth: 200, header: t("table.subject"), cell: (r) => <div className="font-medium [overflow-wrap:anywhere]">{r.subject}</div> },
               { key: "req", minWidth: 120, header: t("table.requester"), cell: (r) => <span className="text-mono text-xs break-all">{r.requester}</span> },
               { key: "risk", minWidth: 80, header: t("table.risk"), cell: (r) => <RiskBadge level={r.riskLevel} /> },
               { key: "state", minWidth: 100, header: t("table.state"), cell: (r) => <StatusBadge state={r.state} /> },
