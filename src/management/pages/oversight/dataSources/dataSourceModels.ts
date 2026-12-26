@@ -5,6 +5,7 @@ import {
   normalizeDataSourceReasonCode,
   resolveDataSourceSurfaceState,
   type ConnectorDefinition,
+  type DataSourceDatasetEntry,
   type DataSourceInstance,
   type DataSourceSurfaceResolution,
   type DataSourceSurfaceStatus,
@@ -178,12 +179,51 @@ export function translateDataSourceSurfaceStatus(
   return statusLabel(cleaned, t);
 }
 
-export function joinOrDash(values?: string[]): string {
-  const cleaned = (values ?? [])
+/** Readable tokens of a dataset entry, best display name first. */
+export function datasetTokens(entry?: DataSourceDatasetEntry | null): string[] {
+  const candidates =
+    typeof entry === "string"
+      ? [entry]
+      : [entry?.name, entry?.label, entry?.dataset, entry?.normalized_dataset, entry?.dataset_id, entry?.id];
+  return candidates
     .map((v) => cleanSourceToken(v))
+    .filter((v): v is string => Boolean(v));
+}
+
+export function joinOrDash(values?: DataSourceDatasetEntry[]): string {
+  const cleaned = (values ?? [])
+    .map((v) => datasetTokens(v)[0])
     .filter((v): v is string => Boolean(v));
   if (cleaned.length === 0) return "—";
   return cleaned.join(" / ");
+}
+
+/** Returns the host's reason when the source is not offered, or null when it is not flagged. */
+export function resolveNotOffered(
+  dto?: ManagementDataSourceV2DTO | null,
+): { reason?: string } | null {
+  const lastRun = dto?.observed?.last_run;
+  if (dto?.offered !== false && lastRun?.collector_offered !== false) return null;
+  return {
+    reason: [
+      dto?.offered_reason,
+      lastRun?.offering_reason,
+      lastRun?.paused_reason,
+      dto?.observed?.reasons?.find((r) => r.startsWith("collector_")),
+    ]
+      .map((v) => cleanSourceToken(v))
+      .find(Boolean),
+  };
+}
+
+/** Time of the last records; falls back to the last successful ingest, flagged as such. */
+export function resolveLastRecord(
+  freshness?: SourceObservedState["freshness"],
+): { at?: string; isRecordTime: boolean } {
+  const recordAt = freshness?.last_record_at || freshness?.last_ingested_at;
+  return recordAt
+    ? { at: recordAt, isRecordTime: true }
+    : { at: freshness?.last_success_at, isRecordTime: false };
 }
 
 export function formatBytes(bytes?: number): string {

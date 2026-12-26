@@ -54,6 +54,8 @@ import {
   lifecycleTone,
   reconciliationTone,
   receiptStatusTone,
+  resolveLastRecord,
+  resolveNotOffered,
   toneClass,
 } from "./dataSourceModels";
 import {
@@ -133,6 +135,13 @@ export function DataSourceDetailDrawer({
 
   const currentSource = source!;
   const divergence = currentSource ? hasDivergence(currentSource) : false;
+  const notOffered = resolveNotOffered(currentSource);
+  const lastRecord = resolveLastRecord(currentSource?.observed?.freshness);
+  const lastRecordLabel = t(
+    lastRecord.isRecordTime
+      ? "mgmt.dataSources.detail.lastRecordAt"
+      : "mgmt.dataSources.detail.lastSuccess",
+  );
   const allowedActions = currentSource?.allowed_actions || currentSource?.allowedActions;
   const sourceId = currentSource?.source_instance_id || currentSource?.connector_id || sourceInstanceId || "";
 
@@ -174,6 +183,11 @@ export function DataSourceDetailDrawer({
                   >
                     {fmtToken(currentSource?.observed?.health_state || "unknown")}
                   </Badge>
+                  {notOffered && (
+                    <Badge variant="outline" className={toneClass.warn}>
+                      {t("mgmt.dataSources.detail.notOfferedBadge")}
+                    </Badge>
+                  )}
                   <Badge variant="outline" className="font-mono text-xs">
                     Rev {currentSource?.desired?.revision !== undefined && currentSource.desired.revision >= 1 ? currentSource.desired.revision : (currentSource?.instance?.revision !== undefined && currentSource.instance.revision >= 1 ? currentSource.instance.revision : "—")}
                   </Badge>
@@ -203,6 +217,26 @@ export function DataSourceDetailDrawer({
                 </Button>
               </div>
             </div>
+
+            {notOffered && (
+              <Card
+                data-testid="data-source-not-offered"
+                className="p-3 bg-status-warning/10 border-status-warning/30 text-xs text-status-warning flex items-start gap-2"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">{t("mgmt.dataSources.detail.notOfferedTitle")}</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 break-all">
+                    {notOffered.reason
+                      ? t("mgmt.dataSources.detail.notOfferedReason", {
+                          reason: notOffered.reason,
+                          interpolation: { escapeValue: false },
+                        })
+                      : t("mgmt.dataSources.detail.notOfferedNoReason")}
+                  </p>
+                </div>
+              </Card>
+            )}
 
             {divergence && (
               <Card className="p-3 bg-status-warning/10 border-status-warning/30 text-xs text-status-warning flex items-start gap-2">
@@ -297,6 +331,14 @@ export function DataSourceDetailDrawer({
                           ? `${currentSource.instance.freshness_sla_seconds}s (${currentSource.instance.freshness_sla_seconds / 3600}h)`
                           : "—"}
                       </p>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">{t("mgmt.dataSources.detail.age")}:</span>
+                      <p className="font-mono">{formatAgeSeconds(currentSource?.observed?.freshness?.age_seconds)}</p>
+                    </div>
+                    <div data-testid="data-source-last-record">
+                      <span className="text-muted-foreground">{lastRecordLabel}:</span>
+                      <p className="font-mono">{formatTime(lastRecord.at)}</p>
                     </div>
                     <div className="col-span-2">
                       <span className="text-muted-foreground">{t("mgmt.dataSources.detail.allowedUse")}:</span>
@@ -477,8 +519,8 @@ export function DataSourceDetailDrawer({
                       <p className="font-mono font-medium mt-0.5">{formatAgeSeconds(currentSource?.observed?.freshness?.age_seconds)}</p>
                     </Card>
                     <Card className="p-2.5">
-                      <span className="text-muted-foreground text-[11px]">{t("mgmt.dataSources.detail.lastSuccess")}:</span>
-                      <p className="font-mono font-medium mt-0.5 truncate">{formatTime(currentSource?.observed?.freshness?.last_success_at)}</p>
+                      <span className="text-muted-foreground text-[11px]">{lastRecordLabel}:</span>
+                      <p className="font-mono font-medium mt-0.5 truncate">{formatTime(lastRecord.at)}</p>
                     </Card>
                   </div>
                 </Card>

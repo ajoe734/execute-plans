@@ -39,6 +39,18 @@ export interface ConnectorDefinition {
   test_manifest_ref?: string;
 }
 
+/** Dataset entry as served on instances: a plain name or a catalog object. */
+export type DataSourceDatasetEntry =
+  | string
+  | {
+      name?: string | null;
+      label?: string | null;
+      dataset?: string | null;
+      normalized_dataset?: string | null;
+      dataset_id?: string | null;
+      id?: string | null;
+    };
+
 export interface DataSourceInstance {
   schema_version?: string;
   data_source_id: string;
@@ -49,7 +61,7 @@ export interface DataSourceInstance {
   provider: string;
   provider_account_ref?: string | null;
   source_class: string;
-  datasets?: string[];
+  datasets?: DataSourceDatasetEntry[];
   markets?: string[];
   license_scope?: string;
   secret_scope?: string;
@@ -118,6 +130,8 @@ export interface SourceObservedState {
     watermark?: string;
     age_seconds?: number;
     sla_seconds?: number;
+    last_record_at?: string | null;
+    last_ingested_at?: string | null;
   };
   last_run?: {
     ingest_run_id?: string;
@@ -125,6 +139,11 @@ export interface SourceObservedState {
     rejected_count?: number;
     evidence_bundle_id?: string;
     search_snapshot_id?: string;
+    /** Set to false by the controller when the Collector host does not offer the source. */
+    collector_offered?: boolean;
+    collector_status?: string;
+    offering_reason?: string | null;
+    paused_reason?: string | null;
   };
   dlq_unresolved_count?: number;
   quota?: Record<string, unknown>;
@@ -159,8 +178,10 @@ export interface ManagementDataSourceV2DTO {
   observed: SourceObservedState;
   allowed_actions: SourceAllowedActions;
   allowedActions: SourceAllowedActions;
+  offered?: boolean;
+  offered_reason?: string | null;
   lineage_summary?: {
-    datasets?: string[];
+    datasets?: DataSourceDatasetEntry[];
     markets?: string[];
     universe_policy_ref?: string;
     /** Discovery projection: health incl. pause reasons, data.gov.tw attribution. */
@@ -814,6 +835,8 @@ export function normalizeManagementDataSourceDetail(
     observed: observedObj,
     allowed_actions: allowedActions,
     allowedActions,
+    ...(typeof rawData.offered === "boolean" ? { offered: rawData.offered } : {}),
+    ...(asStr(rawData.offered_reason) ? { offered_reason: asStr(rawData.offered_reason) } : {}),
     lineage_summary: (rawData.lineage_summary as ManagementDataSourceV2DTO["lineage_summary"]) ?? undefined,
   };
 }

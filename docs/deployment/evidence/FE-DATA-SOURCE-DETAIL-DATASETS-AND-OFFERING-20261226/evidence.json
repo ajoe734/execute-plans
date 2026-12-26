@@ -1,0 +1,49 @@
+{
+  "task_id": "FE-DATA-SOURCE-DETAIL-DATASETS-AND-OFFERING-20261226",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "register_class": "WP6.3 data source detail view (RC6, L2067)",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "status": "implementation_verified; independent review pending; not merged or deployed; hosted browser check not done",
+  "base_sha": "6d206155fbce7069aab51908f7ae41fb1800357d",
+  "backend_read": "ajoe734/pantheon origin/dev bc1c9438f5: services/source_ingestion/source_management_commands.py build_unoffered_collector_observed_state (observed.last_run.collector_offered/offering_reason/paused_reason); services/control-plane/bff/console_gap/datasources.py detail and list compose (observed passed through)",
+  "verified_source_sha256": {
+    "src/i18n/locales/en-US.ts": "56759a02642ddc443ecc9dbcd45ee554463d58381a1f479b14910d0574ac2d98",
+    "src/i18n/locales/zh-TW.ts": "067bb9cd9001320cf51216ec8c652f0d10f3b42770569cac54a983fcade7072b",
+    "src/lib/bff-v1/managementDataSources.ts": "85b07bedbcccef7a1af068e4778b0de398c2b949bfd9015b21ee341f7fadaf17",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx": "144bd52e275e3f33e6784ecc320b858ddbb60fd6535e505c7755aac9698bbc83",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.tsx": "f34d15a96321fd9486f2f66aaa354068b633c44bb8efab05e0d1ab3b45f5520b",
+    "src/management/pages/oversight/dataSources/DataSourceDetailDrawer.tsx": "0f8578194109909ddb17ec129d04907750eaf6bb2e8dcc0465ef16f1e7dea598",
+    "src/management/pages/oversight/dataSources/dataSourceModels.ts": "5ab1275eb013087cfbe1dde66c2984417740e14977e6375c4174bae26b85427a"
+  },
+  "acceptance_evidence": {
+    "1": "joinOrDash reads string and object entries (name, label, dataset, normalized_dataset, dataset_id, id); entries with none are dropped. The control center source focus filter matches the same tokens.",
+    "2": "Drawer header shows a Not offered badge and a banner with the host reason when observed.last_run.collector_offered is false (current BFF) or a top-level offered is false. The health badge value is left as the BFF reports it.",
+    "3": "Overview and observed freshness cards show age and last_record_at, else last_ingested_at. When neither is reported (current BFF) they show last_success_at labelled as last ingest success, not as a record time.",
+    "4": "See verification.",
+    "5": "This file. Review and merge pending."
+  },
+  "negative_control": "Base sources with the new test file: 5 failed, 8 passed (13).",
+  "verification": [
+    "npx vitest run src/i18n src/management/pages/oversight/dataSources src/lib/bff-v1/managementDataSources.test.ts: 2 files, 57 passed",
+    "npm run typecheck: exit 0",
+    "npm run typecheck:agora: exit 0",
+    "npx eslint <changed source files>: 0 errors, 3 react-refresh warnings in DataSourceControlCenter.tsx on lines exporting helpers",
+    "PANTHEON_CONTRACT_ROOT=<pantheon command runtime> npm run contract:drift: exit 0",
+    "python3 scripts/git/check_generated_files.py <changed source files>: exit 0",
+    "npx tsx scripts/check-i18n.ts: exit 1 on base and on this branch with the same 105 missing keys and 27 hardcoded candidates; this change adds 5 keys to each locale"
+  ],
+  "not_verified_locally": [
+    "vite build and the full vitest suite: left to Branch CI",
+    "hosted BFF and browser behaviour"
+  ],
+  "known_gaps": [
+    "DataSourceInstancesTable.tsx (list view) is outside the task artifacts and does not show the not-offered state"
+  ],
+  "runtime_budget": {
+    "recurring_jobs": 0,
+    "new_bff_calls": 0
+  },
+  "manifest_sync_required": false
+}

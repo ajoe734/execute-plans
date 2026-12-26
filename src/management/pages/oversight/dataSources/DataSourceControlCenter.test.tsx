@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { adaptDataSource, adaptDataSourceV2OrLegacy } from "@/lib/bff-v1/managementConsoleReads";
 import type { ManagementPersonaFleetRow } from "@/lib/bff-v1/management";
-import type { ManagementDataSourceV2DTO } from "@/lib/bff-v1/managementDataSources";
+import {
+  managementDataSourceReads,
+  normalizeManagementDataSourceDetail,
+  type ManagementDataSourceV2DTO,
+} from "@/lib/bff-v1/managementDataSources";
 import type { SystemDataSourceRecord } from "@/lib/v5/management/systemDataSources";
 import {
   DataSourceControlCenter,
@@ -14,6 +18,7 @@ import {
   personaDataSourceRecords,
   personaSourceRecord,
 } from "./DataSourceControlCenter";
+import { DataSourceDetailDrawer } from "./DataSourceDetailDrawer";
 import { DataSourceInstancesTable } from "./DataSourceInstancesTable";
 import {
   MISSING_DATA_SOURCE_FIELD_LABEL,
@@ -597,5 +602,101 @@ describe("DataSourceControlCenter — unavailable, degraded legacy, and nan-free
 
     expect(screen.getAllByText("未回報").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/^nan$/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("DataSourceDetailDrawer — datasets, offering reason and last record time (FE-DATA-SOURCE-DETAIL-DATASETS-AND-OFFERING-20261226)", () => {
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    // Keep the drawer on the supplied source: every follow-up read fails.
+    vi.spyOn(managementDataSourceReads, "detail").mockRejectedValue(new Error("offline"));
+    vi.spyOn(managementDataSourceReads, "runs").mockRejectedValue(new Error("offline"));
+    vi.spyOn(managementDataSourceReads, "receipts").mockRejectedValue(new Error("offline"));
+    await i18n.changeLanguage("en-US");
+  });
+
+  function renderDrawer(raw: Record<string, unknown>) {
+    const source = normalizeManagementDataSourceDetail({
+      source_instance_id: "collector-tw-macro-dgbas",
+      ...raw,
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <DataSourceDetailDrawer
+            open
+            onOpenChange={vi.fn()}
+            sourceInstanceId={source.source_instance_id}
+            initialSource={source}
+          />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+  }
+
+  it("renders string and object-shaped datasets by name, never [object Object]", () => {
+    renderDrawer({
+      instance: {
+        datasets: [
+          "tw_price_daily",
+          { dataset: "TaiwanStockPrice", normalized_dataset: "tw_price_reference" },
+          { name: "Monthly revenue", id: "ds-1" },
+          { dataset_id: "tw_valuation" },
+          { label: "Broker top" },
+          {},
+        ],
+      },
+    });
+
+    expect(
+      screen.getByText("tw_price_daily / TaiwanStockPrice / Monthly revenue / tw_valuation / Broker top"),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("[object Object]");
+  });
+
+  it.each([
+    [
+      "controller observed state",
+      { observed: { health_state: "healthy", last_run: { collector_offered: false, offering_reason: "upstream returned 403" } } },
+    ],
+    ["offered flag", { offered: false, offered_reason: "upstream returned 403", observed: { health_state: "healthy" } }],
+  ])("shows the not-offered state and host reason from the %s", (_shape, raw) => {
+    renderDrawer(raw);
+
+    const banner = screen.getByTestId("data-source-not-offered");
+    expect(banner).toHaveTextContent("Source is not offered by the collector host");
+    expect(banner).toHaveTextContent("Host reason: upstream returned 403");
+    expect(screen.getByText("Not offered")).toBeInTheDocument();
+  });
+
+  it("shows no not-offered state for an offered source", () => {
+    renderDrawer({ observed: { health_state: "healthy" } });
+
+    expect(screen.queryByTestId("data-source-not-offered")).not.toBeInTheDocument();
+  });
+
+  it("shows the last record time next to the freshness age", () => {
+    renderDrawer({
+      observed: {
+        freshness: {
+          age_seconds: 2756160,
+          last_record_at: "2026-12-14T03:00:00Z",
+          last_success_at: "2026-12-20T00:00:00Z",
+        },
+      },
+    });
+
+    expect(screen.getByText("31.9d ago")).toBeInTheDocument();
+    expect(screen.getByTestId("data-source-last-record")).toHaveTextContent(
+      "Last Records Received:2026-12-14 03:00:00",
+    );
+  });
+
+  it("labels the fallback as last ingest success when no record time is reported", () => {
+    renderDrawer({ observed: { freshness: { last_success_at: "2026-12-14T03:00:00Z" } } });
+
+    expect(screen.getByTestId("data-source-last-record")).toHaveTextContent(
+      "Last Ingest Success:2026-12-14 03:00:00",
+    );
   });
 });
