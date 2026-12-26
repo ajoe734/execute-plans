@@ -133,6 +133,7 @@ export const GovernanceQueuePage = () => {
               {
                 key: "sel",
                 header: "",
+                minWidth: 40,
                 cell: (r) => (
                   <div onClick={(e) => e.stopPropagation()}>
                     <Checkbox
@@ -144,12 +145,12 @@ export const GovernanceQueuePage = () => {
                   </div>
                 ),
               },
-              { key: "kind", header: t("table.kind"), cell: (r) => <span className="text-mono text-xs">{r.kind}</span> },
-              { key: "subject", header: t("table.subject"), cell: (r) => <div className="font-medium">{r.subject}</div> },
-              { key: "req", header: t("table.requester"), cell: (r) => <span className="text-mono text-xs">{r.requester}</span> },
-              { key: "risk", header: t("table.risk"), cell: (r) => <RiskBadge level={r.riskLevel} /> },
-              { key: "state", header: t("table.state"), cell: (r) => <StatusBadge state={r.state} /> },
-              { key: "stages", header: t("section.approvalStages"), cell: (r) => {
+              { key: "kind", minWidth: 100, header: t("table.kind"), cell: (r) => <span className="text-mono text-xs break-all">{r.kind}</span> },
+              { key: "subject", minWidth: 200, header: t("table.subject"), cell: (r) => <div className="font-medium [overflow-wrap:anywhere]">{r.subject}</div> },
+              { key: "req", minWidth: 120, header: t("table.requester"), cell: (r) => <span className="text-mono text-xs break-all">{r.requester}</span> },
+              { key: "risk", minWidth: 80, header: t("table.risk"), cell: (r) => <RiskBadge level={r.riskLevel} /> },
+              { key: "state", minWidth: 100, header: t("table.state"), cell: (r) => <StatusBadge state={r.state} /> },
+              { key: "stages", minWidth: 180, header: t("section.approvalStages"), cell: (r) => {
                 const list = r.stages ?? (r.requiresStages ?? []).map((n) => ({ name: n, state: "pending" as const, slaHours: 0 }));
                 return (
                   <div className="flex flex-wrap gap-1">
@@ -170,12 +171,12 @@ export const GovernanceQueuePage = () => {
                   </div>
                 );
               }},
-              { key: "sla", header: t("approval.sla.label", { defaultValue: "SLA" }), cell: (r) => {
+              { key: "sla", minWidth: 120, header: t("approval.sla.label", { defaultValue: "SLA" }), cell: (r) => {
                 const cur = r.stages?.find((s) => s.state === "pending");
                 if (!cur) return <span className="text-mono text-xs text-muted-foreground">—</span>;
                 return <SlaCountdown startedAt={cur.startedAt} slaHours={cur.slaHours} escalated={cur.escalated} />;
               }},
-              { key: "created", header: t("table.created"), cell: (r) => <span className="text-mono text-xs text-muted-foreground">{safeDateTime(r.createdAt)}</span> },
+              { key: "created", minWidth: 140, header: t("table.created"), cell: (r) => <span className="text-mono text-xs text-muted-foreground">{safeDateTime(r.createdAt)}</span> },
             ]}
           />
         </Card>}

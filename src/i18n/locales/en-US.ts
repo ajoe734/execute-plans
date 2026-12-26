@@ -6115,6 +6115,7 @@ export default {
       below_threshold: "Ran, but the result was below the validation threshold.",
       dataset_unavailable: "A required dataset is unavailable.",
       reason_not_recorded: "Failed; no reason was recorded.",
+      run_time_budget_exhausted: "Stopped: the run used up its time budget before finishing.",
       run_budget_exhausted: "The search run budget is used up.",
       template_search_unavailable: "The template search service failed.",
       owner_credential_unconfigured: "The search service has no credentials configured.",
@@ -6122,6 +6123,7 @@ export default {
       retrain_failed: "The template search failed.",
       unknown: "Failed for a reason this page does not recognise.",
     },
+    showMore: "Show more ({{count}} remaining)",
     rawCode: "Code: {{code}}",
     pipeline: {
       demandTitle: "{{persona}} needs: {{measure}}",

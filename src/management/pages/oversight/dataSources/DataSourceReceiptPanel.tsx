@@ -30,6 +30,7 @@ import {
   receiptStatusTone,
   toneClass,
 } from "./dataSourceModels";
+import { sourcePills } from "./DataSourceRunsPanel";
 
 export interface DataSourceReceiptPanelProps {
   sources: ManagementDataSourceV2DTO[];
@@ -84,21 +85,17 @@ export function DataSourceReceiptPanel({ sources }: DataSourceReceiptPanelProps)
             {t("mgmt.dataSources.runs.selectSource")}:
           </span>
           <div className="flex gap-1.5 flex-wrap">
-            {sources.map((s) => {
-              const id = s.source_instance_id || s.connector_id;
-              const isSelected = id === selectedSourceId;
-              return (
-                <Button
-                  key={id}
-                  size="sm"
-                  variant={isSelected ? "default" : "outline"}
-                  className="h-8 text-xs font-mono"
-                  onClick={() => setSelectedSourceId(id)}
-                >
-                  {s.provider || id}
-                </Button>
-              );
-            })}
+            {sourcePills(sources).map(({ id, label }) => (
+              <Button
+                key={id}
+                size="sm"
+                variant={id === selectedSourceId ? "default" : "outline"}
+                className="h-8 text-xs font-mono"
+                onClick={() => setSelectedSourceId(id)}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
         </div>
 
