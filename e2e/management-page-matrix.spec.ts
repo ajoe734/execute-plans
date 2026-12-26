@@ -19,7 +19,7 @@ const routes = [
   }),
   ...MANAGEMENT_NON_SIDEBAR_ROUTES.filter(route => !route.parentRouteId),
 ];
-const ids = new Set(process.env.PANTHEON_MANAGEMENT_ROUTE_IDS?.split(",") ?? sidebar.map(item => item.id));
+const ids = new Set(process.env.PANTHEON_MANAGEMENT_ROUTE_IDS?.split(",") ?? routes.map(route => route.id));
 for (const id of ids) {
   if (!routes.some(route => route.id === id)) throw new Error(`Unknown management route id: ${id}`);
 }

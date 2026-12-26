@@ -304,13 +304,21 @@ jobs:
         run: |
           set -euo pipefail
           node --test scripts/select-affected-management-specs.test.mjs
-          ids=$(node scripts/select-affected-management-specs.mjs --format csv)
-          if [[ -z "$ids" ]]; then
-            echo "No affected management pages"
-            exit 0
+          # The selector ignores test files. Exercise the matrix itself on
+          # every target when its fixtures, assertions or project change.
+          harness=$(git diff --name-only origin/dev...HEAD -- e2e/management-page-matrix.spec.ts playwright.config.ts)
+          if [[ -n "$harness" ]]; then
+            echo "Management matrix changed, running all fixture targets"
+          else
+            ids=$(node scripts/select-affected-management-specs.mjs --format csv)
+            if [[ -z "$ids" ]]; then
+              echo "No affected management pages"
+              exit 0
+            fi
+            echo "Management routes: $ids"
+            export PANTHEON_MANAGEMENT_ROUTE_IDS="$ids"
           fi
-          echo "Management routes: $ids"
-          PANTHEON_MANAGEMENT_ROUTE_IDS="$ids" npx --no-install playwright test --project=management-page-matrix --reporter=list
+          npx --no-install playwright test --project=management-page-matrix --reporter=list
 
       # Same isolated loopback fixture Playwright suite as the Pantheon FE-BFF
       # Integration Gate's `fixture_e2e` step, through the single shared runner
