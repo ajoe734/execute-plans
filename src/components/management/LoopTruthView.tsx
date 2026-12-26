@@ -43,6 +43,21 @@ export const truthLevelLabels: Record<string, string> = {
   seed_fixture: "Seed / Fixture",
 };
 
+const NOT_LIVE_STATES = ["unobserved", "degraded"];
+
+/** A loop reads as live only when nothing on the same record says it is unobserved or degraded. */
+function isLoopLive(loop: LoopHealthEntryDTO): boolean {
+  const truth = loop.live_status.operator_truth;
+  return (
+    truth.accepted_as_live === true &&
+    !truth.degraded &&
+    !NOT_LIVE_STATES.includes(loop.runtime_maturity.state) &&
+    loop.controller_health?.status !== "degraded"
+  );
+}
+
+const LIVE_PROOF_LEVELS = ["proven_live_evidence", "reconciled_live_proof"];
+
 export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
   loops,
   loading = false,
@@ -56,9 +71,7 @@ export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
   const canonicalLoops = loops.filter((loop) => loop.classification === "canonical");
   const compositeLoops = loops.filter((loop) => loop.classification === "composite_overlay");
 
-  const liveCount = canonicalLoops.filter(
-    (l) => l.live_status.operator_truth.accepted_as_live,
-  ).length;
+  const liveCount = canonicalLoops.filter(isLoopLive).length;
   const nonLiveCount = canonicalLoops.length - liveCount;
 
   const filtered = canonicalLoops.filter((l) => {
@@ -69,10 +82,10 @@ export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
       if (!matchName && !matchId) return false;
     }
     if (filter === "live") {
-      return l.live_status.operator_truth.accepted_as_live === true;
+      return isLoopLive(l);
     }
     if (filter === "degraded") {
-      return !l.live_status.operator_truth.accepted_as_live;
+      return !isLoopLive(l);
     }
     return true;
   });
@@ -198,8 +211,9 @@ export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
         {filtered.map((loop) => {
           const isExpanded = expandedId === loop.loop_id;
           const opTruth = loop.live_status.operator_truth;
-          const isLive = opTruth.accepted_as_live;
+          const isLive = isLoopLive(loop);
           const truthLevel = opTruth.truth_level;
+          const unacceptedProof = !isLive && LIVE_PROOF_LEVELS.includes(truthLevel);
 
           return (
             <Card
@@ -232,8 +246,9 @@ export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className={truthLevelBadgeTone[truthLevel] || "bg-muted"}>
+                  <Badge variant="outline" className={unacceptedProof ? "bg-muted text-muted-foreground border-border" : truthLevelBadgeTone[truthLevel] || "bg-muted"}>
                     {truthLevelLabels[truthLevel] || truthLevel}
+                    {unacceptedProof && " (not accepted as live)"}
                   </Badge>
 
                   {isLive ? (
@@ -335,7 +350,7 @@ export const LoopTruthView: React.FC<LoopTruthViewProps> = ({
                           <div
                             key={ts.truth_level}
                             className={`p-2 rounded border text-[11px] space-y-1 ${
-                              ts.accepted_as_live
+                              ts.accepted_as_live && isLive
                                 ? "bg-status-success/10 border-status-success/30 text-foreground"
                                 : ts.status === "present"
                                 ? "bg-muted/40 border-border text-foreground"

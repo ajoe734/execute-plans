@@ -6082,6 +6082,7 @@ export default {
       below_threshold: "已執行，但結果低於驗證門檻。",
       dataset_unavailable: "所需資料集無法取得。",
       reason_not_recorded: "失敗，但沒有紀錄原因。",
+      run_time_budget_exhausted: "已停止：這次執行在完成前就用完了時間額度。",
       run_budget_exhausted: "搜尋執行額度已用完。",
       template_search_unavailable: "範本搜尋服務失敗。",
       owner_credential_unconfigured: "搜尋服務尚未設定憑證。",
@@ -6089,6 +6090,7 @@ export default {
       retrain_failed: "範本搜尋失敗。",
       unknown: "失敗，原因本頁無法辨識。",
     },
+    showMore: "顯示更多（還有 {{count}} 筆）",
     rawCode: "代碼：{{code}}",
     pipeline: {
       demandTitle: "{{persona}} 需要：{{measure}}",

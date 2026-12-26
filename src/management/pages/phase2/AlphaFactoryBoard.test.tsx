@@ -762,3 +762,50 @@ describe("AlphaFactoryBoardPage pipeline truth (FE-ALPHA-FACTORY-PIPELINE-TRUTH-
     expect(screen.getByTestId("alpha-factory-stage-collected-value")).toHaveAttribute("data-status", "unavailable");
   });
 });
+
+describe("AlphaFactoryBoardPage time budget reason and card cap (FE-MGMT-DATASOURCES-LOOPS-ALPHA-20261226)", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en-US");
+    setLiveEnv();
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://api.dev.mvl-cap.tw" });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    liveStatus._reset();
+    vi.restoreAllMocks();
+  });
+
+  it.each(["en-US", "zh-TW"])("explains run_time_budget_exhausted in plain words, also when wrapped (%s)", async (language) => {
+    await i18n.changeLanguage(language);
+    mockFetch(buildBffAlphaFactoryPayload({ scaffolded: [
+      { ...SEARCH_FAILED_KNOWN, id: "template-search:bare", demand_id: "bare", reason_code: "run_time_budget_exhausted", reason: null },
+      { ...SEARCH_FAILED_KNOWN, id: "template-search:wrapped", demand_id: "wrapped", reason_code: "template_search_unavailable", reason: "template_search_unavailable:run_time_budget_exhausted" },
+    ] }));
+    renderBoard();
+    for (const id of ["bare", "wrapped"]) {
+      const reason = await screen.findByTestId(`alpha-factory-item-reason-template-search:${id}`);
+      expect(reason).toHaveTextContent(i18n.getFixedT(language)("alphaFactory.reasons.run_time_budget_exhausted"));
+      expect(reason).not.toHaveTextContent("run_time_budget_exhausted");
+    }
+  });
+
+  it("renders 20 cards per step, keeps the lane total, and reveals the rest with Show more", async () => {
+    mockFetch(buildBffAlphaFactoryPayload({ scaffolded: Array.from({ length: 45 }, (_, i) => ({
+      ...SEARCH_FAILED_KNOWN, id: `template-search:${i}`, demand_id: `demand-${i}`,
+    })) }));
+    renderBoard();
+    const more = await screen.findByTestId("alpha-factory-show-more-scaffolded");
+    const lane = screen.getByTestId("alpha-factory-lane-scaffolded");
+    const cards = () => lane.querySelectorAll("[data-af-card]").length;
+    expect(cards()).toBe(20);
+    expect(more).toHaveTextContent("Show more (25 remaining)");
+    expect(within(lane).getByText("45")).toBeInTheDocument();
+    fireEvent.click(more);
+    expect(cards()).toBe(40);
+    fireEvent.click(more);
+    expect(cards()).toBe(45);
+    expect(screen.queryByTestId("alpha-factory-show-more-scaffolded")).not.toBeInTheDocument();
+  });
+});

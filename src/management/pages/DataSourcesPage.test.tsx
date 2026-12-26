@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgoraOperationalReadiness } from "@/lib/bff-v1/agora/operationalReadiness";
@@ -23,6 +23,9 @@ import {
   formatDuration,
   readinessExplanation,
 } from "./DataSourcesPage";
+import { DataSourceReceiptPanel } from "./oversight/dataSources/DataSourceReceiptPanel";
+import { DataSourceRunsPanel } from "./oversight/dataSources/DataSourceRunsPanel";
+import { managementDataSourceReads, type ManagementDataSourceV2DTO } from "@/lib/bff-v1/managementDataSources";
 
 function readiness(): AgoraOperationalReadiness {
   return {
@@ -178,5 +181,35 @@ describe("DataSourcesPage", () => {
     expect(await screen.findByTestId("data-sources-operational-readiness-unavailable")).toHaveTextContent(
       "No source state is inferred from this failure.",
     );
+  });
+});
+
+describe("data source filter pills", () => {
+  const source = (id: string, provider: string) =>
+    ({ source_instance_id: id, connector_id: provider, provider }) as unknown as ManagementDataSourceV2DTO;
+  const sources = [
+    source("finmind-price", "FinMind"),
+    source("finmind-chip", "FinMind"),
+    source("finmind-chip", "FinMind"),
+    source("yahoo-daily", "Yahoo"),
+  ];
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["runs", DataSourceRunsPanel],
+    ["receipts", DataSourceReceiptPanel],
+  ])("labels each source instance once and uniquely in the %s panel", (_name, Panel) => {
+    vi.spyOn(managementDataSourceReads, "runs").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(managementDataSourceReads, "receipts").mockReturnValue(new Promise(() => {}));
+    render(<Panel sources={sources} />);
+
+    expect(screen.getByRole("button", { name: "FinMind · finmind-price" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "FinMind · finmind-chip" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Yahoo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "FinMind" })).not.toBeInTheDocument();
   });
 });

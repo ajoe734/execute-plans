@@ -358,3 +358,29 @@ describe("LoopTruthView Component", () => {
     expect(screen.queryByText("Per-persona OODA")).not.toBeInTheDocument();
   });
 });
+
+describe("LoopTruthView live proof on unobserved or degraded loops", () => {
+  const base = sampleLoops[0];
+  const truth = base.live_status.operator_truth;
+
+  it.each<[string, LoopHealthEntryDTO]>([
+    ["unobserved maturity", { ...base, runtime_maturity: { ...base.runtime_maturity, state: "unobserved" } }],
+    ["degraded truth", { ...base, live_status: { ...base.live_status, operator_truth: { ...truth, degraded: true } } }],
+    ["degraded controller", { ...base, controller_health: { ...base.controller_health!, status: "degraded" } }],
+    ["proof not accepted", { ...base, live_status: { ...base.live_status, operator_truth: { ...truth, accepted_as_live: false } } }],
+  ])("neutralizes the green live-proof badge: %s", (_name, loop) => {
+    render(<LoopTruthView loops={[loop]} />);
+
+    const badge = screen.getByText(/Reconciled Live Proof/);
+    expect(badge).toHaveTextContent("Reconciled Live Proof (not accepted as live)");
+    expect(badge.className).not.toContain("status-success");
+    expect(screen.getByText("Degraded / Static")).toBeInTheDocument();
+    expect(screen.queryByText("Live Proven")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Live Proven (0)" })).toBeInTheDocument();
+  });
+
+  it("keeps the green badge on an accepted, healthy loop", () => {
+    render(<LoopTruthView loops={[base]} />);
+    expect(screen.getByText("Reconciled Live Proof").className).toContain("status-success");
+  });
+});
