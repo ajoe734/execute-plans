@@ -5,15 +5,16 @@
   "reviewer": "Codex",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "base_sha": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a",
+  "base_sha": "9b614ca86f32faacc5f22018ec755bda4726f344",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "3da420a68089e344bd138c2d89d278ec14269340",
+  "implementation_commit": "f85ab47c163d422bf6e0876e9bfe3049e0cd0317",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
     "src/management/navigation/managementRouteManifest.ts": "2ae7098ad4d27cc2fa6ee0cf65ce3d67a81a459903baf41f8221592e51e08f7e",
     "src/management/navigation/managementRouteManifest.test.ts": "d845a62a325aa61487bcb7c0d49529bfd3984dea0bc842922d13397576234140",
     "scripts/select-affected-management-specs.mjs": "e01dafbe98a7ec4983a41c08a9ceedb8991c8128040dc9a5ba1bc6126531a3a4",
-    "scripts/select-affected-management-specs.test.mjs": "9dbaab3e4b143b146e8f94e5075d5d09ed2bd94a4301f6fd5cd81c7d95522fd7"
+    "scripts/select-affected-management-specs.test.mjs": "9dbaab3e4b143b146e8f94e5075d5d09ed2bd94a4301f6fd5cd81c7d95522fd7",
+    "src/management/components/detail/StrategyPerformanceTab.test.tsx": "07bf70414fcc75eb2889d59da798b212779ac77a5dbb56ed716a55e2322c0c52"
   },
   "route_inventory": {
     "sidebar_route_count": 50,
@@ -115,9 +116,9 @@
     "retired_center_tab_count": 1
   },
   "review_fixes_applied": [
+    "CI job 160820050755 (PR #1265 @e293ce931b2d): fixed Recharts ResponsiveContainer deferred-mount race in StrategyPerformanceTab.test.tsx by wrapping .recharts-line/.recharts-line-dot assertions (originally lines 32-34 and 60; now 33-36 and 62-64) in waitFor with default timeout. Preserved all original assertions, exact counts (1, 9, 3, 1, 8), cy check, tab checks, and mocks; no fixed sleeps, extended timeouts, skips, or production/CI/gate changes. Synced branch with latest origin/dev (9b614ca86f32).",
     "PR #1265 @b308ff5495a8 AC1: changed evolution-journal writeMode from read-only to gated-write (matches EvolutionJournalDecisionDetail in _core.tsx:4983 / :4223-4228 calling decideEvolutionReview behind role, realWritesEnabled, paperGate, pending, and memo guards; real writes remain disabled by default). Added manifest assertion and selector descriptor assertion for paperPolicyApproval.ts.",
     "PR #1265 @b308ff5495a8 AC3: added src/platform/pages/ to MANAGEMENT_SHARED_SHELL_EXCLUDES so standalone /qa (QAChecklist.tsx) and /audits (AuditViewer.tsx) pages return none/0 while PlatformShell.tsx and shared src/platform/ modules still trigger full/50. Added manifest and selector regression tests for solo none/0, mixed with RiskCenter.tsx -> risk-center, and PlatformShell.tsx -> full/50.",
-    "Synced branch with latest execute-plans origin/dev (9c88299c65769eae0f2ec51afc42e6a9dc59a24a, including de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d).",
     "Prior fixes retained: src/config/ and src/lib/useMockRealtime.ts in MANAGEMENT_SHARED_SHELL_PATHS; components/detail/ and CapabilityDetailEmptyState.tsx mapped to owning detail routes; narrowed persona/readiness/studio/governance sourcePaths; __fixtures__/__evidence__ ignored as test-only paths."
   ],
   "selector_verification": {
@@ -243,55 +244,45 @@
       "unmappedManagementPaths": [],
       "ignoredPaths": [
         "scripts/select-affected-management-specs.test.mjs",
+        "src/management/components/detail/StrategyPerformanceTab.test.tsx",
         "src/management/navigation/managementRouteManifest.test.ts"
       ]
     }
   },
   "verification": [
     {
-      "command": "npx vitest run --maxWorkers=2 src/management/navigation/managementRouteManifest.test.ts src/test/accept-management-route-attribution.test.ts src/management/pages/centers/PerformanceCenterPage.test.tsx src/management/pages/meetings/meetings.test.tsx src/management/pages/persona-tools/personaTools.pages.test.tsx src/management/__tests__/fullOperationAssembly.test.tsx src/test/accept-management-honest-not-found.test.ts src/management/pages/oversight/EvolutionJournalPage.test.tsx",
-      "exit_code": 0,
-      "result": "8 files, 281 tests passed (manifest 29, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39, EvolutionJournalPage 49)"
+      "command": "npx vitest run --config $TMPDIR/vitest.delayed.config.ts src/management/components/detail/StrategyPerformanceTab.test.tsx (pre-fix, 20ms passive-effect deferral)",
+      "exit_code": 1,
+      "result": "2 failed | 4 passed (6): line 32:58 expected 1 got +0, line 60:62 expected 8 got +0 (baseline normal Vitest also failed line 32:58 got +0)"
     },
     {
-      "command": "node --test scripts/select-affected-management-specs.test.mjs",
+      "command": "npx vitest run --config $TMPDIR/vitest.delayed.config.ts src/management/components/detail/StrategyPerformanceTab.test.tsx (post-fix, identical config)",
       "exit_code": 0,
-      "result": "14 passed, 0 failed"
+      "result": "1 file, 6 passed (6) in 710ms"
     },
     {
-      "command": "6 direct CLI probes (paperPolicyApproval, QAChecklist, AuditViewer, QAChecklist+RiskCenter, AuditViewer+RiskCenter, PlatformShell)",
+      "command": "for i in 1 2 3; do npx vitest run src/management/components/detail/StrategyPerformanceTab.test.tsx; done",
       "exit_code": 0,
-      "result": "exact expected mode/count/routeIds/writeMode for all 6"
+      "result": "3/3 runs passed (6/6 each: 878ms, 692ms, 711ms)"
     },
     {
-      "command": "node --check scripts/select-affected-management-specs.mjs scripts/select-affected-management-specs.test.mjs",
+      "command": "npx vitest run --maxWorkers=2 (9 files: StrategyPerformanceTab + 8 original suites)",
+      "exit_code": 0,
+      "result": "9 files, 287 tests passed (StrategyPerformanceTab 6, manifest 29, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39, EvolutionJournalPage 49)"
+    },
+    {
+      "command": "node --test scripts/select-affected-management-specs.test.mjs && node --check ... && expectedCanonicalPath('/management/capital-pools')",
+      "exit_code": 0,
+      "result": "14 passed, 0 failed; syntax OK; /management/governance-decisions"
+    },
+    {
+      "command": "npm run typecheck:app && npx eslint managementRouteManifest.{ts,test.ts} StrategyPerformanceTab.test.tsx",
       "exit_code": 0
     },
     {
-      "command": "node --input-type=module expectedCanonicalPath('/management/capital-pools') via scripts/lib/management-routes.mjs",
-      "exit_code": 0,
-      "output": "/management/governance-decisions"
-    },
-    {
-      "command": "npm run typecheck:app",
-      "exit_code": 0
-    },
-    {
-      "command": "npx eslint src/management/navigation/managementRouteManifest.ts src/management/navigation/managementRouteManifest.test.ts",
-      "exit_code": 0
-    },
-    {
-      "command": "python3 $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
+      "command": "python3 check_generated_files.py <6 files> && check_commit_trailers.py --range origin/dev..HEAD && diff_budget.py --base origin/dev --head HEAD",
       "exit_code": 0,
       "result": "verified post-commit (evidence.json <= 400 lines)"
-    },
-    {
-      "command": "python3 scripts/git/check_generated_files.py <5 scoped files>",
-      "exit_code": 0
-    },
-    {
-      "command": "python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD",
-      "exit_code": 0
     }
   ],
   "parent_integration_handoff": {
