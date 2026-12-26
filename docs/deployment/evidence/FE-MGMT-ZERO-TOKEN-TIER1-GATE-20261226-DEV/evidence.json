@@ -7,13 +7,13 @@
   "target_branch": "dev",
   "base_sha": "9b614ca86f32faacc5f22018ec755bda4726f344",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "f85ab47c163d422bf6e0876e9bfe3049e0cd0317",
+  "implementation_commit": "1aa890cc8926b0a4968715de07f356f4f042e653",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
-    "src/management/navigation/managementRouteManifest.ts": "2ae7098ad4d27cc2fa6ee0cf65ce3d67a81a459903baf41f8221592e51e08f7e",
-    "src/management/navigation/managementRouteManifest.test.ts": "d845a62a325aa61487bcb7c0d49529bfd3984dea0bc842922d13397576234140",
+    "src/management/navigation/managementRouteManifest.ts": "5b538c0ff12d9baa939f2fdc19ea7df7c9b37a5ac503d8a7db3f4b3b3c636f24",
+    "src/management/navigation/managementRouteManifest.test.ts": "0aef9649adc4f6bf8c8d9207ae26394fe5d58ed2d727de6aee34bc437a69cb7b",
     "scripts/select-affected-management-specs.mjs": "e01dafbe98a7ec4983a41c08a9ceedb8991c8128040dc9a5ba1bc6126531a3a4",
-    "scripts/select-affected-management-specs.test.mjs": "9dbaab3e4b143b146e8f94e5075d5d09ed2bd94a4301f6fd5cd81c7d95522fd7",
+    "scripts/select-affected-management-specs.test.mjs": "73ece92d2fffab3e86357982292ee974138d6c2d0ec6d48c94708286ac720097",
     "src/management/components/detail/StrategyPerformanceTab.test.tsx": "07bf70414fcc75eb2889d59da798b212779ac77a5dbb56ed716a55e2322c0c52"
   },
   "route_inventory": {
@@ -116,16 +116,73 @@
     "retired_center_tab_count": 1
   },
   "review_fixes_applied": [
-    "CI job 160820050755 (PR #1265 @e293ce931b2d): fixed Recharts ResponsiveContainer deferred-mount race in StrategyPerformanceTab.test.tsx by wrapping .recharts-line/.recharts-line-dot assertions (originally lines 32-34 and 60; now 33-36 and 62-64) in waitFor with default timeout. Preserved all original assertions, exact counts (1, 9, 3, 1, 8), cy check, tab checks, and mocks; no fixed sleeps, extended timeouts, skips, or production/CI/gate changes. Synced branch with latest origin/dev (9b614ca86f32).",
-    "PR #1265 @b308ff5495a8 AC1: changed evolution-journal writeMode from read-only to gated-write (matches EvolutionJournalDecisionDetail in _core.tsx:4983 / :4223-4228 calling decideEvolutionReview behind role, realWritesEnabled, paperGate, pending, and memo guards; real writes remain disabled by default). Added manifest assertion and selector descriptor assertion for paperPolicyApproval.ts.",
-    "PR #1265 @b308ff5495a8 AC3: added src/platform/pages/ to MANAGEMENT_SHARED_SHELL_EXCLUDES so standalone /qa (QAChecklist.tsx) and /audits (AuditViewer.tsx) pages return none/0 while PlatformShell.tsx and shared src/platform/ modules still trigger full/50. Added manifest and selector regression tests for solo none/0, mixed with RiskCenter.tsx -> risk-center, and PlatformShell.tsx -> full/50.",
-    "Prior fixes retained: src/config/ and src/lib/useMockRealtime.ts in MANAGEMENT_SHARED_SHELL_PATHS; components/detail/ and CapabilityDetailEmptyState.tsx mapped to owning detail routes; narrowed persona/readiness/studio/governance sourcePaths; __fixtures__/__evidence__ ignored as test-only paths."
+    "PR #1265 @94f1c1eb9bc5 AC3: removed unused ResearchReasonText.tsx, researchPresentation.ts, and meetings/meetingDisplay.ts from evolution and strategies sourcePaths (ResearchReasonText -> experiments/experiment-detail only; researchPresentation & meetingDisplay -> human-inbox, meetings, experiments, alpha-factory, personas and their details). Added direct manifest ownership test and single-file selector/CLI regression tests.",
+    "PR #1265 @94f1c1eb9bc5 writeMode: changed loops-execution (/management/loops/execution -> ExecutionLoop.tsx + LoopRunDrawer.tsx -> liveWriteGated POST in v5Client.ts:78-125) and incident-detail (/management/incidents/:id -> IncidentDetail.tsx -> writes.ts:1638-1690) from read-only to gated-write; kept parent loops/incidents gated-write and loops-optimization read-only. Added direct sub-route contract and selector descriptor tests.",
+    "PR #1265 @e293ce931b2d CI job 160820050755: wrapped Recharts .recharts-line/.recharts-line-dot assertions in StrategyPerformanceTab.test.tsx in waitFor (default timeout) with all original assertions/counts preserved; synced with origin/dev (9b614ca86f32).",
+    "PR #1265 @b308ff5495a8: set evolution-journal writeMode to gated-write (paperPolicyApproval.ts) and excluded src/platform/pages/ from MANAGEMENT_SHARED_SHELL_EXCLUDES while keeping PlatformShell.tsx, src/config/, and src/lib/useMockRealtime.ts full/50.",
+    "Prior fixes retained: detail/CapabilityDetailEmptyState mappings, narrowed persona/readiness/studio/governance sourcePaths, and __fixtures__/__evidence__ ignored."
   ],
   "selector_verification": {
     "manifest_loader": "tsx/esm/api tsImport (no parallel route list; zero @/ imports in manifest)",
     "tracked_management_files": 342,
     "unmapped_management_files_count": 0,
     "key_cases": {
+      "src/management/pages/ResearchReasonText.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "experiments"
+        ]
+      },
+      "src/management/pages/researchPresentation.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "human-inbox",
+          "meetings",
+          "experiments",
+          "alpha-factory",
+          "personas"
+        ]
+      },
+      "src/management/pages/meetings/meetingDisplay.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "human-inbox",
+          "meetings",
+          "experiments",
+          "alpha-factory",
+          "personas"
+        ]
+      },
+      "src/management/pages/v5/ExecutionLoop.tsx + LoopRunDrawer.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "loops"
+        ],
+        "writeMode": "gated-write",
+        "subRouteWriteMode": {
+          "loops-execution": "gated-write"
+        }
+      },
+      "src/management/pages/IncidentDetail.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "incidents"
+        ],
+        "writeMode": "gated-write",
+        "subRouteWriteMode": {
+          "incident-detail": "gated-write"
+        }
+      },
       "src/management/pages/oversight/paperPolicyApproval.ts": {
         "mode": "affected",
         "reason": "route-source-changed",
@@ -251,33 +308,28 @@
   },
   "verification": [
     {
-      "command": "npx vitest run --config $TMPDIR/vitest.delayed.config.ts src/management/components/detail/StrategyPerformanceTab.test.tsx (pre-fix, 20ms passive-effect deferral)",
-      "exit_code": 1,
-      "result": "2 failed | 4 passed (6): line 32:58 expected 1 got +0, line 60:62 expected 8 got +0 (baseline normal Vitest also failed line 32:58 got +0)"
-    },
-    {
-      "command": "npx vitest run --config $TMPDIR/vitest.delayed.config.ts src/management/components/detail/StrategyPerformanceTab.test.tsx (post-fix, identical config)",
+      "command": "node scripts/select-affected-management-specs.mjs --file <path> --format csv",
       "exit_code": 0,
-      "result": "1 file, 6 passed (6) in 710ms"
-    },
-    {
-      "command": "for i in 1 2 3; do npx vitest run src/management/components/detail/StrategyPerformanceTab.test.tsx; done",
-      "exit_code": 0,
-      "result": "3/3 runs passed (6/6 each: 878ms, 692ms, 711ms)"
-    },
-    {
-      "command": "npx vitest run --maxWorkers=2 (9 files: StrategyPerformanceTab + 8 original suites)",
-      "exit_code": 0,
-      "result": "9 files, 287 tests passed (StrategyPerformanceTab 6, manifest 29, attribution 60, performance 3, meetings 62, personaTools 23, fullOperationAssembly 16, honest-not-found 39, EvolutionJournalPage 49)"
+      "result": "ResearchReasonText.tsx=experiments; researchPresentation.ts=human-inbox,meetings,experiments,alpha-factory,personas; meetingDisplay.ts=human-inbox,meetings,experiments,alpha-factory,personas"
     },
     {
       "command": "node --test scripts/select-affected-management-specs.test.mjs && node --check ... && expectedCanonicalPath('/management/capital-pools')",
       "exit_code": 0,
-      "result": "14 passed, 0 failed; syntax OK; /management/governance-decisions"
+      "result": "16 passed, 0 failed; syntax OK; /management/governance-decisions"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 (12 files: 9 core suites + PerformanceAttribution, agora/performance, performance/attribution)",
+      "exit_code": 0,
+      "result": "12 files, 327 passed (EvolutionJournalPage 49, meetings 62, PerformanceAttribution 22, personaTools 23, StrategyPerformanceTab 6, fullOperationAssembly 16, manifest 31, honest-not-found 39, agora/performance 9, performance/attribution 7, PerformanceCenterPage 3, route-attribution 60)"
     },
     {
       "command": "npm run typecheck:app && npx eslint managementRouteManifest.{ts,test.ts} StrategyPerformanceTab.test.tsx",
       "exit_code": 0
+    },
+    {
+      "command": "delayed-mount pre/post-fix StrategyPerformanceTab.test.tsx (prior commit f85ab47c1, unchanged)",
+      "exit_code": 0,
+      "result": "pre-fix 2 failed (lines 32 & 60 got +0); post-fix 6/6 passed; normal Vitest x3 6/6"
     },
     {
       "command": "python3 check_generated_files.py <6 files> && check_commit_trailers.py --range origin/dev..HEAD && diff_budget.py --base origin/dev --head HEAD",
