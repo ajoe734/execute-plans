@@ -1,34 +1,44 @@
 {
   "task_id": "FE-MGMT-DATASOURCES-LOOPS-ALPHA-20261226",
-  "owner": "Claude2",
+  "owner": "Antigravity",
   "reviewer": "Codex2",
-  "verified_head": "0b212b87d67d40b485cedcd9d632344adce93064",
-  "base": "81592ce5d2af2a527ace88265b9ad18996146579",
+  "verified_head": "85a44c3a2a866be9e23427309ca1d522e9ff8f49",
+  "base": "a8a3269cf207425d6f21eca19010aca041de7266",
   "manifest_sync_required": false,
   "acceptance": {
     "1_source_pills": "Runs and receipts panels render one pill per source instance; a provider shared by several instances is labelled 'provider · source_instance_id'. The pills live in these two panels, so DataSourcesPage.tsx is unchanged.",
     "2_loop_truth": "A loop counts as live only if accepted_as_live, not operator_truth.degraded, maturity not unobserved/degraded and controller health not degraded. Otherwise live-proof badges are neutral and read '(not accepted as live)'; live counts and filters use the same rule.",
     "3_alpha_factory": "run_time_budget_exhausted has en-US and zh-TW plain text, including when wrapped by another code. Every card list renders 20 at a time with Show more; lane totals are unchanged. TemplateEvaluationsPanel is not paginated.",
-    "4_governance_sla": "Per-column minimum widths and wrapping for long kind/subject/requester values. Reopen fix: removed break-words from the subject cell, which overrode [overflow-wrap:anywhere] on long unbroken values."
+    "4_governance_sla": "Per-column minimum widths and wrapping for long kind/subject/requester values. Reopen fix: removed break-words from the subject cell, which overrode [overflow-wrap:anywhere] on long unbroken values. GovernanceQueue.tsx is unchanged since 0b212b87d."
+  },
+  "ci_return_triage": {
+    "prior_head": "3e9dd4ec493c0377d36e30dcf7647d74927eb531",
+    "pull_request_run": "51976516748 (success)",
+    "push_run_attempt_1": "51976510887 attempt 1, job 160709527315 failed on out-of-scope src/management/components/detail/StrategyPerformanceTab.test.tsx:32; auto-integrator reopened at 2026-12-26T17:40:33Z.",
+    "push_run_attempt_2": "51976510887 attempt 2 passed at 2026-12-26T17:54:01Z (Smoke acceptance job 160728025122).",
+    "refresh_note": "Merged origin/dev a8a3269cf207425d6f21eca19010aca041de7266 (PR #1263) cleanly with zero conflicts at 85a44c3a2a866be9e23427309ca1d522e9ff8f49."
   },
   "checks": [
+    { "command": "npm run typecheck:app", "exit_status": 0 },
+    { "command": "npm run typecheck:agora", "exit_status": 0 },
+    { "command": "npm run lint", "exit_status": 0, "result": "0 errors, 178 pre-existing warnings" },
     {
-      "command": "npm run typecheck:app",
-      "exit_status": 0
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/pages/DataSourcesPage src/components/management/LoopTruthView src/management/pages/phase2 src/management/pages/oversight/dataSources src/management/pages/Operations.test.tsx src/management/pages/approvalsNoPermission src/i18n src/management/pages/v5 src/management/pages/oversight/DataSourceManagement.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_status": 0,
+      "result": "15 files, 236 tests passed (270.23s)"
     },
     {
-      "command": "npx vitest run src/management/pages/DataSourcesPage src/components/management/LoopTruthView src/management/pages/phase2 src/management/pages/oversight/dataSources src/management/pages/Operations.test.tsx src/management/pages/approvalsNoPermission src/i18n src/management/pages/v5",
+      "command": "npx vitest run src/management/components/detail/StrategyPerformanceTab.test.tsx",
       "exit_status": 0,
-      "result": "13 files, 187 tests passed"
+      "result": "1 file, 6 tests passed (read-only diagnostic)"
     },
-    {
-      "command": "npx vitest run src/management/pages/oversight/DataSourceManagement.test.tsx",
-      "exit_status": 0,
-      "result": "1 file, 28 tests passed"
-    }
+    { "command": "git diff --check origin/dev...HEAD", "exit_status": 0 }
+  ],
+  "residual_findings": [
+    "Outside scope: src/management/components/detail/StrategyPerformanceTab.test.tsx:32 failed intermittently in Branch CI Gate push run 51976510887 attempt 1 / job 160709527315 (expect .recharts-line length 1, received 0; likely Recharts ResponsiveContainer async jsdom timing race). Passed on attempt 2 and locally (6/6)."
   ],
   "layout_measurement_1440x900": {
-    "method": "Temporary Playwright spec (not committed) against a local Vite dev server with loopback auth; one pending fixture approval with no subject, so target_id is projected as the subject.",
+    "method": "Prior measurement at 0b212b87d (GovernanceQueue.tsx unchanged since 0b212b87d): temporary Playwright spec (not committed) against a local Vite dev server with loopback auth; one pending fixture approval with no subject, so target_id is projected as the subject.",
     "visible_region_right_px": 1414,
     "unbroken_id": "'0123456789abcdef' repeated 4 times",
     "before_fix_zh_TW_and_en_US": {
@@ -63,6 +73,6 @@
   },
   "not_verified": [
     "No hosted or live-BFF check; the duplicate pills, loop badges and card cap are covered by component tests only.",
-    "Full repository test suite not run."
+    "Full repository test suite and npm run build (requires VITE_GCP_IDENTITY_* public browser config vars) are delegated to PR Branch CI Gate."
   ]
 }
