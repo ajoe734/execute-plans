@@ -6,12 +6,12 @@
   "target_repo": "execute-plans",
   "branch": "task/FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227",
   "merge_target": "dev",
-  "base_sha": "9a460889379c62ee11e8a8674799c079d2762185",
+  "base_sha": "91e071b93186dc932bc6e6c7d22c42aea69dd845",
   "status": "ready_for_review",
   "manifest_sync_required": false,
   "tested_blobs": {
-    "src/i18n/locales/en-US.ts": "5fa2b43eeda83d41b7a9fc588e2b2f04f3003cc8",
-    "src/i18n/locales/zh-TW.ts": "9e55f6f1ea8fefa3fe4837eb29fedc20d0d48a8f",
+    "src/i18n/locales/en-US.ts": "4f424ea3cd52856a3fda1b1643cbf7f8fd908a19",
+    "src/i18n/locales/zh-TW.ts": "c17b680bfe0d423e9b3414ee8a519e934039d864",
     "src/lib/bff-v1/deployments.ts": "b7dd5783f4bafab4cc0b6ec80e0024ad47c2cc2a",
     "src/lib/bff-v1/paths.ts": "b385df28c7b25bbcd085604e7899f9c8769a5f81",
     "src/management/pages/DeploymentDetail.test.tsx": "6d7a5fff6b7adae70a5aa5e1f6900cf42d63178a",
@@ -67,5 +67,11 @@
     "BFF id mismatch risk: in the pantheon read-surface snapshot, rollback records are keyed like 'rb-001' while rollback reviews are keyed 'rollback-rb-001'. The UI passes the record id unchanged and shows the BFF 404 as an error; the input allows entering the review id.",
     "GET /api/v1/runtimes/{runtime_id}/rollbacks returns an empty list when its owner is unavailable, so the empty-state text says no records were returned, not that none exist.",
     "The pre-existing header Promote/Rollback buttons are unchanged; degraded gating applies to the new inspection views only."
-  ]
+  ],
+  "base_refresh": {
+    "previous_head": "d9eb2b4476454ed3c2312826d62ba0561d5958b3",
+    "previous_head_ci": "both Component merge gate runs passed; full-suite and build results above are from before the refresh",
+    "merged": "origin/dev including #1274 (locale files auto-merged)",
+    "rerun_after_merge": "DeploymentDetail, postmortemClient and PostmortemLibrary tests 50/50; typecheck:app 0 errors; eslint on changed src files clean"
+  }
 }
