@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -165,6 +165,9 @@ describe("Deployment detail read-only inspection views", () => {
       if (pathname === "/bff/deployments/plan-dp-001") return jsonResponse({ data: plan });
       if (pathname === "/api/v1/operator/deployment-diff/plan-dp-001") return responses.diff ?? jsonResponse(diff("ok"));
       if (pathname === "/api/v1/runtimes/runtime-042/rollbacks") return jsonResponse({ data: [{ id: "rollback-rb-001" }], meta: {} });
+      if (pathname === "/api/v1/operator/rollback-review/rollback-rb-002") {
+        return jsonResponse({ ...review(), rollback_id: "rollback-rb-002", trigger_reason: "second trigger", allowedActions: { canApproveRollback: false } });
+      }
       if (pathname === "/api/v1/operator/rollback-review/rollback-rb-001") return jsonResponse(responses.review ?? review());
       return jsonResponse({ data: [], items: [] });
     });
@@ -172,6 +175,8 @@ describe("Deployment detail read-only inspection views", () => {
       <I18nextProvider i18n={i18n}>
         <TooltipProvider>
           <MemoryRouter initialEntries={[`/management/deployments/plan-dp-001${search}`]}>
+            <Link to="?rollback=rollback-rb-001">link-001</Link>
+            <Link to="?rollback=rollback-rb-002">link-002</Link>
             <Routes>
               <Route path="/management/deployments/:id" element={<DeploymentDetail />} />
               <Route path="/management/approvals" element={<LocationProbe />} />
@@ -203,11 +208,69 @@ describe("Deployment detail read-only inspection views", () => {
     expect(writes(spy)).toHaveLength(0);
   });
 
-  it.each(["degraded", "unavailable"])("warns and disables approval when the diff surface is %s", async (surface) => {
-    mount({ diff: jsonResponse(diff(surface)) });
+  it("keeps the diff table with a warning and disables approval when the diff surface is degraded", async () => {
+    mount({ diff: jsonResponse(diff("degraded")) });
     await openTab("Version diff");
 
     expect(await screen.findByTestId("deployment-diff-degraded")).toBeInTheDocument();
+    expect(screen.getByText("parameters.max_drawdown")).toBeInTheDocument();
+    expect(await approvalCta()).toBeDisabled();
+  });
+
+  it("replaces the diff table with a message when the diff surface is unavailable", async () => {
+    mount({ diff: jsonResponse(diff("unavailable")) });
+    await openTab("Version diff");
+
+    expect(await screen.findByTestId("deployment-diff-unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("parameters.max_drawdown")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(await approvalCta()).toBeDisabled();
+  });
+
+  it("follows ?rollback= changes on the same deployment without keeping the previous review", async () => {
+    const spy = mount({}, "?rollback=rollback-rb-001");
+    expect(await screen.findByText("max_drawdown breached")).toBeInTheDocument();
+    expect(await approvalCta()).toBeEnabled();
+    await openTab("Overview");
+
+    fireEvent.click(screen.getByText("link-002"));
+
+    expect(screen.queryByText("max_drawdown breached")).not.toBeInTheDocument();
+    expect(await screen.findByText("second trigger")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Rollback review" })).toHaveAttribute("aria-selected", "true");
+    expect(await approvalCta()).toBeDisabled();
+    expect(spy.mock.calls.some(([input]) => String(input).endsWith("/rollback-review/rollback-rb-002"))).toBe(true);
+  });
+
+  it("resyncs to the linked rollback when the same link is followed after a manual pick", async () => {
+    mount({}, "?rollback=rollback-rb-001");
+    expect(await screen.findByText("max_drawdown breached")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Rollback ID" }), { target: { value: "rollback-rb-002" } });
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(await screen.findByText("second trigger")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("link-001"));
+
+    expect(await screen.findByText("max_drawdown breached")).toBeInTheDocument();
+    expect(screen.queryByText("second trigger")).not.toBeInTheDocument();
+  });
+
+  it.each(["degraded", "unavailable"])("marks every position impact row when position_data is %s", async (surface) => {
+    const row = (binding_id: string, position_impact_summary: string | null, position_data_stale: boolean) =>
+      ({ binding_id, position_impact_summary, position_data_stale });
+    mount({
+      review: {
+        ...review(),
+        position_impact: [row("binding-001", "long 4% closes", false), row("binding-002", "position neutral", false), row("binding-003", null, true)],
+        meta: { surfaces: { rollback_review: ok, position_data: { status: surface } } },
+      },
+    }, "?rollback=rollback-rb-001");
+
+    const rowOf = async (id: string) => (await screen.findByText(id, { selector: "td span" })).closest("tr");
+    expect(await rowOf("binding-001")).toHaveTextContent("May be out of date");
+    expect(await rowOf("binding-002")).toHaveTextContent("May be out of date");
+    expect(await rowOf("binding-003")).toHaveTextContent("Position data is stale; no current impact summary.");
+    expect(await rowOf("binding-003")).toHaveTextContent("Stale");
     expect(await approvalCta()).toBeDisabled();
   });
 

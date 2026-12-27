@@ -109,6 +109,8 @@ const DeploymentDiffView = ({ planId }: { planId: string }) => {
   if (!data) return <div className="text-sm text-muted-foreground">{t("common.loading")}</div>;
   const health = surfaceHealth(data.meta);
   const changes = data.changes ?? [];
+  // PKT-007: an unavailable diff surface replaces the diff with a message.
+  const unavailable = asObject(asObject(data.meta?.surfaces)?.deployment_diff)?.status === "unavailable";
   return (
     <div className="space-y-4">
       {health.blocked && (
@@ -117,6 +119,7 @@ const DeploymentDiffView = ({ planId }: { planId: string }) => {
         </Warning>
       )}
       <Section title={t("deployment.diff.title")}>
+        {unavailable ? <div className="text-sm" data-testid="deployment-diff-unavailable">{t("deployment.diff.unavailable")}</div> : <>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           <Field label={t("deployment.diff.previousPlan")} value={display(data.previous_plan_id)} mono />
           <Field label={t("deployment.diff.totalChanges")} value={display(data.change_summary?.total_changes)} />
@@ -130,6 +133,7 @@ const DeploymentDiffView = ({ planId }: { planId: string }) => {
           { key: "risk", header: t("table.risk"), cell: (c) => display(c.risk_tier) },
           { key: "reason", header: t("deployment.diff.reason"), cell: (c) => <span className="text-xs">{display(c.change_reason)}</span> },
         ]} empty={health.blocked ? t("deployment.diff.changesUnknown") : t("deployment.diff.noChanges")} />
+        </>}
       </Section>
       <AuthorityPanel actions={data.allowedActions} approvalAction="canProceedToApproval" blocked={health.blocked} />
     </div>
@@ -145,8 +149,11 @@ const RollbackReviewDetails = ({ rollbackId }: { rollbackId: string }) => {
   const health = surfaceHealth(data.meta);
   const impact = data.position_impact ?? [];
   const positionSurface = asObject(asObject(data.meta?.surfaces)?.position_data)?.status;
-  const stalePositions = positionSurface === "degraded" || positionSurface === "unavailable"
-    || impact.some((row) => row.position_data_stale === true);
+  const positionsDegraded = positionSurface === "degraded" || positionSurface === "unavailable";
+  const stalePositions = positionsDegraded || impact.some((row) => row.position_data_stale === true);
+  // PKT-008: a row without a current summary shows the stale-data message instead.
+  const rowStale = (row: Record<string, unknown>) =>
+    row.position_data_stale === true || (positionsDegraded && !row.position_impact_summary);
   return (
     <div className="space-y-4">
       {health.blocked && (
@@ -173,8 +180,8 @@ const RollbackReviewDetails = ({ rollbackId }: { rollbackId: string }) => {
       <Section title={t("deployment.rollbackReview.positionImpact")}>
         <DataTable rows={impact.map((row, index) => ({ ...row, id: `${index}` }))} columns={[
           { key: "target", header: t("deployment.rollbackReview.positionTarget"), cell: (r: Record<string, unknown>) => <span className="text-mono text-xs">{display(r.binding_id ?? r.instrument_id)}</span> },
-          { key: "summary", header: t("deployment.rollbackReview.impact"), cell: (r: Record<string, unknown>) => <span className="text-xs">{display(r.position_impact_summary)}</span> },
-          { key: "stale", header: t("deployment.rollbackReview.freshness"), cell: (r: Record<string, unknown>) => r.position_data_stale === true ? t("deployment.rollbackReview.stale") : "—" },
+          { key: "summary", header: t("deployment.rollbackReview.impact"), cell: (r: Record<string, unknown>) => <span className="text-xs">{rowStale(r) ? t("deployment.rollbackReview.staleSummary") : display(r.position_impact_summary)}</span> },
+          { key: "stale", header: t("deployment.rollbackReview.freshness"), cell: (r: Record<string, unknown>) => rowStale(r) ? t("deployment.rollbackReview.stale") : positionsDegraded ? t("deployment.rollbackReview.unverified") : "—" },
         ]} empty={t("empty.none")} />
       </Section>
       <AuthorityPanel actions={data.allowedActions} approvalAction="canApproveRollback" blocked={health.blocked || stalePositions} />
@@ -286,7 +293,8 @@ export const DeploymentDetail = () => {
   return (
     <>
       <ObjectDetailLayout
-        key={d.id}
+        // Each navigation remounts, so tab and selected rollback follow the URL.
+        key={`${d.id}:${location.key}`}
         object={d}
         defaultTab={linkedRollbackId ? "rollbackReview" : undefined}
         subtitle={`${(d.target ?? "").toUpperCase()} · ${d.version ?? ""}`}

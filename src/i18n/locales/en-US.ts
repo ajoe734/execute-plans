@@ -5131,6 +5131,7 @@ export default {
       degraded: "Data is degraded or unavailable. Approval is disabled.",
     },
     diff: {
+      unavailable: "The version diff is unavailable. Changes cannot be shown.",
       title: "Version diff",
       previousPlan: "Previous plan",
       totalChanges: "Total changes",
@@ -5161,6 +5162,8 @@ export default {
       impact: "Impact",
       freshness: "Freshness",
       stale: "Stale",
+      staleSummary: "Position data is stale; no current impact summary.",
+      unverified: "May be out of date",
       stalePositions: "Position data is stale or incomplete. Verify open positions before any approval.",
     },
     stages: {

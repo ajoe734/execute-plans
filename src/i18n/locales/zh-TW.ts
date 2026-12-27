@@ -5110,6 +5110,7 @@ export default {
       degraded: "資料降級或無法取得，已停用核准。",
     },
     diff: {
+      unavailable: "版本差異目前無法取得，無法顯示變更內容。",
       title: "版本差異",
       previousPlan: "前一版計畫",
       totalChanges: "變更總數",
@@ -5140,6 +5141,8 @@ export default {
       impact: "影響",
       freshness: "資料新鮮度",
       stale: "過期",
+      staleSummary: "持倉資料已過期，沒有目前的影響摘要。",
+      unverified: "可能已過期",
       stalePositions: "部位資料過期或不完整。核准前請先確認未平倉部位。",
     },
     stages: {
