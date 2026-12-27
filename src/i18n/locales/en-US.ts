@@ -2778,7 +2778,7 @@ export default {
     risk: { editor: "Risk budget editor", breakdown: "Risk budget breakdown", queued: "Risk budget change queued" },
     bindings: {
       title: "Strategy / persona bindings",
-      hint: "Active bindings for pool {{pool}}.",
+      hint: "Bindings for pool {{pool}} (all statuses).",
       viewAll: "View all bindings",
       listTitle: "Capital Bindings",
       listSubtitle: "Read-only governance bindings between personas and capital pools.",
@@ -2786,7 +2786,13 @@ export default {
       backToBindings: "Back to bindings",
       notFoundTitle: "Capital binding not found",
       notFoundDescription: "Capital binding {{id}} was not found.",
-      notFoundWithError: "Could not load capital binding {{id}}: {{error}}",
+      loadErrorTitle: "Unable to load capital binding",
+      loadErrorDescription: "Could not load capital binding {{id}} due to a service error.",
+      loadErrorWithError: "Could not load capital binding {{id}}: {{error}}",
+      listLoadErrorTitle: "Unable to load capital bindings",
+      accessDeniedTitle: "Access denied to capital binding",
+      accessDeniedDescription: "You do not have permission to view capital binding {{id}}.",
+      accessDeniedWithError: "Access denied for capital binding {{id}}: {{error}}",
       filters: {
         personaId: "Persona ID",
         capitalPoolId: "Capital pool ID",

@@ -224,17 +224,32 @@ export const CapitalPoolDetail = () => {
   const hasUtilization = hasAllocated && hasUtilized && (allocated > 0 || utilized === 0);
   const utilizationPct = hasUtilization ? (allocated > 0 ? safeRatio(utilized, allocated) * 100 : 0) : undefined;
   const fmtAmount = (amount: number) => (currency ? `${currency} ${amount.toLocaleString()}` : amount.toLocaleString());
-  const bindingLabels = poolBindings.length > 0
-    ? poolBindings
+  const embeddedBindingLabels = (c.bindings ?? [])
+    .map((b) => [b.role ?? b.persona_id ?? b.personaId, b.allowed_deployment_scope ?? b.scope, b.status].filter(Boolean).join(" · "))
+    .filter(Boolean);
+  const embeddedBindingCount =
+    typeof c.bindingCount === "number" ? c.bindingCount : Array.isArray(c.bindings) ? c.bindings.length : 0;
+  const hasEmbeddedBindings =
+    (Array.isArray(c.bindings) && c.bindings.length > 0) ||
+    (typeof c.bindingCount === "number" && c.bindingCount > 0);
+
+  let bindingsValue: string;
+  if (poolBindingsStatus === "ready") {
+    const liveBindingLabels = poolBindings
       .map((b) => [b.role || b.personaId, b.allowedDeploymentScope, b.status].filter(Boolean).join(" · "))
-      .filter(Boolean)
-    : (c.bindings ?? [])
-      .map((b) => [b.role ?? b.persona_id ?? b.personaId, b.allowed_deployment_scope ?? b.scope, b.status].filter(Boolean).join(" · "))
       .filter(Boolean);
-  const bindingCount = poolBindings.length > 0
-    ? poolBindings.length
-    : typeof c.bindingCount === "number" ? c.bindingCount : Array.isArray(c.bindings) ? c.bindings.length : 0;
-  const bindingsValue = bindingLabels.length ? `${bindingCount.toLocaleString()} (${bindingLabels.join(", ")})` : bindingCount.toLocaleString();
+    bindingsValue = liveBindingLabels.length
+      ? `${poolBindings.length.toLocaleString()} (${liveBindingLabels.join(", ")})`
+      : poolBindings.length.toLocaleString();
+  } else if (hasEmbeddedBindings) {
+    bindingsValue = embeddedBindingLabels.length
+      ? `${embeddedBindingCount.toLocaleString()} (${embeddedBindingLabels.join(", ")})`
+      : embeddedBindingCount.toLocaleString();
+  } else if (poolBindingsStatus === "error") {
+    bindingsValue = t("status.unavailable");
+  } else {
+    bindingsValue = t("common.loading");
+  }
   const riskPolicyRef = c.riskPolicyRef ?? c.risk_policy_ref;
   const poolStatus = c.status?.trim().toLowerCase();
   const headerState = c.state ?? (poolStatus === "active" ? "active" : undefined);

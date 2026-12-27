@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import type { CapitalPool, PersonaCapitalBinding, Strategy } from "@/lib/bff-v1";
 import type { ListEnvelope } from "@/lib/bff-v1";
+import { BffError, makeBffError } from "@/lib/bff-v1/errors";
 import { normalizeCapitalPool } from "@/lib/bff-v1/capitalPools";
 import type { ManagementPersonaFleetRow } from "@/lib/bff-v1/management";
 import { CapitalBindingDetail, CapitalBindingsList } from "../components/detail/BindingsMatrix";
@@ -169,6 +170,22 @@ describe("CapitalPoolDetail", () => {
         ],
       }),
     );
+    mocks.bindingsList.mockResolvedValue([
+      {
+        id: "bind-owner-1",
+        bindingId: "bind-owner-1",
+        binding_id: "bind-owner-1",
+        personaId: "persona-20260711-f54c2879",
+        persona_id: "persona-20260711-f54c2879",
+        capitalPoolId: poolId,
+        capital_pool_id: poolId,
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "active",
+        budget: null,
+      },
+    ] satisfies PersonaCapitalBinding[]);
     mocks.personaFleetGet.mockResolvedValue([
       {
         personaId: "persona-20260711-f54c2879",
@@ -580,5 +597,233 @@ describe("CapitalPoolDetail", () => {
       </I18nextProvider>,
     );
     expect(await screen.findByText("Capital binding not found")).toBeInTheDocument();
+  });
+
+  it("uses CP-03 ready state consistently for summary and rows without false zeros during loading or error", async () => {
+    const poolId = "pool-cp02-cp03-consistency";
+    const poolWithEmbedded = normalizeCapitalPool({
+      id: poolId,
+      name: "Embedded Binding Pool",
+      status: "active",
+      currency: "TWD",
+      budget: null,
+      bindings: [
+        {
+          role: "paper_owner",
+          budget: null,
+          status: "active",
+          allowed_deployment_scope: "paper",
+        },
+      ],
+    });
+    const poolWithoutEmbedded = normalizeCapitalPool({
+      id: poolId,
+      name: "No Embedded Binding Pool",
+      status: "active",
+      currency: "TWD",
+      budget: null,
+    });
+
+    // Case 1: CP-02 embeds 1 active binding, CP-03 succeeds with [] -> summary and rows both show empty (0).
+    mocks.capitalGet.mockResolvedValueOnce(poolWithEmbedded);
+    mocks.bindingsList.mockResolvedValueOnce([]);
+    const view1 = renderDetail(poolId);
+    await screen.findByText("Embedded Binding Pool");
+    await screen.findByText("Nothing to show.");
+    expect(screen.queryByText("1 (paper_owner · paper · active)")).not.toBeInTheDocument();
+    expect(screen.getByText("0")).toBeInTheDocument();
+    view1.unmount();
+
+    // Case 2: CP-02 has no embedded bindings, CP-03 is pending -> summary shows loading, never false 0.
+    mocks.capitalGet.mockResolvedValueOnce(poolWithoutEmbedded);
+    mocks.bindingsList.mockReturnValueOnce(new Promise(() => {}));
+    const view2 = renderDetail(poolId);
+    await screen.findByText("No Embedded Binding Pool");
+    const detailsCardLoading = screen.getByRole("heading", { name: "Details" }).parentElement as HTMLElement;
+    const detailsField = within(detailsCardLoading).getByText("Bindings").parentElement as HTMLElement;
+    expect(detailsField).toHaveTextContent(/Loading/i);
+    expect(within(detailsField).queryByText("0")).not.toBeInTheDocument();
+    view2.unmount();
+
+    // Case 3: CP-02 has no embedded bindings, CP-03 fails -> summary shows Unavailable, never false 0.
+    mocks.capitalGet.mockResolvedValueOnce(poolWithoutEmbedded);
+    mocks.bindingsList.mockRejectedValueOnce(new Error("bindings down"));
+    const view3 = renderDetail(poolId);
+    await screen.findByText("No Embedded Binding Pool");
+    await waitFor(() => expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(2));
+    const detailsCardErr = screen.getByRole("heading", { name: "Details" }).parentElement as HTMLElement;
+    const detailsFieldErr = within(detailsCardErr).getByText("Bindings").parentElement as HTMLElement;
+    expect(detailsFieldErr).toHaveTextContent("Unavailable");
+    expect(within(detailsFieldErr).queryByText("0")).not.toBeInTheDocument();
+    view3.unmount();
+
+    // Case 4: CP-02 embeds 1 active binding, CP-03 fails -> preserve CP-02 snapshot, section shows Unavailable.
+    mocks.capitalGet.mockResolvedValueOnce(poolWithEmbedded);
+    mocks.bindingsList.mockRejectedValueOnce(new Error("bindings down"));
+    const view4 = renderDetail(poolId);
+    await screen.findByText("Embedded Binding Pool");
+    expect(await screen.findByText("1 (paper_owner · paper · active)")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText("Nothing to show.")).not.toBeInTheDocument();
+    view4.unmount();
+  });
+
+  it("uses bilingual all-status bindings hints and preserves revoked rows in Overview and Bindings tabs", async () => {
+    const poolId = "pool-all-statuses";
+    const mixedBindings: PersonaCapitalBinding[] = [
+      {
+        id: "bind-active-1",
+        bindingId: "bind-active-1",
+        binding_id: "bind-active-1",
+        personaId: "persona-active",
+        persona_id: "persona-active",
+        capitalPoolId: poolId,
+        capital_pool_id: poolId,
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "active",
+      },
+      {
+        id: "bind-revoked-1",
+        bindingId: "bind-revoked-1",
+        binding_id: "bind-revoked-1",
+        personaId: "persona-revoked",
+        persona_id: "persona-revoked",
+        capitalPoolId: poolId,
+        capital_pool_id: poolId,
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "revoked",
+      },
+    ];
+
+    mocks.capitalGet.mockResolvedValue(
+      normalizeCapitalPool({
+        id: poolId,
+        name: "All Status Pool",
+        status: "active",
+        currency: "TWD",
+        budget: 100000,
+      }),
+    );
+    mocks.bindingsList.mockResolvedValue(mixedBindings);
+
+    // en-US
+    const viewEn = renderDetail(poolId);
+    await screen.findByText("All Status Pool");
+    expect(await screen.findByRole("link", { name: "bind-revoked-1" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "bind-active-1" })).toBeInTheDocument();
+    expect(screen.getByText(`Bindings for pool ${poolId} (all statuses).`)).toBeInTheDocument();
+    expect(screen.queryByText(/Active bindings/i)).not.toBeInTheDocument();
+
+    const bindingsTabEn = screen.getByRole("tab", { name: "Bindings" });
+    fireEvent.mouseDown(bindingsTabEn);
+    fireEvent.click(bindingsTabEn);
+    expect(await screen.findByText(`Bindings for pool ${poolId} (all statuses).`)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "bind-revoked-1" })).toBeInTheDocument();
+    expect(screen.queryByText(/Active bindings/i)).not.toBeInTheDocument();
+    viewEn.unmount();
+
+    // zh-TW
+    await i18n.changeLanguage("zh-TW");
+    const viewZh = renderDetail(poolId);
+    await screen.findByText("All Status Pool");
+    expect(await screen.findByRole("link", { name: "bind-revoked-1" })).toBeInTheDocument();
+    expect(screen.getByText(`資金池 ${poolId} 的綁定清單（含所有狀態）。`)).toBeInTheDocument();
+    expect(screen.queryByText(/啟用中綁定/)).not.toBeInTheDocument();
+
+    const bindingsTabZh = screen.getByRole("tab", { name: "綁定" });
+    fireEvent.mouseDown(bindingsTabZh);
+    fireEvent.click(bindingsTabZh);
+    expect(await screen.findByText(`資金池 ${poolId} 的綁定清單（含所有狀態）。`)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "bind-revoked-1" })).toBeInTheDocument();
+    expect(screen.queryByText(/啟用中綁定/)).not.toBeInTheDocument();
+    viewZh.unmount();
+  });
+
+  it("distinguishes CP-04 503 service errors, typed/untyped permission errors, and true 404 not-found", async () => {
+    const renderBindingRoute = (bindingId: string) =>
+      render(
+        <I18nextProvider i18n={i18n}>
+          <MemoryRouter initialEntries={[`/management/bindings/${encodeURIComponent(bindingId)}`]}>
+            <Routes>
+              <Route path="/management/bindings/:id" element={<CapitalBindingDetail />} />
+            </Routes>
+          </MemoryRouter>
+        </I18nextProvider>,
+      );
+
+    // HTTP 503 service error -> alert with Retry that recovers on reload.
+    mocks.bindingGet
+      .mockRejectedValueOnce(makeBffError({ code: "BACKEND_UNAVAILABLE", message: "binding service unavailable" }))
+      .mockResolvedValueOnce({
+        id: "bind-503",
+        bindingId: "bind-503",
+        binding_id: "bind-503",
+        personaId: "persona-503",
+        persona_id: "persona-503",
+        capitalPoolId: "pool-503",
+        capital_pool_id: "pool-503",
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "active",
+        mandate: "Recovered mandate",
+      } satisfies PersonaCapitalBinding);
+    const view503 = renderBindingRoute("bind-503");
+    const alert503 = await screen.findByTestId("binding-detail-error");
+    expect(alert503).toHaveAttribute("role", "alert");
+    expect(within(alert503).getByText("Unable to load capital binding")).toBeInTheDocument();
+    expect(within(alert503).getByText(/binding service unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText("Capital binding not found")).not.toBeInTheDocument();
+    fireEvent.click(within(alert503).getByRole("button", { name: /Retry/i }));
+    expect(await screen.findByText("Recovered mandate")).toBeInTheDocument();
+    view503.unmount();
+
+    // Typed 403 no_permission -> NoPermissionState contract.
+    mocks.bindingGet.mockRejectedValueOnce(
+      new BffError(403, {
+        error: {
+          code: "PERMISSION_DENIED",
+          i18nKey: "errors.PERMISSION_DENIED",
+          message: "Forbidden",
+          retryable: false,
+          userActionable: true,
+          correlationId: "corr-perm",
+          details: { permission_state: "no_permission", surface: "binding_detail" },
+        },
+      }),
+    );
+    const viewTyped403 = renderBindingRoute("bind-no-perm");
+    const noPerm = await screen.findByTestId("no-permission-state");
+    expect(noPerm).toHaveAttribute("data-permission-state", "no_permission");
+    expect(noPerm).toHaveAttribute("data-permission-surface", "binding_detail");
+    expect(screen.queryByText("Capital binding not found")).not.toBeInTheDocument();
+    viewTyped403.unmount();
+
+    // Untyped 403 -> permission error alert, not no_permission and not not-found.
+    mocks.bindingGet.mockRejectedValueOnce(
+      makeBffError({ code: "PERMISSION_DENIED", message: "viewer role rejected" }),
+    );
+    const viewUntyped403 = renderBindingRoute("bind-403");
+    const alert403 = await screen.findByTestId("binding-detail-permission-error");
+    expect(alert403).toHaveAttribute("role", "alert");
+    expect(within(alert403).getByText("Access denied to capital binding")).toBeInTheDocument();
+    expect(within(alert403).getByText(/viewer role rejected/)).toBeInTheDocument();
+    expect(screen.queryByTestId("no-permission-state")).not.toBeInTheDocument();
+    expect(screen.queryByText("Capital binding not found")).not.toBeInTheDocument();
+    viewUntyped403.unmount();
+
+    // True 404 -> honest not-found EmptyState (role=status), not role=alert.
+    mocks.bindingGet.mockRejectedValueOnce(
+      makeBffError({ code: "RESOURCE_NOT_FOUND", message: "Binding missing" }),
+    );
+    const view404 = renderBindingRoute("bind-404");
+    const notFoundTitle = await screen.findByText("Capital binding not found");
+    expect(notFoundTitle.closest("[role='status']")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    view404.unmount();
   });
 });

@@ -2757,7 +2757,7 @@ export default {
     risk: { editor: "風險預算編輯器", breakdown: "風險預算拆分", queued: "風險預算變更已排入" },
     bindings: {
       title: "策略 / Persona 綁定",
-      hint: "資金池 {{pool}} 的啟用中綁定。",
+      hint: "資金池 {{pool}} 的綁定清單（含所有狀態）。",
       viewAll: "查看所有綁定",
       listTitle: "資本綁定清單",
       listSubtitle: "Persona 與資金池之間的唯讀治理綁定清單。",
@@ -2765,7 +2765,13 @@ export default {
       backToBindings: "返回綁定清單",
       notFoundTitle: "找不到資本綁定",
       notFoundDescription: "找不到資本綁定 {{id}}。",
-      notFoundWithError: "無法載入資本綁定 {{id}}：{{error}}",
+      loadErrorTitle: "無法載入資本綁定",
+      loadErrorDescription: "因服務錯誤，目前無法載入資本綁定 {{id}}。",
+      loadErrorWithError: "無法載入資本綁定 {{id}}：{{error}}",
+      listLoadErrorTitle: "無法載入資本綁定清單",
+      accessDeniedTitle: "無權限檢視資本綁定",
+      accessDeniedDescription: "您沒有權限檢視資本綁定 {{id}}。",
+      accessDeniedWithError: "無權限檢視資本綁定 {{id}}：{{error}}",
       filters: {
         personaId: "Persona ID",
         capitalPoolId: "資金池 ID",

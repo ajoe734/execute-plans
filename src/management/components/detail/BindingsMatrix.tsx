@@ -1,7 +1,7 @@
 // CapitalPool ↔ Persona binding matrix plus read-only CP-03/CP-04 views.
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Inbox } from "lucide-react";
+import { AlertTriangle, Inbox, ShieldAlert } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { bffV1, formatBindingBudget } from "@/lib/bff-v1";
 import type { PersonaCapitalBinding, Strategy } from "@/lib/bff-v1";
+import { BffError } from "@/lib/bff-v1/errors";
+import { isNoPermissionError, noPermissionSurface } from "@/lib/bff-v1/permissionState";
+import { NoPermissionState } from "@/platform/components/NoPermissionState";
 import { DataTable } from "@/platform/components/DataTable";
 import { PageBody, PageHeader } from "@/platform/components/PageHeader";
 import { Field, Section } from "@/management/pages/ObjectDetailLayout";
@@ -19,6 +22,37 @@ function formatEffectiveWindow(effectiveFrom?: string, effectiveTo?: string): st
   if (!effectiveFrom && !effectiveTo) return undefined;
   return `${effectiveFrom ?? "—"} → ${effectiveTo ?? "—"}`;
 }
+
+function isBindingNotFoundError(err: unknown): boolean {
+  return err instanceof BffError && (err.status === 404 || err.code === "RESOURCE_NOT_FOUND");
+}
+
+function isBindingPermissionError(err: unknown): boolean {
+  return (
+    err instanceof BffError &&
+    (err.status === 401 ||
+      err.status === 403 ||
+      err.code === "AUTH_REQUIRED" ||
+      err.code === "TOKEN_EXPIRED" ||
+      err.code === "PERMISSION_DENIED" ||
+      err.code === "CAPABILITY_MISSING" ||
+      err.code === "TENANT_SCOPE_MISMATCH")
+  );
+}
+
+type BindingListLoadState =
+  | { status: "loading" }
+  | { status: "ready" }
+  | { status: "no_permission"; surface?: string }
+  | { status: "error"; message: string };
+
+type BindingDetailLoadState =
+  | { status: "loading" }
+  | { status: "ready"; binding: PersonaCapitalBinding }
+  | { status: "not_found" }
+  | { status: "no_permission"; surface?: string }
+  | { status: "permission_error"; message: string }
+  | { status: "error"; message: string };
 
 export interface BindingsMatrixProps {
   poolId: string;
@@ -148,7 +182,8 @@ export const CapitalBindingsList = () => {
   const [poolInput, setPoolInput] = useState(capitalPoolId ?? "");
   const [validityInput, setValidityInput] = useState(validity ?? "");
   const [rows, setRows] = useState<PersonaCapitalBinding[]>([]);
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadState, setLoadState] = useState<BindingListLoadState>({ status: "loading" });
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     setPersonaInput(personaId ?? "");
@@ -159,7 +194,7 @@ export const CapitalBindingsList = () => {
   useEffect(() => {
     let cancelled = false;
     setRows([]);
-    setLoadState("loading");
+    setLoadState({ status: "loading" });
     bffV1.capitalPools
       .listBindings({
         persona_id: personaId,
@@ -170,17 +205,24 @@ export const CapitalBindingsList = () => {
       .then((items) => {
         if (cancelled) return;
         setRows(items);
-        setLoadState("ready");
+        setLoadState({ status: "ready" });
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
         setRows([]);
-        setLoadState("error");
+        if (isNoPermissionError(err)) {
+          setLoadState({ status: "no_permission", surface: noPermissionSurface(err) });
+          return;
+        }
+        setLoadState({
+          status: "error",
+          message: err instanceof Error ? err.message : String(err),
+        });
       });
     return () => {
       cancelled = true;
     };
-  }, [filterKey, personaId, capitalPoolId, role, validity]);
+  }, [filterKey, personaId, capitalPoolId, role, validity, reloadNonce]);
 
   const applyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -247,9 +289,31 @@ export const CapitalBindingsList = () => {
             </form>
           </Card>
 
+          {loadState.status === "no_permission" ? (
+            <NoPermissionState surface={loadState.surface} />
+          ) : loadState.status === "error" ? (
+            <Card
+              role="alert"
+              data-testid="bindings-list-error"
+              className="p-6 border-destructive/40 bg-destructive/5 flex items-start gap-3"
+            >
+              <AlertTriangle className="h-5 w-5 text-destructive mt-0.5 shrink-0" aria-hidden />
+              <div className="space-y-2">
+                <div className="text-sm font-semibold text-foreground">
+                  {t("capitalPool.bindings.listLoadErrorTitle")}
+                </div>
+                {loadState.message && (
+                  <div className="text-mono text-xs text-muted-foreground">{loadState.message}</div>
+                )}
+                <Button size="sm" variant="outline" onClick={() => setReloadNonce((n) => n + 1)}>
+                  {t("actions.retry", { defaultValue: "Retry" })}
+                </Button>
+              </div>
+            </Card>
+          ) : (
           <DataTable
             rows={rows}
-            loading={loadState === "loading"}
+            loading={loadState.status === "loading"}
             loadingText={t("common.loading")}
             onRowClick={(row) => navigate(`/management/bindings/${encodeURIComponent(row.id)}`)}
             columns={[
@@ -326,8 +390,9 @@ export const CapitalBindingsList = () => {
                 ),
               },
             ]}
-            empty={loadState === "error" ? t("status.unavailable") : t("empty.noResults")}
+            empty={t("empty.noResults")}
           />
+          )}
         </div>
       </PageBody>
     </>
@@ -338,47 +403,53 @@ export const CapitalBindingDetail = () => {
   const { id } = useParams();
   const t = useT();
   const navigate = useNavigate();
-  const [binding, setBinding] = useState<PersonaCapitalBinding | undefined>(undefined);
-  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
-  const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
+  const [state, setState] = useState<BindingDetailLoadState>({ status: "loading" });
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     if (!id) {
-      setBinding(undefined);
-      setLoadState("ready");
-      setErrorMessage(undefined);
+      setState({ status: "not_found" });
       return;
     }
-    setBinding(undefined);
-    setLoadState("loading");
-    setErrorMessage(undefined);
+    setState({ status: "loading" });
     bffV1.capitalPools
       .getBinding(id)
       .then((item) => {
         if (cancelled) return;
-        setBinding(item);
-        setLoadState("ready");
+        if (!item) {
+          setState({ status: "not_found" });
+          return;
+        }
+        setState({ status: "ready", binding: item });
       })
       .catch((err) => {
         if (cancelled) return;
-        setBinding(undefined);
-        setErrorMessage(err instanceof Error ? err.message : String(err));
-        setLoadState("error");
+        if (isBindingNotFoundError(err)) {
+          setState({ status: "not_found" });
+          return;
+        }
+        if (isNoPermissionError(err)) {
+          setState({ status: "no_permission", surface: noPermissionSurface(err) });
+          return;
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        if (isBindingPermissionError(err)) {
+          setState({ status: "permission_error", message });
+          return;
+        }
+        setState({ status: "error", message });
       });
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadNonce]);
 
-  if (loadState === "loading") {
+  if (state.status === "loading") {
     return <div className="p-6 text-muted-foreground">{t("common.loading")}</div>;
   }
 
-  if (!binding) {
-    const description = loadState === "error" && errorMessage
-      ? t("capitalPool.bindings.notFoundWithError", { id: id ?? "", error: errorMessage })
-      : t("capitalPool.bindings.notFoundDescription", { id: id ?? "" });
+  if (state.status === "not_found") {
     return (
       <>
         <PageHeader title={t("capitalPool.bindings.detailTitle")} />
@@ -386,13 +457,113 @@ export const CapitalBindingDetail = () => {
           <EmptyState
             icon={<Inbox className="h-8 w-8" />}
             title={t("capitalPool.bindings.notFoundTitle")}
-            description={description}
+            description={t("capitalPool.bindings.notFoundDescription", { id: id ?? "" })}
             cta={{ label: t("capitalPool.bindings.backToBindings"), onClick: () => navigate("/management/bindings") }}
           />
         </PageBody>
       </>
     );
   }
+
+  if (state.status === "no_permission") {
+    return (
+      <>
+        <PageHeader
+          title={t("capitalPool.bindings.detailTitle")}
+          subtitle={id}
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/management/bindings">{t("capitalPool.bindings.backToBindings")}</Link>
+            </Button>
+          }
+        />
+        <PageBody>
+          <NoPermissionState surface={state.surface} />
+        </PageBody>
+      </>
+    );
+  }
+
+  if (state.status === "permission_error") {
+    const description = state.message
+      ? t("capitalPool.bindings.accessDeniedWithError", { id: id ?? "", error: state.message })
+      : t("capitalPool.bindings.accessDeniedDescription", { id: id ?? "" });
+    return (
+      <>
+        <PageHeader
+          title={t("capitalPool.bindings.detailTitle")}
+          subtitle={id}
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/management/bindings">{t("capitalPool.bindings.backToBindings")}</Link>
+            </Button>
+          }
+        />
+        <PageBody>
+          <Card
+            role="alert"
+            data-testid="binding-detail-permission-error"
+            className="p-6 border-destructive/40 bg-destructive/5 flex items-start gap-3"
+          >
+            <ShieldAlert className="h-5 w-5 text-destructive mt-0.5 shrink-0" aria-hidden />
+            <div className="space-y-2">
+              <div className="text-sm font-semibold text-foreground">
+                {t("capitalPool.bindings.accessDeniedTitle")}
+              </div>
+              <div className="text-xs text-muted-foreground">{description}</div>
+              <Button size="sm" variant="outline" onClick={() => navigate("/management/bindings")}>
+                {t("capitalPool.bindings.backToBindings")}
+              </Button>
+            </div>
+          </Card>
+        </PageBody>
+      </>
+    );
+  }
+
+  if (state.status === "error") {
+    const description = state.message
+      ? t("capitalPool.bindings.loadErrorWithError", { id: id ?? "", error: state.message })
+      : t("capitalPool.bindings.loadErrorDescription", { id: id ?? "" });
+    return (
+      <>
+        <PageHeader
+          title={t("capitalPool.bindings.detailTitle")}
+          subtitle={id}
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/management/bindings">{t("capitalPool.bindings.backToBindings")}</Link>
+            </Button>
+          }
+        />
+        <PageBody>
+          <Card
+            role="alert"
+            data-testid="binding-detail-error"
+            className="p-6 border-destructive/40 bg-destructive/5 flex items-start gap-3"
+          >
+            <AlertTriangle className="h-5 w-5 text-destructive mt-0.5 shrink-0" aria-hidden />
+            <div className="space-y-2">
+              <div className="text-sm font-semibold text-foreground">
+                {t("capitalPool.bindings.loadErrorTitle")}
+              </div>
+              <div className="text-xs text-muted-foreground">{description}</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={() => setReloadNonce((n) => n + 1)}>
+                  {t("actions.retry", { defaultValue: "Retry" })}
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/management/bindings">{t("capitalPool.bindings.backToBindings")}</Link>
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </PageBody>
+      </>
+    );
+  }
+
+  const { binding } = state;
 
   const noData = t("common.noData");
   const personaDisplay = binding.persona?.name ?? binding.personaName ?? binding.personaId;
