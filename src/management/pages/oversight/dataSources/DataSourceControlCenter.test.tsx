@@ -14,6 +14,7 @@ import {
 import type { SystemDataSourceRecord } from "@/lib/v5/management/systemDataSources";
 import {
   DataSourceControlCenter,
+  countFleetConsumingPersonas,
   fallbackPersonaSourceRecord,
   personaDataSourceRecords,
   personaSourceRecord,
@@ -816,5 +817,230 @@ describe("DataSourceInstancesTable — not-offered sources and datasets (FE-DATA
 
     expect(screen.getByText("tw_price_daily / Monthly revenue / tw_cpi")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("[object Object]");
+  });
+});
+
+describe("DataSourceControlCenter — consuming personas truth (FE-MGMT-DATASOURCES-TRUTH-AND-ALPHA-PAGING-20261227)", () => {
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    mocks.useV5Live.mockReset();
+    await i18n.changeLanguage("en-US");
+  });
+
+  afterEach(async () => {
+    await i18n.changeLanguage("en-US");
+  });
+
+  function makePersonaRow(
+    overrides: Partial<ManagementPersonaFleetRow> & { personaId: string },
+  ): ManagementPersonaFleetRow {
+    return {
+      owner: "pantheon-dev",
+      ooda: "Observe",
+      autonomy: "supervised",
+      perfDelta: 0,
+      humanNeeded: false,
+      lastMutation: "2026-12-27",
+      ...overrides,
+    };
+  }
+
+  function makeHealthyV2Source(
+    sourceId: string,
+    dependentRefs?: string[],
+  ): ManagementDataSourceV2DTO {
+    return {
+      schema_version: "management_data_source.v2",
+      source_instance_id: sourceId,
+      connector_id: sourceId,
+      provider: "TWSE",
+      source_class: "market_daily",
+      definition: {
+        definition_id: "twse-daily",
+        adapter_token: "TwseAdapter",
+        provider: "TWSE",
+        definition_state: "supported",
+      },
+      instance: {
+        data_source_id: sourceId,
+        source_kind: "data_source",
+        definition_id: "twse-daily",
+        connector_id: sourceId,
+        provider: "TWSE",
+        source_class: "market_daily",
+        lifecycle_state: "enabled",
+        markets: ["TW"],
+      },
+      desired: {
+        source_instance_id: sourceId,
+        desired_lifecycle: "enabled",
+      },
+      observed: {
+        source_instance_id: sourceId,
+        effective_lifecycle: "enabled",
+        health_state: "healthy",
+        credential_state: "configured",
+        ...(dependentRefs !== undefined ? { dependent_refs: dependentRefs } : {}),
+      },
+      allowed_actions: {
+        canValidate: false,
+        canCanary: false,
+        canEnable: false,
+        canDisable: false,
+        canDegrade: false,
+        canResume: false,
+        canChangeSchedule: false,
+        canReplace: false,
+        canRetire: false,
+        blockedReasons: [],
+      },
+      allowedActions: {
+        canValidate: false,
+        canCanary: false,
+        canEnable: false,
+        canDisable: false,
+        canDegrade: false,
+        canResume: false,
+        canChangeSchedule: false,
+        canReplace: false,
+        canRetire: false,
+        blockedReasons: [],
+      },
+    } as ManagementDataSourceV2DTO;
+  }
+
+  function mockLiveData(sources: ManagementDataSourceV2DTO[], fleetRows: ManagementPersonaFleetRow[]) {
+    mocks.useV5Live.mockImplementation(
+      (_loader: unknown, _deps: unknown, opts?: { cacheKey?: string }) => {
+        if (opts?.cacheKey === "oversight.dataSources") {
+          return {
+            data: { items: sources, meta: { status: "ok", source: "service_client" } },
+            loading: false,
+            refresh: vi.fn(),
+          };
+        }
+        return {
+          data: fleetRows,
+          loading: false,
+          refresh: vi.fn(),
+        };
+      },
+    );
+  }
+
+  it("counts only unique active non-seed personas with bound data sources", () => {
+    const rows: ManagementPersonaFleetRow[] = [
+      makePersonaRow({
+        personaId: "p-active-1",
+        state: "active",
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      makePersonaRow({
+        personaId: "p-active-1",
+        state: "active",
+        dataSources: [{ providerKey: "tpex", provider: "TPEx", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      makePersonaRow({
+        personaId: "p-active-2",
+        dataSourceStatus: { state: "ok", summary: "ok", providerStatuses: { finmind: "read_ok" }, providerStatusCounts: { read_ok: 1 }, providerCount: 1, readbackRefs: [], unavailableRefs: [], readOnly: true, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false, liveIngestionEnabled: true },
+      }),
+      makePersonaRow({
+        personaId: "p-active-empty",
+        state: "active",
+        dataSources: [],
+      }),
+      makePersonaRow({
+        personaId: "p-seed",
+        state: "active",
+        seedRow: true,
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      ...["draft", "paused", "deprecated", "retired", "archived", "failed"].map((state) =>
+        makePersonaRow({
+          personaId: `p-${state}`,
+          state,
+          dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+        }),
+      ),
+    ];
+
+    expect(countFleetConsumingPersonas(undefined)).toBe(0);
+    expect(countFleetConsumingPersonas([])).toBe(0);
+    expect(countFleetConsumingPersonas(rows)).toBe(2);
+  });
+
+  it("derives active consuming persona count from persona fleet when per-source bindings are omitted or empty", async () => {
+    mockLiveData(
+      [makeHealthyV2Source("ds-1"), makeHealthyV2Source("ds-2", [])],
+      [
+        makePersonaRow({
+          personaId: "p-active-1",
+          state: "active",
+          dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+        }),
+        makePersonaRow({
+          personaId: "p-active-2",
+          state: "active",
+          dataSourceStatus: { state: "ok", summary: "ok", providerStatuses: { finmind: "read_ok" }, providerStatusCounts: { read_ok: 1 }, providerCount: 1, readbackRefs: [], unavailableRefs: [], readOnly: true, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false, liveIngestionEnabled: true },
+        }),
+        makePersonaRow({
+          personaId: "p-retired",
+          state: "retired",
+          dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+        }),
+        makePersonaRow({
+          personaId: "p-seed",
+          state: "active",
+          seedRow: true,
+          dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+        }),
+        makePersonaRow({
+          personaId: "p-no-sources",
+          state: "active",
+          dataSources: [],
+        }),
+      ],
+    );
+
+    renderControlCenter();
+    const card = screen.getByTestId("data-sources-metric-consumers");
+    expect(card).toHaveTextContent("2");
+    expect(card).toHaveTextContent("From active persona fleet");
+    expect(card).not.toHaveTextContent(/^Consumer personas0$/);
+
+    await i18n.changeLanguage("zh-TW");
+    expect(card).toHaveTextContent("來自運行中 Persona 艦隊");
+  });
+
+  it("renders a dash and unreported subtext instead of 0 when neither sources nor fleet report consumers", async () => {
+    mockLiveData([makeHealthyV2Source("ds-1"), makeHealthyV2Source("ds-2", [])], []);
+
+    renderControlCenter();
+    const card = screen.getByTestId("data-sources-metric-consumers");
+    expect(card).toHaveTextContent("—");
+    expect(card).toHaveTextContent("Per-source bindings unreported");
+    expect(within(card).queryByText("0")).not.toBeInTheDocument();
+
+    await i18n.changeLanguage("zh-TW");
+    expect(card).toHaveTextContent("未回報單一來源綁定");
+  });
+
+  it("uses canonical dependent_refs count directly without fleet fallback or unreported subtext", () => {
+    mockLiveData(
+      [makeHealthyV2Source("ds-1", ["persona-a", "persona-b"])],
+      [
+        makePersonaRow({
+          personaId: "p-fleet-1",
+          state: "active",
+          dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+        }),
+      ],
+    );
+
+    renderControlCenter();
+    const card = screen.getByTestId("data-sources-metric-consumers");
+    expect(card).toHaveTextContent("2");
+    expect(card).not.toHaveTextContent("From active persona fleet");
+    expect(card).not.toHaveTextContent("Per-source bindings unreported");
   });
 });

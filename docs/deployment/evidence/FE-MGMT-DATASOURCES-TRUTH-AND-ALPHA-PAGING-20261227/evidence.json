@@ -1,0 +1,65 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-MGMT-DATASOURCES-TRUTH-AND-ALPHA-PAGING-20261227",
+  "owner": "Antigravity",
+  "reviewer": "Codex2",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-MGMT-DATASOURCES-TRUTH-AND-ALPHA-PAGING-20261227",
+  "merge_target": "dev",
+  "base_sha": "2b69d4d42122a8248e61cbeece632aad3178442e",
+  "status": "ready_for_review",
+  "manifest_sync_required": false,
+  "runtime_budget": "Zero new recurring jobs, emitters, or persistent writers.",
+  "tested_blobs": {
+    "src/i18n/locales/en-US.ts": "03738caaf1db68dc7a6ad1c502f8e9e1a8cdd471",
+    "src/i18n/locales/zh-TW.ts": "0d7cfa89ef2183e0e803034437993327334db104",
+    "src/management/pages/DataSourcesPage.tsx": "dccd591be5a05ab24773a066dc8ccad62fa942dc",
+    "src/management/pages/DataSourcesPage.test.tsx": "6aae6b9a48e637a041f0191f609e35e2d951ab3a",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.tsx": "d396e148bb0596d836f316d647bc6e573a20cee7",
+    "src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx": "aa4abf246721e53b4a77db66925379e68b22dd85",
+    "src/management/pages/phase2/AlphaFactoryBoard.tsx": "c4f2d4b2fc4f006c542fbff2f9b62c0a402ec07e",
+    "src/management/pages/phase2/AlphaFactoryBoard.test.tsx": "bc2cc025c8153922a7777f42e1ac907d274a24d6"
+  },
+  "delivered": [
+    "DataSourceControlCenter: added exported countFleetConsumingPersonas helper and truthful Consumer personas metric fallback — derives unique active non-seed consuming personas from persona-fleet with localized subtext when per-source dependent_refs are unreported, or renders '—' with unreported subtext instead of misleading 0 (preserving 0 for authoritative empty).",
+    "DataSourcesPage: added exported isNoWorkshopStrategiesReadiness helper and compact neutral trader-workshop banner when GET /bff/agora/operational-readiness returns status=not_configured with reason=no_workshop_strategies (producer or surface), clarifying Agora Strategy Workshop scope is distinct from the management data sources below and replacing raw NOT_CONFIGURED badge with 'No workshop strategies'.",
+    "AlphaFactoryBoard: wrapped TemplateEvaluationsPanel in CappedTemplateEvaluations (CARD_PAGE_SIZE = 20) with validRawTemplates filtering, localized count indicator ('Showing X of Y templates' / '已顯示 X / Y 個範本'), Show more button, and limit reset on templates update without modifying DiscoveryPanels.tsx.",
+    "i18n: added symmetric en-US and zh-TW keys (mgmt.dataSources.consumersFromFleet, mgmt.dataSources.consumersUnreported, alphaFactory.templatesShowing).",
+    "Tests: added focused Vitest coverage in DataSourceControlCenter.test.tsx, DataSourcesPage.test.tsx, and AlphaFactoryBoard.test.tsx."
+  ],
+  "verification": [
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0,
+      "summary": "0 errors"
+    },
+    {
+      "command": "npm run typecheck:agora",
+      "exit_code": 0,
+      "summary": "0 errors"
+    },
+    {
+      "command": "npx eslint <8 changed files>",
+      "exit_code": 0,
+      "summary": "0 errors, 9 react-refresh/only-export-components warnings on exported helpers in DataSourcesPage.tsx and DataSourceControlCenter.tsx"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/pages/DataSourcesPage.test.tsx src/management/pages/oversight/dataSources/DataSourceControlCenter.test.tsx src/management/pages/oversight/DataSourceManagement.test.tsx src/management/pages/phase2/AlphaFactoryBoard.test.tsx src/management/pages/phase2/AlphaFactoryBoard.discovery.test.tsx src/management/components/discovery/DiscoveryPanels.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/management/pages/StrategyDetail.metrics.test.tsx",
+      "exit_code": 0,
+      "summary": "8 files, 127/127 tests passed (29.23s)"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/managementDataSources.test.ts src/lib/v5/management/systemDataSources.test.ts src/management/pages/oversight/LiveOnlyFallbacks.test.tsx src/test/full-app-typecheck-contract.test.ts src/lib/__tests__/enumLabels.test.ts src/management/pages/oversight/PersonaFleetPage.test.tsx",
+      "exit_code": 0,
+      "summary": "6 additional regression files passed: managementDataSources 44/44, systemDataSources 2/2, LiveOnlyFallbacks 24/24, full-app-typecheck-contract 6/6, enumLabels 26/26, PersonaFleetPage 42/42 (144/144)"
+    },
+    {
+      "command": "git diff --check origin/dev && python3 scripts/git/check_generated_files.py <9 scoped paths>",
+      "exit_code": 0,
+      "summary": "clean"
+    }
+  ],
+  "not_verified": [
+    "No live hosted dev BFF or browser walkthrough; verification is component-level Vitest, TypeScript typecheck, and ESLint. Full repository suite and Vite production build are delegated to Branch CI Gate."
+  ]
+}
