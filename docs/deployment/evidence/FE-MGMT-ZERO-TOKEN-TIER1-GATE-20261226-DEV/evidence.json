@@ -5,15 +5,15 @@
   "reviewer": "Codex",
   "target_repo": "ajoe734/execute-plans",
   "target_branch": "dev",
-  "base_sha": "9b614ca86f32faacc5f22018ec755bda4726f344",
+  "base_sha": "385d2800733a550f8f9034cd32dfbbf2824056b1",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "29f3c5121de5167130020dffacceee1daecba17b",
+  "implementation_commit": "d79acc02806aedff7c3211d3131212817a9aaa68",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
-    "src/management/navigation/managementRouteManifest.ts": "68664be4034f560b9cdc40cc5ce99db455b5dd65ae5f6b0a2125461125bf0243",
-    "src/management/navigation/managementRouteManifest.test.ts": "fad70e969a38d4f8ee581135a079699812943ac118fcc12fb507447cb0661718",
-    "scripts/select-affected-management-specs.mjs": "e01dafbe98a7ec4983a41c08a9ceedb8991c8128040dc9a5ba1bc6126531a3a4",
-    "scripts/select-affected-management-specs.test.mjs": "4bec59f4e5e601d42c247e69e4897dfd9a96f6a345d58fb5ecb956f7eddf653f",
+    "src/management/navigation/managementRouteManifest.ts": "985383645353ec50edc737afdd094ff37998f705b31e14dc40a4f08421c11ff6",
+    "src/management/navigation/managementRouteManifest.test.ts": "cf05dc54de589ba5ef4853441e38f6a305e3162cb76b17238a00006f6da75022",
+    "scripts/select-affected-management-specs.mjs": "2a1ebf9e7a3a8ae4341c0ed6a359da85bd14c92e3c56b74178a1804255e1d4d5",
+    "scripts/select-affected-management-specs.test.mjs": "0f808c1be6b32baf1280da3a1bf6dd6b0fe6b6ba9ae5131aee7c09d0a1e40df4",
     "src/management/components/detail/StrategyPerformanceTab.test.tsx": "07bf70414fcc75eb2889d59da798b212779ac77a5dbb56ed716a55e2322c0c52"
   },
   "route_inventory": {
@@ -116,6 +116,7 @@
     "retired_center_tab_count": 1
   },
   "review_fixes_applied": [
+    "PR #1265 @40d3fde1bacd AC3: removed 6 unreachable/unmounted sources (EmergencyActionsPanel.tsx, CapitalBindingLiveReadiness.tsx, personaFleetActionLabels.ts, PersonaLeagueSnapshot.tsx, OodaPacketDrawer.tsx, src/lib/ooda/packets.ts) from route sourcePaths into explicit MANAGEMENT_UNUSED_SOURCE_PATHS (replacing cockpit/ dir prefix with the 7 active cockpit components), removed unused src/routes/management/phase2.tsx barrel from governance-queue (operations.tsx only), updated selector to emit unusedPaths and return none without falling back to full while preserving unmapped-management-source fallback (including renames), and added manifest/selector/CLI regressions.",
     "PR #1265 @f380f16fd2d6 AC3: added exact bootstrap entry paths index.html and public/runtime-config.js to MANAGEMENT_SHARED_SHELL_PATHS alongside src/main.tsx (no broad public/ prefix); added manifest contract test and selector solo/mixed/CLI/delete/rename/combined/public-negative-control regressions.",
     "PR #1265 @94f1c1eb9bc5 AC3: removed unused ResearchReasonText.tsx, researchPresentation.ts, and meetings/meetingDisplay.ts from evolution and strategies sourcePaths (ResearchReasonText -> experiments/experiment-detail only; researchPresentation & meetingDisplay -> human-inbox, meetings, experiments, alpha-factory, personas and their details). Added direct manifest ownership test and single-file selector/CLI regression tests.",
     "PR #1265 @94f1c1eb9bc5 writeMode: changed loops-execution (/management/loops/execution -> ExecutionLoop.tsx + LoopRunDrawer.tsx -> liveWriteGated POST in v5Client.ts:78-125) and incident-detail (/management/incidents/:id -> IncidentDetail.tsx -> writes.ts:1638-1690) from read-only to gated-write; kept parent loops/incidents gated-write and loops-optimization read-only. Added direct sub-route contract and selector descriptor tests.",
@@ -128,30 +129,70 @@
     "tracked_management_files": 342,
     "unmapped_management_files_count": 0,
     "key_cases": {
-      "index.html (solo/del/rename)": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "index.html"
+      "RiskCenter + EmergencyActionsPanel (csv repro)": {
+        "mode": "affected",
+        "routeIds": [
+          "risk-center"
+        ],
+        "unusedPaths": [
+          "src/management/pages/oversight/EmergencyActionsPanel.tsx"
         ]
       },
-      "public/runtime-config.js (solo/del/rename)": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "public/runtime-config.js"
+      "6 unused/unmounted sources (solo/del/non-mgmt rename)": {
+        "mode": "none",
+        "route_count": 0,
+        "unmappedManagementPaths": [],
+        "sources": [
+          "EmergencyActionsPanel.tsx",
+          "CapitalBindingLiveReadiness.tsx",
+          "personaFleetActionLabels.ts",
+          "PersonaLeagueSnapshot.tsx",
+          "OodaPacketDrawer.tsx",
+          "src/lib/ooda/packets.ts"
         ]
       },
-      "index.html + public/runtime-config.js + RiskCenter.tsx": {
+      "unused + active (RiskCenter or CockpitAttention)": {
+        "mode": "affected",
+        "route_count": 1,
+        "note": "returns only risk-center or cockpit"
+      },
+      "unused <-> unknown src/management/ rename & unknown cockpit/ooda solo": {
+        "mode": "full",
+        "reason": "unmapped-management-source",
+        "route_count": 50
+      },
+      "src/routes/management/phase2.tsx": {
+        "mode": "affected",
+        "routeIds": [
+          "alpha-factory",
+          "lineage",
+          "postmortems",
+          "workflows",
+          "hooks",
+          "settings",
+          "knowledge"
+        ]
+      },
+      "src/routes/management/operations.tsx": {
+        "mode": "affected",
+        "routeIds": [
+          "risk-center",
+          "incidents",
+          "jobs",
+          "alerts",
+          "governance-queue",
+          "approvals",
+          "governance-policies",
+          "permissions",
+          "memory-governance",
+          "consult-rules",
+          "audit"
+        ]
+      },
+      "index.html & public/runtime-config.js (solo/mixed/del/rename)": {
         "mode": "full",
         "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "index.html",
-          "public/runtime-config.js"
-        ]
+        "route_count": 50
       },
       "public/robots.txt + public/favicon.ico": {
         "mode": "none",
@@ -238,46 +279,6 @@
         ],
         "writeMode": "gated-write"
       },
-      "src/platform/PlatformShell.tsx": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "src/platform/PlatformShell.tsx"
-        ]
-      },
-      "src/config/publicBuildAuth.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "src/config/publicBuildAuth.ts"
-        ]
-      },
-      "src/lib/useMockRealtime.ts": {
-        "mode": "full",
-        "reason": "shared-surface-changed",
-        "route_count": 50,
-        "sharedTriggers": [
-          "src/lib/useMockRealtime.ts"
-        ]
-      },
-      "src/management/components/detail/StrategyCostsTab.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "strategies"
-        ]
-      },
-      "src/management/components/governance/PermissionMatrix.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "permissions"
-        ]
-      },
       "src/management/components/detail/__fixtures__/poolRules.ts": {
         "mode": "none",
         "reason": "no-management-routes-affected",
@@ -321,33 +322,41 @@
         "scripts/select-affected-management-specs.test.mjs",
         "src/management/components/detail/StrategyPerformanceTab.test.tsx",
         "src/management/navigation/managementRouteManifest.test.ts"
-      ]
+      ],
+      "unusedPaths": []
+    },
+    "esbuild_reachability_check": {
+      "entry": "src/main.tsx",
+      "manifest_exact_unreachable": 0,
+      "manifest_dir_unreachable": 0,
+      "unused_source_paths_count": 6,
+      "note": "5 files unreachable from src/main.tsx plus CapitalBindingLiveReadiness.tsx (re-exported by readiness.tsx barrel, unmounted in App.tsx:212,236)."
     }
   },
   "verification": [
     {
-      "command": "node scripts/select-affected-management-specs.mjs --file <path> [--file RiskCenter.tsx] --format json",
+      "command": "node scripts/select-affected-management-specs.mjs --file <path> [--file RiskCenter.tsx] --format csv|json",
       "exit_code": 0,
-      "result": "index.html & public/runtime-config.js solo/mixed/del/rename=full/50 unique with exact sharedTriggers; public/robots.txt+favicon.ico=none/0"
+      "result": "RiskCenter+EmergencyActionsPanel=risk-center; EmergencyActionsPanel solo=none (unusedPaths); CapitalBindingLiveReadiness solo=empty; phase2.tsx excludes governance-queue; origin/dev..HEAD=full/50 (unusedPaths=[])"
     },
     {
-      "command": "node --test scripts/select-affected-management-specs.test.mjs && node --check ... && expectedCanonicalPath('/management/capital-pools')",
+      "command": "node --check scripts/select-affected-management-specs.mjs && node --test scripts/select-affected-management-specs.test.mjs && expectedCanonicalPath('/management/capital-pools')",
       "exit_code": 0,
-      "result": "17 passed, 0 failed; syntax OK; /management/governance-decisions"
+      "result": "syntax OK; 19 passed, 0 failed; /management/governance-decisions"
     },
     {
-      "command": "npx vitest run (13 files: 9 files --maxWorkers=2 + 4 load-timed-out files --maxWorkers=1)",
+      "command": "esbuild reachability cross-check from src/main.tsx (splitting+raw-loader)",
       "exit_code": 0,
-      "result": "13 files, 333 passed (meetings 62, route-attribution 60, EvolutionJournalPage 49, honest-not-found 39, manifest 32, personaTools 23, PerformanceAttribution 22, fullOperationAssembly 16, agora/performance 9, performance/attribution 7, StrategyPerformanceTab 6, tradeJourneyLinks 5, PerformanceCenterPage 3)"
+      "result": "manifest exact unreachable: 0; manifest dir unreachable: 0; 5 unreachable tracked files plus unmounted CapitalBindingLiveReadiness.tsx"
+    },
+    {
+      "command": "npx vitest run (13 unique files: 8 files --maxWorkers=2 + 5 remaining files --maxWorkers=1; manifest re-run post TS2488 fix)",
+      "exit_code": 0,
+      "result": "13 files, 335 passed (meetings 62, route-attribution 60, EvolutionJournalPage 49, honest-not-found 39, manifest 34, personaTools 23, PerformanceAttribution 22, fullOperationAssembly 16, agora/performance 9, performance/attribution 7, StrategyPerformanceTab 6, tradeJourneyLinks 5, PerformanceCenterPage 3)"
     },
     {
       "command": "npm run typecheck:app && npx eslint managementRouteManifest.{ts,test.ts} StrategyPerformanceTab.test.tsx",
       "exit_code": 0
-    },
-    {
-      "command": "delayed-mount pre/post-fix StrategyPerformanceTab.test.tsx (prior commit f85ab47c1, unchanged)",
-      "exit_code": 0,
-      "result": "pre-fix 2 failed (lines 32 & 60 got +0); post-fix 6/6 passed; normal Vitest x3 6/6"
     },
     {
       "command": "python3 scripts/git/check_generated_files.py <6 files> && scripts/git/check_commit_trailers.py --range origin/dev..HEAD && $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
@@ -364,7 +373,8 @@
       "LEGACY_REDIRECTS",
       "COMPATIBILITY_REDIRECT_ROUTES",
       "MANAGEMENT_SHARED_SHELL_PATHS",
-      "MANAGEMENT_SHARED_SHELL_EXCLUDES"
+      "MANAGEMENT_SHARED_SHELL_EXCLUDES",
+      "MANAGEMENT_UNUSED_SOURCE_PATHS"
     ],
     "selector_cli": "node scripts/select-affected-management-specs.mjs --base origin/dev --head HEAD --format json|csv|lines",
     "selector_notes": "Returns mode ('full'|'affected'|'none'), reason, canonically ordered deduplicated routeIds, and route descriptor metadata (id, path, kind, parentRouteId, lifecycle, ownerDomain, emptyDataPolicy, writeMode, maxLatencyMs) for the parent task's 4-worker Playwright matrix, branch-ci.yml wiring, and Tier 2 crawl."
