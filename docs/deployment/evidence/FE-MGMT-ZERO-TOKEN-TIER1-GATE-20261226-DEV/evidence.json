@@ -7,13 +7,13 @@
   "target_branch": "dev",
   "base_sha": "9b614ca86f32faacc5f22018ec755bda4726f344",
   "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
-  "implementation_commit": "1aa890cc8926b0a4968715de07f356f4f042e653",
+  "implementation_commit": "29f3c5121de5167130020dffacceee1daecba17b",
   "status": "Candidate ready for independent review; not merged or deployed",
   "verified_source_sha256": {
-    "src/management/navigation/managementRouteManifest.ts": "5b538c0ff12d9baa939f2fdc19ea7df7c9b37a5ac503d8a7db3f4b3b3c636f24",
-    "src/management/navigation/managementRouteManifest.test.ts": "0aef9649adc4f6bf8c8d9207ae26394fe5d58ed2d727de6aee34bc437a69cb7b",
+    "src/management/navigation/managementRouteManifest.ts": "68664be4034f560b9cdc40cc5ce99db455b5dd65ae5f6b0a2125461125bf0243",
+    "src/management/navigation/managementRouteManifest.test.ts": "fad70e969a38d4f8ee581135a079699812943ac118fcc12fb507447cb0661718",
     "scripts/select-affected-management-specs.mjs": "e01dafbe98a7ec4983a41c08a9ceedb8991c8128040dc9a5ba1bc6126531a3a4",
-    "scripts/select-affected-management-specs.test.mjs": "73ece92d2fffab3e86357982292ee974138d6c2d0ec6d48c94708286ac720097",
+    "scripts/select-affected-management-specs.test.mjs": "4bec59f4e5e601d42c247e69e4897dfd9a96f6a345d58fb5ecb956f7eddf653f",
     "src/management/components/detail/StrategyPerformanceTab.test.tsx": "07bf70414fcc75eb2889d59da798b212779ac77a5dbb56ed716a55e2322c0c52"
   },
   "route_inventory": {
@@ -116,6 +116,7 @@
     "retired_center_tab_count": 1
   },
   "review_fixes_applied": [
+    "PR #1265 @f380f16fd2d6 AC3: added exact bootstrap entry paths index.html and public/runtime-config.js to MANAGEMENT_SHARED_SHELL_PATHS alongside src/main.tsx (no broad public/ prefix); added manifest contract test and selector solo/mixed/CLI/delete/rename/combined/public-negative-control regressions.",
     "PR #1265 @94f1c1eb9bc5 AC3: removed unused ResearchReasonText.tsx, researchPresentation.ts, and meetings/meetingDisplay.ts from evolution and strategies sourcePaths (ResearchReasonText -> experiments/experiment-detail only; researchPresentation & meetingDisplay -> human-inbox, meetings, experiments, alpha-factory, personas and their details). Added direct manifest ownership test and single-file selector/CLI regression tests.",
     "PR #1265 @94f1c1eb9bc5 writeMode: changed loops-execution (/management/loops/execution -> ExecutionLoop.tsx + LoopRunDrawer.tsx -> liveWriteGated POST in v5Client.ts:78-125) and incident-detail (/management/incidents/:id -> IncidentDetail.tsx -> writes.ts:1638-1690) from read-only to gated-write; kept parent loops/incidents gated-write and loops-optimization read-only. Added direct sub-route contract and selector descriptor tests.",
     "PR #1265 @e293ce931b2d CI job 160820050755: wrapped Recharts .recharts-line/.recharts-line-dot assertions in StrategyPerformanceTab.test.tsx in waitFor (default timeout) with all original assertions/counts preserved; synced with origin/dev (9b614ca86f32).",
@@ -127,6 +128,51 @@
     "tracked_management_files": 342,
     "unmapped_management_files_count": 0,
     "key_cases": {
+      "index.html (solo/del/rename)": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 50,
+        "sharedTriggers": [
+          "index.html"
+        ]
+      },
+      "public/runtime-config.js (solo/del/rename)": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 50,
+        "sharedTriggers": [
+          "public/runtime-config.js"
+        ]
+      },
+      "index.html + public/runtime-config.js + RiskCenter.tsx": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 50,
+        "sharedTriggers": [
+          "index.html",
+          "public/runtime-config.js"
+        ]
+      },
+      "public/robots.txt + public/favicon.ico": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/{QAChecklist,AuditViewer}.tsx": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/{QAChecklist,AuditViewer}.tsx + RiskCenter.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "risk-center"
+        ]
+      },
       "src/management/pages/ResearchReasonText.tsx": {
         "mode": "affected",
         "reason": "route-source-changed",
@@ -191,34 +237,6 @@
           "evolution-journal"
         ],
         "writeMode": "gated-write"
-      },
-      "src/platform/pages/QAChecklist.tsx": {
-        "mode": "none",
-        "reason": "no-management-routes-affected",
-        "route_count": 0,
-        "routeIds": []
-      },
-      "src/platform/pages/AuditViewer.tsx": {
-        "mode": "none",
-        "reason": "no-management-routes-affected",
-        "route_count": 0,
-        "routeIds": []
-      },
-      "src/platform/pages/QAChecklist.tsx + src/management/pages/RiskCenter.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "risk-center"
-        ]
-      },
-      "src/platform/pages/AuditViewer.tsx + src/management/pages/RiskCenter.tsx": {
-        "mode": "affected",
-        "reason": "route-source-changed",
-        "route_count": 1,
-        "routeIds": [
-          "risk-center"
-        ]
       },
       "src/platform/PlatformShell.tsx": {
         "mode": "full",
@@ -308,19 +326,19 @@
   },
   "verification": [
     {
-      "command": "node scripts/select-affected-management-specs.mjs --file <path> --format csv",
+      "command": "node scripts/select-affected-management-specs.mjs --file <path> [--file RiskCenter.tsx] --format json",
       "exit_code": 0,
-      "result": "ResearchReasonText.tsx=experiments; researchPresentation.ts=human-inbox,meetings,experiments,alpha-factory,personas; meetingDisplay.ts=human-inbox,meetings,experiments,alpha-factory,personas"
+      "result": "index.html & public/runtime-config.js solo/mixed/del/rename=full/50 unique with exact sharedTriggers; public/robots.txt+favicon.ico=none/0"
     },
     {
       "command": "node --test scripts/select-affected-management-specs.test.mjs && node --check ... && expectedCanonicalPath('/management/capital-pools')",
       "exit_code": 0,
-      "result": "16 passed, 0 failed; syntax OK; /management/governance-decisions"
+      "result": "17 passed, 0 failed; syntax OK; /management/governance-decisions"
     },
     {
-      "command": "npx vitest run --maxWorkers=2 (12 files: 9 core suites + PerformanceAttribution, agora/performance, performance/attribution)",
+      "command": "npx vitest run (13 files: 9 files --maxWorkers=2 + 4 load-timed-out files --maxWorkers=1)",
       "exit_code": 0,
-      "result": "12 files, 327 passed (EvolutionJournalPage 49, meetings 62, PerformanceAttribution 22, personaTools 23, StrategyPerformanceTab 6, fullOperationAssembly 16, manifest 31, honest-not-found 39, agora/performance 9, performance/attribution 7, PerformanceCenterPage 3, route-attribution 60)"
+      "result": "13 files, 333 passed (meetings 62, route-attribution 60, EvolutionJournalPage 49, honest-not-found 39, manifest 32, personaTools 23, PerformanceAttribution 22, fullOperationAssembly 16, agora/performance 9, performance/attribution 7, StrategyPerformanceTab 6, tradeJourneyLinks 5, PerformanceCenterPage 3)"
     },
     {
       "command": "npm run typecheck:app && npx eslint managementRouteManifest.{ts,test.ts} StrategyPerformanceTab.test.tsx",
@@ -332,7 +350,7 @@
       "result": "pre-fix 2 failed (lines 32 & 60 got +0); post-fix 6/6 passed; normal Vitest x3 6/6"
     },
     {
-      "command": "python3 check_generated_files.py <6 files> && check_commit_trailers.py --range origin/dev..HEAD && diff_budget.py --base origin/dev --head HEAD",
+      "command": "python3 scripts/git/check_generated_files.py <6 files> && scripts/git/check_commit_trailers.py --range origin/dev..HEAD && $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
       "exit_code": 0,
       "result": "verified post-commit (evidence.json <= 400 lines)"
     }
