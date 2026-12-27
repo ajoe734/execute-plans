@@ -7,7 +7,7 @@
   "target_repo": "execute-plans",
   "branch": "task/FE-DATA-SOURCE-DETAIL-CRAWL-ASSERTIONS-20261227",
   "merge_target": "dev",
-  "base_sha": "2b69d4d42122a8248e61cbeece632aad3178442e",
+  "base_sha": "0b0662377d5af4a72d25fb2ff12a115b694433b7",
   "status": "ready_for_review",
   "manifest_sync_required": false,
   "runtime_budget": {
