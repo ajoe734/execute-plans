@@ -202,6 +202,17 @@ describe("MGMT-PERF-IA-001 canonical route manifest", () => {
     expect(new Set(labelKeys).size).toBe(labelKeys.length);
   });
 
+  it("keeps unwired pages in the sidebar inventory as dormant routes that may be empty", () => {
+    const items = MANAGEMENT_SIDEBAR_GROUPS.flatMap((group) => group.items);
+    const dormant = items.filter((item) => item.lifecycle === "dormant");
+    expect(dormant.map((item) => item.id).sort()).toEqual([
+      "consult-rules", "hooks", "mcp", "memory-governance", "permissions", "workflows",
+    ]);
+    for (const item of dormant) {
+      expect(item.emptyDataPolicy, item.id).toBe("may-be-empty");
+    }
+  });
+
   it("excludes Knowledge Inbox from sidebar and command palette static entries until sources are connected (FE-KNOWLEDGE-POSTMORTEM-TRUTH-20261125)", () => {
     const items = MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items);
     expect(items.some((i) => i.id === "knowledge")).toBe(false);
