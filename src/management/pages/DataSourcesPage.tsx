@@ -175,7 +175,21 @@ export function formatAgeVsSla(
 
 export const ageLabel = formatAgeVsSla;
 
+export function isNoWorkshopStrategiesReadiness(
+  readiness: AgoraOperationalReadiness,
+): boolean {
+  if (readiness.status !== "not_configured") return false;
+  if (readiness.signal_producer.reason === "no_workshop_strategies") return true;
+  return Object.values(readiness.surfaces).some(
+    (surface) => surface.reason === "no_workshop_strategies",
+  );
+}
+
 export function readinessExplanation(readiness: AgoraOperationalReadiness): string {
+  if (isNoWorkshopStrategiesReadiness(readiness)) {
+    return "This projection is scoped to the current login's Agora Strategy Workshop, which has no workshop strategies configured. It does not indicate a failure or misconfiguration of the management data sources below.";
+  }
+
   const sourceInput = readiness.source as DataSourceFreshnessInput;
   const { freshness, ageText, slaText, reason, isSessionAwareFresh } =
     resolveFreshnessDetails(sourceInput);
@@ -253,6 +267,37 @@ function DataSourcesOperationalReadiness() {
         <p className="mt-1 text-xs text-muted-foreground">
           The read-only BFF projection did not return source, producer, or downstream truth. No source state is inferred from this failure.
         </p>
+      </Card>
+    );
+  }
+
+  if (isNoWorkshopStrategiesReadiness(readiness)) {
+    return (
+      <Card
+        className="space-y-2 border-border bg-muted/30 p-4"
+        data-readiness-status={readiness.status}
+        data-readiness-scope="trader-workshop"
+        data-testid="data-sources-operational-readiness"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold text-foreground">
+            <Database className="h-4 w-4 text-muted-foreground" />
+            Agora trader-workshop readiness
+          </div>
+          <span
+            className="rounded-full border border-border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground"
+            data-testid="data-source-readiness-badge"
+          >
+            No workshop strategies
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground" data-testid="data-source-readiness-explanation">
+          {readinessExplanation(readiness)}
+        </p>
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-status-success" />
+          Read-only trader-workshop scope · No data-source, capital, or order mutation is exposed here. Management data-source inventory and health are shown below.
+        </div>
       </Card>
     );
   }

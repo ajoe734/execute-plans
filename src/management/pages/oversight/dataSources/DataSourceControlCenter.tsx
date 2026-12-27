@@ -251,6 +251,35 @@ function summarizeFocusedPersona(
   };
 }
 
+const ACTIVE_CONSUMING_PERSONA_STATES = new Set([
+  "active",
+  "running",
+  "paper_running",
+  "canary_running",
+  "live_running",
+]);
+
+export function countFleetConsumingPersonas(
+  fleetRows: ManagementPersonaFleetRow[] | undefined,
+): number {
+  if (!Array.isArray(fleetRows) || fleetRows.length === 0) return 0;
+  const ids = new Set<string>();
+  for (const row of fleetRows) {
+    const personaId = row?.personaId?.trim();
+    if (!personaId) continue;
+    if (row.seedRow || row.seed_row) continue;
+    if (row.archived) continue;
+    const state = row.state?.trim().toLowerCase();
+    if (!state || !ACTIVE_CONSUMING_PERSONA_STATES.has(state)) continue;
+    const hasBoundSources =
+      personaFleetDataSources(row).length > 0 || dataSourceProviderCount(row) > 0;
+    if (hasBoundSources) {
+      ids.add(personaId);
+    }
+  }
+  return ids.size;
+}
+
 export function DataSourceControlCenter() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -285,6 +314,11 @@ export function DataSourceControlCenter() {
     refresh: () => {},
   };
   const { data: fleetRows, loading: fleetLoading } = liveFleetRes;
+
+  const fleetConsumingPersonas = useMemo(
+    () => countFleetConsumingPersonas(fleetRows),
+    [fleetRows],
+  );
 
   const rawItems = useMemo(
     () =>
@@ -414,6 +448,7 @@ export function DataSourceControlCenter() {
         credentials: "—",
         credentialsTone: undefined as "ok" | "warn" | "bad" | undefined,
         consumers: "—",
+        consumersSubtext: undefined as string | undefined,
         markets: "—",
       };
     }
@@ -433,6 +468,7 @@ export function DataSourceControlCenter() {
         credentials: MISSING_DATA_SOURCE_FIELD_LABEL,
         credentialsTone: "warn" as const,
         consumers: MISSING_DATA_SOURCE_FIELD_LABEL,
+        consumersSubtext: undefined as string | undefined,
         markets: MISSING_DATA_SOURCE_FIELD_LABEL,
       };
     }
@@ -465,8 +501,23 @@ export function DataSourceControlCenter() {
           summary.consumerPersonas > 0
             ? String(summary.consumerPersonas)
             : MISSING_DATA_SOURCE_FIELD_LABEL,
+        consumersSubtext: undefined as string | undefined,
         markets: summary.markets.join(" / ") || MISSING_DATA_SOURCE_FIELD_LABEL,
       };
+    }
+
+    let consumers = String(summary.consumerPersonas);
+    let consumersSubtext: string | undefined;
+    if (!personaFocus && summary.total > 0 && summary.consumerPersonas === 0) {
+      if (fleetConsumingPersonas > 0) {
+        consumers = String(fleetConsumingPersonas);
+        consumersSubtext = t("mgmt.dataSources.consumersFromFleet");
+      } else if (fleetLoading && fleetRows === undefined) {
+        consumers = "—";
+      } else {
+        consumers = "—";
+        consumersSubtext = t("mgmt.dataSources.consumersUnreported");
+      }
     }
 
     return {
@@ -481,7 +532,8 @@ export function DataSourceControlCenter() {
       degradedTone: (summary.degraded > 0 ? "warn" : "ok") as "ok" | "warn",
       credentials: String(summary.credentialMissing),
       credentialsTone: (summary.credentialMissing > 0 ? "bad" : "ok") as "ok" | "bad",
-      consumers: String(summary.consumerPersonas),
+      consumers,
+      consumersSubtext,
       markets: summary.markets.join(" / ") || "—",
     };
   }, [
@@ -495,6 +547,9 @@ export function DataSourceControlCenter() {
     translatedSurfaceStatus,
     translatedSurfaceReason,
     surfaceState.isLegacyProjection,
+    fleetConsumingPersonas,
+    fleetLoading,
+    fleetRows,
     t,
   ]);
 
@@ -648,6 +703,8 @@ export function DataSourceControlCenter() {
         <MetricCard
           label={t("mgmt.dataSources.consumers")}
           value={metricsDisplay.consumers}
+          subtext={metricsDisplay.consumersSubtext}
+          testId="data-sources-metric-consumers"
         />
         <MetricCard
           label={t("mgmt.dataSources.markets")}
@@ -1060,11 +1117,13 @@ function MetricCard({
   value,
   subtext,
   tone,
+  testId,
 }: {
   label: string;
   value: string;
   subtext?: string;
   tone?: "ok" | "warn" | "bad";
+  testId?: string;
 }) {
   const color =
     tone === "bad"
@@ -1076,7 +1135,7 @@ function MetricCard({
           : "text-foreground";
 
   return (
-    <Card className="p-3">
+    <Card className="p-3" data-testid={testId}>
       <div className="text-[11px] text-muted-foreground uppercase tracking-wider">{label}</div>
       <div className={`mt-1 font-mono text-base font-semibold ${color} truncate`}>{value}</div>
       {subtext && (
