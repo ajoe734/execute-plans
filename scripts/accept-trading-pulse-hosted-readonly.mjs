@@ -14,7 +14,7 @@
  *       fill_rate_state?,fill_rate_window?}],
  *     excluded:[{persona_id,persona_name,runtime_id}],
  *     pnl_groups:[{stage,currency,period,period_start_at?,period_end_at?,as_of?,
- *       pnl_definition?,value,covered_persona_count,eligible_persona_count}]},
+ *       pnl_definition?,member_runtime_ids?,value,covered_persona_count,eligible_persona_count}]},
  *   history:{journey_id,event_id,persona_id,persona_name,tenant_id,environment,
  *     symbol,reason_code,reason_text:{"zh-TW":...,"en-US":...},
  *     required,available,requested_quantity,submitted_to_broker,occurred_at} }
@@ -28,7 +28,9 @@
  * pnl is numeric. Optional fill_rate_state (known/stale/unavailable/no_orders/
  * unknown), fill_rate_window, pnl_period_end_at, pnl_definition and extended
  * pnl_groups fields narrow source-availability and comparable-scope assertions
- * while preserving legacy witness interpretation when absent.
+ * while preserving legacy witness interpretation when absent. Cumulative
+ * ledger groups spanning multiple periods require independent member_runtime_ids
+ * and an available source_status on each member, including null measurements.
  * quantity_unit is optional (null/omitted), a literal/canonical label, or
  * locale-keyed labels such as {"zh-TW":"股","en-US":"shares"}, quoted from the
  * witness. History is separately supplied from an immutable event; never apply
@@ -155,6 +157,66 @@ export function hasVisibleDateRange(text, start, end, dateCtx = {}) {
   return false;
 }
 
+const LEDGER_PNL = "fill_cash_ledger_mark_to_market";
+const personaCount = (rows) => new Set(rows.map((r) => r.persona_id)).size;
+const stalePnl = (r) => r?.staleness?.is_stale === true ||
+  [r?.source_status, r?.staleness?.status].some((status) =>
+    ["stale", "unavailable"].includes(String(status ?? "").trim().toLowerCase()));
+
+const availablePnl = (r) => ["available", "ok", "live", "fresh", "verified"]
+  .includes(String(r?.source_status ?? "").trim().toLowerCase());
+
+// The independent witness owns the flat/open valuation-day decision. Never
+// infer membership from containment in the aggregate interval or from the DTO.
+function groupProblem(g, rows, claimed, totals = g) {
+  const extended = isExtendedGroup(g), def = groupDefinition(g), explicit = Object.hasOwn(g, "member_runtime_ids");
+  // Legacy wire fixtures can predate the registry stage field.
+  const stageRows = rows.filter((r) => r.stage === g.stage || (!extended && !string(r.stage)));
+  const scoped = stageRows.filter((r) => {
+    if (r.pnl_currency !== g.currency) return false;
+    if (!extended) return true;
+    if (r.pnl_definition !== def) return false;
+    // Only the product row carries deployment_stage. Older wire inputs
+    // could omit it and rely on the independently verified registry stage.
+    if (explicit && Object.hasOwn(r, "deployment_stage")) return r.deployment_stage === g.stage;
+    return (r.deployment_stage ?? r.stage) === g.stage;
+  });
+  const exact = scoped.filter((r) => r.pnl_period === groupStart(g) && (!extended || r.pnl_period_end_at === groupEnd(g)));
+  let members = exact;
+  if (explicit) {
+    const ids = g.member_runtime_ids;
+    if (!Array.isArray(ids) || !ids.length || !ids.every(string)) return "group member_runtime_ids";
+    const selected = new Set(ids);
+    if (selected.size !== ids.length || ids.some((id) => claimed.has(id))) return "unique group member_runtime_ids";
+    members = scoped.filter((r) => selected.has(r.runtime_id));
+    if (members.length !== ids.length || new Set(members.map((r) => r.runtime_id)).size !== ids.length ||
+        members.some((r) => stalePnl(r) || r.pnl_currency_status === "mixed" ||
+          (def === LEDGER_PNL && !availablePnl(r))))
+      return "group member identity, scope or freshness";
+    if (def === LEDGER_PNL) {
+      // Null PnL still contributes its own interval, but never a measured zero.
+      if (members.some((r) => !isIsoTimestamp(r.pnl_period) || !isIsoTimestamp(r.pnl_period_end_at) ||
+          (r.pnl_period_start_at != null && r.pnl_period_start_at !== r.pnl_period) ||
+          Date.parse(r.pnl_period) > Date.parse(r.pnl_period_end_at))) return "ledger member period";
+      const first = members.reduce((a, b) => Date.parse(a.pnl_period) <= Date.parse(b.pnl_period) ? a : b);
+      const last = members.reduce((a, b) => Date.parse(a.pnl_period_end_at) >= Date.parse(b.pnl_period_end_at) ? a : b);
+      if (first.pnl_period !== groupStart(g) || last.pnl_period_end_at !== groupEnd(g)) return "ledger group bounds";
+    } else if (exact.length !== ids.length || exact.some((r) => !selected.has(r.runtime_id))) {
+      return "group exact period membership";
+    }
+    for (const id of ids) claimed.add(id);
+  }
+  const covered = members.filter((r) => finite(r.pnl) && !stalePnl(r));
+  if (!covered.length) return "group requires comparable measured PnL";
+  if (personaCount(covered) !== totals.covered_persona_count ||
+      personaCount(extended ? stageRows : exact) !== totals.eligible_persona_count) return "group denominator";
+  if (explicit && ((totals.covered_runtime_count != null && totals.covered_runtime_count !== covered.length) ||
+      (totals.eligible_runtime_count != null && totals.eligible_runtime_count !== stageRows.length)))
+    return "group runtime denominator";
+  if (Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - totals.value) >= 1e-7) return "comparable group sum";
+  return null;
+}
+
 export function validateInput(input, now = Date.now(), { baseline = false } = {}) {
   const need = (condition, field) => assert.ok(condition, `invalid input: ${field}`);
   need(string(input?.profile?.client_id) && string(input?.profile?.client_secret), "viewer GUI credentials");
@@ -210,7 +272,7 @@ export function validateInput(input, now = Date.now(), { baseline = false } = {}
   }
   need(new Set(s.rows.map((r) => r.runtime_id)).size === s.rows.length, "unique runtimes");
   need(!s.excluded.some((x) => s.rows.some((r) => r.persona_id === x.persona_id)), "operator/excluded separation");
-  const seenGroups = new Set();
+  const seenGroups = new Set(), claimed = new Set();
   for (const g of s.pnl_groups) {
     const start = groupStart(g);
     need(string(g?.stage) && isIsoCurrency(g?.currency) && string(start) && finite(g?.value), "group scope/value");
@@ -224,28 +286,12 @@ export function validateInput(input, now = Date.now(), { baseline = false } = {}
       if (Object.hasOwn(g, "pnl_definition") && Object.hasOwn(g, "definition") && g.pnl_definition != null && g.definition != null)
         need(g.pnl_definition === g.definition, "group pnl_definition and definition agreement");
       if (isIsoTimestamp(start) && isIsoTimestamp(end)) need(Date.parse(end) >= Date.parse(start), "group period_end_at >= start");
-      const gKey = JSON.stringify([g.stage, g.currency, start, end, def]);
-      need(!seenGroups.has(gKey), "unique comparable group scope");
-      seenGroups.add(gKey);
-      const matched = s.rows.filter((r) => r.stage === g.stage && r.pnl_currency === g.currency &&
-        r.pnl_period === start && r.pnl_period_end_at === end && r.pnl_definition === def);
-      const covered = matched.filter((r) => finite(r.pnl));
-      const stageEligible = s.rows.filter((r) => r.stage === g.stage);
-      need(covered.length > 0, "group requires comparable measured PnL");
-      need(new Set(covered.map((r) => r.persona_id)).size === g.covered_persona_count &&
-        new Set(stageEligible.map((r) => r.persona_id)).size === g.eligible_persona_count, "group denominator");
-      need(Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - g.value) < 1e-7, "comparable group sum");
-    } else {
-      const gKey = JSON.stringify([g.stage, g.currency, start]);
-      need(!seenGroups.has(gKey), "unique comparable group scope");
-      seenGroups.add(gKey);
-      const eligible = s.rows.filter((r) => r.stage === g.stage && r.pnl_currency === g.currency && r.pnl_period === start);
-      const covered = eligible.filter((r) => finite(r.pnl));
-      need(covered.length > 0, "group requires comparable measured PnL");
-      need(new Set(covered.map((r) => r.persona_id)).size === g.covered_persona_count &&
-        new Set(eligible.map((r) => r.persona_id)).size === g.eligible_persona_count, "group denominator");
-      need(Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - g.value) < 1e-7, "comparable group sum");
     }
+    const gKey = JSON.stringify([g.stage, g.currency, start, groupEnd(g), groupDefinition(g)]);
+    need(!seenGroups.has(gKey), "unique comparable group scope");
+    seenGroups.add(gKey);
+    const problem = groupProblem(g, s.rows, claimed);
+    need(!problem, problem);
   }
   if (input.history) {
     const h = input.history;
@@ -561,6 +607,8 @@ function wireGroupMatchesWitness(actual, g) {
     const actualEnd = actual?.period_end_at ?? actual?.as_of ?? null;
     const actualDef = actual?.pnl_definition ?? actual?.definition ?? null;
     if (actualEnd !== expectedEnd || actualDef !== expectedDef) return false;
+    if (actual.period != null && actual.period !== groupStart(g)) return false;
+    if (actual.definition != null && actual.definition !== expectedDef) return false;
     if (actual.period_end_at != null && actual.period_end_at !== expectedEnd) return false;
     if (actual.as_of != null && actual.as_of !== expectedEnd) return false;
   }
@@ -575,21 +623,24 @@ export function assessWire(sources, overview, rankings) {
   const scope = data?.summary?.operator_scope;
   if (scope?.status !== "verified" || scope?.persona_count !== new Set(sources.rows.map((r) => r.persona_id)).size ||
     scope?.runtime_count !== sources.rows.length) failures.push("operator_scope_denominators");
+  const wireRows = [];
   for (const [i, s] of sources.rows.entries()) {
     const r = rows.find((r) => r.runtime_id === s.runtime_id), c = r?.performance_context;
-    if (r?.persona_id !== s.persona_id || r?.persona_name !== s.persona_name ||
-      (r?.runtime_binding_id ?? r?.binding_id) !== s.binding_id) failures.push(`row[${i}]:identity_binding`);
+    const identityValid = r?.persona_id === s.persona_id && r?.persona_name === s.persona_name &&
+      (r?.runtime_binding_id ?? r?.binding_id) === s.binding_id;
+    if (!identityValid) failures.push(`row[${i}]:identity_binding`);
     if (c?.ledger_fill_count !== s.ledger_fill_count || r?.telemetry_summary?.metrics?.pnl !== s.pnl) failures.push(`row[${i}]:ledger_values`);
     const wireCurrency = c?.pnl_currency ?? null;
     const currencyValid = s.pnl_currency === null ? wireCurrency === null
       : isIsoCurrency(wireCurrency) && wireCurrency === s.pnl_currency && c?.pnl_currency_status !== "mixed";
     const metricUnitValid = !c?.metric_units || !Object.hasOwn(c.metric_units, "pnl") || (c.metric_units.pnl ?? null) === s.pnl_currency;
+    const wireStart = c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at ?? null;
+    const wireEnd = c?.pnl_period_end_at ?? c?.pnl_at ?? null;
     const periodStartValid = Boolean(c) && ["pnl_period", "pnl_period_label", "pnl_period_start_at"].some((k) => Object.hasOwn(c, k)) &&
-      (c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at ?? null) === s.pnl_period;
+      wireStart === s.pnl_period;
     let periodEndValid = true;
     if (Object.hasOwn(s, "pnl_period_end_at") && s.pnl_period_end_at !== undefined) {
       const hasEndKey = Boolean(c) && ["pnl_period_end_at", "pnl_at"].some((k) => Object.hasOwn(c, k));
-      const wireEnd = c?.pnl_period_end_at ?? c?.pnl_at ?? null;
       const endConsistent = !(c?.pnl_period_end_at != null && c?.pnl_at != null && c.pnl_period_end_at !== c.pnl_at);
       periodEndValid = hasEndKey && wireEnd === s.pnl_period_end_at && endConsistent;
     }
@@ -599,6 +650,17 @@ export function assessWire(sources, overview, rankings) {
     }
     if (!c || !Object.hasOwn(c, "pnl_currency") || !currencyValid || !metricUnitValid || !periodStartValid || !periodEndValid || !defValid)
       failures.push(`row[${i}]:pnl_scope`);
+    // Project the observed values into the same shape used to audit the
+    // witness. A mismatched row cannot back a group even if errors cancel out.
+    const validRow = identityValid && r?.telemetry_summary?.metrics?.pnl === s.pnl &&
+      currencyValid && metricUnitValid && periodStartValid && periodEndValid && defValid;
+    wireRows.push({
+      runtime_id: r?.runtime_id, persona_id: r?.persona_id, stage: s.stage, deployment_stage: r?.deployment_stage,
+      pnl: r?.telemetry_summary?.metrics?.pnl, pnl_currency: wireCurrency,
+      pnl_period: wireStart, pnl_period_start_at: c?.pnl_period_start_at, pnl_period_end_at: wireEnd,
+      pnl_definition: c?.pnl_definition,
+      source_status: !validRow || stalePnl(s) || stalePnl(c) ? "unavailable" : c?.source_status,
+    });
     if (Object.hasOwn(s, "fill_rate_state") && s.fill_rate_state !== undefined) {
       const srcStatus = String(c?.source_status ?? "").trim().toLowerCase();
       const details = c?.fill_rate_details;
@@ -631,28 +693,14 @@ export function assessWire(sources, overview, rankings) {
   const unmatchedActual = actualGroups.length !== sources.pnl_groups.length ||
     actualGroups.some((x) => !sources.pnl_groups.some((g) => wireGroupMatchesWitness(x, g)));
   if (unmatchedActual) failures.push("unverified_comparable_subtotal");
+  const claimed = new Set();
   for (const [i, g] of sources.pnl_groups.entries()) {
     const matches = actualGroups.filter((x) => wireGroupMatchesWitness(x, g));
     const actual = matches.length === 1 ? matches[0] : null;
     const valsOk = Boolean(actual) && finite(actual.value) && Math.abs(actual.value - g.value) < 1e-7 &&
       actual.covered_persona_count === g.covered_persona_count && actual.eligible_persona_count === g.eligible_persona_count;
     if (!valsOk) { failures.push(`group[${i}]:wire_scope_sum`); continue; }
-    // Exclude stale/unavailable wire rows from backing any comparable subtotal.
-    const freshCovered = rows.filter((r) => {
-      const c = r?.performance_context;
-      const sr = sources.rows.find((x) => x.runtime_id === r.runtime_id);
-      if (["stale", "unavailable"].includes(String(c?.source_status ?? "").toLowerCase())) return false;
-      if (isExtendedGroup(g)) {
-        const stage = r.deployment_stage ?? sr?.stage;
-        if (stage !== g.stage) return false;
-        if ((c?.pnl_period_end_at ?? c?.pnl_at) !== groupEnd(g) || c?.pnl_definition !== groupDefinition(g)) return false;
-      } else if (string(sr?.stage) && sr.stage !== g.stage) return false;
-      if (c?.pnl_currency !== g.currency || (c?.pnl_period ?? c?.pnl_period_label ?? c?.pnl_period_start_at) !== groupStart(g)) return false;
-      return finite(r?.telemetry_summary?.metrics?.pnl);
-    });
-    if (freshCovered.length === 0 ||
-      new Set(freshCovered.map((r) => r.persona_id)).size !== actual.covered_persona_count ||
-      Math.abs(freshCovered.reduce((n, r) => n + r.telemetry_summary.metrics.pnl, 0) - actual.value) >= 1e-7)
+    if (groupProblem(g, wireRows, claimed, actual))
       failures.push(`group[${i}]:wire_stale_or_unbacked`);
   }
   // ManagementService returns blocks in data.items, and the sorted value is
