@@ -6242,6 +6242,7 @@ export default {
       unknown: "Failed for a reason this page does not recognise.",
     },
     showMore: "Show more ({{count}} remaining)",
+    templatesShowing: "Showing {{shown}} of {{total}} templates",
     rawCode: "Code: {{code}}",
     pipeline: {
       demandTitle: "{{persona}} needs: {{measure}}",
@@ -6958,6 +6959,8 @@ export default {
       liveIngestion: "Live ingestion",
       orderSideEffects: "Side effects",
       consumers: "Consumer personas",
+      consumersFromFleet: "From active persona fleet",
+      consumersUnreported: "Per-source bindings unreported",
       markets: "Markets",
       source: "Source",
       provider: "Provider",

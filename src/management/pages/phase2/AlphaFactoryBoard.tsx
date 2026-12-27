@@ -487,6 +487,57 @@ function CappedCards({ cards, testId, className = "space-y-2" }: { cards: ReactN
   );
 }
 
+function validRawTemplates(templates: unknown): unknown[] {
+  if (!Array.isArray(templates)) return [];
+  return templates.filter((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const id = (item as Record<string, unknown>).template_id;
+    return typeof id === "string" && id.trim().length > 0;
+  });
+}
+
+function CappedTemplateEvaluations({ templates }: { templates: unknown }) {
+  const t = useT();
+  const [limit, setLimit] = useState(CARD_PAGE_SIZE);
+  const validTemplates = useMemo(() => validRawTemplates(templates), [templates]);
+
+  useEffect(() => {
+    setLimit(CARD_PAGE_SIZE);
+  }, [templates]);
+
+  const visibleTemplates = useMemo(
+    () => (validTemplates.length > 0 ? validTemplates.slice(0, limit) : templates),
+    [validTemplates, limit, templates],
+  );
+  const remaining = Math.max(0, validTemplates.length - limit);
+
+  return (
+    <div className="space-y-2">
+      <TemplateEvaluationsPanel templates={visibleTemplates} testId="alpha-factory-templates" />
+      {validTemplates.length > CARD_PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span data-testid="alpha-factory-templates-count">
+            {t("alphaFactory.templatesShowing", {
+              shown: Math.min(limit, validTemplates.length),
+              total: validTemplates.length,
+            })}
+          </span>
+          {remaining > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="alpha-factory-show-more-templates"
+              onClick={() => setLimit((n) => n + CARD_PAGE_SIZE)}
+            >
+              {t("alphaFactory.showMore", { count: remaining })}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export const AlphaFactoryBoardPage = () => {
   const t = useT();
   const nav = useNavigate();
@@ -703,7 +754,7 @@ export const AlphaFactoryBoardPage = () => {
           </>
         )}
         <div className="mt-4 min-w-0">
-          <TemplateEvaluationsPanel templates={envelope?.data.templates} testId="alpha-factory-templates" />
+          <CappedTemplateEvaluations templates={envelope?.data.templates} />
         </div>
       </PageBody>
     </>

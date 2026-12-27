@@ -6220,6 +6220,7 @@ export default {
       unknown: "失敗，原因本頁無法辨識。",
     },
     showMore: "顯示更多（還有 {{count}} 筆）",
+    templatesShowing: "已顯示 {{shown}} / {{total}} 個範本",
     rawCode: "代碼：{{code}}",
     pipeline: {
       demandTitle: "{{persona}} 需要：{{measure}}",
@@ -6935,6 +6936,8 @@ export default {
       liveIngestion: "Live ingestion",
       orderSideEffects: "副作用",
       consumers: "消費 persona",
+      consumersFromFleet: "來自運行中 Persona 艦隊",
+      consumersUnreported: "未回報單一來源綁定",
       markets: "市場",
       source: "資料源",
       provider: "提供者",
