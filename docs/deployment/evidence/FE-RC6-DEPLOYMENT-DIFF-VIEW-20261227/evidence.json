@@ -1,0 +1,71 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227",
+  "owner": "Claude",
+  "reviewer": "Codex2",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227",
+  "merge_target": "dev",
+  "base_sha": "9a460889379c62ee11e8a8674799c079d2762185",
+  "status": "ready_for_review",
+  "manifest_sync_required": false,
+  "tested_blobs": {
+    "src/i18n/locales/en-US.ts": "5fa2b43eeda83d41b7a9fc588e2b2f04f3003cc8",
+    "src/i18n/locales/zh-TW.ts": "9e55f6f1ea8fefa3fe4837eb29fedc20d0d48a8f",
+    "src/lib/bff-v1/deployments.ts": "b7dd5783f4bafab4cc0b6ec80e0024ad47c2cc2a",
+    "src/lib/bff-v1/paths.ts": "b385df28c7b25bbcd085604e7899f9c8769a5f81",
+    "src/management/pages/DeploymentDetail.test.tsx": "6d7a5fff6b7adae70a5aa5e1f6900cf42d63178a",
+    "src/management/pages/DeploymentDetail.tsx": "3ef796c5b66e22b8e0acf9f29fb076bb59b60202"
+  },
+  "delivered": [
+    "DeploymentDetail 'Version diff' tab: GET /api/v1/operator/deployment-diff/{plan_id}.",
+    "DeploymentDetail 'Rollback review' tab: GET /api/v1/operator/rollback-review/{rollback_id}; the id comes from GET /api/v1/runtimes/{runtime_id}/rollbacks, a typed input, or ?rollback=.",
+    "allowedActions shown as the BFF sent them. The only CTA navigates to /management/approvals and is disabled when the action is not exactly true, meta.surfaces is absent or degraded/unavailable, or positions are stale.",
+    "No writes, approvals, rollbacks or deployments are issued by these views."
+  ],
+  "verification": [
+    {
+      "command": "npx vitest run src/management/pages/DeploymentDetail.test.tsx",
+      "exit_code": 0,
+      "summary": "11/11 passed"
+    },
+    {
+      "command": "npm run typecheck:app; npm run typecheck:agora",
+      "exit_code": 0,
+      "summary": "0 errors"
+    },
+    {
+      "command": "npx eslint <6 changed files>; npm run lint",
+      "exit_code": 0,
+      "summary": "changed files clean; repo lint 0 errors, 178 warnings"
+    },
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=$PANTHEON_COMMAND_ROOT npm run test:contract",
+      "exit_code": 0,
+      "summary": "contract-drift 12/12 passed"
+    },
+    {
+      "command": "npm run build (format-valid placeholder GCP Identity values)",
+      "exit_code": 0,
+      "summary": "built"
+    },
+    {
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 --shard=N/4, N=1..3",
+      "exit_code": 0,
+      "summary": "1374 + 1256 + 1049 passed"
+    },
+    {
+      "command": "same, --shard=4/4",
+      "exit_code": 1,
+      "summary": "1094 passed, 1 failed: src/test/retired-workflow-obligations-f04.test.ts live-binding guard case hit its own 15s timeout. It also timed out when rerun alone on this host. Not counted as passed; this diff touches no file it exercises. Required CI must confirm."
+    }
+  ],
+  "not_verified": [
+    "No hosted or live BFF call and no browser walkthrough; responses are fixtures modelled on the pantheon origin/dev router and read-surface snapshot."
+  ],
+  "findings_for_reviewer": [
+    "BFF id mismatch risk: in the pantheon read-surface snapshot, rollback records are keyed like 'rb-001' while rollback reviews are keyed 'rollback-rb-001'. The UI passes the record id unchanged and shows the BFF 404 as an error; the input allows entering the review id.",
+    "GET /api/v1/runtimes/{runtime_id}/rollbacks returns an empty list when its owner is unavailable, so the empty-state text says no records were returned, not that none exist.",
+    "The pre-existing header Promote/Rollback buttons are unchanged; degraded gating applies to the new inspection views only."
+  ]
+}
