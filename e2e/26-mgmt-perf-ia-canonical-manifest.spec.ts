@@ -191,6 +191,58 @@ test.describe("MGMT-PERF-IA-001 canonical route, menu, and redirect manifest", (
     await expect(page.getByTestId("management-operations-nav")).toHaveCount(0);
   });
 
+  test("dormant links stay crawlable in one collapsed section after the active groups", async ({ page }) => {
+    await installQuietBffRoutes(page);
+    await page.goto(frontendUrl("/management/cockpit"));
+    const nav = page.locator("nav").first();
+    const toggle = nav.getByRole("button", { name: /Dormant pages|暫未啟用/ });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const section = nav.locator(":scope > :last-child");
+    const controls = await toggle.getAttribute("aria-controls");
+    await expect(section.locator("[hidden]")).toHaveAttribute("id", controls!);
+    const paths = [
+      "/management/governance/permissions", "/management/governance/memory",
+      "/management/governance/consult", "/management/mcp", "/management/workflows", "/management/hooks",
+    ];
+    await expect(section.locator("a")).toHaveCount(paths.length);
+    for (const path of paths) {
+      const link = nav.locator(`a[href="${path}"]`);
+      await expect(link).toHaveCount(1);
+      await expect(link).toBeHidden();
+    }
+    await expect(nav.locator('a[href="/management/governance/policies"]')).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    for (const path of paths) {
+      await expect(section.locator(`a[href="${path}"]`)).toBeVisible();
+    }
+    await section.locator('a[href="/management/mcp"]').click();
+    await expect(page).toHaveURL(frontendUrl("/management/mcp"));
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await nav.locator('a[href="/management/approvals"]').click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await page.goBack();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("direct visits expand dormant routes and their details only on matching path segments", async ({ page }) => {
+    await installQuietBffRoutes(page);
+    const nav = page.locator("nav").first();
+    const toggle = nav.getByRole("button", { name: /Dormant pages|暫未啟用/ });
+    for (const path of ["/management/governance/permissions?view=roles", "/management/mcp/server-1"]) {
+      await page.goto(frontendUrl(path));
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(nav.locator('a[href="/management/governance/permissions"]')).toBeVisible();
+      await expect(page).toHaveURL(frontendUrl(path));
+    }
+    await page.goto(frontendUrl("/management/mcp-tools/tool-1"));
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   test("compatibility detail aliases terminate on their canonical detail pages", async ({ page }) => {
     await installQuietBffRoutes(page);
     const cases = [

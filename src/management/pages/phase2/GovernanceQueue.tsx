@@ -2,7 +2,8 @@ import { bffV1 } from "@/lib/bff-v1";
 // Governance Queue — Spec Part 3 §9.6.
 // Phase 17 — adds batch approve/reject + per-row stage progress preview.
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import i18n from "@/i18n";
 import { PageBody, PageHeader } from "@/platform/components/PageHeader";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/platform/components/DataTable";
@@ -24,6 +25,7 @@ import { sectionReadFallback } from "@/platform/components/NoPermissionState";
 
 export const GovernanceQueuePage = () => {
   const t = useT();
+  const isZh = i18n.language === "zh-TW";
   const nav = useNavigate();
   const [rows, setRows] = useState<ApprovalRequest[]>([]);
   const [filter, setFilter] = useState<"pending" | "all">("pending");
@@ -125,6 +127,14 @@ export const GovernanceQueuePage = () => {
         }
       />
       <PageBody>
+        <p className="text-sm text-muted-foreground">
+          {isZh ? "此佇列與" : "This queue and the "}
+          <Link to="/management/approvals" className="font-medium text-primary underline underline-offset-4">
+            {isZh ? "主要審批收件匣" : "primary approval inbox"}
+          </Link>
+          {isZh ? "都從 " : " both read from "}
+          <code>/bff/approvals</code>{isZh ? "。" : "."}
+        </p>
         {sectionReadFallback(listRead) ?? <Card>
           <DataTable
             rows={filtered}
