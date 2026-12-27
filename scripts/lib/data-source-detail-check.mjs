@@ -25,6 +25,9 @@ const DGBAS_PATTERN = /collector-tw-macro-dgbas|\bdgbas\b/i;
 const NDC_PATTERN = /collector-tw-macro-ndc|\bndc\b/i;
 const NOT_OFFERED_PATTERN = /\bnot offered\b|未提供/i;
 const RUNNING_OR_HEALTHY_BADGE_PATTERN = /^(?:healthy|fresh|ok|running|enabled|正常|健康|運作中|執行中|已啟用)$/i;
+const DRAWER_RUNNING_STATUS_PATTERN = /\b(?:running|healthy|active)\b|運作中|執行中/i;
+const LAST_RECORD_LABEL_PATTERN = /^(?:last records? received|最後收到資料時間)\s*[:：]?$/i;
+const LAST_SUCCESS_FALLBACK_LABEL_PATTERN = /^(?:last ingest success|最後成功擷取時間)\s*[:：]?$/i;
 const NO_REASON_PATTERN = /did not report a reason|未回報原因/i;
 const HOST_REASON_PATTERN = /(?:host reason\s*[:：]|主機回報原因\s*[:：])\s*([^\r\n]+)/i;
 const PLACEHOLDER_REASONS = new Set(["", "—", "-", "null", "undefined", "none", "n/a"]);
@@ -37,6 +40,12 @@ function sanitizeSourceId(value) {
   return cleaned || "";
 }
 
+function extractStatusWithoutHostReason(text) {
+  return String(text ?? "")
+    .replace(/(?:host reason\s*[:：]|主機回報原因\s*[:：])[^\r\n]*/gi, "")
+    .trim();
+}
+
 export function isDgbasSource(row) {
   if (!row || typeof row !== "object") return false;
   return DGBAS_PATTERN.test(String(row.sourceId || "")) || DGBAS_PATTERN.test(String(row.text || ""));
@@ -44,7 +53,10 @@ export function isDgbasSource(row) {
 
 export function isNotOfferedTableRow(row) {
   if (!row || typeof row !== "object") return false;
-  return Boolean(row.hasNotOfferedBadge) || NOT_OFFERED_PATTERN.test(String(row.healthCellText || ""));
+  return (
+    Boolean(row.hasNotOfferedBadge) ||
+    NOT_OFFERED_PATTERN.test(extractStatusWithoutHostReason(row.healthCellText || ""))
+  );
 }
 
 export function isNdcSource(row) {
@@ -132,14 +144,22 @@ export function selectDataSourceDrawerTargets(rows, maxDrawers = MAX_DATA_SOURCE
   const limit = Math.max(0, Math.min(Number(maxDrawers) || 0, MAX_DATA_SOURCE_DRAWERS));
   if (!Array.isArray(rows) || rows.length === 0 || limit === 0) return [];
 
-  const eligible = rows
+  const indexed = rows
     .map((row, fallbackIndex) => ({
       row,
       rowIndex: typeof row?.rowIndex === "number" ? row.rowIndex : fallbackIndex,
     }))
-    .filter(({ row }) => row && row.hasViewButton !== false);
+    .filter(({ row }) => row && typeof row === "object");
 
-  if (eligible.length === 0) return [];
+  if (indexed.length === 0) return [];
+
+  const pickBest = (predicate, excludeIndices = null) => {
+    const matches = indexed.filter(
+      ({ row, rowIndex }) => (!excludeIndices || !excludeIndices.has(rowIndex)) && predicate(row),
+    );
+    if (matches.length === 0) return null;
+    return matches.find(({ row }) => row.hasViewButton !== false) || matches[0];
+  };
 
   const selected = [];
   const usedIndices = new Set();
@@ -151,22 +171,23 @@ export function selectDataSourceDrawerTargets(rows, maxDrawers = MAX_DATA_SOURCE
       role,
       rowIndex: entry.rowIndex,
       sourceId: sanitizeSourceId(entry.row.sourceId),
+      hasViewButton: entry.row.hasViewButton !== false,
       row: entry.row,
     });
   };
 
-  // Slot 1: prefer DGBAS even if regressed to not showing not-offered, else any not-offered source.
-  const dgbasTarget = eligible.find(({ row }) => isDgbasSource(row));
-  const notOfferedFallback = eligible.find(({ row }) => isNotOfferedTableRow(row));
+  // Slot 1: prefer DGBAS even if regressed or missing View button, else any not-offered source.
+  const dgbasTarget = pickBest(isDgbasSource);
+  const notOfferedFallback = pickBest(isNotOfferedTableRow);
   pushTarget(dgbasTarget || notOfferedFallback, "dgbas_not_offered");
 
-  // Slot 2: NDC source for freshness consistency check.
-  const ndcTarget = eligible.find(({ rowIndex, row }) => !usedIndices.has(rowIndex) && isNdcSource(row));
+  // Slot 2: NDC source for freshness consistency check (keep even if missing View button).
+  const ndcTarget = pickBest(isNdcSource, usedIndices);
   pushTarget(ndcTarget, "ndc_freshness");
 
   // Fallback: if neither matched, open 1 sample drawer for dataset/honesty verification.
   if (selected.length === 0) {
-    pushTarget(eligible[0], "datasets_sample");
+    pushTarget(indexed.find(({ row }) => row.hasViewButton !== false) || indexed[0], "datasets_sample");
   }
 
   return selected;
@@ -181,11 +202,12 @@ function pushUnique(list, code) {
 export function checkNotOfferedSource({ row, drawer } = {}) {
   const violations = [];
   const tableNotOffered = isNotOfferedTableRow(row);
+  const hasExplicitBadgeList = Array.isArray(row?.healthBadges) && row.healthBadges.length > 0;
   const tableHasRunningOrHealthy =
-    typeof row?.hasRunningOrHealthyBadge === "boolean"
-      ? row.hasRunningOrHealthyBadge
-      : Array.isArray(row?.healthBadges) &&
-        row.healthBadges.some((badge) => RUNNING_OR_HEALTHY_BADGE_PATTERN.test(String(badge || "").trim()));
+    (typeof row?.hasRunningOrHealthyBadge === "boolean" && row.hasRunningOrHealthyBadge) ||
+    (hasExplicitBadgeList
+      ? row.healthBadges.some((badge) => RUNNING_OR_HEALTHY_BADGE_PATTERN.test(String(badge || "").trim()))
+      : DRAWER_RUNNING_STATUS_PATTERN.test(extractStatusWithoutHostReason(row?.healthCellText || "")));
 
   if (!tableNotOffered || tableHasRunningOrHealthy) {
     pushUnique(violations, "data_source_dgbas_table_not_offered_missing");
@@ -196,11 +218,23 @@ export function checkNotOfferedSource({ row, drawer } = {}) {
     pushUnique(violations, "data_source_dgbas_table_reason_missing");
   }
 
-  const drawerBannerPresent = Boolean(drawer?.notOfferedBannerPresent);
-  if (!drawerBannerPresent) {
+  const drawerBannerVisible = Boolean(drawer?.notOfferedBannerPresent) && drawer?.notOfferedBannerVisible !== false;
+  const drawerBannerStatusText = extractStatusWithoutHostReason(drawer?.notOfferedBannerText || "");
+  const drawerBannerStatusNotOffered =
+    drawerBannerVisible &&
+    NOT_OFFERED_PATTERN.test(drawerBannerStatusText) &&
+    !DRAWER_RUNNING_STATUS_PATTERN.test(drawerBannerStatusText);
+  const drawerReasonOk = drawerBannerVisible && hasNonEmptyHostReason(drawer?.notOfferedBannerText || "");
+
+  if (!drawerBannerVisible) {
     pushUnique(violations, "data_source_drawer_not_offered_missing");
-  } else if (!hasNonEmptyHostReason(drawer?.notOfferedBannerText || "")) {
-    pushUnique(violations, "data_source_drawer_not_offered_reason_empty");
+  } else {
+    if (!drawerBannerStatusNotOffered) {
+      pushUnique(violations, "data_source_drawer_not_offered_status_invalid");
+    }
+    if (!drawerReasonOk) {
+      pushUnique(violations, "data_source_drawer_not_offered_reason_empty");
+    }
   }
 
   return {
@@ -208,15 +242,16 @@ export function checkNotOfferedSource({ row, drawer } = {}) {
     tableNotOffered,
     tableHasRunningOrHealthy,
     tableReasonOk,
-    drawerBannerPresent,
-    drawerReasonOk: drawerBannerPresent && hasNonEmptyHostReason(drawer?.notOfferedBannerText || ""),
+    drawerBannerPresent: drawerBannerVisible,
+    drawerNotOfferedStatusOk: drawerBannerStatusNotOffered,
+    drawerReasonOk,
     violations,
   };
 }
 
-function areDatasetsReadable(datasetsText) {
+function areNonEmptyDatasetsReadable(datasetsText) {
   const raw = String(datasetsText ?? "").trim();
-  if (!raw || raw === "—" || raw === "-") return true;
+  if (!raw || raw === "—" || raw === "-") return false;
   if (/\[object Object\]|\{.*\}|\bundefined\b|\bNaN\b|Invalid Date/.test(raw)) return false;
   const parts = raw.split(" / ").map((part) => part.trim());
   if (parts.some((part) => !part || !READABLE_TOKEN_PATTERN.test(part))) return false;
@@ -231,18 +266,46 @@ export function checkDrawerDatasetsAndHonesty(drawer, { tableDatasetsText = "" }
     if (rule.pattern.test(text)) pushUnique(violations, rule.id);
   }
 
-  const datasetsReadable = areDatasetsReadable(drawer?.datasetsText);
-  const tableDatasetsReadable = areDatasetsReadable(tableDatasetsText || drawer?.tableDatasetsText);
-  if (!datasetsReadable || !tableDatasetsReadable) {
+  const rawDrawerDatasets = String(drawer?.datasetsText ?? "").trim();
+  const datasetsPresent =
+    typeof drawer?.datasetsPresent === "boolean" ? drawer.datasetsPresent : rawDrawerDatasets.length > 0;
+  const rawTableDatasets = String(tableDatasetsText || drawer?.tableDatasetsText || "").trim();
+  const tableHasDatasets = Boolean(rawTableDatasets) && rawTableDatasets !== "—" && rawTableDatasets !== "-";
+  const drawerIsDash = rawDrawerDatasets === "—" || rawDrawerDatasets === "-";
+
+  let datasetsReadable = true;
+  if (!datasetsPresent) {
+    datasetsReadable = false;
+    pushUnique(violations, "data_source_drawer_datasets_missing");
+  } else if (!rawDrawerDatasets) {
+    datasetsReadable = false;
+    pushUnique(violations, "data_source_drawer_datasets_unreadable");
+  } else if (drawerIsDash) {
+    if (tableHasDatasets) {
+      datasetsReadable = false;
+      pushUnique(violations, "data_source_drawer_datasets_missing");
+    } else {
+      datasetsReadable = true;
+    }
+  } else {
+    datasetsReadable = areNonEmptyDatasetsReadable(rawDrawerDatasets);
+    if (!datasetsReadable) {
+      pushUnique(violations, "data_source_drawer_datasets_unreadable");
+    }
+  }
+
+  const tableDatasetsReadable = !tableHasDatasets || areNonEmptyDatasetsReadable(rawTableDatasets);
+  if (!tableDatasetsReadable) {
     pushUnique(violations, "data_source_drawer_datasets_unreadable");
   }
 
-  if (/\[object Object\]/.test(String(tableDatasetsText || drawer?.tableDatasetsText || ""))) {
+  if (/\[object Object\]/.test(rawTableDatasets)) {
     pushUnique(violations, "data_source_drawer_raw_object");
   }
 
   return {
     pass: violations.length === 0,
+    datasetsPresent,
     datasetsReadable,
     tableDatasetsReadable,
     violations,
@@ -257,7 +320,24 @@ export function checkNdcFreshness(
   const lastRecordPresent = Boolean(drawer?.lastRecordPresent);
   if (!lastRecordPresent) {
     pushUnique(violations, "data_source_ndc_last_record_missing");
-    return { pass: false, lastRecordPresent: false, ageSeconds: null, expectedAgeSeconds: null, violations };
+    return {
+      pass: false,
+      lastRecordPresent: false,
+      lastRecordLabelOk: false,
+      ageSeconds: null,
+      expectedAgeSeconds: null,
+      violations,
+    };
+  }
+
+  const rawLabel = String(drawer?.lastRecordLabel ?? "").trim();
+  const lastRecordLabelOk = LAST_RECORD_LABEL_PATTERN.test(rawLabel);
+  if (!lastRecordLabelOk) {
+    if (LAST_SUCCESS_FALLBACK_LABEL_PATTERN.test(rawLabel)) {
+      pushUnique(violations, "data_source_ndc_last_record_label_fallback");
+    } else {
+      pushUnique(violations, "data_source_ndc_last_record_label_invalid");
+    }
   }
 
   const lastRecordMs = parseLastRecordTimestampMs(drawer?.lastRecordValue);
@@ -289,6 +369,7 @@ export function checkNdcFreshness(
   return {
     pass: violations.length === 0,
     lastRecordPresent,
+    lastRecordLabelOk,
     ageSeconds: ageSeconds !== null ? Math.round(ageSeconds) : null,
     expectedAgeSeconds: expectedAgeSeconds !== null ? Math.round(expectedAgeSeconds) : null,
     violations,
@@ -308,66 +389,121 @@ export function evaluateDataSourceDetailChecks({
 
   for (const item of bounded) {
     const role = String(item?.role || "datasets_sample");
-    const sourceId = sanitizeSourceId(item?.sourceId || item?.drawer?.sourceId || item?.row?.sourceId);
-    const drawer = item?.drawer || null;
     const row = item?.row || null;
+    const drawer = item?.drawer || null;
+    const expectedSourceId = sanitizeSourceId(item?.sourceId || row?.sourceId);
+    const actualDrawerSourceId = sanitizeSourceId(drawer?.sourceId);
+    const sourceId = expectedSourceId || actualDrawerSourceId;
     const itemViolations = [];
 
     if (!drawer || !drawer.open) {
-      pushUnique(itemViolations, "data_source_drawer_failed_to_open");
-    } else {
-      const honesty = checkDrawerDatasetsAndHonesty(drawer, {
-        tableDatasetsText: row?.tableDatasetsText || "",
-      });
-      for (const code of honesty.violations) pushUnique(itemViolations, code);
-
-      let notOfferedResult = null;
-      if (role === "dgbas_not_offered") {
-        notOfferedResult = checkNotOfferedSource({ row, drawer });
-        for (const code of notOfferedResult.violations) pushUnique(itemViolations, code);
+      if (drawer?.missingViewButton || row?.hasViewButton === false) {
+        pushUnique(itemViolations, "data_source_view_button_missing");
+      } else {
+        pushUnique(itemViolations, "data_source_drawer_failed_to_open");
       }
-
-      let freshnessResult = null;
-      if (role === "ndc_freshness") {
-        freshnessResult = checkNdcFreshness(drawer, { nowMs });
-        for (const code of freshnessResult.violations) pushUnique(itemViolations, code);
-      }
-
       checks.push({
         role,
         sourceId,
-        opened: true,
-        pass: itemViolations.length === 0,
-        datasetsReadable: honesty.datasetsReadable,
-        ...(notOfferedResult
-          ? {
-              tableNotOffered: notOfferedResult.tableNotOffered,
-              tableReasonOk: notOfferedResult.tableReasonOk,
-              drawerNotOffered: notOfferedResult.drawerBannerPresent,
-              drawerReasonOk: notOfferedResult.drawerReasonOk,
-            }
-          : {}),
-        ...(freshnessResult
-          ? {
-              lastRecordPresent: freshnessResult.lastRecordPresent,
-              ageSeconds: freshnessResult.ageSeconds,
-              expectedAgeSeconds: freshnessResult.expectedAgeSeconds,
-            }
-          : {}),
+        opened: false,
+        pass: false,
         violations: itemViolations.slice(0, 12),
       });
       for (const code of itemViolations) pushUnique(violations, code);
       continue;
     }
 
+    const loaded = !drawer.loading && !drawer.loadTimedOut;
+    if (!loaded) {
+      pushUnique(itemViolations, "data_source_drawer_load_timeout");
+    }
+
+    let identityMatched = Boolean(actualDrawerSourceId);
+    if (identityMatched && expectedSourceId && actualDrawerSourceId.toLowerCase() !== expectedSourceId.toLowerCase()) {
+      identityMatched = false;
+    }
+    if (identityMatched && !expectedSourceId) {
+      if (role === "ndc_freshness" && !NDC_PATTERN.test(actualDrawerSourceId)) {
+        identityMatched = false;
+      }
+      if (role === "dgbas_not_offered" && isDgbasSource(row) && !DGBAS_PATTERN.test(actualDrawerSourceId)) {
+        identityMatched = false;
+      }
+    }
+    if (!identityMatched) {
+      pushUnique(itemViolations, "data_source_drawer_identity_mismatch");
+    }
+
+    const honesty = checkDrawerDatasetsAndHonesty(drawer, {
+      tableDatasetsText: row?.tableDatasetsText || "",
+    });
+    for (const code of honesty.violations) pushUnique(itemViolations, code);
+
+    let notOfferedResult = null;
+    if (role === "dgbas_not_offered") {
+      notOfferedResult = checkNotOfferedSource({ row, drawer });
+      for (const code of notOfferedResult.violations) pushUnique(itemViolations, code);
+    }
+
+    let freshnessResult = null;
+    if (role === "ndc_freshness") {
+      freshnessResult = checkNdcFreshness(drawer, { nowMs });
+      for (const code of freshnessResult.violations) pushUnique(itemViolations, code);
+    }
+
     checks.push({
       role,
       sourceId,
-      opened: false,
-      pass: false,
+      drawerSourceId: actualDrawerSourceId,
+      opened: true,
+      loaded,
+      identityMatched,
+      pass: itemViolations.length === 0,
+      datasetsPresent: honesty.datasetsPresent,
+      datasetsReadable: honesty.datasetsReadable,
+      ...(notOfferedResult
+        ? {
+            tableNotOffered: notOfferedResult.tableNotOffered,
+            tableReasonOk: notOfferedResult.tableReasonOk,
+            drawerNotOffered: notOfferedResult.drawerBannerPresent,
+            drawerNotOfferedStatusOk: notOfferedResult.drawerNotOfferedStatusOk,
+            drawerReasonOk: notOfferedResult.drawerReasonOk,
+          }
+        : {}),
+      ...(freshnessResult
+        ? {
+            lastRecordPresent: freshnessResult.lastRecordPresent,
+            lastRecordLabelOk: freshnessResult.lastRecordLabelOk,
+            ageSeconds: freshnessResult.ageSeconds,
+            expectedAgeSeconds: freshnessResult.expectedAgeSeconds,
+          }
+        : {}),
       violations: itemViolations.slice(0, 12),
     });
     for (const code of itemViolations) pushUnique(violations, code);
+  }
+
+  // Ensure every expected target from safeRows was checked (catches omitted missing-View rows).
+  const expectedTargets = selectDataSourceDrawerTargets(safeRows, MAX_DATA_SOURCE_DRAWERS);
+  for (const target of expectedTargets) {
+    const covered = checks.some((check) => {
+      if (check.role !== target.role) return false;
+      if (check.sourceId && target.sourceId) {
+        return check.sourceId.toLowerCase() === target.sourceId.toLowerCase();
+      }
+      return true;
+    });
+    if (!covered && checks.length < MAX_DATA_SOURCE_DRAWERS) {
+      const code = target.hasViewButton === false ? "data_source_view_button_missing" : "data_source_target_not_checked";
+      checks.push({
+        role: target.role,
+        sourceId: target.sourceId,
+        opened: false,
+        pass: false,
+        violations: [code],
+      });
+      pushUnique(violations, code);
+    }
   }
 
   const safeNonGetCount = Math.max(0, Number(nonGetRequestCount) || 0);
@@ -375,20 +511,21 @@ export function evaluateDataSourceDetailChecks({
     pushUnique(violations, "data_source_drawer_non_get_request");
   }
 
+  const drawersOpened = checks.filter((c) => c.opened).length;
   let reason = "ok";
   if (violations.length > 0) {
     reason = "violations_found";
   } else if (safeRows.length === 0) {
     reason = "no_table_rows";
-  } else if (bounded.length === 0) {
+  } else if (checks.length === 0) {
     reason = "no_eligible_rows";
   }
 
   return {
-    checked: bounded.length > 0,
+    checked: checks.length > 0,
     reason,
     maxDrawers: MAX_DATA_SOURCE_DRAWERS,
-    drawersOpened: bounded.length,
+    drawersOpened,
     nonGetRequestCount: safeNonGetCount,
     pass: violations.length === 0,
     checks,
@@ -428,97 +565,139 @@ export function extractDataSourceTableRowsFromDocument() {
   const VIEW_BTN_RE = /^(?:view|檢視)$/i;
   const DATASETS_LINE_RE = /(?:^|\n)\s*(?:datasets|資料集)\s*[:：]\s*([^\r\n]+)/i;
 
-  const rows = Array.from(document.querySelectorAll("table tbody tr"));
-  return rows.map((tr, rowIndex) => {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const rects = el.getClientRects ? el.getClientRects() : [];
+    if (rects.length === 0) return false;
+    if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    }
+    return true;
+  };
+  const visibleText = (el) => {
+    if (!isVisible(el)) return "";
+    const raw = typeof el.innerText === "string" ? el.innerText : el.textContent || "";
+    return raw.trim();
+  };
+
+  const trs = Array.from(document.querySelectorAll("table tbody tr"));
+  const results = [];
+  for (let rowIndex = 0; rowIndex < trs.length; rowIndex += 1) {
+    const tr = trs[rowIndex];
     const cells = Array.from(tr.querySelectorAll("td"));
+    if (cells.length < 2 || tr.querySelector('[data-testid="instances-table-empty-row"]')) continue;
+
     const firstCell = cells[0];
     const healthCell = cells[3];
     const sourceIdEl = firstCell ? firstCell.querySelector(".font-mono") : null;
-    const sourceId = sourceIdEl ? (sourceIdEl.textContent || "").trim().slice(0, 120) : "";
-    const firstCellText = firstCell ? (firstCell.innerText || firstCell.textContent || "") : "";
+    const sourceId = sourceIdEl ? visibleText(sourceIdEl).slice(0, 120) : "";
+    const firstCellText = firstCell ? visibleText(firstCell) : "";
     const datasetsMatch = firstCellText.match(DATASETS_LINE_RE);
     const tableDatasetsText = datasetsMatch ? datasetsMatch[1].trim().slice(0, 400) : "";
 
-    const healthCellText = healthCell ? (healthCell.innerText || healthCell.textContent || "").trim().slice(0, 400) : "";
+    const healthCellText = healthCell ? visibleText(healthCell).slice(0, 400) : "";
     const badgeContainer = healthCell ? healthCell.querySelector("div") : null;
     const healthBadges = badgeContainer
       ? Array.from(badgeContainer.children)
-          .map((el) => (el.textContent || "").trim())
+          .map((el) => visibleText(el))
           .filter(Boolean)
           .slice(0, 6)
       : [];
     const hasNotOfferedBadge = healthBadges.some((b) => NOT_OFFERED_RE.test(b));
     const hasRunningOrHealthyBadge = healthBadges.some((b) => HEALTHY_BADGE_RE.test(b));
-    const hasViewButton = Array.from(tr.querySelectorAll("button")).some((btn) =>
-      VIEW_BTN_RE.test((btn.innerText || btn.textContent || "").trim()),
+    const hasViewButton = Array.from(tr.querySelectorAll("button")).some(
+      (btn) => isVisible(btn) && !btn.disabled && VIEW_BTN_RE.test(visibleText(btn)),
     );
 
-    return {
+    results.push({
       rowIndex,
       sourceId,
-      text: (tr.innerText || tr.textContent || "").trim().slice(0, 600),
+      text: visibleText(tr).slice(0, 600),
       healthCellText,
       healthBadges,
       hasNotOfferedBadge,
       hasRunningOrHealthyBadge,
       tableDatasetsText,
       hasViewButton,
-    };
-  });
+    });
+  }
+  return results;
 }
 
 export function extractDataSourceDrawerFromDocument() {
   const AGE_LABEL_RE = /^(?:data age|資料延遲)\s*[:：]?$/i;
   const DATASETS_LABEL_RE = /^(?:datasets|資料集)\s*[:：]?$/i;
 
-  const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((el) => {
+  const isVisible = (el) => {
+    if (!el) return false;
     const rects = el.getClientRects ? el.getClientRects() : [];
-    return rects.length > 0;
-  });
+    if (rects.length === 0) return false;
+    if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    }
+    return true;
+  };
+  const visibleText = (el) => {
+    if (!isVisible(el)) return "";
+    const raw = typeof el.innerText === "string" ? el.innerText : el.textContent || "";
+    return raw.trim();
+  };
+
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((el) => isVisible(el));
   const dialog = dialogs[dialogs.length - 1];
   if (!dialog) return { open: false };
 
-  const headerSpin = dialog.querySelector("button .animate-spin, .animate-spin");
+  const loading =
+    Array.from(dialog.querySelectorAll(".animate-spin, [aria-busy='true'], [role='progressbar']")).some((el) =>
+      isVisible(el),
+    ) || dialog.getAttribute("aria-busy") === "true";
   const titleEl = dialog.querySelector("h2");
-  const sourceId = titleEl ? (titleEl.textContent || "").trim().slice(0, 120) : "";
-  const text = (dialog.innerText || dialog.textContent || "").trim().slice(0, 6000);
+  const sourceId = visibleText(titleEl).slice(0, 120);
+  const text = visibleText(dialog).slice(0, 6000);
 
   const notOfferedEl = dialog.querySelector('[data-testid="data-source-not-offered"]');
-  const notOfferedBannerPresent = Boolean(notOfferedEl);
-  const notOfferedBannerText = notOfferedEl
-    ? (notOfferedEl.innerText || notOfferedEl.textContent || "").trim().slice(0, 600)
-    : "";
+  const notOfferedBannerVisible = isVisible(notOfferedEl);
+  const notOfferedBannerPresent = notOfferedBannerVisible;
+  const notOfferedBannerText = notOfferedBannerVisible ? visibleText(notOfferedEl).slice(0, 600) : "";
 
   const lastRecordEl = dialog.querySelector('[data-testid="data-source-last-record"]');
-  const lastRecordPresent = Boolean(lastRecordEl);
-  const lastRecordLabelEl = lastRecordEl ? lastRecordEl.querySelector("span") : null;
-  const lastRecordValueEl = lastRecordEl ? lastRecordEl.querySelector("p") : null;
-  const lastRecordLabel = lastRecordLabelEl ? (lastRecordLabelEl.textContent || "").trim().slice(0, 120) : "";
-  const lastRecordValue = lastRecordValueEl ? (lastRecordValueEl.textContent || "").trim().slice(0, 120) : "";
+  const lastRecordVisible = isVisible(lastRecordEl);
+  const lastRecordPresent = lastRecordVisible;
+  const lastRecordLabel = lastRecordVisible ? visibleText(lastRecordEl.querySelector("span")).slice(0, 120) : "";
+  const lastRecordValue = lastRecordVisible ? visibleText(lastRecordEl.querySelector("p")).slice(0, 120) : "";
 
   let ageText = "";
+  let datasetsPresent = false;
   let datasetsText = "";
   const spans = Array.from(dialog.querySelectorAll("span"));
   for (const span of spans) {
-    const label = (span.textContent || "").trim();
+    if (!isVisible(span)) continue;
+    const label = visibleText(span);
     const siblingP = span.parentElement ? span.parentElement.querySelector("p") : null;
-    if (!siblingP) continue;
-    const value = (siblingP.textContent || "").trim().slice(0, 400);
+    if (!siblingP || !isVisible(siblingP)) continue;
+    const value = visibleText(siblingP).slice(0, 400);
     if (!ageText && AGE_LABEL_RE.test(label)) ageText = value;
-    if (!datasetsText && DATASETS_LABEL_RE.test(label)) datasetsText = value;
+    if (!datasetsPresent && DATASETS_LABEL_RE.test(label)) {
+      datasetsPresent = true;
+      datasetsText = value;
+    }
   }
 
   return {
     open: true,
-    loading: Boolean(headerSpin),
+    loading,
     sourceId,
     text,
     notOfferedBannerPresent,
+    notOfferedBannerVisible,
     notOfferedBannerText,
     lastRecordPresent,
     lastRecordLabel,
     lastRecordValue,
     ageText,
+    datasetsPresent,
     datasetsText,
   };
 }
@@ -550,6 +729,16 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
     const targets = selectDataSourceDrawerTargets(rows, MAX_DATA_SOURCE_DRAWERS);
 
     for (const target of targets) {
+      if (target.hasViewButton === false) {
+        openedDrawers.push({
+          role: target.role,
+          sourceId: target.sourceId,
+          row: target.row,
+          drawer: { open: false, missingViewButton: true },
+        });
+        continue;
+      }
+
       const viewButton = page
         .locator("table tbody tr")
         .nth(target.rowIndex)
@@ -572,8 +761,13 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
       let drawer = { open: false };
       do {
         drawer = await page.evaluate(extractDataSourceDrawerFromDocument).catch(() => ({ open: false }));
-        if (drawer?.open && !drawer.loading) break;
-        if (Date.now() >= deadline) break;
+        const identityMatches =
+          !target.sourceId || sanitizeSourceId(drawer?.sourceId).toLowerCase() === target.sourceId.toLowerCase();
+        if (drawer?.open && !drawer.loading && identityMatches) break;
+        if (Date.now() >= deadline) {
+          if (drawer?.open && drawer.loading) drawer = { ...drawer, loadTimedOut: true };
+          break;
+        }
         if (typeof page.waitForTimeout === "function") {
           await page.waitForTimeout(Math.min(100, Math.max(1, deadline - Date.now()))).catch(() => {});
         } else {
@@ -601,6 +795,9 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
               .first()
               .click({ timeout: 1_000 })
               .catch(() => {});
+            if (typeof page.waitForTimeout === "function") {
+              await page.waitForTimeout(100).catch(() => {});
+            }
             break;
           }
         } while (true);

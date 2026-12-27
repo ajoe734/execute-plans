@@ -43,11 +43,13 @@ function makeDgbasDrawer(overrides = {}) {
     sourceId: "collector-tw-macro-dgbas",
     text: "collector-tw-macro-dgbas\nSource is not offered by the collector host\nHost reason: disabled_by_fetch_policy\nDatasets:\ntw_cpi / tw_gdp",
     notOfferedBannerPresent: true,
+    notOfferedBannerVisible: true,
     notOfferedBannerText: "Source is not offered by the collector host\nHost reason: disabled_by_fetch_policy",
     lastRecordPresent: true,
     lastRecordLabel: "Last Records Received:",
     lastRecordValue: "—",
     ageText: "—",
+    datasetsPresent: true,
     datasetsText: "tw_cpi / tw_gdp",
     ...overrides,
   };
@@ -80,6 +82,7 @@ function makeNdcDrawer(overrides = {}) {
     lastRecordLabel: "Last Records Received:",
     lastRecordValue: "2026-12-14 03:00:00",
     ageText: "9.9d ago",
+    datasetsPresent: true,
     datasetsText: "tw_business_indicator",
     ...overrides,
   };
@@ -155,9 +158,21 @@ test("selectDataSourceDrawerTargets falls back to any not-offered source when DG
   assert.equal(targets[1].role, "ndc_freshness");
 });
 
-test("selectDataSourceDrawerTargets falls back to 1 sample row or 0 for empty table", () => {
+test("selectDataSourceDrawerTargets retains target missing View button and returns empty only for empty table", () => {
   assert.deepEqual(selectDataSourceDrawerTargets([]), []);
-  assert.deepEqual(selectDataSourceDrawerTargets([{ rowIndex: 0, sourceId: "x", hasViewButton: false }]), []);
+
+  const missingView = selectDataSourceDrawerTargets([{ rowIndex: 0, sourceId: "x", hasViewButton: false }]);
+  assert.equal(missingView.length, 1);
+  assert.equal(missingView[0].hasViewButton, false);
+
+  const ndcMissingView = selectDataSourceDrawerTargets([
+    makeDgbasRow({ rowIndex: 0 }),
+    makeNdcRow({ rowIndex: 1, hasViewButton: false }),
+    { rowIndex: 2, sourceId: "collector-generic", text: "Generic", hasViewButton: true },
+  ]);
+  assert.equal(ndcMissingView.length, 2);
+  assert.equal(ndcMissingView[1].role, "ndc_freshness");
+  assert.equal(ndcMissingView[1].hasViewButton, false);
 
   const generic = [
     { rowIndex: 0, sourceId: "collector-news-rss", text: "News RSS", hasViewButton: true },
@@ -270,6 +285,53 @@ test("not-offered check catches L2075 regression: healthy/running row, missing b
   assert.ok(noReasonZh.violations.includes("data_source_drawer_not_offered_reason_empty"));
 });
 
+test("not-offered check rejects Running banner, spoofed Host reason, and hidden banner while allowing header badges", () => {
+  const runningBanner = checkNotOfferedSource({
+    row: makeDgbasRow(),
+    drawer: makeDgbasDrawer({
+      notOfferedBannerText: "Running\nHost reason: disabled_by_fetch_policy",
+    }),
+  });
+  assert.equal(runningBanner.pass, false);
+  assert.equal(runningBanner.drawerNotOfferedStatusOk, false);
+  assert.ok(runningBanner.violations.includes("data_source_drawer_not_offered_status_invalid"));
+
+  const spoofedHostReason = checkNotOfferedSource({
+    row: makeDgbasRow({
+      healthCellText: "Running\nHost reason: source not offered by host",
+      healthBadges: [],
+      hasNotOfferedBadge: false,
+      hasRunningOrHealthyBadge: false,
+    }),
+    drawer: makeDgbasDrawer({
+      notOfferedBannerText: "Running\nHost reason: source not offered by host",
+    }),
+  });
+  assert.equal(spoofedHostReason.pass, false);
+  assert.ok(spoofedHostReason.violations.includes("data_source_dgbas_table_not_offered_missing"));
+  assert.ok(spoofedHostReason.violations.includes("data_source_drawer_not_offered_status_invalid"));
+
+  const hiddenBanner = checkNotOfferedSource({
+    row: makeDgbasRow(),
+    drawer: makeDgbasDrawer({
+      notOfferedBannerPresent: true,
+      notOfferedBannerVisible: false,
+    }),
+  });
+  assert.equal(hiddenBanner.pass, false);
+  assert.ok(hiddenBanner.violations.includes("data_source_drawer_not_offered_missing"));
+
+  // Real DataSourceDetailDrawer renders enabled/healthy badges in the header alongside the Not offered banner.
+  const validWithHeaderBadges = checkNotOfferedSource({
+    row: makeDgbasRow(),
+    drawer: makeDgbasDrawer({
+      text: "collector-tw-macro-dgbas\nenabled\nhealthy\nNot offered\nSource is not offered by the collector host\nHost reason: disabled_by_fetch_policy\nDatasets:\ntw_cpi / tw_gdp",
+    }),
+  });
+  assert.equal(validWithHeaderBadges.pass, true);
+  assert.deepEqual(validWithHeaderBadges.violations, []);
+});
+
 // --- Assertion (2): Drawer datasets & honesty -------------------------------
 
 test("drawer datasets and honesty check passes clean names and catches raw artifacts", () => {
@@ -300,6 +362,38 @@ test("drawer datasets and honesty check passes clean names and catches raw artif
   assert.ok(rawTokens.violations.includes("data_source_drawer_raw_undefined"));
   assert.ok(rawTokens.violations.includes("data_source_drawer_raw_nan"));
   assert.ok(rawTokens.violations.includes("data_source_drawer_invalid_date"));
+});
+
+test("drawer datasets check distinguishes missing field or dropped datasets from legitimate empty data", () => {
+  const missingField = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({ datasetsPresent: false, datasetsText: "" }),
+    { tableDatasetsText: "tw_business_indicator" },
+  );
+  assert.equal(missingField.pass, false);
+  assert.equal(missingField.datasetsPresent, false);
+  assert.equal(missingField.datasetsReadable, false);
+  assert.ok(missingField.violations.includes("data_source_drawer_datasets_missing"));
+
+  const droppedToDash = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({ datasetsPresent: true, datasetsText: "—" }),
+    { tableDatasetsText: "tw_business_indicator" },
+  );
+  assert.equal(droppedToDash.pass, false);
+  assert.ok(droppedToDash.violations.includes("data_source_drawer_datasets_missing"));
+
+  const legitEmpty = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({ datasetsPresent: true, datasetsText: "—" }),
+    { tableDatasetsText: "" },
+  );
+  assert.equal(legitEmpty.pass, true);
+  assert.deepEqual(legitEmpty.violations, []);
+
+  const missingFieldWithoutTable = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({ datasetsPresent: false, datasetsText: "" }),
+    { tableDatasetsText: "" },
+  );
+  assert.equal(missingFieldWithoutTable.pass, false);
+  assert.ok(missingFieldWithoutTable.violations.includes("data_source_drawer_datasets_missing"));
 });
 
 // --- Assertion (3): NDC freshness consistency -------------------------------
@@ -348,6 +442,118 @@ test("NDC freshness check catches the exact 31.9d regression and invalid timesta
     checkNdcFreshness(makeNdcDrawer({ lastRecordValue: "2026-12-30 00:00:00", ageText: "0s ago" }), { nowMs: NOW_MS }).violations,
     ["data_source_ndc_last_record_in_future"],
   );
+});
+
+test("NDC freshness check validates en-US and zh-TW lastRecordLabel and rejects last_success_at fallback", () => {
+  const enFallback = checkNdcFreshness(
+    makeNdcDrawer({
+      lastRecordLabel: "Last Ingest Success:",
+      lastRecordValue: "2026-12-22 01:33:00",
+      ageText: "2.0d ago",
+    }),
+    { nowMs: NOW_MS },
+  );
+  assert.equal(enFallback.pass, false);
+  assert.equal(enFallback.lastRecordLabelOk, false);
+  assert.deepEqual(enFallback.violations, ["data_source_ndc_last_record_label_fallback"]);
+
+  const zhFallback = checkNdcFreshness(
+    makeNdcDrawer({
+      lastRecordLabel: "最後成功擷取時間:",
+      lastRecordValue: "2026-12-22 01:33:00",
+      ageText: "2.0d ago",
+    }),
+    { nowMs: NOW_MS },
+  );
+  assert.equal(zhFallback.pass, false);
+  assert.deepEqual(zhFallback.violations, ["data_source_ndc_last_record_label_fallback"]);
+
+  for (const label of ["最後收到資料時間:", "最後收到資料時間："]) {
+    const zhValid = checkNdcFreshness(
+      makeNdcDrawer({
+        lastRecordLabel: label,
+        lastRecordValue: "2026-12-22 01:33:00",
+        ageText: "2.0d ago",
+      }),
+      { nowMs: NOW_MS },
+    );
+    assert.equal(zhValid.pass, true);
+    assert.equal(zhValid.lastRecordLabelOk, true);
+    assert.deepEqual(zhValid.violations, []);
+  }
+
+  const missingLabel = checkNdcFreshness(
+    makeNdcDrawer({
+      lastRecordLabel: "",
+      lastRecordValue: "2026-12-22 01:33:00",
+      ageText: "2.0d ago",
+    }),
+    { nowMs: NOW_MS },
+  );
+  assert.equal(missingLabel.pass, false);
+  assert.deepEqual(missingLabel.violations, ["data_source_ndc_last_record_label_invalid"]);
+});
+
+test("evaluateDataSourceDetailChecks catches missing View button, wrong drawer identity, and load timeout", () => {
+  const missingViewExplicit = evaluateDataSourceDetailChecks({
+    rows: [makeDgbasRow(), makeNdcRow({ hasViewButton: false })],
+    openedDrawers: [
+      { role: "dgbas_not_offered", sourceId: "collector-tw-macro-dgbas", row: makeDgbasRow(), drawer: makeDgbasDrawer() },
+      {
+        role: "ndc_freshness",
+        sourceId: "collector-tw-macro-ndc",
+        row: makeNdcRow({ hasViewButton: false }),
+        drawer: { open: false, missingViewButton: true },
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(missingViewExplicit.pass, false);
+  assert.equal(missingViewExplicit.drawersOpened, 1);
+  assert.ok(missingViewExplicit.violations.includes("data_source_view_button_missing"));
+
+  const missingViewOmitted = evaluateDataSourceDetailChecks({
+    rows: [makeDgbasRow(), makeNdcRow({ hasViewButton: false })],
+    openedDrawers: [
+      { role: "dgbas_not_offered", sourceId: "collector-tw-macro-dgbas", row: makeDgbasRow(), drawer: makeDgbasDrawer() },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(missingViewOmitted.pass, false);
+  assert.equal(missingViewOmitted.drawersOpened, 1);
+  assert.ok(missingViewOmitted.violations.includes("data_source_view_button_missing"));
+
+  const wrongIdentity = evaluateDataSourceDetailChecks({
+    rows: [makeDgbasRow(), makeNdcRow()],
+    openedDrawers: [
+      { role: "dgbas_not_offered", sourceId: "collector-tw-macro-dgbas", row: makeDgbasRow(), drawer: makeDgbasDrawer() },
+      {
+        role: "ndc_freshness",
+        sourceId: "collector-tw-macro-ndc",
+        row: makeNdcRow(),
+        drawer: makeNdcDrawer({ sourceId: "collector-tw-macro-other" }),
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(wrongIdentity.pass, false);
+  assert.ok(wrongIdentity.violations.includes("data_source_drawer_identity_mismatch"));
+
+  const loadTimeout = evaluateDataSourceDetailChecks({
+    rows: [makeDgbasRow(), makeNdcRow()],
+    openedDrawers: [
+      { role: "dgbas_not_offered", sourceId: "collector-tw-macro-dgbas", row: makeDgbasRow(), drawer: makeDgbasDrawer() },
+      {
+        role: "ndc_freshness",
+        sourceId: "collector-tw-macro-ndc",
+        row: makeNdcRow(),
+        drawer: makeNdcDrawer({ loading: true, loadTimedOut: true }),
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(loadTimeout.pass, false);
+  assert.ok(loadTimeout.violations.includes("data_source_drawer_load_timeout"));
 });
 
 // --- Aggregate evaluation, non-GET guard & sanitized summary ----------------

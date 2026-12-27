@@ -24,15 +24,16 @@
     "manifest_payload_policy": "bounded sanitized summary and violation codes only; no secrets, tokens, full API payloads, or raw upstream reason strings"
   },
   "tested_blobs": {
-    "scripts/lib/data-source-detail-check.mjs": "95e6ed5a2cdc24e3b45e5e19125fd20b0692e9b2",
+    "scripts/lib/data-source-detail-check.mjs": "f20692b65f13bd4053d5321162c24a8eb0f2064f",
     "scripts/accept-management-hosted-production.mjs": "ff034085077db8e9056e506f4a14d4f9ddc0ba45",
-    "scripts/__tests__/data-source-detail-check.test.mjs": "4eb61062b2034aa3b85a17fdc3ceedd43d7c0110",
-    "src/test/accept-management-honest-not-found.test.ts": "74eacd24ed92c2bfde3820e34e20903c8c236456"
+    "scripts/__tests__/data-source-detail-check.test.mjs": "62d3cde00530f8a08931cefc3e9e5625bbc0ba7b",
+    "src/test/accept-management-honest-not-found.test.ts": "30758fc41b82ebf8b93736f1511b0a64d17ee659"
   },
   "delivered": [
     "Added pure helper scripts/lib/data-source-detail-check.mjs with zero Node I/O and zero Playwright imports covering all three RC6 L2075 assertions (DGBAS/not-offered table+drawer with non-empty host reason in en-US and zh-TW; drawer datasets readability and zero [object Object]/undefined/NaN/Invalid Date; NDC last_record_at vs freshness age consistency preventing the 31.9d regression), plus non-GET request counting, bounded sanitized summary, markdown renderer, self-contained DOM extractors, and read-only Playwright runner capped at 2 drawers.",
+    "Addressed Codex2 review findings on PR #1277 (4de391d09): (1) validated en-US/zh-TW lastRecordLabel on [data-testid='data-source-last-record'] and rejected last_success_at fallback labels (Last Ingest Success / 最後成功擷取時間); (2) checked visible not-offered banner status excluding Host reason text so Running + Host reason fails while real header lifecycle/health badges remain valid; (3) distinguished missing/dropped Datasets fields from legitimate empty data (Datasets: — when table has no datasets); (4) retained targets missing View buttons, skipped empty-state rows, checked visible DOM elements, verified opened drawer source identity, and flagged loading timeouts (still capped at 2 GET-only drawers, flowing into detailHonestyViolations).",
     "Integrated runDataSourceDetailChecks and dataSourceDetailMarkdown into scripts/accept-management-hosted-production.mjs with typeof guards (mirroring readabilityResult for vm.runInNewContext test harnesses), running after page.off(...) on /management/data-sources (excluding persona= focus and readability-only mode) so frozen verdictReads/verdictRequests stay intact; violations flow into detailHonestyViolations with zero new gate checks or blocking deploy gates.",
-    "Added deterministic unit tests in scripts/__tests__/data-source-detail-check.test.mjs (pass and regression-fail cases for all 3 assertions, en-US and zh-TW, target selection cap, non-GET guard, and sanitization) and added stub + real-Chromium GET-only loopback drawer integration tests in src/test/accept-management-honest-not-found.test.ts (with // @vitest-environment node matching accept-management-route-attribution.test.ts)."
+    "Added deterministic unit tests in scripts/__tests__/data-source-detail-check.test.mjs (pass and regression-fail cases for all 3 assertions and all 4 review findings) and added stub + isolated real-Chromium GET-only loopback drawer regression tests in src/test/accept-management-honest-not-found.test.ts."
   ],
   "verification": [
     {
@@ -43,27 +44,22 @@
     {
       "command": "node --test scripts/__tests__/data-source-detail-check.test.mjs scripts/__tests__/management-readability.test.mjs",
       "exit_code": 0,
-      "summary": "24/24 passed (13 new data-source-detail-check + 11 existing management-readability)"
+      "summary": "28/28 passed (17 data-source-detail-check + 11 existing management-readability)"
     },
     {
       "command": "npx vitest run src/test/accept-management-honest-not-found.test.ts src/test/accept-management-route-attribution.test.ts",
       "exit_code": 0,
-      "summary": "2 files, 102/102 passed (42 honest-not-found including real-Chromium L2075 pass/regression fixture + 60 route-attribution)"
+      "summary": "2 files, 102/102 passed (42 honest-not-found including isolated real-Chromium pass/empty-datasets/6 single-defect regression + combined L2075 cases + 60 route-attribution)"
     },
     {
       "command": "python3 summarize_crawl compatibility check against $PANTHEON_COMMAND_ROOT/scripts/dev_acceptance_stage.py",
       "exit_code": 0,
-      "summary": "PASS manifest: pass=True, failedRoutes=[], nonGetRequests=[]; FAIL manifest: pass=False, /management/data-sources flagged with problems=['detail_honesty']"
+      "summary": "PASS manifest: pass=True, failedRoutes=[], nonGetRequests=[]; FAIL manifest: pass=False, /management/data-sources flagged with problems=['detail_honesty'] for all 6 new violation codes"
     },
     {
-      "command": "npm run lint && npx eslint src/test/accept-management-honest-not-found.test.ts",
+      "command": "npm run lint && npx eslint src/test/accept-management-honest-not-found.test.ts && npm run typecheck:app && npm run typecheck:agora",
       "exit_code": 0,
-      "summary": "0 errors (178 pre-existing warnings in eslint .; updated test file clean)"
-    },
-    {
-      "command": "npm run typecheck:app && npm run typecheck:agora",
-      "exit_code": 0,
-      "summary": "0 errors"
+      "summary": "0 errors (178 pre-existing warnings in eslint .; updated test file clean; typecheck:app + typecheck:agora 0 errors)"
     }
   ],
   "not_verified": [

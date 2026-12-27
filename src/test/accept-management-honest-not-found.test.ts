@@ -561,8 +561,9 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
     });
     const bffOrigin = `http://127.0.0.1:${await listen(bffServer)}`;
 
-    let regressed = false;
+    let mode = "pass_control";
     const feServer = createServer((_req, res) => {
+      const regressed = mode === "fail_combined";
       const dgbasHealth = regressed
         ? `<div><span>healthy</span><span>converged</span></div>`
         : `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`;
@@ -570,7 +571,27 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
       const ndcAge = regressed ? "31.9d ago" : "2.0d ago";
       const dgbasBanner = regressed
         ? ""
-        : `<div data-testid="data-source-not-offered"><p>Source is not offered by the collector host</p><p>Host reason: disabled_by_fetch_policy</p></div>`;
+        : mode === "fail_dgbas_running_banner"
+          ? `<div data-testid="data-source-not-offered"><p>Running</p><p>Host reason: disabled_by_fetch_policy</p></div>`
+          : `<div data-testid="data-source-not-offered"><p>Source is not offered by the collector host</p><p>Host reason: disabled_by_fetch_policy</p></div>`;
+      const ndcLastRecordLabel =
+        mode === "fail_ndc_last_success_label" ? "Last Ingest Success:" : "Last Records Received:";
+      const ndcTableDatasets =
+        mode === "pass_empty_datasets" ? "" : `<div>Datasets: <span>tw_business_indicator</span></div>`;
+      const ndcDrawerDatasets =
+        mode === "fail_ndc_missing_datasets_field"
+          ? ""
+          : mode === "pass_empty_datasets"
+            ? `<div><span>Datasets:</span><p>—</p></div>`
+            : `<div><span>Datasets:</span><p>tw_business_indicator</p></div>`;
+      const ndcViewCell =
+        mode === "fail_ndc_missing_view_button"
+          ? `<span>—</span>`
+          : `<button type="button" onclick="openDrawer('ndc')">View</button>`;
+      const ndcDrawerTitle =
+        mode === "fail_ndc_wrong_drawer_source" ? "collector-tw-macro-other" : "collector-tw-macro-ndc";
+      const ndcSpinner =
+        mode === "fail_ndc_loading_timeout" ? `<span class="animate-spin">Loading</span>` : "";
 
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!doctype html>
@@ -590,7 +611,7 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
                 <td><button type="button" onclick="openDrawer('dgbas')">View</button></td>
               </tr>
               <tr data-id="collector-tw-macro-ndc">
-                <td><div>NDC</div><div class="font-mono">collector-tw-macro-ndc</div><div>Datasets: <span>tw_business_indicator</span></div></td>
+                <td><div>NDC</div><div class="font-mono">collector-tw-macro-ndc</div>${ndcTableDatasets}</td>
                 <td>supported</td>
                 <td>enabled</td>
                 <td><div><span>healthy</span><span>converged</span></div><div>Age: ${ndcAge}</div></td>
@@ -598,7 +619,7 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
                 <td>Live ON</td>
                 <td>—</td>
                 <td>—</td>
-                <td><button type="button" onclick="openDrawer('ndc')">View</button></td>
+                <td>${ndcViewCell}</td>
               </tr>
             </tbody>
           </table>
@@ -621,11 +642,12 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
               </div>\`;
             } else {
               host.innerHTML = \`<div role="dialog">
-                <h2>collector-tw-macro-ndc</h2>
+                <h2>${ndcDrawerTitle}</h2>
+                ${ndcSpinner}
                 <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
                 <div><span>Data Age:</span><p>${ndcAge}</p></div>
-                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
-                <div><span>Datasets:</span><p>tw_business_indicator</p></div>
+                <div data-testid="data-source-last-record"><span>${ndcLastRecordLabel}</span><p>${recentTs}</p></div>
+                ${ndcDrawerDatasets}
               </div>\`;
             }
           }
@@ -646,9 +668,10 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
       };
       const vm = crawlHarness(
         { runDataSourceDetailChecks },
-        { PANTHEON_FE_BASE_URL: feOrigin, PANTHEON_BFF_BASE_URL: bffOrigin, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "1500" },
+        { PANTHEON_FE_BASE_URL: feOrigin, PANTHEON_BFF_BASE_URL: bffOrigin, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "400" },
       );
 
+      mode = "pass_control";
       const passRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
         source: "baseline-or-live-nav",
         transport: navTransport,
@@ -663,7 +686,41 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
         violations: [],
       });
 
-      regressed = true;
+      mode = "pass_empty_datasets";
+      const emptyDatasetsRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+        source: "baseline-or-live-nav",
+        transport: navTransport,
+      });
+      expect(emptyDatasetsRes.dataSourceDetailCheck).toMatchObject({
+        checked: true,
+        drawersOpened: 2,
+        nonGetRequestCount: 0,
+        pass: true,
+        violations: [],
+      });
+      expect(emptyDatasetsRes.detailHonestyViolations).toEqual([]);
+
+      const isolatedCases: Array<{ mode: string; violation: string; expectedOpened: number }> = [
+        { mode: "fail_ndc_last_success_label", violation: "data_source_ndc_last_record_label_fallback", expectedOpened: 2 },
+        { mode: "fail_dgbas_running_banner", violation: "data_source_drawer_not_offered_status_invalid", expectedOpened: 2 },
+        { mode: "fail_ndc_missing_datasets_field", violation: "data_source_drawer_datasets_missing", expectedOpened: 2 },
+        { mode: "fail_ndc_missing_view_button", violation: "data_source_view_button_missing", expectedOpened: 1 },
+        { mode: "fail_ndc_wrong_drawer_source", violation: "data_source_drawer_identity_mismatch", expectedOpened: 2 },
+        { mode: "fail_ndc_loading_timeout", violation: "data_source_drawer_load_timeout", expectedOpened: 2 },
+      ];
+      for (const tc of isolatedCases) {
+        mode = tc.mode;
+        const res = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+          source: "baseline-or-live-nav",
+          transport: navTransport,
+        });
+        expect(res.dataSourceDetailCheck?.pass, tc.mode).toBe(false);
+        expect(res.dataSourceDetailCheck?.drawersOpened, tc.mode).toBe(tc.expectedOpened);
+        expect(res.dataSourceDetailCheck?.nonGetRequestCount, tc.mode).toBe(0);
+        expect(res.detailHonestyViolations, tc.mode).toContain(tc.violation);
+      }
+
+      mode = "fail_combined";
       const failRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
         source: "baseline-or-live-nav",
         transport: navTransport,
