@@ -1,29 +1,16 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { installOidcDevLogin, LOCAL_FIXTURE_AUTH_TOKEN } from "./helpers/auth";
 
 const DEFAULT_FRONTEND_BASE_URL = "http://127.0.0.1:5173";
 
-const QUIET_ME_RESPONSE = {
-  data: {
-    user: {
-      id: "op-route-ia",
-      displayName: "Route IA Operator",
-      email: "route-ia@pantheon.local",
-    },
-    tenant: {
-      id: "tenant-route-ia",
-      name: "Route IA",
-      tz: "UTC",
-      locale: "zh-TW",
-      baseCurrency: "USD",
-    },
-    roles: ["ops", "viewer"],
-    capabilities: ["management.read", "registry.read"],
-    env: "dev",
-    featureFlags: { routeIa: true },
-    serverTime: "2026-05-13T14:10:00Z",
-    sessionExpiresAt: "2026-05-13T22:10:00Z",
-    permissionsVersion: "route-ia-v1",
-  },
+const approval = {
+  id: "ia-42",
+  subject: "Review IA proposal",
+  kind: "Strategy",
+  requester: "op-route-ia",
+  riskLevel: "low",
+  state: "pending",
+  createdAt: "2026-12-26T00:00:00Z",
 };
 
 function frontendUrl(path = "/"): string {
@@ -57,9 +44,11 @@ async function installQuietBffRoutes(page: Page) {
       await route.fulfill({ status: 204 });
       return;
     }
-    if (path === "/bff/me") {
-      await fulfillJson(route, QUIET_ME_RESPONSE);
-      return;
+    if (path === "/bff/approvals") {
+      return fulfillJson(route, { data: { items: [approval] }, items: [approval] });
+    }
+    if (path === `/bff/approvals/${approval.id}`) {
+      return fulfillJson(route, { data: approval });
     }
     await fulfillJson(route, {
       data: {},
@@ -70,9 +59,29 @@ async function installQuietBffRoutes(page: Page) {
       },
     });
   });
+  await installOidcDevLogin(page, {
+    goto: false,
+    roles: ["ops", "viewer"],
+    token: LOCAL_FIXTURE_AUTH_TOKEN,
+  });
 }
 
 test.describe("MGMT-GAP-001 management route and IA cleanup", () => {
+  test("governance keeps its detail view and links to the primary approval inbox", async ({ page }) => {
+    await installQuietBffRoutes(page);
+    await page.goto(frontendUrl("/management/governance"));
+    const notice = page.locator("main p").filter({ hasText: "/bff/approvals" });
+    const inbox = notice.getByRole("link", { name: /primary approval inbox|主要審批收件匣/i });
+    await expect(inbox).toHaveAttribute("href", "/management/approvals");
+    await page.getByText(approval.subject, { exact: true }).click();
+    await expect(page).toHaveURL(frontendUrl(`/management/governance/${approval.id}`));
+    await expect(page.getByRole("heading", { name: approval.subject })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(frontendUrl("/management/governance"));
+    await inbox.click();
+    await expect(page).toHaveURL(frontendUrl("/management/approvals"));
+  });
+
   test("redirects hidden legacy management aliases to canonical routes", async ({ page }) => {
     await installQuietBffRoutes(page);
 

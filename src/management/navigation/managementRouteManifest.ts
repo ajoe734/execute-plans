@@ -969,14 +969,14 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/governance/permissions",
         labelKey: "nav.permissions",
         icon: ShieldCheck,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/governance/PermissionMatrixPage.tsx",
           "src/management/components/governance/PermissionMatrix.tsx",
           "src/routes/management/operations.tsx",
         ],
-        emptyDataPolicy: "must-have-data",
+        emptyDataPolicy: "may-be-empty",
         writeMode: "read-only",
         maxLatencyMs: 6000,
       },
@@ -985,7 +985,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/governance/memory",
         labelKey: "nav.memoryGov",
         icon: Brain,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/governance/MemoryGovernancePage.tsx",
@@ -1000,7 +1000,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/governance/consult",
         labelKey: "nav.consultRules",
         icon: MessagesSquare,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/governance/ConsultRulesPage.tsx",
@@ -1031,7 +1031,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/mcp",
         labelKey: "nav.mcp",
         icon: Network,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/CapabilitiesLists.tsx",
@@ -1063,7 +1063,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/workflows",
         labelKey: "nav.workflowTemplates",
         icon: Workflow,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/phase2/WorkflowTemplates.tsx",
@@ -1078,7 +1078,7 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         to: "/management/hooks",
         labelKey: "nav.hooks",
         icon: Clock,
-        lifecycle: "active",
+        lifecycle: "dormant",
         ownerDomain: "live-readiness-and-system",
         sourcePaths: [
           "src/management/pages/phase2/HookCronManager.tsx",

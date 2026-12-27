@@ -1,0 +1,80 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-MGMT-SIDEBAR-DORMANT-CONSOLIDATION-20261227",
+  "owner": "Codex2",
+  "reviewer": "Antigravity",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-MGMT-SIDEBAR-DORMANT-CONSOLIDATION-20261227",
+  "merge_target": "dev",
+  "base_sha": "2b69d4d42122a8248e61cbeece632aad3178442e",
+  "verified_implementation_head": "8d9df1d147beab6a89c55b003b849b427c9ce899",
+  "manifest_sync_required": false,
+  "new_persistent_writers": 0,
+  "acceptance": [
+    "Marked permissions, memory-governance, consult-rules, mcp, workflows and hooks dormant. All six allow empty data. The sidebar inventory retains all 50 entries for discovery.",
+    "Management places the six links in a final collapsible group. Its hidden content stays in the DOM for href crawls. Path changes reset the disclosure and expand matching routes and descendants. Toggle state is local to the component.",
+    "The governance queue identifies the primary inbox at /management/approvals and the shared /bff/approvals source. Row navigation still opens /management/governance/:id. No changes to routing, BFF access or approval actions."
+  ],
+  "verification": [
+    {
+      "command": "npm run test -- src/management/navigation/managementRouteManifest.test.ts",
+      "exit_code": 0,
+      "passed": 35
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run build -- --outDir \"$dist\"",
+      "exit_code": 0,
+      "summary": "Temporary Vite build in live/strict mode with https://api.dev.mvl-cap.tw, real writes disabled, loopback identity placeholders. Vite reported large chunks."
+    },
+    {
+      "command": "playwright test e2e/20-management-route-ia.spec.ts e2e/26-mgmt-perf-ia-canonical-manifest.spec.ts --project=chromium --reporter=list --output \"$results\" --retries=0",
+      "exit_code": 0,
+      "passed": 10,
+      "summary": "Loopback Vite preview with fixture identity and BFF responses. Includes dormant href inventory, toggle, reload, back navigation, child paths, distinct mcp-tools path, governance row detail and inbox link."
+    },
+    {
+      "command": "PANTHEON_MANAGEMENT_ROUTE_IDS=permissions,memory-governance,consult-rules,mcp,workflows,hooks,governance-queue,approvals PANTHEON_FIXTURE_E2E_DIST_DIR=\"$dist\" playwright test --project=management-page-matrix --workers=2 --reporter=list --output \"$results\"",
+      "exit_code": 0,
+      "passed": 8
+    },
+    {
+      "command": "node --import tsx --input-type=module (ad hoc Playwright keyboard check on loopback preview)",
+      "exit_code": 0,
+      "summary": "zh-TW and en-US inbox labels verified. Space opens the disclosure, Tab and Enter open permissions, Enter collapses and Tab skips the hidden links to the breadcrumb. The initial probe counted the breadcrumb as sidebar focus. Scoping the check to the sidebar confirmed correct focus order."
+    },
+    {
+      "command": "node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_code": 0,
+      "passed": 19
+    },
+    {
+      "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev)",
+      "exit_code": 0,
+      "summary": "Seven changed TypeScript and TSX files before adding evidence."
+    },
+    {
+      "command": "git diff --check origin/dev",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run test",
+      "exit_code": 1,
+      "passed": 4800,
+      "failed": 1,
+      "summary": "331 of 332 files passed. Only src/test/retired-workflow-obligations-f04.test.ts:508 (live-binding guards) exceeded the explicit 15000 ms limit. The four Management suites for manifest, assembly, operations and approval permission handling passed 143 tests."
+    },
+    {
+      "command": "npm run test -- src/test/retired-workflow-obligations-f04.test.ts -t \"rejects HEAD mismatch\"",
+      "exit_code": 1,
+      "summary": "Timed out at 15000 ms on Node 22.23.2, including an isolated rerun after the suite ended. A diagnostic repeat on Node 20.20.2 also timed out. No changes to this test or its workflow inputs."
+    }
+  ],
+  "limitations": [
+    "Browser testing used a local preview with fixtures. No hosted crawl, deployment, live approval or write test was performed.",
+    "Full Vitest remains red locally. Baseline docs/deployment/evidence/FE-RC6-DEPLOYMENT-DIFF-VIEW-20261227/evidence.json records the same F04 timeout. CI must verify the guard."
+  ]
+}
