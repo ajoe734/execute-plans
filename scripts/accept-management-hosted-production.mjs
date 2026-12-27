@@ -33,6 +33,7 @@
 //   PANTHEON_FE_BASE_URL, PANTHEON_BFF_BASE_URL, PANTHEON_AUDIT_OUT_DIR,
 //   PANTHEON_LOAD_BASELINE_OUT_DIR, PANTHEON_LOAD_GATE_MANIFEST,
 //   PANTHEON_BFF_SMOKE_BEARER_TOKEN, PANTHEON_TENANT_ID.
+//   PANTHEON_ACCEPT_CONCURRENCY: 1 (default), or opt in to 2–4 pages.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -77,6 +78,8 @@ const LOAD_GATE_MANIFEST = argv["load-gate-manifest"] || process.env.PANTHEON_LO
 const LOAD_BASELINE_DIR = argv["load-baseline-dir"] || process.env.PANTHEON_LOAD_BASELINE_OUT_DIR || OUT_DIR;
 const ROUTE_TIMEOUT_MS = Number(process.env.PANTHEON_ACCEPT_ROUTE_TIMEOUT_MS || 20_000);
 const SETTLE_TIMEOUT_MS = Number(process.env.PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS || 15_000);
+const concurrency = Number(process.env.PANTHEON_ACCEPT_CONCURRENCY || 1);
+const ACCEPT_CONCURRENCY = [2, 3, 4].includes(concurrency) ? concurrency : 1;
 const CLICK_WRITE_CTAS = argv["click-write-ctas"] === "true" || process.env.PANTHEON_ACCEPT_CLICK_WRITE_CTAS === "1";
 const STRICT_SOURCE_SCAN = process.env.PANTHEON_ACCEPT_STRICT_SOURCE_SCAN === "1";
 const LOAD_GATE_ONLY = argv["load-gate-only"] === "true";
@@ -150,6 +153,7 @@ const MOCK_TEXT_PATTERNS = [
 
 const DETAIL_HONESTY_PATTERNS = [
   { id: "raw_undefined", pattern: /\bundefined\b/ },
+  { id: "raw_object", pattern: /\[object Object\]/ },
   { id: "raw_nan", pattern: /\bNaN\b/ },
   { id: "invalid_date", pattern: /Invalid Date/ },
 ];
@@ -438,7 +442,9 @@ async function crawlRoute(page, route, { source, transport }) {
     requestTimeline.set(req, entry);
     if (!attributed) return;
     requests.push({ method: req.method(), url });
-    if (isDataUrl(url) && req.method() === "GET") routeRequests.add(req);
+    if (isDataUrl(url) && req.method() === "GET" && req.resourceType?.() !== "eventsource") {
+      routeRequests.add(req);
+    }
   };
   const onResponse = (res) => {
     const req = res.request();
@@ -450,6 +456,12 @@ async function crawlRoute(page, route, { source, transport }) {
     const url = res.url();
     const status = res.status();
     responses.push({ status, method: req.method(), url, entry });
+    // Fetch-based SSE can also use a custom URL. Never wait for its body,
+    // but keep the status above so a stream error still fails the API check.
+    if (/^text\/event-stream\b/i.test(res.headers?.()["content-type"] || "")) {
+      routeRequests.delete(req);
+      return;
+    }
     const isRouteRead = routeRequests.has(req);
     if (!isRouteRead && status !== 403) return;
     const read = isRouteRead ? { path: new URL(url).pathname, status, complete: false, valid: false, noPermission: null } : null;
@@ -499,6 +511,7 @@ async function crawlRoute(page, route, { source, transport }) {
   let navError = "";
   let finalUrl = "";
   let bodyText = "";
+  let rawObjectLink = false;
   let dataReasons = ["navigation_incomplete"];
   let noDataReadReason = NO_ROUTE_DATA_READS[requestedPathname] || null;
   let verdictReads = [];
@@ -535,6 +548,9 @@ async function crawlRoute(page, route, { source, transport }) {
         }
         return {
           path: window.location.pathname, finalUrl: window.location.pathname + window.location.search,
+          // Only retain the verdict, never link query values.
+          rawObjectLink: Array.from(document.querySelectorAll("a[href]")).some((link) =>
+            /(?:\[|%5[Bb])object(?: |%20|\+)Object(?:\]|%5[Dd])/.test(link.getAttribute("href"))),
           body: document.body?.innerText || "", content: content?.innerText || "",
           loadingText: clone ? (clone.innerText || clone.textContent || "") : (content?.innerText || ""),
           shadowPrompt: Boolean(content?.querySelector('[data-testid="shadow-prompt"]') || document.querySelector('[data-testid="shadow-prompt"]')),
@@ -550,6 +566,7 @@ async function crawlRoute(page, route, { source, transport }) {
       });
       finalUrl = snapshot.finalUrl;
       bodyText = snapshot.body;
+      rawObjectLink = snapshot.rawObjectLink;
       const loading = LOADING_TEXT_PATTERN.test(snapshot.loadingText ?? snapshot.content);
       const dataError = /(?:^|\n)\s*(?:Failed to (?:load|fetch)|Unable to load|載入失敗|無法載入|資料讀取失敗)/iu.test(snapshot.content);
       // Historical fixture ids may honestly render not-found. Live-id details
@@ -635,6 +652,7 @@ async function crawlRoute(page, route, { source, transport }) {
   page.off("console", onConsole);
 
   const findings = textFindings(bodyText);
+  if (rawObjectLink) findings.honesty.push("raw_object_link");
   const classifiedConsoleErrors = consoleErrors.map((text) => ({ text: text.slice(0, 240), kind: classifyConsoleError(text) }));
 
   let alias = null;
@@ -938,6 +956,23 @@ function sourceScanWriteCtas(srcDir) {
 
 // --- main ------------------------------------------------------------------
 
+// A page has exactly one active crawl and request timeline. Preserve input
+// order for deterministic reports and per-run failure caps.
+async function crawlBatch(pages, routes, transport, source) {
+  const results = new Array(routes.length);
+  let next = 0;
+  await Promise.all(pages.map(async (page) => {
+    while (next < routes.length) {
+      const index = next++;
+      const route = routes[index];
+      results[index] = await crawlRoute(page, route, {
+        source: source ?? `live-id:${route.entity}`, transport,
+      });
+    }
+  }));
+  return results;
+}
+
 async function main() {
   const startedAt = new Date().toISOString();
 
@@ -963,22 +998,22 @@ async function main() {
 
   const transport = await installPinnedBffBearer(context, { token: BEARER_TOKEN, feBase: FE_BASE, bffBase: BFF_BASE, tenantId: TENANT_ID });
 
-  const page = await context.newPage();
-  await transport.attachPage(page);
-  page.setDefaultTimeout(ROUTE_TIMEOUT_MS);
-  page.setDefaultNavigationTimeout(ROUTE_TIMEOUT_MS);
+  const pages = await Promise.all(Array.from({ length: ACCEPT_CONCURRENCY }, async () => {
+    const page = await context.newPage();
+    await transport.attachPage(page);
+    page.setDefaultTimeout(ROUTE_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(ROUTE_TIMEOUT_MS);
+    return page;
+  }));
 
   if (READABILITY_ONLY) {
-    const crawled = [];
     const routes = argv.routes
       ? argv.routes.split(",").map((route) => ({ path: route.trim(), kind: "readability-custom" }))
       : BASELINE_ROUTES;
     if (routes.some((route) => !route.path.startsWith("/management/") || route.path.includes("://"))) {
       throw new Error("--routes must contain comma-separated /management/ paths");
     }
-    for (const route of routes) {
-      crawled.push((await crawlRoute(page, { path: route.path, kind: route.kind }, { source: "readability-only", transport })).readability);
-    }
+    const crawled = (await crawlBatch(pages, routes, transport, "readability-only")).map((r) => r.readability);
     let closeFailed = false;
     try { await transport.closeBrowser(browser); } catch { closeFailed = true; }
     const summary = summarizeReadability(crawled);
@@ -992,7 +1027,7 @@ async function main() {
   }
 
   console.log(`[accept-management-hosted-production] discovering live nav at ${FE_BASE}/management/cockpit ...`);
-  const liveNavHrefs = await discoverLiveNav(page, transport);
+  const liveNavHrefs = await discoverLiveNav(pages[0], transport);
 
   const routeMap = new Map();
   for (const route of BASELINE_ROUTES) routeMap.set(route.path, { path: route.path, kind: route.kind });
@@ -1010,20 +1045,13 @@ async function main() {
   const routes = [...routeMap.values()];
   console.log(`[accept-management-hosted-production] crawling ${routes.length} routes (baseline ${BASELINE_ROUTES.length}, +${liveNavNew.length} newly discovered nav) ...`);
 
-  const results = [];
-  for (const route of routes) {
-    const result = await crawlRoute(page, route, { source: "baseline-or-live-nav", transport });
-    results.push(result);
-  }
+  const results = await crawlBatch(pages, routes, transport, "baseline-or-live-nav");
 
   console.log("[accept-management-hosted-production] resolving live entity ids for detail-honesty positive cases ...");
   const liveIdResolution = await resolveLiveIdRoutes();
-  const liveIdResults = [];
-  for (const resolved of liveIdResolution) {
-    if (!resolved.routePath) continue;
-    const result = await crawlRoute(page, { path: resolved.routePath, kind: "live-id-detail", entity: resolved.entity }, { source: `live-id:${resolved.entity}`, transport });
-    liveIdResults.push(result);
-  }
+  const details = liveIdResolution.filter((r) => r.routePath)
+    .map(({ routePath, entity }) => ({ path: routePath, kind: "live-id-detail", entity }));
+  const liveIdResults = await crawlBatch(pages, details, transport);
 
   // Preserve the completed crawl even when closure/health fails. The helper
   // closes in finally; retain its sanitized errors, never arbitrary raw errors.
@@ -1073,7 +1101,7 @@ async function main() {
     { label: "No route crashes, is blank, or fails to navigate.", status: crashRoutes.length === 0 ? "pass" : "fail", note: `count:${crashRoutes.length}` },
     { label: "Every route and detail resolves auth/loading and completes its data checks.", status: dataFailRoutes.length === 0 && liveIdDataFailures.length === 0 ? "pass" : "fail", note: `routes:${dataFailRoutes.length}; discovery:${liveIdDataFailures.length}` },
     { label: "No known alias direct-renders instead of redirecting to its canonical path.", status: aliasFailRoutes.length === 0 ? "pass" : "fail", note: `count:${aliasFailRoutes.length}` },
-    { label: "No detail route shows raw undefined/NaN/Invalid Date.", status: detailHonestyFailRoutes.length === 0 ? "pass" : "fail", note: `count:${detailHonestyFailRoutes.length}` },
+    { label: "No route shows raw undefined/NaN/Invalid Date/[object Object] or an object link.", status: detailHonestyFailRoutes.length === 0 ? "pass" : "fail", note: `count:${detailHonestyFailRoutes.length}` },
     { label: "No route claims seed fallback armed in strict-live mode.", status: seedFallbackArmedRoutes.length === 0 ? "pass" : "fail", note: `count:${seedFallbackArmedRoutes.length}` },
     { label: "No route shows a mock/demo success claim as production truth.", status: mockWriteSuccessRoutes.length === 0 ? "pass" : "fail", note: `count:${mockWriteSuccessRoutes.length}` },
     { label: "No CORS console errors on the hosted origin.", status: corsRoutes.length === 0 ? "pass" : "fail", note: `count:${corsRoutes.length}` },
@@ -1099,6 +1127,7 @@ async function main() {
     feBase: FE_BASE,
     bffBase: BFF_BASE,
     sha: currentSha(),
+    concurrency: ACCEPT_CONCURRENCY,
     routeCounts: {
       baseline: BASELINE_ROUTES.length,
       liveNavDiscovered: liveNavHrefs.length,

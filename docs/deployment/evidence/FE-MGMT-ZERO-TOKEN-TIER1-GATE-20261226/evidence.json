@@ -1,0 +1,159 @@
+{
+  "task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
+  "owner": "Antigravity",
+  "reviewer": "Claude",
+  "target": "ajoe734/execute-plans:dev",
+  "base": "c7601590f5f5774d3cbb5b6e527c80c073c69bd3",
+  "verified_head": "18200947d97e87b3b6c3a6bc5c4a4d76cf954d7e",
+  "previous_head_before_merge": "99bd2d2f9491eef555fc181c8ed0eb59fe47573f",
+  "verified_source_sha256": {
+    ".github/workflows/branch-ci.yml": "b49786e0fc097f1d82efab1d75976768e8969a2a1e1c3df7bc8520e5b9d04ae1",
+    "e2e/management-page-matrix.spec.ts": "948d8da809b5112aa8ec4ddffd1e3a3bc05ab9c34630d0c5de1cd32dd9996c95",
+    "playwright.config.ts": "a4f696f784c9e56abb967c8168e494bf25d24aa03e8215b17214b8380a4c3d3d",
+    "scripts/accept-management-hosted-production.mjs": "46aef8864401b077f961fd5db7414db04f3de9ab2605b2933dfcbc8254b05132",
+    "scripts/select-affected-management-specs.mjs": "2a1ebf9e7a3a8ae4341c0ed6a359da85bd14c92e3c56b74178a1804255e1d4d5",
+    "scripts/select-affected-management-specs.test.mjs": "0f808c1be6b32baf1280da3a1bf6dd6b0fe6b6ba9ae5131aee7c09d0a1e40df4",
+    "src/management/navigation/managementRouteManifest.test.ts": "cf05dc54de589ba5ef4853441e38f6a305e3162cb76b17238a00006f6da75022",
+    "src/management/navigation/managementRouteManifest.ts": "985383645353ec50edc737afdd094ff37998f705b31e14dc40a4f08421c11ff6"
+  },
+  "composition": {
+    "source_pr": 1265,
+    "source_merge_commit": "c7601590f5f5774d3cbb5b6e527c80c073c69bd3",
+    "source_head": "7c2628eb11a9d70f9b45ccc1c9f5756bb6fe1a1b",
+    "integration_status": "merged_on_dev",
+    "child_files_diff_vs_origin_dev": 0,
+    "notes": "Merged origin/dev into task/FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226 adopting accepted #1265 manifest, selector, and both test files with zero diff vs origin/dev. Retained parent Playwright 4-worker fixture matrix, matrix self-test in branch-ci.yml, and Tier 2 hosted crawl hardening. Removed duplicate selector logic."
+  },
+  "route_inventory": {
+    "sidebar_items": 50,
+    "canonical_centers": 4,
+    "canonical_center_tab_urls": 12,
+    "non_sidebar_routes": 30,
+    "standalone_non_sidebar_ids": [
+      "knowledge",
+      "studio-formula",
+      "studio-skill-sandbox"
+    ],
+    "unused_source_paths": 6,
+    "shared_shell_paths": 45,
+    "shared_shell_excludes": 3,
+    "matrix_route_ids": 53,
+    "matrix_urls": 61
+  },
+  "acceptance": {
+    "manifest": "Every sidebar item, canonical center, non-sidebar route, and redirect declares lifecycle, ownerDomain, sourcePaths, emptyDataPolicy, writeMode, and maxLatencyMs; Vitest guards validate all 6 fields, source existence, mounted App.tsx /management/* routes, unused-source separation, locale parity, and zero Pathreon typos.",
+    "selection": "select-affected-management-specs.mjs (from #1265) maps git diff --name-status --find-renames -z via sourcePaths to minimal canonically ordered route IDs, upgrading to full matrix on shared shell/client/manifest or unmapped management files while keeping unused/unmounted files none solo and preserving matched standalone non-sidebar routes.",
+    "tier1": "PRs to dev only. Branch CI reuses dist. Dedicated management-page-matrix Playwright project (workers: 4, retries: 0, serviceWorkers: block, synthetic auth, mutations aborted) asserts final path/tab, nonempty main, loading/error states, console/page errors, invalid text/links ([object Object]/NaN/undefined), horizontal overflow, and visible enabled button bindings. Matrix spec or playwright.config.ts edits exercise all 53 route IDs (61 URLs).",
+    "tier2": "scripts/accept-management-hosted-production.mjs fails on literal [object Object] text (raw_object) and raw/percent-encoded/plus object links (raw_object_link), excludes /stream, /events, EventSource, and text/event-stream from finite body settle waits while keeping HTTP status checks (500 fails, 409 replay_unavailable excused), and supports bounded concurrency via PANTHEON_ACCEPT_CONCURRENCY (default 1; opt-in 2-4). No blocking deploy gate added; deploy workflows untouched."
+  },
+  "claude_2034z_counterexamples": {
+    "src/management/navigation/tradeJourneyLinks.ts": "affected (11): cockpit,trade-journeys,human-inbox,trading-pulse,rankings-center,governance-decisions,strategies,personas,deployments,runtimes,incidents",
+    "src/management/lib/expressionReason.ts": "affected (1): performance-center",
+    "src/management/pages/oversight/paperPolicyApproval.ts": "affected (1): evolution-journal (excludes rankings-center)",
+    "src/management/pages/researchPresentation.ts": "affected (5): human-inbox,meetings,experiments,alpha-factory,personas",
+    "src/management/pages/meetings/meetingDisplay.ts": "affected (5): human-inbox,meetings,experiments,alpha-factory,personas",
+    "src/components/ai-elements/message.tsx": "full (50 routes)",
+    "src/hooks/use-toast.ts": "full (50 routes)",
+    "src/agora/useAgoraWriteAccess.ts": "affected (5): meetings,persona-memory-review,persona-lab,persona-feedback,personas",
+    "src/management/pages/phase2/KnowledgeInbox.tsx + src/App.tsx": "full (51 routes; includes knowledge)",
+    "KnowledgeInbox + FormulaStudio + SkillSandboxStudio + manifest": "full (53 routes; includes knowledge,studio-formula,studio-skill-sandbox)",
+    "src/management/pages/RiskCenter.tsx": "affected (1): risk-center",
+    "RiskCenter + KnowledgeInbox + FormulaStudio + SkillSandboxStudio + PortfolioExposure": "affected (5): performance-center,risk-center,knowledge,studio-formula,studio-skill-sandbox",
+    "actual_pr_diff_origin_dev_to_head": "none (0 routes; manifest/selector identical to origin/dev; branch-ci.yml harness check exercises all 53 route IDs / 61 URLs)"
+  },
+  "checks": [
+    {
+      "command": "node --check scripts/select-affected-management-specs.mjs && node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_status": 0,
+      "passed": 19,
+      "failed": 0,
+      "duration_seconds": 43.2
+    },
+    {
+      "command": "npx --no-install vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/navigation/ src/lib/v5/management/__tests__/i18nParity.test.ts src/test/accept-management-honest-not-found.test.ts src/test/accept-management-route-attribution.test.ts src/test/paired-release-workflow.test.ts src/test/deploy-safe-defaults.test.ts",
+      "exit_status": 0,
+      "files_passed": 7,
+      "passed": 230,
+      "duration_seconds": 68.7,
+      "breakdown": "managementRouteManifest 34, tradeJourneyLinks 5, i18nParity 19, accept-management-honest-not-found 39, accept-management-route-attribution 60, paired-release-workflow 47, deploy-safe-defaults 26"
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npx --no-install vite build --outDir \"$DIST\"",
+      "exit_status": 0,
+      "duration_seconds": 137,
+      "result": "Built to temporary TMPDIR output; existing chunk-size warning only."
+    },
+    {
+      "command": "PANTHEON_FIXTURE_E2E_DIST_DIR=\"$DIST\" PANTHEON_MANAGEMENT_ROUTE_IDS=\"$(node scripts/select-affected-management-specs.mjs --file src/management/pages/RiskCenter.tsx --format csv)\" npx --no-install playwright test --project=management-page-matrix --reporter=list --output=\"$(mktemp -d)\"",
+      "exit_status": 0,
+      "case": "single-page",
+      "route_ids": 1,
+      "passed": 1,
+      "playwright_seconds": 7.7,
+      "wall_ms": 11305
+    },
+    {
+      "command": "Mixed sidebar + non-sidebar: PortfolioExposure.tsx, RiskCenter.tsx, phase2/KnowledgeInbox.tsx, FormulaStudio.tsx, SkillSandboxStudio.tsx (workers: 4)",
+      "exit_status": 0,
+      "case": "mixed",
+      "route_ids": 5,
+      "workers": 4,
+      "passed": 8,
+      "playwright_seconds": 12.2,
+      "wall_ms": 14212
+    },
+    {
+      "command": "Shared-shell full: src/App.tsx (workers: 4)",
+      "exit_status": 0,
+      "case": "shared-shell-full",
+      "route_ids": 50,
+      "workers": 4,
+      "passed": 58,
+      "playwright_seconds": 66,
+      "wall_ms": 67200
+    },
+    {
+      "command": "Exact branch-ci.yml Management affected pages (read-only fixtures) step solo (node --test + harness self-test over all 53 route IDs / 61 URLs, workers: 4)",
+      "exit_status": 0,
+      "case": "branch-ci-exact-full-matrix",
+      "node_tests_passed": 19,
+      "node_tests_duration_seconds": 35,
+      "route_ids": 53,
+      "workers": 4,
+      "passed": 61,
+      "playwright_seconds": 96,
+      "wall_ms": 133301
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora && npx --no-install eslint src/management/navigation/managementRouteManifest.ts src/management/navigation/managementRouteManifest.test.ts scripts/select-affected-management-specs.mjs scripts/select-affected-management-specs.test.mjs scripts/accept-management-hosted-production.mjs e2e/management-page-matrix.spec.ts playwright.config.ts",
+      "exit_status": 0,
+      "wall_ms": 250213,
+      "duration_seconds": 250.2
+    },
+    {
+      "command": "test:deploy-release (atomic symlink/manifest + test-deploy-dev-vm.sh)",
+      "status": "verified_in_github_actions_ci",
+      "note": "Deploy scripts untouched; verified by PR #1268 Branch CI Gate Component merge gate -> Deploy tooling regression tests on exact candidate head."
+    }
+  ],
+  "offline_controls": {
+    "inspectPage_chromium": "Verified raw/encoded/plus [object Object], NaN, undefined text & links (3 bad links), positive horizontal overflow, unbound & empty-body dead buttons flagged; disabled & active buttons ignored; clean page passed (exit 0).",
+    "tier2_vm_chromium": "Verified PANTHEON_ACCEPT_CONCURRENCY defaults to 1 for unset/empty/0/-1/1/2.5/5/abc and accepts 2/3/4; crawlBatch on 8 routes with 4 Chromium pages hit peakInFlight=4 with exact input order preserved; /stream, /events, custom text/event-stream, and EventSource excluded from settle wait; SSE 500 fails api_data_failure; SSE 409 excused; raw_object and literal/%5Bobject%20Object%5D/%5bobject+Object%5d links detected (exit 0)."
+  },
+  "manifest_sync_required": true,
+  "runtime_budget": {
+    "trigger": "Existing component-merge job, pull_request to dev, one matrix step up to six minutes, four workers, no retries. Existing hosted acceptance trigger and files unchanged.",
+    "hosted_count": 0,
+    "hosted_bytes": 0,
+    "growth_bytes_per_day": 0,
+    "persistent_cap_bytes": 0,
+    "retention": "No additional hosted files or uploads. Test output lives on an ephemeral GitHub runner and is removed with the job. Local verification output is under worker TMPDIR.",
+    "cleanup": "Runner teardown and supervisor scratch cleanup. Existing hosted reports keep existing retention and path.",
+    "proposed_manifest_entry": {
+      "owner": "execute-plans",
+      "kind": "ephemeral CI validation",
+      "pattern": "test-results/**",
+      "bound_proof": "GitHub hosted runner only. No upload, no hosted persistence. Step timeout 6 min, 4 workers, 0 retries."
+    }
+  }
+}
