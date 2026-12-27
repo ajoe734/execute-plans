@@ -1,6 +1,14 @@
-import type { CapitalPool, LifecycleState, RiskLevel } from "./dto";
+import type {
+  CapitalBindingFilters,
+  CapitalPool,
+  LifecycleState,
+  PersonaCapitalBinding,
+  PersonaCapitalBindingPersonaRef,
+  RiskLevel,
+} from "./dto";
+import { makeBffError } from "./errors";
 import { paths } from "./paths";
-import { liveItemsFrom, strictLiveDetail, strictLivePaginatedList } from "./domainReads";
+import { liveItemsFrom, strictLiveDetail, strictLivePaginatedList, strictLiveRead } from "./domainReads";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -198,7 +206,205 @@ export async function getCapitalPool(id: string): Promise<CapitalPool | undefine
   return strictLiveDetail<unknown>("capitalPools.get", paths.capitalPool(id)).then(normalizeCapitalPool);
 }
 
+function unwrapBindingPayload(value: unknown): UnknownRecord | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const hasIdentity =
+    record.binding_id !== undefined ||
+    record.bindingId !== undefined ||
+    record.id !== undefined ||
+    record.persona_id !== undefined ||
+    record.personaId !== undefined;
+  const dataRecord = asRecord(record.data);
+  return dataRecord && !hasIdentity ? dataRecord : record;
+}
+
+function assertBindingSurfaceAvailable(body: unknown, helperName: string): void {
+  const record = asRecord(body);
+  const meta = asRecord(record?.meta);
+  const surfaces = asRecord(meta?.surfaces);
+  if (!surfaces) return;
+  for (const key of ["binding_list", "binding_detail", "persona_bindings"] as const) {
+    const surface = asRecord(surfaces[key]);
+    if (String(surface?.status ?? "").trim().toLowerCase() === "unavailable") {
+      const message =
+        asString(surface?.message, surface?.reason, surface?.note) ??
+        `${helperName}: ${key} surface is unavailable`;
+      throw makeBffError({
+        code: "BACKEND_UNAVAILABLE",
+        message,
+      });
+    }
+  }
+}
+
+function normalizePersonaRef(value: unknown): PersonaCapitalBindingPersonaRef | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  const id = asString(record.persona_id, record.personaId, record.id);
+  if (!id) return undefined;
+  return {
+    ...record,
+    id,
+    name: asString(record.name, record.display_name, record.displayName),
+    archetype: asString(record.archetype),
+    status: asString(record.status),
+    lifecycleStatus: asString(record.lifecycle_status, record.lifecycleStatus),
+    owner: asString(record.owner, record.owner_id, record.ownerId),
+  };
+}
+
+export function normalizePersonaCapitalBinding(value: unknown): PersonaCapitalBinding | undefined {
+  const record = unwrapBindingPayload(value);
+  if (!record) return undefined;
+
+  const bindingId = asString(record.binding_id, record.bindingId, record.id);
+  if (!bindingId) return undefined;
+
+  const persona = normalizePersonaRef(record.persona);
+  const metadata = asRecord(record.metadata);
+  const capitalPoolObj = asRecord(record.capital_pool) ?? asRecord(record.capitalPool) ?? asRecord(record.pool);
+
+  const personaId = asString(record.persona_id, record.personaId, persona?.id) ?? "";
+  const capitalPoolId = asString(
+    record.capital_pool_id,
+    record.capitalPoolId,
+    record.pool_id,
+    record.poolId,
+    capitalPoolObj?.pool_id,
+    capitalPoolObj?.capital_pool_id,
+    capitalPoolObj?.id,
+  ) ?? "";
+
+  const personaName = asString(
+    record.persona_name,
+    record.personaName,
+    record.persona_display_name,
+    record.personaDisplayName,
+    persona?.name,
+  );
+  const capitalPoolName = asString(
+    record.capital_pool_name,
+    record.capitalPoolName,
+    record.pool_name,
+    record.poolName,
+    capitalPoolObj?.name,
+    capitalPoolObj?.display_name,
+    capitalPoolObj?.displayName,
+  );
+  const capitalSleeveId = asString(record.capital_sleeve_id, record.capitalSleeveId, record.sleeve_id, record.sleeveId);
+  const role = asString(record.role) ?? "";
+  const allowedDeploymentScope = asString(record.allowed_deployment_scope, record.allowedDeploymentScope, record.scope) ?? "";
+  const status = asString(record.status) ?? "";
+  const validity = asString(record.validity);
+
+  // Never fabricate a default currency such as "USD" or "$".
+  const currency = asString(
+    record.currency,
+    record.pool_currency,
+    record.poolCurrency,
+    capitalPoolObj?.currency,
+    metadata?.currency,
+  );
+
+  const hasNullBudget = record.budget === null;
+  const budget = hasNullBudget ? null : asNumber(record.budget, record.allocated, record.capital_allocation);
+
+  const mandate = asString(record.mandate);
+  const effectiveFrom = asString(record.effective_from, record.effectiveFrom);
+  const effectiveTo = asString(record.effective_to, record.effectiveTo);
+  const approvalDecisionId = asString(record.approval_decision_id, record.approvalDecisionId);
+  const createdAt = asString(record.created_at, record.createdAt);
+  const updatedAt = asString(record.updated_at, record.updatedAt);
+  const createdBy = asString(record.created_by, record.createdBy);
+
+  return {
+    id: bindingId,
+    bindingId,
+    binding_id: bindingId,
+    personaId,
+    persona_id: personaId,
+    ...(personaName !== undefined ? { personaName } : {}),
+    capitalPoolId,
+    capital_pool_id: capitalPoolId,
+    ...(capitalPoolName !== undefined ? { capitalPoolName } : {}),
+    ...(capitalSleeveId !== undefined ? { capitalSleeveId, capital_sleeve_id: capitalSleeveId } : {}),
+    role,
+    allowedDeploymentScope,
+    allowed_deployment_scope: allowedDeploymentScope,
+    status,
+    ...(validity !== undefined ? { validity } : {}),
+    ...(currency !== undefined ? { currency } : {}),
+    ...(budget !== undefined ? { budget } : {}),
+    ...(mandate !== undefined ? { mandate } : {}),
+    ...(effectiveFrom !== undefined ? { effectiveFrom, effective_from: effectiveFrom } : {}),
+    ...(effectiveTo !== undefined ? { effectiveTo, effective_to: effectiveTo } : {}),
+    ...(approvalDecisionId !== undefined ? { approvalDecisionId, approval_decision_id: approvalDecisionId } : {}),
+    ...(createdAt !== undefined ? { createdAt, created_at: createdAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt, updated_at: updatedAt } : {}),
+    ...(createdBy !== undefined ? { createdBy, created_by: createdBy } : {}),
+    ...(persona !== undefined ? { persona } : {}),
+    ...(metadata !== undefined ? { metadata } : {}),
+  };
+}
+
+export function normalizePersonaCapitalBindings(values: unknown[]): PersonaCapitalBinding[] {
+  return values
+    .map((value) => normalizePersonaCapitalBinding(value))
+    .filter((value): value is PersonaCapitalBinding => Boolean(value));
+}
+
+export async function listCapitalBindings(filters: CapitalBindingFilters = {}): Promise<PersonaCapitalBinding[]> {
+  return strictLiveRead<PersonaCapitalBinding[]>(
+    "capitalPools.listBindings",
+    { method: "GET", path: paths.capitalBindings(filters) },
+    (body) => {
+      assertBindingSurfaceAvailable(body, "capitalPools.listBindings");
+      return normalizePersonaCapitalBindings(liveItemsFrom<unknown>(body));
+    },
+  );
+}
+
+export async function getCapitalBinding(bindingId: string): Promise<PersonaCapitalBinding | undefined> {
+  return strictLiveRead<PersonaCapitalBinding | undefined>(
+    "capitalPools.getBinding",
+    { method: "GET", path: paths.capitalBinding(bindingId) },
+    (body) => {
+      assertBindingSurfaceAvailable(body, "capitalPools.getBinding");
+      return normalizePersonaCapitalBinding(body);
+    },
+  );
+}
+
+export function formatBindingBudget(
+  budget?: number | null,
+  currency?: string,
+  noDataLabel = "—",
+): string {
+  if (typeof budget !== "number" || !Number.isFinite(budget)) {
+    return noDataLabel;
+  }
+  const amount = Object.is(budget, -0) ? 0 : budget;
+  const code = currency?.trim().toUpperCase();
+  if (!code) {
+    return amount.toLocaleString("en-US");
+  }
+  const digits = Number.isInteger(amount) ? 0 : 2;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(amount);
+  } catch {
+    return `${code} ${amount.toLocaleString("en-US")}`;
+  }
+}
+
 export const capitalPools = {
   list: listCapitalPools,
   get: getCapitalPool,
+  listBindings: listCapitalBindings,
+  getBinding: getCapitalBinding,
 };

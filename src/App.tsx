@@ -99,6 +99,8 @@ const PersonasListRoute = lazyNamedRoute(() => import("@/routes/management/regis
 const PersonaDetailRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "PersonaDetailRoute", "Persona detail");
 const PersonaOnboardingRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "PersonaOnboardingRoute", "Persona onboarding");
 const CapitalPoolDetailRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "CapitalPoolDetailRoute", "Capital pool detail");
+const CapitalBindingsListRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "CapitalBindingsListRoute", "Capital bindings");
+const CapitalBindingDetailRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "CapitalBindingDetailRoute", "Capital binding detail");
 const RankingFormulaDetailRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "RankingFormulaDetailRoute", "Ranking formula detail");
 const RebalanceDetailRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "RebalanceDetailRoute", "Rebalance detail");
 const EvolutionListRoute = lazyNamedRoute(() => import("@/routes/management/registry"), "EvolutionListRoute", "Evolution");
@@ -273,6 +275,8 @@ const App = () => (
                 <Route path="personas/:id/onboarding" element={<PersonaOnboardingRoute />} />
                 <Route path="capital" element={<ManagementCanonicalRedirect />} />
                 <Route path="capital/:id" element={<CapitalPoolDetailRoute />} />
+                <Route path="bindings" element={<CapitalBindingsListRoute />} />
+                <Route path="bindings/:id" element={<CapitalBindingDetailRoute />} />
                 <Route path="capital-pools" element={<ManagementCanonicalRedirect />} />
                 <Route path="capital-pools/:id" element={<ManagementDetailAliasRedirect canonicalBase="/management/capital" />} />
                 <Route path="ranking" element={<ManagementCanonicalRedirect />} />

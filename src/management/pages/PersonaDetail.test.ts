@@ -46,7 +46,11 @@ vi.mock("@/lib/bff-v1", async (importOriginal) => {
     ...actual,
     bffV1: {
       ...actual.bffV1,
-      capitalPools: { ...actual.bffV1.capitalPools, list: vi.fn().mockResolvedValue([]) },
+      capitalPools: {
+        ...actual.bffV1.capitalPools,
+        list: vi.fn().mockResolvedValue([]),
+        listBindings: vi.fn().mockResolvedValue([]),
+      },
       strategies: { ...actual.bffV1.strategies, listForPersona: vi.fn().mockResolvedValue([]) },
       audit: { ...actual.bffV1.audit, list: vi.fn().mockResolvedValue([]) },
     },
@@ -81,6 +85,7 @@ describe("PersonaDetail", () => {
       .mockImplementation((...args) => personasHoisted.actual.patchPersonaRisk(...args));
     vi.mocked(bffV1.strategies.listForPersona).mockReset().mockResolvedValue([]);
     vi.mocked(bffV1.capitalPools.list).mockReset().mockResolvedValue([]);
+    vi.mocked(bffV1.capitalPools.listBindings).mockReset().mockResolvedValue([]);
     vi.mocked(bffV1.audit.list).mockReset().mockResolvedValue([]);
   });
 
@@ -1324,16 +1329,23 @@ describe("PersonaDetail", () => {
     it("renders strategy-persona-298e138c136c9840b0e4 and pool-persona-paper-298e138c136c9840b0e4 on capitalBinding and strategyOwnership tabs", async () => {
       vi.mocked(getPersona).mockResolvedValue(realPersona);
       vi.mocked(bffV1.strategies.listForPersona).mockResolvedValue([realStrategy]);
-      const pools = Array.from({ length: 25 }, (_, index) =>
-        index === 24
-          ? realPool
-          : {
-              ...realPool,
-              id: `pool-other-${index + 1}`,
-              name: `Other Pool ${index + 1}`,
-            },
-      );
-      vi.mocked(bffV1.capitalPools.list).mockResolvedValue(pools);
+      vi.mocked(bffV1.capitalPools.listBindings).mockResolvedValue([
+        {
+          id: "binding-persona-298e138c136c9840b0e4",
+          bindingId: "binding-persona-298e138c136c9840b0e4",
+          binding_id: "binding-persona-298e138c136c9840b0e4",
+          personaId: "persona-be19a1fac471247f2b2a",
+          persona_id: "persona-be19a1fac471247f2b2a",
+          capitalPoolId: realPool.id,
+          capital_pool_id: realPool.id,
+          role: "paper_owner",
+          allowedDeploymentScope: "paper",
+          allowed_deployment_scope: "paper",
+          status: "active",
+          currency: "USD",
+          budget: null,
+        },
+      ]);
 
       const selectTab = async (tabNamePattern: RegExp) => {
         const tab = await screen.findByRole("tab", { name: tabNamePattern });
@@ -1358,13 +1370,17 @@ describe("PersonaDetail", () => {
 
       await selectTab(/資金綁定|Capital Binding/i);
       expect(await screen.findByText("pool-persona-paper-298e138c136c9840b0e4")).toBeInTheDocument();
-      expect(screen.getByText(/strategy-persona-298e138c136c9840b0e4/)).toBeInTheDocument();
-      expect(bffV1.strategies.listForPersona).toHaveBeenCalledWith("persona-be19a1fac471247f2b2a");
+      expect(screen.getByText("binding-persona-298e138c136c9840b0e4")).toBeInTheDocument();
+      expect(bffV1.capitalPools.listBindings).toHaveBeenCalledWith({
+        persona_id: "persona-be19a1fac471247f2b2a",
+      });
+      expect(bffV1.capitalPools.list).not.toHaveBeenCalled();
 
       await selectTab(/策略歸屬|Strategy Ownership/i);
       expect(
         await screen.findByText("青禾｜2330 台股 Paper 學習 R2 Paper Strategy"),
       ).toBeInTheDocument();
+      expect(bffV1.strategies.listForPersona).toHaveBeenCalledWith("persona-be19a1fac471247f2b2a");
       expect(screen.getByText("strategy-persona-298e138c136c9840b0e4")).toBeInTheDocument();
       const routesTab = screen
         .getAllByRole("tab")
@@ -1385,7 +1401,7 @@ describe("PersonaDetail", () => {
     it("renders unavailable and not no results when strategyOwnership or capitalBinding read fails", async () => {
       vi.mocked(getPersona).mockResolvedValue(realPersona);
       vi.mocked(bffV1.strategies.listForPersona).mockRejectedValue(new Error("strategy read failed"));
-      vi.mocked(bffV1.capitalPools.list).mockRejectedValue(new Error("capital read failed"));
+      vi.mocked(bffV1.capitalPools.listBindings).mockRejectedValue(new Error("capital binding read failed"));
 
       const selectTab = async (tabNamePattern: RegExp) => {
         const tab = await screen.findByRole("tab", { name: tabNamePattern });

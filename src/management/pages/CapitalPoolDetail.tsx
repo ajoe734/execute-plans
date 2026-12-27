@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
 import { sectionReadFailure, type SectionReadState } from "@/lib/bff-v1/permissionState";
 import { sectionReadBadge, sectionReadFallback } from "@/platform/components/NoPermissionState";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import { safePercent, safeRatio } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { bffV1, runActionSafe, mgmt } from "@/lib/bff-v1";
+import { bffV1, formatBindingBudget, runActionSafe, mgmt } from "@/lib/bff-v1";
 import { useLiveDetail } from "@/lib/bff-v1/useLiveDetail";
 import { capitalPoolWithFleetFallback, getPersonaIdsForPoolId } from "./capitalPoolsFleetFallback";
 import { useT } from "@/platform/hooks";
-import type { ApprovalRequest, AuditEvent, CapitalPool, Rebalance, Strategy } from "@/lib/bff-v1";
+import type { ApprovalRequest, AuditEvent, CapitalPool, PersonaCapitalBinding, Rebalance, Strategy } from "@/lib/bff-v1";
 import type { ManagementPersonaFleetRow } from "@/lib/bff-v1/management";
-import { Edit, Inbox, ShieldAlert } from "lucide-react";
+import { Inbox, ShieldAlert } from "lucide-react";
 import { ObjectDetailLayout, Section, Field } from "./ObjectDetailLayout";
 import { PageBody, PageHeader } from "@/platform/components/PageHeader";
 import { AuditTimeline } from "@/platform/components/AuditTimeline";
@@ -58,6 +58,8 @@ export const CapitalPoolDetail = () => {
   );
   const [strats, setStrats] = useState<Strategy[]>([]);
   const [stratsStatus, setStratsStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [poolBindings, setPoolBindings] = useState<PersonaCapitalBinding[]>([]);
+  const [poolBindingsStatus, setPoolBindingsStatus] = useState<"loading" | "ready" | "error">("loading");
   const [rebalances, setRebalances] = useState<Rebalance[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [approvalsRead, setApprovalsRead] = useState<SectionReadState>({ status: "idle" });
@@ -121,6 +123,32 @@ export const CapitalPoolDetail = () => {
       cancelled = true;
     };
   }, [c, id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!c) {
+      setPoolBindings([]);
+      setPoolBindingsStatus("loading");
+      return;
+    }
+    setPoolBindings([]);
+    setPoolBindingsStatus("loading");
+    bffV1.capitalPools
+      .listBindings({ capital_pool_id: c.id })
+      .then((rows) => {
+        if (cancelled) return;
+        setPoolBindings(rows);
+        setPoolBindingsStatus("ready");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPoolBindings([]);
+        setPoolBindingsStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [c]);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,11 +224,32 @@ export const CapitalPoolDetail = () => {
   const hasUtilization = hasAllocated && hasUtilized && (allocated > 0 || utilized === 0);
   const utilizationPct = hasUtilization ? (allocated > 0 ? safeRatio(utilized, allocated) * 100 : 0) : undefined;
   const fmtAmount = (amount: number) => (currency ? `${currency} ${amount.toLocaleString()}` : amount.toLocaleString());
-  const bindingCount = typeof c.bindingCount === "number" ? c.bindingCount : Array.isArray(c.bindings) ? c.bindings.length : 0;
-  const bindingLabels = (c.bindings ?? [])
+  const embeddedBindingLabels = (c.bindings ?? [])
     .map((b) => [b.role ?? b.persona_id ?? b.personaId, b.allowed_deployment_scope ?? b.scope, b.status].filter(Boolean).join(" · "))
     .filter(Boolean);
-  const bindingsValue = bindingLabels.length ? `${bindingCount.toLocaleString()} (${bindingLabels.join(", ")})` : bindingCount.toLocaleString();
+  const embeddedBindingCount =
+    typeof c.bindingCount === "number" ? c.bindingCount : Array.isArray(c.bindings) ? c.bindings.length : 0;
+  const hasEmbeddedBindings =
+    (Array.isArray(c.bindings) && c.bindings.length > 0) ||
+    (typeof c.bindingCount === "number" && c.bindingCount > 0);
+
+  let bindingsValue: string;
+  if (poolBindingsStatus === "ready") {
+    const liveBindingLabels = poolBindings
+      .map((b) => [b.role || b.personaId, b.allowedDeploymentScope, b.status].filter(Boolean).join(" · "))
+      .filter(Boolean);
+    bindingsValue = liveBindingLabels.length
+      ? `${poolBindings.length.toLocaleString()} (${liveBindingLabels.join(", ")})`
+      : poolBindings.length.toLocaleString();
+  } else if (hasEmbeddedBindings) {
+    bindingsValue = embeddedBindingLabels.length
+      ? `${embeddedBindingCount.toLocaleString()} (${embeddedBindingLabels.join(", ")})`
+      : embeddedBindingCount.toLocaleString();
+  } else if (poolBindingsStatus === "error") {
+    bindingsValue = t("status.unavailable");
+  } else {
+    bindingsValue = t("common.loading");
+  }
   const riskPolicyRef = c.riskPolicyRef ?? c.risk_policy_ref;
   const poolStatus = c.status?.trim().toLowerCase();
   const headerState = c.state ?? (poolStatus === "active" ? "active" : undefined);
@@ -226,12 +275,9 @@ export const CapitalPoolDetail = () => {
         risk={headerRisk}
         subtitle={currency ? `${currency} · ${c.id}` : c.id}
         actions={
-          <>
-            <Button size="sm" variant="outline"><Edit className="h-4 w-4 mr-1" />{t("actions.edit")}</Button>
-            <Button size="sm" onClick={() => setConfirmOpen(true)}>
-              <ShieldAlert className="h-4 w-4 mr-1" />Adjust Risk Budget
-            </Button>
-          </>
+          <Button size="sm" onClick={() => setConfirmOpen(true)}>
+            <ShieldAlert className="h-4 w-4 mr-1" />Adjust Risk Budget
+          </Button>
         }
         tabs={[
           {
@@ -256,6 +302,64 @@ export const CapitalPoolDetail = () => {
                       <Field label={t("phase13.capital.detail.bindings")} value={bindingsValue} mono />
                       <Field label={t("common.owner")} value={c.owner} mono />
                     </div>
+                  </Section>
+                  <Section title={t("phase13.capital.detail.bindings")}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {t("capitalPool.bindings.hint", { pool: c.id })}
+                      </span>
+                      <Link
+                        to={`/management/bindings?capital_pool_id=${encodeURIComponent(c.id)}`}
+                        className="text-xs text-primary hover:underline"
+                      >
+                        {t("capitalPool.bindings.viewAll")}
+                      </Link>
+                    </div>
+                    {poolBindingsStatus === "loading" && (
+                      <div className="text-xs text-muted-foreground py-2">{t("common.loading")}</div>
+                    )}
+                    {poolBindingsStatus === "error" && (
+                      <div className="text-xs text-muted-foreground py-2">{t("status.unavailable")}</div>
+                    )}
+                    {poolBindingsStatus === "ready" && poolBindings.length === 0 && (
+                      <div className="text-xs text-muted-foreground py-2">{t("empty.none")}</div>
+                    )}
+                    {poolBindingsStatus === "ready" && poolBindings.length > 0 && (
+                      <div className="space-y-1.5">
+                        {poolBindings.map((b) => (
+                          <div
+                            key={b.id}
+                            data-testid="overview-binding-row"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/management/bindings/${encodeURIComponent(b.id)}`}
+                                className="text-mono font-medium text-primary hover:underline"
+                              >
+                                {b.id}
+                              </Link>
+                              {b.personaId && (
+                                <Link
+                                  to={`/management/personas/${encodeURIComponent(b.personaId)}`}
+                                  className="text-primary hover:underline"
+                                >
+                                  {b.personaName ?? b.personaId}
+                                </Link>
+                              )}
+                              {b.role && <Badge variant="outline" className="text-[10px]">{b.role}</Badge>}
+                              {b.allowedDeploymentScope && (
+                                <Badge variant="outline" className="text-[10px] uppercase">{b.allowedDeploymentScope}</Badge>
+                              )}
+                              {b.status && <Badge variant="secondary" className="text-[10px] uppercase">{b.status}</Badge>}
+                            </div>
+                            <span className="text-mono text-muted-foreground">
+                              {formatBindingBudget(b.budget, b.currency ?? currency, t("common.noData"))}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </Section>
                   <Section title={t("detail.section.breachAssessment")}>
                     <div className="flex flex-wrap items-center gap-2">
@@ -303,7 +407,18 @@ export const CapitalPoolDetail = () => {
           },
           { value: "mandate", label: t("phase13.capital.tabs.mandate"), content: <MandatePanel pool={c} /> },
           { value: "riskBudget", label: t("phase13.capital.tabs.riskBudget"), content: <RiskBudgetPanel pool={c} /> },
-          { value: "bindings", label: t("phase13.capital.tabs.bindings"), content: <BindingsMatrix strategies={strats} poolId={c.id} /> },
+          {
+            value: "bindings",
+            label: t("phase13.capital.tabs.bindings"),
+            content: (
+              <BindingsMatrix
+                poolId={c.id}
+                poolCurrency={currency}
+                bindings={poolBindings}
+                bindingsStatus={poolBindingsStatus}
+              />
+            ),
+          },
           { value: "limits", label: t("phase13.capital.tabs.limits"), content: <AllocationLimitsManager poolId={c.id} /> },
           { value: "freeze", label: t("phase13.capital.tabs.freeze"), content: <FreezeUnfreezePanel poolId={c.id} /> },
 
