@@ -3210,7 +3210,7 @@ test("reconcileWireReads retries ONLY on demonstrated source updates and stops i
   assert.ok(capped.failures.includes("row[0]:ledger_values"));
 });
 
-async function runPulseFixture(injectFailures = false) {
+async function runPulseFixture({ injectFailures = false, ledger } = {}) {
   const FE_URL = "https://app.dev.mvl-cap.tw", BFF_URL = "https://api.dev.mvl-cap.tw";
   const fe = "a".repeat(40), bff = "b".repeat(40);
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "pulse-dec1-e2e-"));
@@ -3219,7 +3219,8 @@ async function runPulseFixture(injectFailures = false) {
   const manifest = { frontendSha: fe, bffCommit: bff, pairId: "offline-pair", deploymentState: "accepted",
     buildMode: { VITE_BFF_MODE: "live", VITE_BFF_FALLBACK: "strict", VITE_BFF_REAL_WRITES: "false" } };
   const version = { source_commit_sha: bff, config_posture: { auth_mode: "strict", auth_stub: false } };
-  const staleSources = realProducerWitness("stale");
+  const witness = ledger?.sources ?? realProducerWitness("stale");
+  const product = ledger ?? realProducerFixtures.stale;
   const refusal2317 = {
     journey_id: "tj-2317-refusal", event_id: "ev-2317-refusal", persona_id: "p-cc", persona_name: "離線澄",
     tenant_id: "tenant-dev", environment: "paper", symbol: "2317.TWSE", reason_code: "insufficient_cash",
@@ -3235,7 +3236,7 @@ async function runPulseFixture(injectFailures = false) {
       const isEn = () => localStorage.getItem('pantheon.locale') === 'en-US';
       async function renderPulse() {
         history.pushState({}, '', '/management/trading-pulse');
-        await fetch(api + '/bff/management/trading-pulse');
+        const response = await fetch(api + '/bff/management/trading-pulse');
         const en = isEn();
         const s = new Date('2026-11-16T00:00:00Z').toLocaleString();
         const e = new Date('2026-12-01T12:00:00Z').toLocaleString();
@@ -3254,6 +3255,26 @@ async function runPulseFixture(injectFailures = false) {
           '<tr><td><a href="/management/personas/p-cc">離線澄</a> 2317 ' + stg + ' <a id="journey-entry" href="/management/trade-journeys/tj-2317-refusal?tenant_id=tenant-dev&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">' + (en ? 'View Trade Journey' : '查看交易旅程') + '</a></td><td>' + (en ? '0 fills' : '0 筆成交') + '</td><td>' + staleMsg + '</td><td>' + (en ? 'Last data is stale; P&L unknown' : '上次資料已過期，損益未知') + '</td></tr>' +
           '</tbody></table>' +
           '<details><summary>' + (en ? 'Data Diagnostics' : '資料診斷') + '</summary><div>r-hy r-qh r-cc</div></details></section>';
+        if (${Boolean(ledger)}) {
+          const data = (await response.json()).data;
+          const g = data.summary.pnl_groups[0];
+          const dates = (a, b) => new Date(a).toLocaleString() + ' – ' + new Date(b).toLocaleString();
+          const card = document.createElement('article');
+          card.textContent = stg + ' TWD ' + g.value.toFixed(2) + ' ' +
+            (en ? 'Mark-to-market ledger P&L · Coverage ' : '按市價估值的帳本損益 · 涵蓋 ') +
+            g.covered_persona_count + ' / ' + g.eligible_persona_count + ' · ' + dates(g.period_start_at, g.as_of);
+          document.querySelector('h2').parentNode.nextElementSibling.replaceWith(card);
+          data.runtime_rows.forEach((row, i) => {
+            const cells = document.querySelectorAll('tbody tr')[i].cells;
+            const c = row.performance_context, w = c.fill_rate_details.window;
+            cells[0].querySelector('a').after(' ' + ['0050.TWSE', '2330.TWSE', '2317.TWSE'][i]);
+            cells[1].textContent = en ? '1 fill' : '1 筆成交';
+            cells[2].textContent = (en ? '100% (Period intent 1 shares, filled 1 shares) ' : '100%（區間意向 1 股、成交 1 股） ') +
+              dates(w.start_at, w.end_exclusive_at);
+            cells[3].textContent = 'TWD ' + row.telemetry_summary.metrics.pnl.toFixed(2) + ' ' +
+              dates(c.pnl_period_start_at, c.pnl_at);
+          });
+        }
         bindPulseLinks();
         await fetch(api + '/bff/management/trading-pulse/rankings');
       }
@@ -3314,8 +3335,8 @@ async function runPulseFixture(injectFailures = false) {
           }
           let body = { data: {} };
           if (url.pathname === "/bff/me") body = { data: { tenant_id: "tenant-dev", roles: ["viewer"] } };
-          else if (url.pathname === "/bff/management/trading-pulse") body = realProducerFixtures.stale.overview;
-          else if (url.pathname === "/bff/management/trading-pulse/rankings") body = realProducerFixtures.stale.ranking;
+          else if (url.pathname === "/bff/management/trading-pulse") body = product.overview;
+          else if (url.pathname === "/bff/management/trading-pulse/rankings") body = product.ranking;
           else if (url.pathname === "/bff/personas/p-hy") body = { data: { id: "p-hy", tenantId: "tenant-dev" } };
           else if (url.pathname === "/bff/management/trade-journeys/tj-2317-refusal") {
             body = { data: { journey_id: "tj-2317-refusal", persona_id: "p-cc", tenant_id: "tenant-dev", environment: "paper",
@@ -3332,7 +3353,7 @@ async function runPulseFixture(injectFailures = false) {
   }) };
   try {
     const result = await runQaCli(
-      { profile: credentials, expected: { fe, bff, tenant_id: "tenant-dev" }, sources: staleSources, history: refusal2317 },
+      { profile: credentials, expected: { fe, bff, tenant_id: "tenant-dev" }, sources: witness, history: refusal2317 },
       { mode: "trading-pulse", baseline: false, outDir, chromium: fixtureChromium,
         fetchImpl: async (url) => ({ status: 200, json: async () => url === FE_URL + "/deployment.json" ? manifest : version }) },
     );
@@ -3353,7 +3374,7 @@ test("end-to-end 3-scenario Trading Pulse runner preserves probe exclusion, diag
 });
 
 test("runner fails closed on malformed rankings, missing Persona JSON and a final-return protocol error", { timeout: 60_000 }, async () => {
-  const out = await runPulseFixture(true);
+  const out = await runPulseFixture({ injectFailures: true });
   assert.equal(out.pass, false);
   assert.equal(out.runs.length, 3);
   const [desktop, narrow, english] = out.runs;
@@ -3942,4 +3963,117 @@ test("Root 52054260720 cumulative ledger accepts three distinct row periods and 
   validateInput(doc);
   overview.data.runtime_rows.reverse();
   assert.deepEqual(assessWire(sources, overview, ranking), []);
+});
+
+test("cumulative ledger CLI reconciles independent membership in all three read-only Chromium contexts", { timeout: 60_000 }, async () => {
+  const out = await runPulseFixture({ ledger: cumulativeLedgerFixture() });
+  assert.deepEqual(out.failures, []);
+  assert.equal(out.pass, true);
+  assert.deepEqual(out.blocked_writes, []);
+  assert.deepEqual(out.runs.map((r) => [r.locale, r.width, r.reconciliation.wire_attempts]), [
+    ["zh-TW", 1440, 1], ["zh-TW", 390, 1], ["en-US", 1440, 1],
+  ]);
+});
+
+test("cumulative ledger includes unmeasured member bounds and counts only measured personas", () => {
+  const { doc, sources, overview, ranking } = cumulativeLedgerFixture();
+  const row = sources.rows[0], wire = overview.data.runtime_rows[0];
+  const [g] = sources.pnl_groups;
+  // The unmeasured member supplies both outer bounds. The third runtime is
+  // still stage-eligible even if independently assigned to a different cohort.
+  row.pnl = row.return_on_capital = wire.telemetry_summary.metrics.pnl = null;
+  const leaders = ranking.data.items[0];
+  leaders.items.shift();
+  leaders.items.forEach((item, i) => { item.rank = i + 1; });
+  leaders.eligible_item_count--;
+  leaders.missing_metric_count++;
+  leaders.missing_metric_runtime_ids.push(row.runtime_id);
+  g.member_runtime_ids = [row.runtime_id, sources.rows[1].runtime_id];
+  g.value = sources.rows[1].pnl;
+  g.covered_persona_count = 1;
+  Object.assign(overview.data.summary.pnl_groups[0], { value: g.value, covered_persona_count: 1 });
+  validateInput(doc);
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+  wire.performance_context.source_status = "unavailable";
+  assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_stale_or_unbacked"));
+  row.source_status = "stale";
+  assert.throws(() => validateInput(doc), /freshness/);
+});
+
+test("cumulative ledger rejects unproven or invalid membership, scope, bounds and totals", () => {
+  for (const [label, change] of [
+    ["absent", (g) => { delete g.member_runtime_ids; }],
+    ["empty", (g) => { g.member_runtime_ids = []; }],
+    ["malformed", (g) => { g.member_runtime_ids = "r-hy"; }],
+    ["duplicate", (g) => g.member_runtime_ids.push("r-hy")],
+    ["unknown", (g) => g.member_runtime_ids.push("r-other")],
+    ["omitted", (g) => g.member_runtime_ids.shift()],
+    ["other stage", (_, r) => { r.stage = "live"; }],
+    ["other currency", (_, r) => { r.pnl_currency = "USD"; }],
+    ["other definition", (_, r) => { r.pnl_definition = "net_ledger_pnl"; }],
+    ["stale", (_, r) => { r.source_status = "stale"; }],
+    ["unavailable", (_, r) => { r.source_status = "unavailable"; }],
+    ["missing freshness", (_, r) => { delete r.source_status; }],
+    ["invalid start", (_, r) => { r.pnl_period = r.pnl_period_start_at = "session"; }],
+    ["missing end", (_, r) => { r.pnl_period_end_at = null; }],
+    ["reversed", (_, r) => { r.pnl_period_end_at = "2026-10-01T00:00:00Z"; }],
+    ["earlier start", (g) => { g.period = g.period_start_at = "2026-11-10T07:01:45Z"; }],
+    ["later end", (g) => { g.as_of = g.period_end_at = "2026-12-18T00:00:00Z"; }],
+    ["wrong covered", (g) => { g.covered_persona_count--; }],
+    ["wrong eligible", (g) => { g.eligible_persona_count++; }],
+    ["forged amount", (g) => { g.value++; }],
+  ]) {
+    const { doc, sources } = cumulativeLedgerFixture();
+    change(sources.pnl_groups[0], sources.rows[1]);
+    assert.throws(() => validateInput(doc), /invalid input/, label);
+  }
+  const { doc, sources } = cumulativeLedgerFixture();
+  for (const r of [...sources.rows, ...sources.pnl_groups]) r.pnl_definition = "net_ledger_pnl";
+  assert.throws(() => validateInput(doc), /exact period/);
+});
+
+test("cumulative ledger wire independently rejects invalid rows, periods and group claims", () => {
+  for (const [label, change] of [
+    ["duplicate runtime", (r, c, g, rows) => { r.runtime_id = rows[0].runtime_id; }],
+    ["unknown runtime", (r) => { r.runtime_id = "r-other"; }],
+    ["wrong stage", (r) => { r.deployment_stage = "canary"; }],
+    ["missing stage", (r) => { delete r.deployment_stage; }],
+    ["wrong currency", (_, c) => { c.pnl_currency = "USD"; }],
+    ["stale", (_, c) => { c.staleness.is_stale = true; }],
+    ["unavailable", (_, c) => { c.source_status = "unavailable"; }],
+    ["unverified freshness", (_, c) => { c.source_status = "unverified"; }],
+    ["wrong definition", (_, c) => { c.pnl_definition = "realized_only"; }],
+    ["wrong inner start", (_, c) => { c.pnl_period_start_at = "2026-11-10T07:01:48Z"; }],
+    ["wrong inner end", (_, c) => { c.pnl_at = "2026-12-08T23:35:59Z"; }],
+    ["offsetting edits", (r, c, g, rows) => {
+      r.telemetry_summary.metrics.pnl++;
+      rows[2].telemetry_summary.metrics.pnl--;
+    }],
+    ["forged total", (_, c, g) => { g.value++; }],
+    ["wrong coverage", (_, c, g) => { g.covered_persona_count--; }],
+    ["wrong denominator", (_, c, g) => { g.eligible_persona_count++; }],
+    ["wrong runtime coverage", (_, c, g) => { g.covered_runtime_count = 2; }],
+    ["conflicting start", (_, c, g) => { g.period = "2026-11-10T07:01:47Z"; }],
+    ["conflicting end", (_, c, g) => { g.as_of = "2026-12-07T23:35:59Z"; }],
+  ]) {
+    const { sources, overview, ranking } = cumulativeLedgerFixture();
+    const rows = overview.data.runtime_rows;
+    change(rows[1], rows[1].performance_context, overview.data.summary.pnl_groups[0], rows);
+    assert.ok(assessWire(sources, overview, ranking).some((x) => x.startsWith("group[0]:")), label);
+  }
+});
+
+test("cumulative ledger cannot reuse a runtime across groups or infer mixed windows from wire", () => {
+  const { doc, sources, overview, ranking } = cumulativeLedgerFixture();
+  const single = deployedReturnOnCapitalFixture().sources.pnl_groups[1];
+  single.period_end_at = single.as_of = sources.rows[1].pnl_period_end_at;
+  sources.pnl_groups.push({ ...single, member_runtime_ids: [sources.rows[1].runtime_id] });
+  overview.data.summary.pnl_groups.push(single);
+  assert.throws(() => validateInput(doc), /unique group/);
+  assert.ok(assessWire(sources, overview, ranking).includes("group[1]:wire_stale_or_unbacked"));
+  sources.pnl_groups.pop();
+  overview.data.summary.pnl_groups.pop();
+  overview.data.summary.pnl_groups[0].member_runtime_ids = sources.pnl_groups[0].member_runtime_ids;
+  delete sources.pnl_groups[0].member_runtime_ids;
+  assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_stale_or_unbacked"));
 });
