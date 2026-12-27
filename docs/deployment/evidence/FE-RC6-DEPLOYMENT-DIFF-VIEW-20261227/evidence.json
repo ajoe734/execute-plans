@@ -10,12 +10,12 @@
   "status": "ready_for_review",
   "manifest_sync_required": false,
   "tested_blobs": {
-    "src/i18n/locales/en-US.ts": "4f424ea3cd52856a3fda1b1643cbf7f8fd908a19",
-    "src/i18n/locales/zh-TW.ts": "c17b680bfe0d423e9b3414ee8a519e934039d864",
+    "src/i18n/locales/en-US.ts": "5f2ec2ee0994898f6de7854ae4bc321d4e1d85bc",
+    "src/i18n/locales/zh-TW.ts": "8bc91e5107e15f4474aca899d644a1c4e3e3476b",
     "src/lib/bff-v1/deployments.ts": "b7dd5783f4bafab4cc0b6ec80e0024ad47c2cc2a",
     "src/lib/bff-v1/paths.ts": "b385df28c7b25bbcd085604e7899f9c8769a5f81",
-    "src/management/pages/DeploymentDetail.test.tsx": "6d7a5fff6b7adae70a5aa5e1f6900cf42d63178a",
-    "src/management/pages/DeploymentDetail.tsx": "3ef796c5b66e22b8e0acf9f29fb076bb59b60202"
+    "src/management/pages/DeploymentDetail.test.tsx": "978049417f9d9a26ebb8cbdcea56c0da3aae2297",
+    "src/management/pages/DeploymentDetail.tsx": "4a22b955b4c46844ef58ecc0540d51136f0e0a6f"
   },
   "delivered": [
     "DeploymentDetail 'Version diff' tab: GET /api/v1/operator/deployment-diff/{plan_id}.",
@@ -27,37 +27,32 @@
     {
       "command": "npx vitest run src/management/pages/DeploymentDetail.test.tsx",
       "exit_code": 0,
-      "summary": "11/11 passed"
+      "summary": "15/15 passed"
     },
     {
-      "command": "npm run typecheck:app; npm run typecheck:agora",
+      "command": "npm run typecheck:app",
       "exit_code": 0,
       "summary": "0 errors"
     },
     {
-      "command": "npx eslint <6 changed files>; npm run lint",
+      "command": "npx eslint <6 changed files>; git diff --check",
       "exit_code": 0,
-      "summary": "changed files clean; repo lint 0 errors, 178 warnings"
-    },
-    {
-      "command": "PANTHEON_CONTRACT_ROOT=$PANTHEON_COMMAND_ROOT npm run test:contract",
-      "exit_code": 0,
-      "summary": "contract-drift 12/12 passed"
-    },
-    {
-      "command": "npm run build (format-valid placeholder GCP Identity values)",
-      "exit_code": 0,
-      "summary": "built"
+      "summary": "clean"
     },
     {
       "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 --shard=N/4, N=1..3",
       "exit_code": 0,
-      "summary": "1374 + 1256 + 1049 passed"
+      "summary": "1374 + 1256 + 1071 passed"
     },
     {
       "command": "same, --shard=4/4",
       "exit_code": 1,
-      "summary": "1094 passed, 1 failed: src/test/retired-workflow-obligations-f04.test.ts live-binding guard case hit its own 15s timeout. It also timed out when rerun alone on this host. Not counted as passed; this diff touches no file it exercises. Required CI must confirm."
+      "summary": "1096 passed, 3 failed: public-build-auth-contract F08 fixture, TradingPulsePage zero event fills (en-US), retired-workflow-obligations-f04 live-binding guard"
+    },
+    {
+      "command": "the 3 failed files rerun with --maxWorkers=1",
+      "exit_code": 1,
+      "summary": "119 passed, 1 failed: F04 live-binding guard timed out at 15s again. Not counted as passed. Required CI must confirm."
     }
   ],
   "not_verified": [
@@ -68,10 +63,9 @@
     "GET /api/v1/runtimes/{runtime_id}/rollbacks returns an empty list when its owner is unavailable, so the empty-state text says no records were returned, not that none exist.",
     "The pre-existing header Promote/Rollback buttons are unchanged; degraded gating applies to the new inspection views only."
   ],
-  "base_refresh": {
-    "previous_head": "d9eb2b4476454ed3c2312826d62ba0561d5958b3",
-    "previous_head_ci": "both Component merge gate runs passed; full-suite and build results above are from before the refresh",
-    "merged": "origin/dev including #1274 (locale files auto-merged)",
-    "rerun_after_merge": "DeploymentDetail, postmortemClient and PostmortemLibrary tests 50/50; typecheck:app 0 errors; eslint on changed src files clean"
-  }
+  "review_fixes": [
+    "?rollback= navigation on the same deployment now resyncs the tab and selection and reads the new id.",
+    "position_data degraded/unavailable marks every position_impact row; rows without a current summary show the stale-data message.",
+    "deployment_diff unavailable replaces the diff table with a message; approval stays disabled."
+  ]
 }
