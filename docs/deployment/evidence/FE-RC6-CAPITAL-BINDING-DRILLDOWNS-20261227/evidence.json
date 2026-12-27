@@ -6,9 +6,9 @@
   "target_repo": "execute-plans",
   "branch": "task/FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227",
   "merge_target": "dev",
-  "base_sha": "809d34dc410c17fe88dff52f5a6b6cb0a92233c3",
+  "base_sha": "021d64bb1a272f93eaefd9aef3a78595bcc86ee3",
   "status": "ready_for_review",
-  "timestamp": "2026-12-27T08:10:40Z",
+  "timestamp": "2026-12-27T08:12:45Z",
   "integrated_prerequisites": [
     {
       "task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
@@ -81,6 +81,11 @@
       "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
       "exit_code": 0,
       "summary": "Governed dev build succeeded cleanly (7068 modules transformed, built in 59.60s) on final production blobs."
+    },
+    {
+      "command": "git merge --no-ff origin/dev && npx vitest run src/management/pages/CapitalPoolDetail.test.tsx && node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_code": 0,
+      "summary": "Clean merge of origin/dev (021d64bb1a272f93eaefd9aef3a78595bcc86ee3, PR #1271) touched zero src/ files; all 17 tested_blobs remain unchanged; post-merge CapitalPoolDetail 16/16 and Tier-1 selector 19/19 passed."
     }
   ],
   "ci": {
