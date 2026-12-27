@@ -694,4 +694,12 @@ describe("FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV route contract & guards", (
       expect(route?.sourcePaths).not.toContain("src/management/pages/meetings/meetingDisplay.ts");
     }
   });
+
+  it("includes exact bootstrap entry paths index.html, public/runtime-config.js, and src/main.tsx in shared shell", () => {
+    for (const entryPath of ["index.html", "public/runtime-config.js", "src/main.tsx"]) {
+      expect(manifest.MANAGEMENT_SHARED_SHELL_PATHS).toContain(entryPath);
+    }
+    expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).not.toContain("index.html");
+    expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).not.toContain("public/runtime-config.js");
+  });
 });

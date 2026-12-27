@@ -1713,6 +1713,8 @@ export const COMPATIBILITY_REDIRECT_ROUTES: readonly CompatibilityRedirectRoute[
  *  affected-route selection to the full management route matrix. */
 export const MANAGEMENT_SHARED_SHELL_PATHS: readonly string[] = [
   "src/management/navigation/managementRouteManifest.ts",
+  "index.html",
+  "public/runtime-config.js",
   "src/App.tsx",
   "src/main.tsx",
   "src/index.css",

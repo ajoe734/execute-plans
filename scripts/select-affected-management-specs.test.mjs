@@ -78,6 +78,9 @@ test("shared shell, client, manifest, and unmapped management changes upgrade to
     "src/platform/PlatformShell.tsx",
     "src/lib/bff-v1/client.ts",
     "src/management/navigation/managementRouteManifest.ts",
+    "index.html",
+    "public/runtime-config.js",
+    "src/main.tsx",
     "src/App.tsx",
     "src/i18n/locales/zh-TW.ts",
     "src/config/deploymentRuntime.ts",
@@ -742,4 +745,107 @@ test("reports gated-write for loops-execution and incident-detail sub-routes and
     assert.deepEqual(result.sharedTriggers, [], filePath);
     assert.deepEqual(result.unmappedManagementPaths, [], filePath);
   }
+});
+
+test("upgrades index.html and public/runtime-config.js solo, mixed, delete, and rename changes to full 50-route matrix", async () => {
+  const manifest = await getManifest();
+  const fullIds = manifest.MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+  assert.equal(fullIds.length, 50);
+
+  const bootstrapEntries = [
+    ["index.html", "index.renamed.html"],
+    ["public/runtime-config.js", "public/runtime-config.renamed.js"],
+  ];
+
+  for (const [filePath, renamedPath] of bootstrapEntries) {
+    // Solo API & CLI
+    const solo = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(solo.mode, "full", filePath);
+    assert.equal(solo.reason, "shared-surface-changed", filePath);
+    assert.equal(solo.routeIds.length, 50, filePath);
+    assert.equal(new Set(solo.routeIds).size, 50, filePath);
+    assert.deepEqual(solo.routeIds, fullIds, filePath);
+    assert.deepEqual(solo.sharedTriggers, [filePath], filePath);
+    assert.deepEqual(solo.unmappedManagementPaths, [], filePath);
+
+    const soloCli = JSON.parse(runCli(["--file", filePath, "--format", "json"]));
+    assert.equal(soloCli.mode, "full", `${filePath} cli`);
+    assert.equal(soloCli.reason, "shared-surface-changed", `${filePath} cli`);
+    assert.equal(soloCli.routeIds.length, 50, `${filePath} cli`);
+    assert.equal(new Set(soloCli.routeIds).size, 50, `${filePath} cli`);
+    assert.deepEqual(soloCli.routeIds, fullIds, `${filePath} cli`);
+    assert.deepEqual(soloCli.sharedTriggers, [filePath], `${filePath} cli`);
+
+    // Mixed with RiskCenter.tsx (API & CLI)
+    const mixed = selectAffectedManagementRoutes(
+      [filePath, "src/management/pages/RiskCenter.tsx"],
+      manifest,
+    );
+    assert.equal(mixed.mode, "full", `${filePath} mixed`);
+    assert.equal(mixed.reason, "shared-surface-changed", `${filePath} mixed`);
+    assert.equal(mixed.routeIds.length, 50, `${filePath} mixed`);
+    assert.equal(new Set(mixed.routeIds).size, 50, `${filePath} mixed`);
+    assert.deepEqual(mixed.routeIds, fullIds, `${filePath} mixed`);
+    assert.deepEqual(mixed.sharedTriggers, [filePath], `${filePath} mixed`);
+
+    const mixedCli = JSON.parse(
+      runCli(["--file", filePath, "--file", "src/management/pages/RiskCenter.tsx", "--format", "json"]),
+    );
+    assert.equal(mixedCli.mode, "full", `${filePath} mixed cli`);
+    assert.equal(mixedCli.reason, "shared-surface-changed", `${filePath} mixed cli`);
+    assert.equal(mixedCli.routeIds.length, 50, `${filePath} mixed cli`);
+    assert.equal(new Set(mixedCli.routeIds).size, 50, `${filePath} mixed cli`);
+    assert.deepEqual(mixedCli.routeIds, fullIds, `${filePath} mixed cli`);
+    assert.deepEqual(mixedCli.sharedTriggers, [filePath], `${filePath} mixed cli`);
+
+    // Deletion
+    const deleted = selectAffectedManagementRoutes(
+      parseGitDiffNameStatus(`D\t${filePath}\n`),
+      manifest,
+    );
+    assert.equal(deleted.mode, "full", `${filePath} delete`);
+    assert.equal(deleted.reason, "shared-surface-changed", `${filePath} delete`);
+    assert.deepEqual(deleted.routeIds, fullIds, `${filePath} delete`);
+    assert.deepEqual(deleted.sharedTriggers, [filePath], `${filePath} delete`);
+
+    // Rename from entry
+    const renamedFrom = selectAffectedManagementRoutes(
+      parseGitDiffNameStatus(`R100\t${filePath}\t${renamedPath}\n`),
+      manifest,
+    );
+    assert.equal(renamedFrom.mode, "full", `${filePath} rename-from`);
+    assert.equal(renamedFrom.reason, "shared-surface-changed", `${filePath} rename-from`);
+    assert.deepEqual(renamedFrom.routeIds, fullIds, `${filePath} rename-from`);
+    assert.deepEqual(renamedFrom.sharedTriggers, [filePath], `${filePath} rename-from`);
+
+    // Rename to entry
+    const renamedTo = selectAffectedManagementRoutes(
+      parseGitDiffNameStatus(`R100\t${renamedPath}\t${filePath}\n`),
+      manifest,
+    );
+    assert.equal(renamedTo.mode, "full", `${filePath} rename-to`);
+    assert.equal(renamedTo.reason, "shared-surface-changed", `${filePath} rename-to`);
+    assert.deepEqual(renamedTo.routeIds, fullIds, `${filePath} rename-to`);
+    assert.deepEqual(renamedTo.sharedTriggers, [filePath], `${filePath} rename-to`);
+  }
+
+  // Combined mixed
+  const combined = selectAffectedManagementRoutes(
+    ["index.html", "public/runtime-config.js", "src/management/pages/RiskCenter.tsx"],
+    manifest,
+  );
+  assert.equal(combined.mode, "full");
+  assert.equal(combined.reason, "shared-surface-changed");
+  assert.deepEqual(combined.routeIds, fullIds);
+  assert.deepEqual(combined.sharedTriggers, ["index.html", "public/runtime-config.js"]);
+
+  // Negative control: unrelated files under public/ do not upgrade to full
+  const unrelatedPublic = selectAffectedManagementRoutes(
+    ["public/robots.txt", "public/favicon.ico"],
+    manifest,
+  );
+  assert.equal(unrelatedPublic.mode, "none");
+  assert.equal(unrelatedPublic.reason, "no-management-routes-affected");
+  assert.deepEqual(unrelatedPublic.routeIds, []);
+  assert.deepEqual(unrelatedPublic.sharedTriggers, []);
 });
