@@ -5,7 +5,13 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import i18n from "@/i18n";
 import * as transport from "@/lib/bff-v1/client";
+import { BffError } from "@/lib/bff-v1/errors";
 import { PostmortemLibraryPage } from "./PostmortemLibrary";
+
+const auth = vi.hoisted(() => ({ roles: [] as string[] }));
+vi.mock("@/lib/auth/AuthProvider", () => ({
+  useAuth: () => ({ bffSession: { identity: { roles: auth.roles } } }),
+}));
 
 const REAL_POSTMORTEM_23_KEYS = [
   "action_items",
@@ -339,7 +345,7 @@ describe("PostmortemLibraryPage", () => {
     expect(screen.queryByText(/No canonical postmortems recorded|No postmortems recorded/i)).not.toBeInTheDocument();
   });
 
-  it("AC4: shows a draft with pending root cause in plain words without machine sentence, links to incident, keeps key=value text in a collapsed technical section, translates labels, and states drafts have no review flow yet", async () => {
+  it("AC4: shows a draft with pending root cause in plain words without machine sentence, links to incident, keeps key=value text in a collapsed technical section, translates labels, and says a draft is unreviewed", async () => {
     const trainingSessionDraft = buildRealPostmortemRecord(1, {
       postmortem_id: "pm-inc-training-session-001",
       incident_id: "inc-training-session-001",
@@ -390,9 +396,9 @@ describe("PostmortemLibraryPage", () => {
     const incidentLink = screen.getByTestId("postmortem-incident-link");
     expect(incidentLink).toHaveAttribute("href", "/management/incidents/inc-training-session-001");
 
-    // Page says drafts have no review flow yet
-    expect(screen.getByTestId("postmortem-no-review-flow-notice")).toHaveTextContent(
-      "Postmortem drafts are read-only; no review or publish flow is connected yet.",
+    // Writes are off by default, so the page says it is read-only
+    expect(screen.getByTestId("postmortem-review-flow-notice")).toHaveTextContent(
+      "Status changes are disabled in this environment. Postmortems are read-only.",
     );
 
     fireEvent.click(titleCell);
@@ -420,7 +426,7 @@ describe("PostmortemLibraryPage", () => {
     expect(screen.getByText("Automatic draft generator")).toBeInTheDocument();
     expect(screen.getByText("Paper")).toBeInTheDocument();
     expect(screen.getByTestId("postmortem-detail-draft-notice")).toHaveTextContent(
-      "Postmortem drafts are read-only; no review or publish flow is connected yet.",
+      "This is a draft. It has not been reviewed or published.",
     );
 
     // Raw key=value text is kept inside the collapsed <details> technical section
@@ -443,8 +449,8 @@ describe("PostmortemLibraryPage", () => {
     expect(screen.getByText("• 對照關聯遙測與對帳證據驗證改善措施")).toBeInTheDocument();
     expect(screen.getByText("系統自動草稿")).toBeInTheDocument();
     expect(screen.getByText("模擬")).toBeInTheDocument();
-    expect(screen.getByTestId("postmortem-no-review-flow-notice")).toHaveTextContent(
-      "事後檢討草稿目前僅供檢視，尚未開放審核與發佈流程。",
+    expect(screen.getByTestId("postmortem-review-flow-notice")).toHaveTextContent(
+      "此環境已停用狀態變更，事後檢討僅供檢視。",
     );
   });
 
@@ -701,5 +707,227 @@ describe("PostmortemLibraryPage", () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("PostmortemLibraryPage review flow (synthetic data, no real publish)", () => {
+  const ID = "pm-review-001";
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en-US");
+    vi.stubEnv("VITE_BFF_REAL_WRITES", "true");
+    auth.roles = ["approver"];
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    auth.roles = [];
+  });
+
+  /** Fake owner: holds the status; `post` decides what a status change does. */
+  function fakeOwner(
+    initial: string,
+    options: {
+      post?: (owner: { status: string }, target: string) => void | Promise<void>;
+      staleness?: Record<string, unknown>;
+      surface?: string;
+    } = {},
+  ) {
+    const owner = { status: initial };
+    const record = () => buildRealPostmortemRecord(1, { postmortem_id: ID, status: owner.status });
+    const spy = vi.spyOn(transport, "bffFetch").mockImplementation(async (req) => {
+      if (req.method === "POST") {
+        const target = (req.body as { status: string }).status;
+        if (options.post) await options.post(owner, target);
+        else owner.status = target;
+        return { data: record(), meta: { staleness: null } };
+      }
+      if (req.path === "/api/v1/postmortems") {
+        return {
+          data: [record()],
+          page_info: { total: 1, page_size: 50, next_page_token: null },
+          meta: { total: 1, surfaces: { postmortems: { status: options.surface ?? "ok" } } },
+        };
+      }
+      return { data: record(), meta: { staleness: options.staleness ?? null } };
+    });
+    const posts = () => spy.mock.calls.map(([req]) => req).filter((req) => req.method === "POST");
+    const detailReads = () => spy.mock.calls.filter(([req]) => req.path.endsWith(ID)).length;
+    return { owner, posts, detailReads };
+  }
+
+  const open = () => renderLibrary(`/management/postmortems?item=${ID}`);
+  const stepCard = () => screen.findByTestId("postmortem-review-step");
+
+  async function takeStep(action: string) {
+    fireEvent.click(within(await stepCard()).getByRole("button", { name: action }));
+    const dialog = await screen.findByRole("dialog", { name: action });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  }
+
+  it.each([
+    ["draft", "operator", "Submit for review", "review", "In Review"],
+    ["review", "risk_owner", "Approve", "approved", "Approved"],
+    ["approved", "governance_committee", "Publish", "published", "Published"],
+  ])("offers only the next step from %s, sends only the target, and re-reads", async (from, role, action, to, label) => {
+    auth.roles = [role];
+    const fake = fakeOwner(from);
+    open();
+
+    expect(within(await stepCard()).getAllByRole("button")).toHaveLength(1);
+    await takeStep(action);
+
+    expect(await screen.findByTestId("postmortem-review-success")).toHaveTextContent(`Status changed to ${label}`);
+    expect(fake.posts()).toEqual([
+      { method: "POST", path: `/api/v1/postmortems/${ID}/status`, body: { status: to } },
+    ]);
+    expect(fake.detailReads()).toBe(2);
+  });
+
+  it("sends nothing until the confirmation is accepted", async () => {
+    const fake = fakeOwner("approved");
+    open();
+
+    fireEvent.click(within(await stepCard()).getByRole("button", { name: "Publish" }));
+    const dialog = await screen.findByRole("dialog", { name: "Publish" });
+    expect(dialog).toHaveTextContent("evolution review");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Publish" })).not.toBeInTheDocument());
+    expect(fake.posts()).toEqual([]);
+  });
+
+  it.each([
+    ["draft", ["viewer"]],
+    ["draft", ["reviewer"]],
+    ["review", ["operator"]],
+    ["approved", ["operator", "service"]],
+  ])("offers no %s action to roles %j", async (status, roles) => {
+    auth.roles = roles;
+    fakeOwner(status);
+    open();
+
+    const card = await stepCard();
+    expect(card).toHaveTextContent("does not have the role needed");
+    expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("offers no action on a published report", async () => {
+    fakeOwner("published");
+    open();
+
+    expect(await screen.findByText("This postmortem is published. No further status changes.")).toBeInTheDocument();
+    expect(screen.queryByTestId("postmortem-review-step")).not.toBeInTheDocument();
+  });
+
+  it("is read-only while real writes are disabled", async () => {
+    vi.stubEnv("VITE_BFF_REAL_WRITES", "false");
+    const fake = fakeOwner("draft");
+    open();
+
+    const card = await stepCard();
+    expect(card).toHaveTextContent("Status changes are disabled in this environment");
+    const button = within(card).getByRole("button", { name: "Submit for review" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(screen.queryByRole("dialog", { name: "Submit for review" })).not.toBeInTheDocument();
+    expect(fake.posts()).toEqual([]);
+  });
+
+  it.each([
+    ["a stale detail read", { staleness: { served_from: "cache" } }],
+    ["a degraded list surface", { surface: "degraded" }],
+  ])("blocks the change on %s and offers a reload", async (_name, options) => {
+    const fake = fakeOwner("draft", options);
+    open();
+
+    const card = await stepCard();
+    await waitFor(() => expect(card).toHaveTextContent("This data may be out of date"));
+    expect(within(card).getByRole("button", { name: "Submit for review" })).toBeDisabled();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Reload report" }));
+    await waitFor(() => expect(fake.detailReads()).toBe(2));
+    expect(fake.posts()).toEqual([]);
+  });
+
+  function refusal(status: number, reason: string) {
+    return new BffError(status, {
+      error: {
+        code: "STATE_CONFLICT",
+        i18nKey: "errors.STATE_CONFLICT",
+        message: "Postmortem status not changed",
+        retryable: false,
+        userActionable: true,
+        correlationId: "cid-test",
+        details: { reason },
+      },
+    });
+  }
+
+  it.each([
+    [403, "Not changed. You are not permitted"],
+    [404, "Not changed. The report was not found"],
+    [503, "The change was not confirmed"],
+  ])("shows a %i refusal with the backend reason and re-reads", async (status, text) => {
+    const fake = fakeOwner("draft", {
+      post: () => {
+        throw refusal(status, `owner said ${status}`);
+      },
+    });
+    open();
+
+    await takeStep("Submit for review");
+
+    const alert = await screen.findByTestId("postmortem-review-error");
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent(`owner said ${status}`);
+    expect(screen.queryByTestId("postmortem-review-success")).not.toBeInTheDocument();
+    expect(fake.detailReads()).toBe(2);
+  });
+
+  it("after a 409 shows the status the owner now holds and the matching step", async () => {
+    fakeOwner("draft", {
+      post: (owner) => {
+        owner.status = "review";
+        throw refusal(409, "changed concurrently");
+      },
+    });
+    open();
+
+    await takeStep("Submit for review");
+
+    expect(await screen.findByTestId("postmortem-review-error")).toHaveTextContent("no longer at the expected step");
+    expect(within(await stepCard()).getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("does not report success for a reply that does not confirm the target status", async () => {
+    fakeOwner("draft", { post: () => {} });
+    open();
+
+    await takeStep("Submit for review");
+
+    expect(await screen.findByTestId("postmortem-review-error")).toHaveTextContent("The change was not confirmed");
+    expect(screen.queryByTestId("postmortem-review-success")).not.toBeInTheDocument();
+  });
+
+  it("allows one change at a time while a request is in flight", async () => {
+    let release = () => {};
+    const fake = fakeOwner("draft", {
+      post: async (owner, target) => {
+        await new Promise<void>((resolve) => { release = resolve; });
+        owner.status = target;
+      },
+    });
+    open();
+
+    await takeStep("Submit for review");
+    const button = within(await stepCard()).getByRole("button", { name: "Submit for review" });
+    await waitFor(() => expect(button).toBeDisabled());
+
+    await act(async () => { release(); });
+    expect(await screen.findByTestId("postmortem-review-success")).toBeInTheDocument();
+    expect(fake.posts()).toHaveLength(1);
   });
 });

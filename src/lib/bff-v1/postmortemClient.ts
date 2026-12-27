@@ -273,7 +273,35 @@ export async function getPostmortem(postmortemId: string): Promise<PostmortemDet
   return { item, meta: normalizeMeta(envelope.meta) };
 }
 
+export type PostmortemTransitionTarget = "review" | "approved" | "published";
+
+/**
+ * Moves a postmortem one lifecycle step through the BFF, as the signed-in caller
+ * (BFF_API_CONTRACT §9.7). Only the target status is sent. A reply that does not
+ * name the requested report and status is not treated as confirmation.
+ */
+export async function updatePostmortemStatus(
+  postmortemId: string,
+  status: PostmortemTransitionTarget,
+): Promise<PostmortemDetailResult> {
+  const requestedId = postmortemId.trim();
+  if (!requestedId) throw new Error("postmortem_id is required.");
+
+  const response = await bffFetch<unknown>({
+    method: "POST",
+    path: `/api/v1/postmortems/${encodeURIComponent(requestedId)}/status`,
+    body: { status },
+  });
+  const envelope = asRecord(response);
+  const item = normalizePostmortem(envelope.data, "Postmortem status change");
+  if (item.postmortem_id !== requestedId || item.status !== status) {
+    throw new Error("Postmortem status change was not confirmed.");
+  }
+  return { item, meta: normalizeMeta(envelope.meta) };
+}
+
 export const postmortemClient = {
   list: listPostmortems,
   get: getPostmortem,
+  updateStatus: updatePostmortemStatus,
 };
