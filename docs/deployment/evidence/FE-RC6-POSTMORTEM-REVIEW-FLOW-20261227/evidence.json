@@ -1,0 +1,62 @@
+{
+  "task_id": "FE-RC6-POSTMORTEM-REVIEW-FLOW-20261227",
+  "owner": "Claude",
+  "reviewer": "Codex2",
+  "date": "2026-12-27",
+  "base_sha": "9a460889379c62ee11e8a8674799c079d2762185",
+  "verified_implementation_head": "bf0873998e5eaaa2061dc6f02646ac942f3b0160",
+  "contract": {
+    "source": "pantheon PR #9410 (merge 51462e2151), services/control-plane/bff/BFF_API_CONTRACT.md section 9.7",
+    "route": "POST /api/v1/postmortems/{report_id}/status",
+    "body": {
+      "status": "review | approved | published"
+    }
+  },
+  "behavior": [
+    "Only the next step for the current status is offered; published offers none.",
+    "Step roles follow the contract and are read from the verified BFF identity (bffSession), not the editable display role.",
+    "Real writes disabled (default), stale detail or degraded list surface: the step is disabled; stale data offers a reload.",
+    "Every step needs a confirmation; publish states that it also goes to evolution review.",
+    "Success requires a reply naming the requested id and status. After any outcome the report and list are re-read.",
+    "401/403/404/409/400/422 are shown as not changed; 503 and unreadable replies as unconfirmed, with the backend reason."
+  ],
+  "acceptance": {
+    "1": "PostmortemLibrary review step calls only the BFF route through postmortemClient, gated by backend roles and realWritesEnabled.",
+    "2": "Synthetic Vitest cases cover permitted, not permitted, read-only, stale, refused, unconfirmed and re-read states."
+  },
+  "verification": [
+    {
+      "command": "vitest run --shard=1/4..4/4 (--maxWorkers=2 --testTimeout=15000), at head 0b2899680 (before merging #1272)",
+      "result": "4775 passed, 1 failed of 4776. The failure is src/test/retired-workflow-obligations-f04.test.ts 'rejects HEAD mismatch...', over its 15s per-test limit on a loaded host; with a temporary 90s limit (reverted) it passed in 18.0s. The file is not touched by this task."
+    },
+    {
+      "command": "vitest run PostmortemLibrary.test.tsx postmortemClient.test.ts src/i18n CapitalPoolDetail.test.tsx",
+      "result": "55 passed"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "result": "exit 0"
+    },
+    {
+      "command": "eslint on changed files",
+      "result": "0 errors; 6 react-refresh warnings on existing helper exports"
+    },
+    {
+      "command": "npm run test:contract (PANTHEON_CONTRACT_ROOT = pantheon dev 673399504f)",
+      "result": "drift aligned, 12 passed"
+    },
+    {
+      "command": "playwright test e2e/21-management-canonical-reads.spec.ts --project=chromium",
+      "result": "3 passed (route-mocked, real writes off)"
+    }
+  ],
+  "not_verified": [
+    "No live or hosted run; no real review, approval or publish was sent.",
+    "The review actions are exercised in Vitest only; the browser spec covers the read-only page.",
+    "Deployed postmortems token verification (PANTHEON_POSTMORTEMS_JWT_* / JWKS, contract section 9.7) was not checked."
+  ],
+  "storage": {
+    "new_persistent_writes_in_this_repo": false,
+    "manifest_sync_required": false
+  }
+}

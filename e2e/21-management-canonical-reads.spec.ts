@@ -970,7 +970,9 @@ test.describe("MGMT-GAP-002 canonical management reads", () => {
       waitUntil: "domcontentloaded",
       timeout: 30_000,
     });
-    await expect(page.getByTestId("postmortem-no-review-flow-notice")).toBeVisible();
+    await expect(page.getByTestId("postmortem-review-flow-notice")).toHaveText(
+      /^(Status changes are disabled in this environment\. Postmortems are read-only\.|Postmortems move one step at a time: .*|此環境已停用狀態變更，事後檢討僅供檢視。|事後檢討依序推進，.*)$/,
+    );
     const infraToggle = page.getByTestId("postmortem-infra-toggle");
     await expect(infraToggle).toBeVisible();
     await expect(infraToggle).toContainText("5355");
