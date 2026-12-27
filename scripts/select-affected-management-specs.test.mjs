@@ -445,7 +445,6 @@ test("maps cross-route and Agora-shared imports while keeping unrelated Agora fi
     ],
     ["src/management/pages/oversight/paperPolicyApproval.ts", ["evolution-journal"]],
     ["src/management/components/case-file/CaseFileViewPanel.tsx", ["meetings", "personas"]],
-    ["src/lib/ooda/packets.ts", ["persona-intent"]],
   ];
 
   for (const [filePath, expectedIds] of cases) {
@@ -848,4 +847,228 @@ test("upgrades index.html and public/runtime-config.js solo, mixed, delete, and 
   assert.equal(unrelatedPublic.reason, "no-management-routes-affected");
   assert.deepEqual(unrelatedPublic.routeIds, []);
   assert.deepEqual(unrelatedPublic.sharedTriggers, []);
+});
+
+test("treats unused/unmounted management and OODA sources as none solo/delete/non-mgmt-rename, selects only affected pages when mixed, and keeps unknown-source fallback", async () => {
+  const manifest = await getManifest();
+  const fullIds = manifest.MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => i.id));
+  const unusedFiles = [
+    "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+    "src/management/pages/oversight/CapitalBindingLiveReadiness.tsx",
+    "src/management/pages/oversight/personaFleetActionLabels.ts",
+    "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+    "src/management/components/ooda/OodaPacketDrawer.tsx",
+    "src/lib/ooda/packets.ts",
+  ];
+
+  // Exact reviewer repro via CLI
+  assert.equal(
+    runCli([
+      "--file",
+      "src/management/pages/RiskCenter.tsx",
+      "--file",
+      "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+      "--format",
+      "csv",
+    ]).trim(),
+    "risk-center",
+  );
+
+  for (const filePath of unusedFiles) {
+    // Solo API & CLI
+    const solo = selectAffectedManagementRoutes([filePath], manifest);
+    assert.equal(solo.mode, "none", filePath);
+    assert.equal(solo.reason, "no-management-routes-affected", filePath);
+    assert.deepEqual(solo.routeIds, [], filePath);
+    assert.deepEqual(solo.sharedTriggers, [], filePath);
+    assert.deepEqual(solo.unmappedManagementPaths, [], filePath);
+    assert.deepEqual(solo.unusedPaths, [filePath], filePath);
+
+    assert.equal(runCli(["--file", filePath, "--format", "csv"]).trim(), "", `${filePath} cli csv`);
+    const soloCliJson = JSON.parse(runCli(["--file", filePath, "--format", "json"]));
+    assert.equal(soloCliJson.mode, "none", `${filePath} cli json`);
+    assert.deepEqual(soloCliJson.routeIds, [], `${filePath} cli json`);
+    assert.deepEqual(soloCliJson.unmappedManagementPaths, [], `${filePath} cli json`);
+    assert.deepEqual(soloCliJson.unusedPaths, [filePath], `${filePath} cli json`);
+
+    // Mixed with RiskCenter.tsx (API & CLI)
+    const mixed = selectAffectedManagementRoutes(
+      [filePath, "src/management/pages/RiskCenter.tsx"],
+      manifest,
+    );
+    assert.equal(mixed.mode, "affected", `${filePath} mixed`);
+    assert.equal(mixed.reason, "route-source-changed", `${filePath} mixed`);
+    assert.deepEqual(mixed.routeIds, ["risk-center"], `${filePath} mixed`);
+    assert.deepEqual(mixed.sharedTriggers, [], `${filePath} mixed`);
+    assert.deepEqual(mixed.unmappedManagementPaths, [], `${filePath} mixed`);
+    assert.deepEqual(mixed.unusedPaths, [filePath], `${filePath} mixed`);
+
+    assert.equal(
+      runCli(["--file", filePath, "--file", "src/management/pages/RiskCenter.tsx", "--format", "csv"]).trim(),
+      "risk-center",
+      `${filePath} mixed cli csv`,
+    );
+
+    // Delete
+    const deleted = selectAffectedManagementRoutes(
+      parseGitDiffNameStatus(`D\t${filePath}\n`),
+      manifest,
+    );
+    assert.equal(deleted.mode, "none", `${filePath} delete`);
+    assert.equal(deleted.reason, "no-management-routes-affected", `${filePath} delete`);
+    assert.deepEqual(deleted.routeIds, [], `${filePath} delete`);
+    assert.deepEqual(deleted.unmappedManagementPaths, [], `${filePath} delete`);
+    assert.deepEqual(deleted.unusedPaths, [filePath], `${filePath} delete`);
+  }
+
+  // All 6 unused combined with RiskCenter.tsx -> only risk-center
+  const allCombined = selectAffectedManagementRoutes(
+    [...unusedFiles, "src/management/pages/RiskCenter.tsx"],
+    manifest,
+  );
+  assert.equal(allCombined.mode, "affected");
+  assert.deepEqual(allCombined.routeIds, ["risk-center"]);
+  assert.deepEqual(allCombined.unmappedManagementPaths, []);
+  assert.deepEqual(allCombined.unusedPaths, [...unusedFiles].sort((a, b) => a.localeCompare(b)));
+
+  // Unused cockpit component + active cockpit component -> only cockpit
+  const cockpitMixed = selectAffectedManagementRoutes(
+    [
+      "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+      "src/management/components/cockpit/CockpitAttention.tsx",
+    ],
+    manifest,
+  );
+  assert.equal(cockpitMixed.mode, "affected");
+  assert.deepEqual(cockpitMixed.routeIds, ["cockpit"]);
+  assert.deepEqual(cockpitMixed.unusedPaths, [
+    "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+  ]);
+
+  // Rename: unused -> non-management path -> none
+  const renameToDocs = selectAffectedManagementRoutes(
+    parseGitDiffNameStatus(
+      "R100\tsrc/management/pages/oversight/EmergencyActionsPanel.tsx\tdocs/archived/EmergencyActionsPanel.tsx\n",
+    ),
+    manifest,
+  );
+  assert.equal(renameToDocs.mode, "none");
+  assert.deepEqual(renameToDocs.routeIds, []);
+  assert.deepEqual(renameToDocs.unmappedManagementPaths, []);
+  assert.deepEqual(renameToDocs.unusedPaths, [
+    "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+  ]);
+
+  // Rename: unused -> another unused -> none
+  const renameUnusedToUnused = selectAffectedManagementRoutes(
+    parseGitDiffNameStatus(
+      "R100\tsrc/management/pages/oversight/EmergencyActionsPanel.tsx\tsrc/management/pages/oversight/CapitalBindingLiveReadiness.tsx\n",
+    ),
+    manifest,
+  );
+  assert.equal(renameUnusedToUnused.mode, "none");
+  assert.deepEqual(renameUnusedToUnused.routeIds, []);
+  assert.deepEqual(renameUnusedToUnused.unmappedManagementPaths, []);
+
+  // Rename: unused <-> active route -> only active route
+  const renameUnusedToActive = selectAffectedManagementRoutes(
+    parseGitDiffNameStatus(
+      "R090\tsrc/management/pages/oversight/EmergencyActionsPanel.tsx\tsrc/management/pages/RiskCenter.tsx\n",
+    ),
+    manifest,
+  );
+  assert.equal(renameUnusedToActive.mode, "affected");
+  assert.deepEqual(renameUnusedToActive.routeIds, ["risk-center"]);
+  assert.deepEqual(renameUnusedToActive.unmappedManagementPaths, []);
+
+  const renameActiveToUnused = selectAffectedManagementRoutes(
+    parseGitDiffNameStatus(
+      "R090\tsrc/management/pages/RiskCenter.tsx\tsrc/management/pages/oversight/EmergencyActionsPanel.tsx\n",
+    ),
+    manifest,
+  );
+  assert.equal(renameActiveToUnused.mode, "affected");
+  assert.deepEqual(renameActiveToUnused.routeIds, ["risk-center"]);
+  assert.deepEqual(renameActiveToUnused.unmappedManagementPaths, []);
+
+  // Rename: unused <-> unknown src/management/ path -> preserves full fallback
+  const unknownRenameCases = [
+    [
+      "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+      "src/management/pages/oversight/EmergencyActionsPanelV2.tsx",
+      "src/management/pages/oversight/EmergencyActionsPanelV2.tsx",
+    ],
+    [
+      "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+      "src/management/components/cockpit/NewCockpitCard.tsx",
+      "src/management/components/cockpit/NewCockpitCard.tsx",
+    ],
+    [
+      "src/management/components/ooda/OodaPacketDrawer.tsx",
+      "src/management/components/ooda/NewOodaDrawer.tsx",
+      "src/management/components/ooda/NewOodaDrawer.tsx",
+    ],
+    [
+      "src/management/pages/oversight/UnknownPanel.tsx",
+      "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+      "src/management/pages/oversight/UnknownPanel.tsx",
+    ],
+  ];
+  for (const [oldPath, newPath, expectedUnknown] of unknownRenameCases) {
+    const result = selectAffectedManagementRoutes(
+      parseGitDiffNameStatus(`R090\t${oldPath}\t${newPath}\n`),
+      manifest,
+    );
+    assert.equal(result.mode, "full", `${oldPath} -> ${newPath}`);
+    assert.equal(result.reason, "unmapped-management-source", `${oldPath} -> ${newPath}`);
+    assert.deepEqual(result.routeIds, fullIds, `${oldPath} -> ${newPath}`);
+    assert.deepEqual(result.unmappedManagementPaths, [expectedUnknown], `${oldPath} -> ${newPath}`);
+  }
+
+  // Solo unknown files in narrowed cockpit/ooda dirs -> preserves full fallback
+  for (const unknownPath of [
+    "src/management/components/cockpit/UnknownCockpitWidget.tsx",
+    "src/management/components/ooda/UnknownOodaPanel.tsx",
+  ]) {
+    const result = selectAffectedManagementRoutes([unknownPath], manifest);
+    assert.equal(result.mode, "full", unknownPath);
+    assert.equal(result.reason, "unmapped-management-source", unknownPath);
+    assert.deepEqual(result.routeIds, fullIds, unknownPath);
+    assert.deepEqual(result.unmappedManagementPaths, [unknownPath], unknownPath);
+  }
+});
+
+test("excludes governance-queue from phase2.tsx while keeping it on operations.tsx", async () => {
+  const manifest = await getManifest();
+
+  const phase2 = selectAffectedManagementRoutes(["src/routes/management/phase2.tsx"], manifest);
+  assert.equal(phase2.mode, "affected");
+  assert.equal(phase2.reason, "route-source-changed");
+  assert.deepEqual(phase2.routeIds, [
+    "alpha-factory",
+    "lineage",
+    "postmortems",
+    "workflows",
+    "hooks",
+    "settings",
+    "knowledge",
+  ]);
+  assert.equal(phase2.routeIds.includes("governance-queue"), false);
+
+  const operations = selectAffectedManagementRoutes(["src/routes/management/operations.tsx"], manifest);
+  assert.equal(operations.mode, "affected");
+  assert.equal(operations.reason, "route-source-changed");
+  assert.deepEqual(operations.routeIds, [
+    "risk-center",
+    "incidents",
+    "jobs",
+    "alerts",
+    "governance-queue",
+    "approvals",
+    "governance-policies",
+    "permissions",
+    "memory-governance",
+    "consult-rules",
+    "audit",
+  ]);
 });

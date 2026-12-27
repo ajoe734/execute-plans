@@ -551,6 +551,64 @@ describe("FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV route contract & guards", (
       }
     }
 
+    const unusedSourcePaths = manifestRecord.MANAGEMENT_UNUSED_SOURCE_PATHS as readonly string[] | undefined;
+    expect(
+      Array.isArray(unusedSourcePaths) && unusedSourcePaths.length > 0,
+      "MANAGEMENT_UNUSED_SOURCE_PATHS must be defined and non-empty",
+    ).toBe(true);
+
+    const matchesEntryPattern = (filePath: string, pattern: string) =>
+      pattern.endsWith("/") ? filePath.startsWith(pattern) : filePath === pattern;
+
+    const allRouteEntries = [
+      ...Object.values(CANONICAL_CENTERS).map((c) => ({ label: `center:${c.id}`, sourcePaths: c.sourcePaths })),
+      ...MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items.map((i) => ({ label: `sidebar:${i.id}`, sourcePaths: i.sourcePaths }))),
+      ...(nonSidebarRoutes ?? []).map((r) => ({
+        label: `non-sidebar:${r.id}`,
+        sourcePaths: Array.isArray(r.sourcePaths) ? (r.sourcePaths as readonly string[]) : [],
+      })),
+    ];
+
+    const seenUnused = new Set<string>();
+    for (const rawPath of unusedSourcePaths ?? []) {
+      if (typeof rawPath !== "string") {
+        errors.push(`unused-source: entry must be a string (${String(rawPath)})`);
+        continue;
+      }
+      const trimmed = rawPath.trim();
+      if (!trimmed || trimmed !== rawPath) {
+        errors.push(`unused-source: entry must be non-empty and trimmed (${JSON.stringify(rawPath)})`);
+        continue;
+      }
+      if (trimmed.startsWith("/") || trimmed.includes("..")) {
+        errors.push(`unused-source: entry must be a safe repo-relative path (${trimmed})`);
+        continue;
+      }
+      if (seenUnused.has(trimmed)) {
+        errors.push(`unused-source: duplicate entry (${trimmed})`);
+        continue;
+      }
+      seenUnused.add(trimmed);
+      if (!existsSync(resolve(repoRoot, trimmed))) {
+        errors.push(`unused-source: missing path on disk (${trimmed})`);
+      }
+      for (const entry of allRouteEntries) {
+        for (const sp of entry.sourcePaths) {
+          if (typeof sp === "string" && matchesEntryPattern(trimmed, sp)) {
+            errors.push(`unused-source: ${trimmed} overlaps ${entry.label} sourcePath (${sp})`);
+          }
+        }
+      }
+      const excludedFromShared = (sharedShellExcludes ?? []).some((ex) => matchesEntryPattern(trimmed, ex));
+      if (!excludedFromShared) {
+        for (const sp of sharedShellPaths ?? []) {
+          if (matchesEntryPattern(trimmed, sp)) {
+            errors.push(`unused-source: ${trimmed} overlaps shared-shell path (${sp})`);
+          }
+        }
+      }
+    }
+
     expect(errors).toEqual([]);
   });
 
@@ -701,5 +759,58 @@ describe("FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV route contract & guards", (
     }
     expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).not.toContain("index.html");
     expect(manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES).not.toContain("public/runtime-config.js");
+  });
+
+  it("separates unused/unmounted management and OODA sources from mounted route sourcePaths", () => {
+    const unused = [
+      "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+      "src/management/pages/oversight/CapitalBindingLiveReadiness.tsx",
+      "src/management/pages/oversight/personaFleetActionLabels.ts",
+      "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+      "src/management/components/ooda/OodaPacketDrawer.tsx",
+      "src/lib/ooda/packets.ts",
+    ];
+    for (const unusedPath of unused) {
+      expect(manifest.MANAGEMENT_UNUSED_SOURCE_PATHS).toContain(unusedPath);
+    }
+
+    const sidebarItems = MANAGEMENT_SIDEBAR_GROUPS.flatMap((g) => g.items);
+    const govDecisions = CANONICAL_CENTERS["governance-decisions"];
+    expect(govDecisions.sourcePaths).not.toContain("src/management/pages/oversight/EmergencyActionsPanel.tsx");
+    expect(govDecisions.sourcePaths).not.toContain("src/management/pages/oversight/CapitalBindingLiveReadiness.tsx");
+
+    const personaFleet = sidebarItems.find((item) => item.id === "persona-fleet");
+    expect(personaFleet?.sourcePaths).not.toContain("src/management/pages/oversight/personaFleetActionLabels.ts");
+
+    const cockpit = sidebarItems.find((item) => item.id === "cockpit");
+    expect(cockpit?.sourcePaths).not.toContain("src/management/components/cockpit/");
+    expect(cockpit?.sourcePaths).not.toContain("src/management/components/cockpit/PersonaLeagueSnapshot.tsx");
+    for (const activeCockpitComponent of [
+      "src/management/components/cockpit/CockpitAttention.tsx",
+      "src/management/components/cockpit/CockpitToday.tsx",
+      "src/management/components/cockpit/DataSourceHealthSnapshot.tsx",
+      "src/management/components/cockpit/QuarterlyRankingCountdown.tsx",
+      "src/management/components/cockpit/SystemStateStrip.tsx",
+      "src/management/components/cockpit/TotalCapitalSnapshot.tsx",
+      "src/management/components/cockpit/TradingCompetition.tsx",
+    ]) {
+      expect(cockpit?.sourcePaths).toContain(activeCockpitComponent);
+    }
+
+    const personaIntent = sidebarItems.find((item) => item.id === "persona-intent");
+    const personaIntentDetail = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES.find((r) => r.id === "persona-intent-detail");
+    for (const entry of [personaIntent, personaIntentDetail]) {
+      expect(entry?.sourcePaths).not.toContain("src/management/components/ooda/");
+      expect(entry?.sourcePaths).not.toContain("src/management/components/ooda/OodaPacketDrawer.tsx");
+      expect(entry?.sourcePaths).not.toContain("src/lib/ooda/packets.ts");
+    }
+  });
+
+  it("maps governance-queue to operations.tsx only and excludes unused phase2.tsx barrel", () => {
+    const governanceQueue = MANAGEMENT_SIDEBAR_GROUPS
+      .flatMap((g) => g.items)
+      .find((item) => item.id === "governance-queue");
+    expect(governanceQueue?.sourcePaths).toContain("src/routes/management/operations.tsx");
+    expect(governanceQueue?.sourcePaths).not.toContain("src/routes/management/phase2.tsx");
   });
 });

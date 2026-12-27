@@ -172,6 +172,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   const nonSidebarRoutes = manifest.MANAGEMENT_NON_SIDEBAR_ROUTES ?? [];
   const sharedShellPaths = [...(manifest.MANAGEMENT_SHARED_SHELL_PATHS ?? []), SELF_PATH];
   const sharedShellExcludes = manifest.MANAGEMENT_SHARED_SHELL_EXCLUDES ?? [];
+  const unusedSourcePaths = manifest.MANAGEMENT_UNUSED_SOURCE_PATHS ?? [];
 
   const canonicalOrder = [];
   const descriptorById = new Map();
@@ -212,6 +213,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   const matchedIds = new Set();
   const sharedTriggers = [];
   const unmappedManagementPaths = [];
+  const unusedPaths = [];
   const ignoredPaths = [];
   const consideredPaths = [];
 
@@ -232,12 +234,19 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
 
     let recordMatchedShared = false;
     let recordMatchedRoute = false;
+    const pathMatchedUnused = new Set();
 
     for (const filePath of nonTestPaths) {
       const excluded = matchesAnyPattern(filePath, sharedShellExcludes);
       if (!excluded && matchesAnyPattern(filePath, sharedShellPaths)) {
         sharedTriggers.push(filePath);
         recordMatchedShared = true;
+      }
+
+      if (matchesAnyPattern(filePath, unusedSourcePaths)) {
+        unusedPaths.push(filePath);
+        pathMatchedUnused.add(filePath);
+        continue;
       }
 
       for (const entry of sourceEntries) {
@@ -250,7 +259,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
 
     if (!recordMatchedShared && !recordMatchedRoute) {
       for (const filePath of nonTestPaths) {
-        if (filePath.startsWith("src/management/")) {
+        if (filePath.startsWith("src/management/") && !pathMatchedUnused.has(filePath)) {
           unmappedManagementPaths.push(filePath);
         }
       }
@@ -260,6 +269,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
   const orderIndex = new Map(canonicalOrder.map((id, index) => [id, index]));
   const normalizedSharedTriggers = sortedUnique(sharedTriggers);
   const normalizedUnmapped = sortedUnique(unmappedManagementPaths);
+  const normalizedUnused = sortedUnique(unusedPaths);
   const normalizedIgnored = sortedUnique(ignoredPaths);
   const normalizedConsidered = sortedUnique(consideredPaths);
 
@@ -285,6 +295,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
       changedPaths: normalizedConsidered,
       sharedTriggers: normalizedSharedTriggers,
       unmappedManagementPaths: normalizedUnmapped,
+      unusedPaths: normalizedUnused,
       ignoredPaths: normalizedIgnored,
     };
   }
@@ -299,6 +310,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
       changedPaths: normalizedConsidered,
       sharedTriggers: normalizedSharedTriggers,
       unmappedManagementPaths: normalizedUnmapped,
+      unusedPaths: normalizedUnused,
       ignoredPaths: normalizedIgnored,
     };
   }
@@ -315,6 +327,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
       changedPaths: normalizedConsidered,
       sharedTriggers: normalizedSharedTriggers,
       unmappedManagementPaths: normalizedUnmapped,
+      unusedPaths: normalizedUnused,
       ignoredPaths: normalizedIgnored,
     };
   }
@@ -327,6 +340,7 @@ export function selectAffectedManagementRoutes(changedInputs, manifest) {
     changedPaths: normalizedConsidered,
     sharedTriggers: normalizedSharedTriggers,
     unmappedManagementPaths: normalizedUnmapped,
+    unusedPaths: normalizedUnused,
     ignoredPaths: normalizedIgnored,
   };
 }

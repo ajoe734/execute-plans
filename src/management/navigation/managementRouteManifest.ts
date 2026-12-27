@@ -184,8 +184,6 @@ export const CANONICAL_CENTERS: Record<ManagementCenterId, ManagementCenter> = {
       "src/management/pages/centers/governanceDecisionState.ts",
       "src/management/pages/Lists.tsx",
       "src/management/pages/capitalPoolsFleetFallback.ts",
-      "src/management/pages/oversight/EmergencyActionsPanel.tsx",
-      "src/management/pages/oversight/CapitalBindingLiveReadiness.tsx",
       "src/management/navigation/tradeJourneyLinks.ts",
       "src/routes/management/performance.tsx",
     ],
@@ -277,7 +275,13 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         ownerDomain: "operational-overview",
         sourcePaths: [
           "src/management/pages/oversight/_core.tsx",
-          "src/management/components/cockpit/",
+          "src/management/components/cockpit/CockpitAttention.tsx",
+          "src/management/components/cockpit/CockpitToday.tsx",
+          "src/management/components/cockpit/DataSourceHealthSnapshot.tsx",
+          "src/management/components/cockpit/QuarterlyRankingCountdown.tsx",
+          "src/management/components/cockpit/SystemStateStrip.tsx",
+          "src/management/components/cockpit/TotalCapitalSnapshot.tsx",
+          "src/management/components/cockpit/TradingCompetition.tsx",
           "src/management/navigation/tradeJourneyLinks.ts",
           "src/management/pages/agent/ManagementAgentRedirect.tsx",
           "src/routes/management/agent.tsx",
@@ -313,7 +317,6 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         ownerDomain: "operational-overview",
         sourcePaths: [
           "src/management/pages/oversight/_core.tsx",
-          "src/management/pages/oversight/personaFleetActionLabels.ts",
           "src/management/pages/oversight/personaFleetDataSources.ts",
           "src/management/pages/oversight/personaFleetFilters.ts",
           "src/management/pages/oversight/personaFleetLinks.ts",
@@ -369,8 +372,6 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
         ownerDomain: "operational-overview",
         sourcePaths: [
           "src/management/pages/oversight/PersonaIntentTraces.tsx",
-          "src/management/components/ooda/",
-          "src/lib/ooda/packets.ts",
           "src/routes/management/oversight.tsx",
         ],
         emptyDataPolicy: "may-be-empty",
@@ -812,7 +813,6 @@ export const MANAGEMENT_SIDEBAR_GROUPS: readonly ManagementNavGroup[] = [
           "src/management/pages/GovernanceReview.tsx",
           "src/management/components/governance/PolicyValidatorPanel.tsx",
           "src/routes/management/operations.tsx",
-          "src/routes/management/phase2.tsx",
         ],
         emptyDataPolicy: "may-be-empty",
         writeMode: "gated-write",
@@ -1244,8 +1244,6 @@ export const MANAGEMENT_NON_SIDEBAR_ROUTES: readonly ManagementNonSidebarRoute[]
     ownerDomain: "operational-overview",
     sourcePaths: [
       "src/management/pages/oversight/PersonaIntentTraces.tsx",
-      "src/management/components/ooda/",
-      "src/lib/ooda/packets.ts",
       "src/routes/management/oversight.tsx",
     ],
     emptyDataPolicy: "may-be-empty",
@@ -1766,6 +1764,25 @@ export const MANAGEMENT_SHARED_SHELL_EXCLUDES: readonly string[] = [
   "src/lib/bff-v1/agora/",
   "src/lib/bff-v1/mocks/",
   "src/platform/pages/",
+];
+
+/** Tracked management/OODA source files that are not reachable from src/main.tsx
+ *  (test-only or unmounted legacy modules). Kept explicit so the selector treats
+ *  them as no-op instead of attributing them to live routes or falling back to
+ *  the full matrix as unmapped management sources. */
+export const MANAGEMENT_UNUSED_SOURCE_PATHS: readonly string[] = [
+  // Test-only (EmergencyActionsPanel.test.tsx); only referenced in a comment in GovernanceDecisionQueue.tsx.
+  "src/management/pages/oversight/EmergencyActionsPanel.tsx",
+  // Unmounted legacy page; re-exported in readiness.tsx while App.tsx mounts ManagementCanonicalRedirect.
+  "src/management/pages/oversight/CapitalBindingLiveReadiness.tsx",
+  // Test-only (_core.test.ts); unreachable from src/main.tsx.
+  "src/management/pages/oversight/personaFleetActionLabels.ts",
+  // Test-only (LiveOnlyFallbacks.test.tsx); unreachable from src/main.tsx.
+  "src/management/components/cockpit/PersonaLeagueSnapshot.tsx",
+  // Test-only (OodaPacketDrawer.test.tsx); unreachable from src/main.tsx.
+  "src/management/components/ooda/OodaPacketDrawer.tsx",
+  // Runtime helpers only imported by unreachable OodaPacketDrawer.tsx (managementConsoleReads.ts uses type-only imports).
+  "src/lib/ooda/packets.ts",
 ];
 
 export interface LegacyRedirectRule {
