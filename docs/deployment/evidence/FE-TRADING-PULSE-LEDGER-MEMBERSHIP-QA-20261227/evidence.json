@@ -1,0 +1,120 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-LEDGER-MEMBERSHIP-QA-20261227",
+  "work_package": "RC6 WP6.5 Trading Pulse Browser Acceptance in Release",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-LEDGER-MEMBERSHIP-QA-20261227",
+  "merge_target": "dev",
+  "base_commit": "809d34dc410c17fe88dff52f5a6b6cb0a92233c3",
+  "source_commit": "24f459639d14c1bc6f4461a2b1f3f6b975e3dbb3",
+  "incident": {
+    "root": "52054260720",
+    "attempt": 2,
+    "artifact": "17960778265",
+    "receipt": "trading-pulse-readonly-qa.json",
+    "fe": "c7601590f5f5774d3cbb5b6e527c80c073c69bd3",
+    "bff": "5f9ac7b7bd98c175c846807ac557bb5977e80bcc",
+    "cli_exit": 2,
+    "error": "invalid input: group denominator",
+    "finding": "The release receipt records three runtimes, one group and a pre-browser input failure. Exact interval matching selected just one runtime in the replay."
+  },
+  "replay": {
+    "source": "The task brief supplies the periods, coverage and total. Individual amounts and identities are synthetic. The release receipt contains no raw rows.",
+    "starts": [
+      "2026-11-10T07:01:46Z",
+      "2026-11-10T07:01:47Z",
+      "2026-11-10T07:01:48Z"
+    ],
+    "ends": [
+      "2026-12-17T23:35:23Z",
+      "2026-12-07T23:35:59Z",
+      "2026-12-07T23:35:59Z"
+    ],
+    "stage": "paper",
+    "currency": "TWD",
+    "value": 17978.114634249985,
+    "coverage": "3/3",
+    "command": "timeout 35 node --test --test-name-pattern='Root 52054260720' scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+    "before_exit": 1,
+    "before_error": "invalid input: group denominator",
+    "after_exit": 0
+  },
+  "checks": [
+    "The independent member_runtime_ids select a cohort only from the verified roster. Each selected runtime must be unique, available, in the same stage and currency, and have the same definition. The product response cannot supply missing witness membership.",
+    "Only fill_cash_ledger_mark_to_market with explicit membership can combine unequal periods. The earliest inception and latest mark include members with null P&L. Only measured rows back the value and distinct covered personas. The eligible denominator includes every operator persona in the stage.",
+    "The same rule verifies wire rows after checking individual identity, binding, currency, amounts and periods. Regressions cover duplicate or unknown runtimes, stale and missing evidence, forged bounds, counts, sums, offsetting errors, non-ledger exact intervals and legacy inputs."
+  ],
+  "verification": [
+    {
+      "command": "timeout 180 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 110,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "timeout 45 node_modules/.bin/eslint scripts/accept-trading-pulse-hosted-readonly.mjs scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0
+    },
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs && git diff --check origin/dev",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 420 npm test -- src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0,
+      "passed": 48,
+      "failed": 0,
+      "skipped": 0,
+      "coverage": "Full shared CLI suite during implementation, including strict interception."
+    },
+    {
+      "command": "timeout 140 npm test -- src/test/persona-strategy-hosted-readonly.test.ts -t 'Trading Pulse mode'",
+      "exit_code": 0,
+      "passed": 7,
+      "failed": 0,
+      "skipped_by_filter": 41,
+      "coverage": "Focused rerun at the final source commit, including attempted writes and reconciliation."
+    }
+  ],
+  "offline_browser": {
+    "environment": "Node v22.23.2, Playwright 1.65.1, Chromium with intercepted fixture responses",
+    "test": "cumulative ledger CLI reconciles independent membership in all three read-only Chromium contexts",
+    "contexts": [
+      {
+        "locale": "zh-TW",
+        "width": 1440,
+        "height": 1000,
+        "wire_attempts": 1,
+        "passed": true
+      },
+      {
+        "locale": "zh-TW",
+        "width": 390,
+        "height": 1000,
+        "wire_attempts": 1,
+        "passed": true
+      },
+      {
+        "locale": "en-US",
+        "width": 1440,
+        "height": 1000,
+        "wire_attempts": 1,
+        "passed": true
+      }
+    ],
+    "blocked_write_attempts": 0
+  },
+  "hosted_browser": {
+    "status": "pending_compatible_release",
+    "paired_task": "BFF-TRADING-PULSE-LEDGER-MEMBERSHIP-WITNESS-20261227",
+    "observation": "Dev deployment.json and /bff/version still served the incident pair during local validation.",
+    "required_proof": "Use the protected release caller after both changes ship. Retain the root, attempt, artifact, stable FE and BFF identities, read-only result and zh-TW 1440, zh-TW 390 and en-US 1440 outcomes in the release record."
+  },
+  "storage": {
+    "manifest_sync_required": false,
+    "reason": "Read-only QA validation only. No new reads, jobs, persistent writers or changes to the existing evidence limits."
+  }
+}
