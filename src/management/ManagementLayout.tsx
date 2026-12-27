@@ -4,8 +4,10 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { SideNav, type NavGroup } from "@/platform/components/SideNav";
 
 import { FloatingAgentPanel } from "@/management/components/agent/FloatingAgentPanel";
+import i18n from "@/i18n";
 import { useT } from "@/platform/hooks";
 import { MANAGEMENT_SIDEBAR_GROUPS } from "@/management/navigation/managementRouteManifest";
+import type { ManagementNavItem } from "@/management/navigation/managementRouteManifest";
 
 export const ManagementLayout = () => {
   const t = useT();
@@ -19,15 +21,25 @@ export const ManagementLayout = () => {
   // those (and portfolio-book/performance-attribution/promotion-allocation)
   // into the Performance Center / Rankings Center / Governance Decisions
   // canonical-center entries below, so no separate change is needed here.
+  const toNavItem = (item: ManagementNavItem) => ({
+    to: item.to,
+    label: t(item.labelKey),
+    icon: item.icon,
+    dedupeKey: item.dedupeKey,
+  });
   const groups: NavGroup[] = MANAGEMENT_SIDEBAR_GROUPS.map((group) => ({
     label: t(group.labelKey),
-    items: group.items.map((item) => ({
-      to: item.to,
-      label: t(item.labelKey),
-      icon: item.icon,
-      dedupeKey: item.dedupeKey,
-    })),
-  }));
+    items: group.items.filter((item) => item.lifecycle !== "dormant").map(toNavItem),
+  })).filter((group) => group.items.length > 0);
+  const dormant = MANAGEMENT_SIDEBAR_GROUPS.flatMap((group) => group.items)
+    .filter((item) => item.lifecycle === "dormant");
+  if (dormant.length) {
+    groups.push({
+      label: i18n.language === "zh-TW" ? "暫未啟用" : "Dormant pages",
+      items: dormant.map(toNavItem),
+      collapsible: true,
+    });
+  }
 
   return (
     <>
