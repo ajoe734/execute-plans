@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BffError, lists, liveStatus } from "@/lib/bff-v1";
-import { normalizeCapitalPool } from "@/lib/bff-v1/capitalPools";
+import { BffError, capitalPools, lists, liveStatus, paths } from "@/lib/bff-v1";
+import { normalizeCapitalPool, normalizePersonaCapitalBinding } from "@/lib/bff-v1/capitalPools";
 
 const REAL_OWNER_POOL_RECORD = {
   id: "hosted-all12-h12-claude-20261027-4923-pool",
@@ -270,5 +270,196 @@ describe("capital pool adapter", () => {
     });
 
     await expect(lists.capitalPools()).rejects.toBeInstanceOf(BffError);
+  });
+});
+
+describe("capital bindings (CP-03 / CP-04) read-only client", () => {
+  it("builds server-side query params for GET /api/v1/bindings and encodes GET /api/v1/bindings/{id}", () => {
+    expect(paths.capitalBindings()).toBe("/api/v1/bindings");
+    expect(
+      paths.capitalBindings({
+        persona_id: "persona-a",
+        capital_pool_id: "pool-tw",
+        role: "  ",
+        validity: "valid",
+      }),
+    ).toBe("/api/v1/bindings?persona_id=persona-a&capital_pool_id=pool-tw&validity=valid");
+    expect(
+      paths.capitalBindings({
+        personaId: "persona/with space",
+        capitalPoolId: "pool#1",
+      }),
+    ).toBe("/api/v1/bindings?persona_id=persona%2Fwith+space&capital_pool_id=pool%231");
+    expect(paths.capitalBinding("binding/a b")).toBe("/api/v1/bindings/binding%2Fa%20b");
+  });
+
+  it("normalizes bindings without fabricating currency defaults and preserves explicit zero budget", () => {
+    const missingCurrency = normalizePersonaCapitalBinding({
+      binding_id: "bind-no-ccy",
+      persona_id: "persona-1",
+      capital_pool_id: "pool-1",
+      role: "paper_owner",
+      allowed_deployment_scope: "paper",
+      status: "active",
+      budget: 0,
+    });
+    expect(missingCurrency).toMatchObject({
+      id: "bind-no-ccy",
+      bindingId: "bind-no-ccy",
+      personaId: "persona-1",
+      capitalPoolId: "pool-1",
+      role: "paper_owner",
+      allowedDeploymentScope: "paper",
+      status: "active",
+      budget: 0,
+    });
+    expect(missingCurrency?.currency).toBeUndefined();
+
+    const explicitCurrency = normalizePersonaCapitalBinding({
+      binding_id: "bind-twd",
+      persona_id: "persona-2",
+      capital_pool_id: "pool-twd",
+      capital_sleeve_id: "sleeve-twd",
+      role: "live_owner",
+      allowed_deployment_scope: "live",
+      status: "active",
+      validity: "valid",
+      currency: "TWD",
+      budget: 2_500_000,
+      mandate: "TW large-cap mandate",
+      effective_from: "2026-01-01T00:00:00Z",
+      effective_to: "2027-01-01T00:00:00Z",
+      approval_decision_id: "dec-001",
+      persona: {
+        persona_id: "persona-2",
+        name: "TW Macro",
+        archetype: "macro",
+        status: "active",
+      },
+    });
+    expect(explicitCurrency).toMatchObject({
+      id: "bind-twd",
+      currency: "TWD",
+      budget: 2_500_000,
+      capitalSleeveId: "sleeve-twd",
+      validity: "valid",
+      mandate: "TW large-cap mandate",
+      effectiveFrom: "2026-01-01T00:00:00Z",
+      effectiveTo: "2027-01-01T00:00:00Z",
+      approvalDecisionId: "dec-001",
+      personaName: "TW Macro",
+      persona: {
+        id: "persona-2",
+        name: "TW Macro",
+        archetype: "macro",
+        status: "active",
+      },
+    });
+  });
+
+  it("calls GET /api/v1/bindings with server-side filters and fails closed when surface is unavailable", async () => {
+    vi.stubEnv("MODE", "development");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://bff.example.test" });
+
+    const requestedUrls: string[] = [];
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      if (url.includes("validity=expired")) {
+        return new Response(
+          JSON.stringify({
+            data: [],
+            meta: { surfaces: { binding_list: { status: "unavailable", message: "bindings down" } } },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              binding_id: "bind-cp03-1",
+              persona_id: "persona-a",
+              capital_pool_id: "pool-a",
+              role: "paper_owner",
+              allowed_deployment_scope: "paper",
+              status: "active",
+              validity: "valid",
+              currency: "TWD",
+              budget: 1_000_000,
+            },
+          ],
+          meta: { surfaces: { persona_bindings: { status: "ok" } } },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const rows = await capitalPools.listBindings({
+      persona_id: "persona-a",
+      capital_pool_id: "pool-a",
+      validity: "valid",
+    });
+    expect(requestedUrls[0]).toBe(
+      "/api/v1/bindings?persona_id=persona-a&capital_pool_id=pool-a&validity=valid",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "bind-cp03-1",
+      personaId: "persona-a",
+      capitalPoolId: "pool-a",
+      currency: "TWD",
+      budget: 1_000_000,
+    });
+
+    await expect(capitalPools.listBindings({ validity: "expired" })).rejects.toBeInstanceOf(BffError);
+  });
+
+  it("calls GET /api/v1/bindings/{binding_id} and unwraps binding plus persona detail", async () => {
+    vi.stubEnv("MODE", "development");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://bff.example.test" });
+
+    const requestedUrls: string[] = [];
+    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          data: {
+            binding_id: "bind-cp04-1",
+            persona_id: "persona-z",
+            capital_pool_id: "pool-z",
+            role: "advisor",
+            allowed_deployment_scope: "none",
+            status: "active",
+            budget: null,
+            mandate: "Advisory review only",
+            persona: { id: "persona-z", name: "Advisor Z", archetype: "value", status: "active" },
+          },
+          meta: { surfaces: { persona_bindings: { status: "ok" } } },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const detail = await capitalPools.getBinding("bind-cp04-1");
+    expect(requestedUrls[0]).toBe("/api/v1/bindings/bind-cp04-1");
+    expect(detail).toMatchObject({
+      id: "bind-cp04-1",
+      personaId: "persona-z",
+      capitalPoolId: "pool-z",
+      role: "advisor",
+      allowedDeploymentScope: "none",
+      budget: null,
+      mandate: "Advisory review only",
+      persona: { id: "persona-z", name: "Advisor Z", archetype: "value", status: "active" },
+    });
+    expect(detail?.currency).toBeUndefined();
   });
 });

@@ -4,7 +4,7 @@ import { I18nextProvider } from "react-i18next";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
-import { bffV1, type CapitalPool, type Strategy } from "@/lib/bff-v1";
+import { bffV1, type PersonaCapitalBinding } from "@/lib/bff-v1";
 import { PersonaCapitalBindingTab } from "./PersonaCapitalBindingTab";
 
 function LocationDisplay() {
@@ -21,45 +21,58 @@ describe("PersonaCapitalBindingTab", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows pool-persona-paper-298e138c136c9840b0e4 and strategy-persona-298e138c136c9840b0e4 for persona-be19a1fac471247f2b2a across all pool pages", async () => {
-    const pools: CapitalPool[] = Array.from({ length: 25 }, (_, index) => ({
-      id:
-        index === 24
-          ? "pool-persona-paper-298e138c136c9840b0e4"
-          : `pool-first-page-${index + 1}`,
-      name:
-        index === 24
-          ? "Paper Pool 298e138c136c9840b0e4"
-          : `First Page Pool ${index + 1}`,
-      owner: "treasury",
-      updatedAt: "2026-10-18T17:20:36.224810Z",
-      state: "approved",
-      risk: "low",
-      currency: "USD",
-      allocated: 2_500_000,
-      utilized: 500_000,
-      riskBudget: 0.05,
-    }));
-
-    const strategies: Strategy[] = [
+  it("queries CP-03 directly by persona_id, preserves bindings without strategies, and formats currency truthfully", async () => {
+    const bindings: PersonaCapitalBinding[] = [
       {
-        id: "strategy-persona-298e138c136c9840b0e4",
-        name: "青禾｜2330 台股 Paper 學習 R2 Paper Strategy",
-        owner: "operator",
-        updatedAt: "2026-10-18T17:20:36.224810Z",
-        state: "approved",
-        risk: "low",
-        alpha: "alpha.tw.2330",
+        id: "bind-twd-no-strat",
+        bindingId: "bind-twd-no-strat",
+        binding_id: "bind-twd-no-strat",
+        personaId: "persona-be19a1fac471247f2b2a",
+        persona_id: "persona-be19a1fac471247f2b2a",
         capitalPoolId: "pool-persona-paper-298e138c136c9840b0e4",
-        personaIds: ["persona-be19a1fac471247f2b2a"],
-        pnl30d: null,
-        sharpe: null,
-        drawdown: null,
+        capital_pool_id: "pool-persona-paper-298e138c136c9840b0e4",
+        capitalPoolName: "Paper Pool TWD",
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "active",
+        currency: "TWD",
+        budget: 2_500_000,
+      },
+      {
+        id: "bind-no-currency",
+        bindingId: "bind-no-currency",
+        binding_id: "bind-no-currency",
+        personaId: "persona-be19a1fac471247f2b2a",
+        persona_id: "persona-be19a1fac471247f2b2a",
+        capitalPoolId: "pool-no-ccy",
+        capital_pool_id: "pool-no-ccy",
+        role: "advisor",
+        allowedDeploymentScope: "none",
+        allowed_deployment_scope: "none",
+        status: "active",
+        budget: 100_000,
+      },
+      {
+        id: "bind-usdt",
+        bindingId: "bind-usdt",
+        binding_id: "bind-usdt",
+        personaId: "persona-be19a1fac471247f2b2a",
+        persona_id: "persona-be19a1fac471247f2b2a",
+        capitalPoolId: "pool-usdt",
+        capital_pool_id: "pool-usdt",
+        role: "live_owner",
+        allowedDeploymentScope: "live",
+        allowed_deployment_scope: "live",
+        status: "pending",
+        currency: "USDT",
+        budget: 50_000,
       },
     ];
 
-    const poolsSpy = vi.spyOn(bffV1.capitalPools, "list").mockResolvedValue(pools);
-    const stratSpy = vi.spyOn(bffV1.strategies, "listForPersona").mockResolvedValue(strategies);
+    const listBindingsSpy = vi.spyOn(bffV1.capitalPools, "listBindings").mockResolvedValue(bindings);
+    const poolsSpy = vi.spyOn(bffV1.capitalPools, "list");
+    const stratSpy = vi.spyOn(bffV1.strategies, "listForPersona");
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -69,33 +82,73 @@ describe("PersonaCapitalBindingTab", () => {
               path="/management/personas/:id"
               element={<PersonaCapitalBindingTab personaId="persona-be19a1fac471247f2b2a" />}
             />
-            <Route path="/management/governance-decisions" element={<LocationDisplay />} />
+            <Route path="/management/bindings/:id" element={<LocationDisplay />} />
           </Routes>
         </MemoryRouter>
       </I18nextProvider>,
     );
 
     await waitFor(() => {
-      expect(poolsSpy).toHaveBeenCalledTimes(1);
-      expect(stratSpy).toHaveBeenCalledWith("persona-be19a1fac471247f2b2a");
+      expect(listBindingsSpy).toHaveBeenCalledWith({ persona_id: "persona-be19a1fac471247f2b2a" });
     });
+    expect(poolsSpy).not.toHaveBeenCalled();
+    expect(stratSpy).not.toHaveBeenCalled();
 
-    expect(await screen.findByText("pool-persona-paper-298e138c136c9840b0e4")).toBeInTheDocument();
-    expect(screen.getByText(/strategy-persona-298e138c136c9840b0e4/)).toBeInTheDocument();
-    expect("persona_id" in (strategies[0] as unknown as Record<string, unknown>)).toBe(false);
-    expect("persona_ids" in (strategies[0] as unknown as Record<string, unknown>)).toBe(false);
-    expect("personaId" in (strategies[0] as unknown as Record<string, unknown>)).toBe(false);
-    expect("capital_pool_id" in (strategies[0] as unknown as Record<string, unknown>)).toBe(false);
-
-    fireEvent.click(screen.getByText("pool-persona-paper-298e138c136c9840b0e4"));
-    expect(await screen.findByTestId("location")).toHaveTextContent(
-      "/management/governance-decisions?tab=capital&capital_id=pool-persona-paper-298e138c136c9840b0e4",
+    expect(await screen.findByRole("link", { name: "bind-twd-no-strat" })).toHaveAttribute(
+      "href",
+      "/management/bindings/bind-twd-no-strat",
     );
+    expect(screen.getByRole("link", { name: "Paper Pool TWD" })).toHaveAttribute(
+      "href",
+      "/management/capital/pool-persona-paper-298e138c136c9840b0e4",
+    );
+    expect(screen.getByRole("link", { name: "View all bindings" })).toHaveAttribute(
+      "href",
+      "/management/bindings?persona_id=persona-be19a1fac471247f2b2a",
+    );
+    expect(screen.getByText("NT$2,500,000")).toBeInTheDocument();
+    expect(screen.getByText("100,000")).toBeInTheDocument();
+    expect(screen.getByText("USDT 50,000")).toBeInTheDocument();
+    expect(screen.queryByText(/\$2\.5M/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\$100,000/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "bind-twd-no-strat" }));
+    expect(await screen.findByTestId("location")).toHaveTextContent("/management/bindings/bind-twd-no-strat");
   });
 
-  it("renders Unavailable instead of No results found when capital pools or persona strategies read fails", async () => {
-    vi.spyOn(bffV1.capitalPools, "list").mockRejectedValue(new Error("capital pools unavailable"));
-    vi.spyOn(bffV1.strategies, "listForPersona").mockResolvedValue([]);
+  it("renders No data when budget and currency are missing", async () => {
+    vi.spyOn(bffV1.capitalPools, "listBindings").mockResolvedValue([
+      {
+        id: "bind-null-budget",
+        bindingId: "bind-null-budget",
+        binding_id: "bind-null-budget",
+        personaId: "persona-x",
+        persona_id: "persona-x",
+        capitalPoolId: "pool-x",
+        capital_pool_id: "pool-x",
+        role: "paper_owner",
+        allowedDeploymentScope: "paper",
+        allowed_deployment_scope: "paper",
+        status: "active",
+        budget: null,
+      },
+    ]);
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <PersonaCapitalBindingTab personaId="persona-x" />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+
+    expect(await screen.findByRole("link", { name: "bind-null-budget" })).toBeInTheDocument();
+    expect(screen.getAllByText("No data").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/\$/i)).not.toBeInTheDocument();
+  });
+
+  it("renders Unavailable instead of No results found when CP-03 bindings read fails", async () => {
+    vi.spyOn(bffV1.capitalPools, "listBindings").mockRejectedValue(new Error("bindings unavailable"));
 
     render(
       <I18nextProvider i18n={i18n}>
