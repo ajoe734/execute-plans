@@ -1,4 +1,5 @@
-// Canonical Postmortem Library — durable list/detail reads keyed by postmortem_id.
+// Canonical Postmortem Library — durable list/detail reads keyed by postmortem_id,
+// plus the one-step review flow served by the BFF (BFF_API_CONTRACT §9.7).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
@@ -6,6 +7,14 @@ import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -14,7 +23,11 @@ import {
   type PostmortemPageInfo,
   type PostmortemRecord,
   type PostmortemResponseMeta,
+  type PostmortemTransitionTarget,
 } from "@/lib/bff-v1/postmortemClient";
+import { BffError } from "@/lib/bff-v1/errors";
+import { realWritesEnabled } from "@/lib/bff-v1/liveTransport";
+import { useAuth } from "@/lib/auth/AuthProvider";
 import {
   normalizeEnumKey,
   postmortemStatusLabel,
@@ -475,6 +488,113 @@ function translatePostmortemAction(action: string, t: ReturnType<typeof useT>): 
   return trimmed;
 }
 
+// Mirrors the owner's step roles so only a permitted next step is offered; the
+// BFF and owner remain the authority and re-check every request.
+const REVIEW_ROLES = ["approver", "admin", "governance_reviewer", "risk_owner", "governance_committee"];
+const SUBMIT_ROLES = ["operator", "service", ...REVIEW_ROLES];
+
+const NEXT_STEP: Record<string, { to: PostmortemTransitionTarget; action: string; roles: string[] }> = {
+  draft: { to: "review", action: "submit", roles: SUBMIT_ROLES },
+  review: { to: "approved", action: "approve", roles: REVIEW_ROLES },
+  approved: { to: "published", action: "publish", roles: REVIEW_ROLES },
+};
+
+interface TransitionResult {
+  id: string;
+  to: PostmortemTransitionTarget;
+  error?: unknown;
+}
+
+function transitionErrorText(error: unknown, t: TFunc): string {
+  const status = error instanceof BffError ? error.status : 0;
+  const key = status === 401 ? "signIn"
+    : status === 403 ? "forbidden"
+      : status === 404 ? "notFound"
+        : status === 409 ? "conflict"
+          : status === 400 || status === 422 ? "invalid"
+            // 503, transport failures and unreadable replies: the outcome is unknown.
+            : "unconfirmed";
+  const reason = error instanceof BffError ? error.details?.reason : undefined;
+  const detail = typeof reason === "string" && reason
+    ? reason
+    : error instanceof Error ? error.message : String(error);
+  return `${t(`postmortem.review.errors.${key}`)} ${detail}`;
+}
+
+function PostmortemReviewStep({ record, title, stale, busy, onReload, onConfirm }: {
+  record: PostmortemRecord;
+  title: string;
+  stale: boolean;
+  busy: boolean;
+  onReload: () => void;
+  onConfirm: (to: PostmortemTransitionTarget) => void;
+}) {
+  const t = useT();
+  const { bffSession } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  const step = NEXT_STEP[record.status];
+  if (!step) {
+    return record.status === "published"
+      ? <p className="text-xs text-muted-foreground">{t("postmortem.review.published")}</p>
+      : null;
+  }
+
+  // The verified BFF identity, never the browser-editable display role.
+  const permitted = bffSession?.identity.roles.some((role) => step.roles.includes(role)) === true;
+  const writesEnabled = realWritesEnabled();
+  const blocked = !writesEnabled || stale || busy;
+  const actionLabel = t(`postmortem.review.actions.${step.action}`);
+
+  return (
+    <Card className="p-3 space-y-2 text-xs" data-testid="postmortem-review-step">
+      <div className="uppercase tracking-wider text-muted-foreground">{t("postmortem.review.title")}</div>
+      {!permitted ? (
+        <p role="note">{t("postmortem.review.noPermission")}</p>
+      ) : (
+        <>
+          {!writesEnabled && <p role="note">{t("postmortem.review.readOnlyNotice")}</p>}
+          {stale && <p role="note">{t("postmortem.review.stale")}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={blocked} onClick={() => setConfirming(true)}>
+              {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              {actionLabel}
+            </Button>
+            {stale && (
+              <Button size="sm" variant="outline" onClick={onReload}>{t("postmortem.review.reload")}</Button>
+            )}
+          </div>
+        </>
+      )}
+      <Dialog open={confirming && permitted && !blocked} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{actionLabel}</DialogTitle>
+            <DialogDescription>
+              {t("postmortem.review.confirmBody", {
+                title,
+                from: statusLabel(t, record.status),
+                to: statusLabel(t, step.to),
+              })}
+              {step.to === "published" ? ` ${t("postmortem.review.publishWarning")}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>{t("postmortem.review.cancel")}</Button>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+                onConfirm(step.to);
+              }}
+            >
+              {t("postmortem.review.confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 export const PostmortemLibraryPage = () => {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -496,6 +616,10 @@ export const PostmortemLibraryPage = () => {
   const [listMeta, setListMeta] = useState<PostmortemResponseMeta>();
   const [detailMeta, setDetailMeta] = useState<PostmortemResponseMeta>();
   const requestSeqRef = useRef(0);
+  const detailSeqRef = useRef(0);
+  const transitionInFlightRef = useRef(false);
+  const [transitionBusy, setTransitionBusy] = useState(false);
+  const [transitionResult, setTransitionResult] = useState<TransitionResult | null>(null);
 
   const loadList = useCallback(async () => {
     const seq = ++requestSeqRef.current;
@@ -527,33 +651,62 @@ export const PostmortemLibraryPage = () => {
     void loadList();
   }, [loadList]);
 
-  useEffect(() => {
-    let current = true;
-    if (!selectedId) {
+  // Shared by the initial detail read and every re-read, so the latest one wins.
+  const loadDetail = useCallback(async (id: string) => {
+    const seq = ++detailSeqRef.current;
+    setDetailError("");
+    try {
+      const result = await postmortemClient.get(id);
+      if (seq !== detailSeqRef.current) return;
+      setActive(result.item);
+      setDetailMeta(result.meta);
+      setDetailStatus("ready");
+    } catch (error) {
+      if (seq !== detailSeqRef.current) return;
       setActive(null);
-      setDetailMeta(undefined);
+      setDetailStatus("error");
+      setDetailError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
+
+  useEffect(() => {
+    setActive(null);
+    setDetailMeta(undefined);
+    setTransitionResult(null);
+    if (!selectedId) {
+      detailSeqRef.current += 1;
       setDetailError("");
       setDetailStatus("idle");
-      return () => { current = false; };
+      return;
     }
-
-    setActive(null);
     setDetailStatus("loading");
-    setDetailError("");
-    postmortemClient.get(selectedId)
-      .then((result) => {
-        if (!current) return;
-        setActive(result.item);
-        setDetailMeta(result.meta);
-        setDetailStatus("ready");
-      })
-      .catch((error: unknown) => {
-        if (!current) return;
-        setDetailStatus("error");
-        setDetailError(error instanceof Error ? error.message : String(error));
-      });
-    return () => { current = false; };
-  }, [selectedId]);
+    void loadDetail(selectedId);
+  }, [loadDetail, selectedId]);
+
+  // Refs so a slow status change re-reads what is on screen now, not at click time.
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const loadListRef = useRef(loadList);
+  loadListRef.current = loadList;
+
+  const changeStatus = async (id: string, to: PostmortemTransitionTarget) => {
+    if (transitionInFlightRef.current || !realWritesEnabled()) return;
+    transitionInFlightRef.current = true;
+    setTransitionBusy(true);
+    setTransitionResult(null);
+    let result: TransitionResult = { id, to };
+    try {
+      await postmortemClient.updateStatus(id, to);
+    } catch (error) {
+      result = { id, to, error };
+    }
+    // Success or not, show what the owner now holds before offering another step.
+    void loadListRef.current();
+    if (selectedIdRef.current === id) await loadDetail(id);
+    if (selectedIdRef.current === id) setTransitionResult(result);
+    transitionInFlightRef.current = false;
+    setTransitionBusy(false);
+  };
 
   const handleSearchChange = (value: string) => {
     setQ(value);
@@ -692,7 +845,9 @@ export const PostmortemLibraryPage = () => {
       <PageBody className="shrink-0">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
           <span data-testid="postmortem-scope-note">{scopeNote}</span>
-          <span data-testid="postmortem-no-review-flow-notice">{t("postmortem.noReviewFlowNotice")}</span>
+          <span data-testid="postmortem-review-flow-notice">
+            {t(realWritesEnabled() ? "postmortem.review.flowNotice" : "postmortem.review.readOnlyNotice")}
+          </span>
         </div>
         {listStatus === "error" && (
           <Card role="alert" data-testid="postmortem-list-error" className="p-4 mb-4 border-status-failed/40 bg-status-failed/5 text-xs text-status-failed flex items-center gap-2">
@@ -893,6 +1048,17 @@ export const PostmortemLibraryPage = () => {
               {t("postmortem.detailError", { id: selectedId })}{detailError ? ` ${detailError}` : ""}
             </Card>
           )}
+          {transitionResult?.id === selectedId && (
+            transitionResult.error ? (
+              <Card role="alert" data-testid="postmortem-review-error" className="mt-4 p-3 border-status-failed/40 bg-status-failed/5 text-xs text-status-failed [overflow-wrap:anywhere]">
+                {transitionErrorText(transitionResult.error, t)}
+              </Card>
+            ) : (
+              <Card role="status" data-testid="postmortem-review-success" className="mt-4 p-3 text-xs">
+                {t("postmortem.review.success", { status: statusLabel(t, transitionResult.to) })}
+              </Card>
+            )
+          )}
           {active && (
             <div className="mt-4 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -915,7 +1081,7 @@ export const PostmortemLibraryPage = () => {
                   className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
                   data-testid="postmortem-detail-draft-notice"
                 >
-                  {t("postmortem.noReviewFlowNotice")}
+                  {t("postmortem.review.draftNotice")}
                 </div>
               )}
 
@@ -926,6 +1092,21 @@ export const PostmortemLibraryPage = () => {
                     ? ` · ${t("postmortem.stalenessLastKnown", { time: safeDateTime(detailMeta.staleness.last_known_at) })}`
                     : ""}
                 </Card>
+              )}
+
+              {activeTitleDisplay && (
+                <PostmortemReviewStep
+                  key={active.postmortem_id}
+                  record={active}
+                  title={activeTitleDisplay.primary}
+                  stale={Boolean(detailMeta?.staleness) || listDegraded}
+                  busy={transitionBusy}
+                  onReload={() => {
+                    void loadList();
+                    void loadDetail(active.postmortem_id);
+                  }}
+                  onConfirm={(to) => void changeStatus(active.postmortem_id, to)}
+                />
               )}
 
               <Card className="p-3 grid grid-cols-2 gap-3">
