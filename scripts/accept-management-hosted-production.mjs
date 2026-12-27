@@ -43,6 +43,7 @@ import {
 } from "./lib/bearer-token.mjs";
 import { installPinnedBffBearer, pinnedTargetProblem } from "./lib/pinned-browser-bff-bearer.mjs";
 import { readabilityResult, summarizeReadability, readabilityMarkdown } from "./lib/management-readability.mjs";
+import { runDataSourceDetailChecks, dataSourceDetailMarkdown } from "./lib/data-source-detail-check.mjs";
 import { BASELINE_ROUTES, expectedCanonicalPath, ENTITY_LIST_ENDPOINTS } from "./lib/management-routes.mjs";
 
 // --- argv / env --------------------------------------------------------
@@ -655,6 +656,34 @@ async function crawlRoute(page, route, { source, transport }) {
   if (rawObjectLink) findings.honesty.push("raw_object_link");
   const classifiedConsoleErrors = consoleErrors.map((text) => ({ text: text.slice(0, 240), kind: classifyConsoleError(text) }));
 
+  // RC6 L2075: bounded read-only drawer checks on /management/data-sources
+  // after page.off(...) so frozen verdictReads / verdictRequests stay intact.
+  // typeof guard mirrors readabilityResult for vm.runInNewContext test harnesses.
+  let dataSourceDetailCheck = null;
+  const shouldCheckDataSourceDrawers =
+    status === "ok" &&
+    source !== "readability-only" &&
+    requestedPathname === "/management/data-sources" &&
+    !route.path.includes("persona=") &&
+    typeof runDataSourceDetailChecks === "function";
+  if (shouldCheckDataSourceDrawers) {
+    dataSourceDetailCheck = await runDataSourceDetailChecks(page, {
+      settleTimeoutMs: Math.min(SETTLE_TIMEOUT_MS, 5_000),
+    }).catch(() => ({
+      checked: false,
+      reason: "drawer_check_error",
+      maxDrawers: 2,
+      drawersOpened: 0,
+      nonGetRequestCount: 0,
+      pass: false,
+      checks: [],
+      violations: ["data_source_drawer_check_error"],
+    }));
+    for (const violation of dataSourceDetailCheck.violations || []) {
+      if (!findings.honesty.includes(violation)) findings.honesty.push(violation);
+    }
+  }
+
   let alias = null;
   const expected = expectedCanonicalPath(requestedPathname, route.path.slice(requestedPathname.length));
   if (expected) {
@@ -704,6 +733,7 @@ async function crawlRoute(page, route, { source, transport }) {
     }, {}),
     mockFindings: findings.mock,
     detailHonestyViolations: findings.honesty,
+    dataSourceDetailCheck,
     textSampleLen: bodyText.trim().length,
     // typeof guard: the attribution harness evaluates this file with imports stripped.
     readability: typeof readabilityResult === "function" ? readabilityResult(route.path, bodyText, researchRunCards) : null,
@@ -1096,6 +1126,7 @@ async function main() {
 
   // Advisory only (AGENTS.md Remediation Plan 2026-11-17): never a gate check.
   const readabilitySummary = summarizeReadability(allResults.map((r) => r.readability));
+  const dataSourceDetailCheck = allResults.find((r) => r.dataSourceDetailCheck)?.dataSourceDetailCheck ?? null;
 
   const gateChecks = [
     { label: "No route crashes, is blank, or fails to navigate.", status: crashRoutes.length === 0 ? "pass" : "fail", note: `count:${crashRoutes.length}` },
@@ -1141,6 +1172,7 @@ async function main() {
     liveIdResolution,
     sessionRbac,
     loadGate,
+    dataSourceDetailCheck,
     readability: { summary: readabilitySummary, pages: allResults.map((r) => r.readability) },
     sourceScan: { ...sourceScan, findings: sourceScan.findings.slice(0, 200) },
     gateChecks,
@@ -1215,6 +1247,10 @@ async function main() {
     detailHonestyFailRoutes.length
       ? detailHonestyFailRoutes.map((r) => `- \`${r.path}\` (${r.source}): ${r.detailHonestyViolations.join(", ")}`).join("\n")
       : "None",
+    ``,
+    `## Data source detail drawer checks (RC6 L2075)`,
+    ``,
+    typeof dataSourceDetailMarkdown === "function" ? dataSourceDetailMarkdown(dataSourceDetailCheck) : "Not run.",
     ``,
     `## Readability (advisory, non-blocking)`,
     ``,

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -40,7 +41,24 @@ type FailedRead = {
   method: string; path: string; status: number | null; error: string | null; elapsedMs: number; pending: boolean;
   reason: string; honestNotFound: boolean; honestNoPermission: boolean; streamRule: string | null; counted: boolean;
 };
-type CrawlResult = { status: string; dataCheck: { pass: boolean; reasons: string[] }; failedReads: FailedRead[]; failedReadsOmitted: number };
+type CrawlResult = {
+  status: string;
+  navError: string;
+  dataCheck: { pass: boolean; reasons: string[] };
+  failedReads: FailedRead[];
+  failedReadsOmitted: number;
+  detailHonestyViolations: string[];
+  dataSourceDetailCheck: {
+    checked: boolean;
+    reason: string;
+    maxDrawers: number;
+    drawersOpened: number;
+    nonGetRequestCount: number;
+    pass: boolean;
+    checks: Array<{ role: string; sourceId: string; opened: boolean; pass: boolean; violations: string[] }>;
+    violations: string[];
+  } | null;
+};
 type Harness = {
   crawlRoute: (page: unknown, route: object, opts: object) => Promise<CrawlResult>;
   streamResponseRule: (method: string, pathname: string, status: number) => string | null;
@@ -52,17 +70,18 @@ type Harness = {
   FAILED_READ_CAP_PER_ROUTE: number;
   FAILED_READ_CAP_PER_RUN: number;
 };
-function crawlHarness() {
+function crawlHarness(extraGlobals: Record<string, unknown> = {}, extraEnv: Record<string, string> = {}) {
   return runInNewContext(`${source
     .replace(/^#![^\n]*\n/, "")
     .replace(/^import[\s\S]*?from "[^"]+";\n/gm, "")
     .replace(/\nmain\(\);\s*$/, "")}
     ({ crawlRoute, streamResponseRule, sanitizeReadPath, failedReadDetail, capFailedReadsPerRun,
       typedNoPermission, honestNoPermission, FAILED_READ_CAP_PER_ROUTE, FAILED_READ_CAP_PER_RUN });`, {
-    process: { argv: ["node", "offline"], env: { PANTHEON_FE_BASE_URL: FE, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "2" } },
+    process: { argv: ["node", "offline"], env: { PANTHEON_FE_BASE_URL: FE, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "2", ...extraEnv } },
     URL, URLSearchParams, Date, Object,
     BASELINE_ROUTES, expectedCanonicalPath, ENTITY_LIST_ENDPOINTS,
     normalizeOptionalBearerToken: () => "",
+    ...extraGlobals,
   }) as Harness;
 }
 function fakeReq(page: any, url: string, navigation = false) {
@@ -431,4 +450,235 @@ describe("honest no-permission rule (typed 403 + rendered state)", () => {
     ], { honestNotFound: false, renderedNoPermission: ["approvals"], atMs: 5 });
     expect(detail.reads).toEqual([expect.objectContaining({ status: 403, honestNoPermission: true, counted: false })]);
   });
+});
+
+// --- FE-DATA-SOURCE-DETAIL-CRAWL-ASSERTIONS-20261227: RC6 L2075 drawer checks. ---
+import { createServer } from "node:http";
+import { chromium } from "@playwright/test";
+import { runDataSourceDetailChecks } from "../../scripts/lib/data-source-detail-check.mjs";
+
+describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => {
+  const dsPath = "/management/data-sources";
+  const dsContent = "Data Sources Control Center\ncollector-tw-macro-dgbas\ncollector-tw-macro-ndc";
+
+  function makeDsPage(path: string) {
+    const frame = {};
+    return Object.assign(new EventEmitter(), {
+      mainFrame: () => frame,
+      waitForTimeout: async () => {},
+      evaluate: async () => ({
+        path: path.split("?")[0],
+        finalUrl: path,
+        body: `Pantheon management navigation shell\n${dsContent}`,
+        content: dsContent,
+        busy: false,
+        login: false,
+      }),
+    });
+  }
+
+  async function runWithDrawerStub(
+    path: string,
+    opts: { source?: string; status?: number; stub: ReturnType<typeof vi.fn> },
+  ) {
+    const page = makeDsPage(path);
+    const readStatus = opts.status ?? 200;
+    return crawlHarness({ runDataSourceDetailChecks: opts.stub }).crawlRoute(
+      page,
+      { path, kind: "nav" },
+      {
+        source: opts.source ?? "baseline-or-live-nav",
+        transport: {
+          navigate: async () => {
+            page.emit("request", fakeReq(page, `${FE}${path}`, true));
+            page.emit("framenavigated", page.mainFrame());
+            const req = fakeReq(page, `${BFF}/bff/management/data-sources`);
+            page.emit("request", req);
+            page.emit("response", {
+              request: () => req,
+              url: req.url,
+              status: () => readStatus,
+              json: async () => (readStatus === 200 ? { items: [] } : { error: "boom" }),
+            });
+            page.emit("requestfinished", req);
+            return null;
+          },
+        },
+      },
+    );
+  }
+
+  it("merges drawer violations into detailHonestyViolations on /management/data-sources", async () => {
+    const stub = vi.fn().mockResolvedValue({
+      checked: true,
+      reason: "violations_found",
+      maxDrawers: 2,
+      drawersOpened: 2,
+      nonGetRequestCount: 0,
+      pass: false,
+      checks: [],
+      violations: ["data_source_drawer_raw_object", "data_source_ndc_freshness_contradicts_last_record"],
+    });
+    const r = await runWithDrawerStub(dsPath, { stub });
+    expect(stub).toHaveBeenCalledTimes(1);
+    expect(r.dataSourceDetailCheck?.pass).toBe(false);
+    expect(r.detailHonestyViolations).toContain("data_source_drawer_raw_object");
+    expect(r.detailHonestyViolations).toContain("data_source_ndc_freshness_contradicts_last_record");
+  });
+
+  it("skips drawer checks for persona focus, other routes, non-ok routes, and readability-only mode", async () => {
+    const stub = vi.fn();
+    await runWithDrawerStub("/management/data-sources?persona=p1", { stub });
+    await runWithDrawerStub("/management/strategies", { stub });
+    await runWithDrawerStub(dsPath, { status: 500, stub });
+    await runWithDrawerStub(dsPath, { source: "readability-only", stub });
+    expect(stub).not.toHaveBeenCalled();
+  });
+
+  it("runs real Chromium GET-only drawer checks for both passing and regressed L2075 fixtures", async () => {
+    const listen = (server: ReturnType<typeof createServer>) =>
+      new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+    const close = (server: ReturnType<typeof createServer>) =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      });
+
+    const recentMs = Date.now() - 2 * 86_400_000;
+    const recentTs = new Date(recentMs).toISOString().slice(0, 19).replace("T", " ");
+    const cors = { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" };
+    const bffServer = createServer((req, res) => {
+      res.writeHead(200, cors);
+      if (req.url?.includes("/runs")) {
+        res.end(JSON.stringify({ observations: [], canaries: [] }));
+        return;
+      }
+      if (req.url?.includes("/receipts")) {
+        res.end(JSON.stringify({ receipts: [] }));
+        return;
+      }
+      res.end(JSON.stringify({ items: [] }));
+    });
+    const bffOrigin = `http://127.0.0.1:${await listen(bffServer)}`;
+
+    let regressed = false;
+    const feServer = createServer((_req, res) => {
+      const dgbasHealth = regressed
+        ? `<div><span>healthy</span><span>converged</span></div>`
+        : `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`;
+      const dgbasDatasets = regressed ? "[object Object]" : "tw_cpi / tw_gdp";
+      const ndcAge = regressed ? "31.9d ago" : "2.0d ago";
+      const dgbasBanner = regressed
+        ? ""
+        : `<div data-testid="data-source-not-offered"><p>Source is not offered by the collector host</p><p>Host reason: disabled_by_fetch_policy</p></div>`;
+
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+        <main>
+          <h1>Data Sources Control Center</h1>
+          <table>
+            <tbody>
+              <tr data-id="collector-tw-macro-dgbas">
+                <td><div>DGBAS</div><div class="font-mono">collector-tw-macro-dgbas</div><div>Datasets: <span>${dgbasDatasets}</span></div></td>
+                <td>supported</td>
+                <td>enabled</td>
+                <td>${dgbasHealth}</td>
+                <td>not_required</td>
+                <td>Live ON</td>
+                <td>—</td>
+                <td>—</td>
+                <td><button type="button" onclick="openDrawer('dgbas')">View</button></td>
+              </tr>
+              <tr data-id="collector-tw-macro-ndc">
+                <td><div>NDC</div><div class="font-mono">collector-tw-macro-ndc</div><div>Datasets: <span>tw_business_indicator</span></div></td>
+                <td>supported</td>
+                <td>enabled</td>
+                <td><div><span>healthy</span><span>converged</span></div><div>Age: ${ndcAge}</div></td>
+                <td>not_required</td>
+                <td>Live ON</td>
+                <td>—</td>
+                <td>—</td>
+                <td><button type="button" onclick="openDrawer('ndc')">View</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <div id="drawer-host"></div>
+        </main>
+        <script>
+          fetch("${bffOrigin}/bff/management/data-sources").catch(() => {});
+          function closeDrawer() {
+            document.getElementById("drawer-host").innerHTML = "";
+          }
+          function openDrawer(kind) {
+            fetch("${bffOrigin}/bff/management/data-sources/" + kind + "/detail").catch(() => {});
+            const host = document.getElementById("drawer-host");
+            if (kind === "dgbas") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-dgbas</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                ${dgbasBanner}
+                <div><span>Datasets:</span><p>${dgbasDatasets}</p></div>
+              </div>\`;
+            } else {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-ndc</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div><span>Data Age:</span><p>${ndcAge}</p></div>
+                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
+                <div><span>Datasets:</span><p>tw_business_indicator</p></div>
+              </div>\`;
+            }
+          }
+          document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+        </script>`);
+    });
+    const feOrigin = `http://127.0.0.1:${await listen(feServer)}`;
+    const browser = await chromium.launch({ headless: true });
+
+    try {
+      const page = await browser.newPage();
+      const navTransport = {
+        navigate: async (_p: unknown, target: string) => {
+          await page.goto(target, { waitUntil: "commit" });
+          await page.waitForLoadState("domcontentloaded");
+          return null;
+        },
+      };
+      const vm = crawlHarness(
+        { runDataSourceDetailChecks },
+        { PANTHEON_FE_BASE_URL: feOrigin, PANTHEON_BFF_BASE_URL: bffOrigin, PANTHEON_ACCEPT_SETTLE_TIMEOUT_MS: "1500" },
+      );
+
+      const passRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+        source: "baseline-or-live-nav",
+        transport: navTransport,
+      });
+      expect(passRes.status, JSON.stringify({ navError: passRes.navError, dataCheck: passRes.dataCheck })).toBe("ok");
+      expect(passRes.detailHonestyViolations).toEqual([]);
+      expect(passRes.dataSourceDetailCheck).toMatchObject({
+        checked: true,
+        drawersOpened: 2,
+        nonGetRequestCount: 0,
+        pass: true,
+        violations: [],
+      });
+
+      regressed = true;
+      const failRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+        source: "baseline-or-live-nav",
+        transport: navTransport,
+      });
+      expect(failRes.dataSourceDetailCheck?.pass).toBe(false);
+      expect(failRes.dataSourceDetailCheck?.drawersOpened).toBe(2);
+      expect(failRes.dataSourceDetailCheck?.nonGetRequestCount).toBe(0);
+      expect(failRes.detailHonestyViolations).toContain("data_source_dgbas_table_not_offered_missing");
+      expect(failRes.detailHonestyViolations).toContain("data_source_drawer_not_offered_missing");
+      expect(failRes.detailHonestyViolations).toContain("data_source_drawer_raw_object");
+      expect(failRes.detailHonestyViolations).toContain("data_source_drawer_datasets_unreadable");
+      expect(failRes.detailHonestyViolations).toContain("data_source_ndc_freshness_contradicts_last_record");
+    } finally {
+      await browser.close();
+      await Promise.all([close(bffServer), close(feServer)]);
+    }
+  }, 25_000);
 });

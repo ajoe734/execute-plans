@@ -1,0 +1,73 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-DATA-SOURCE-DETAIL-CRAWL-ASSERTIONS-20261227",
+  "owner": "Antigravity",
+  "reviewer": "Codex2",
+  "register_class": "RC6 WP6.3 Data source detail view (problem-register.md L2075)",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-DATA-SOURCE-DETAIL-CRAWL-ASSERTIONS-20261227",
+  "merge_target": "dev",
+  "base_sha": "2b69d4d42122a8248e61cbeece632aad3178442e",
+  "status": "ready_for_review",
+  "manifest_sync_required": false,
+  "runtime_budget": {
+    "new_persistent_writers": 0,
+    "new_recurring_jobs": 0,
+    "new_schedules": 0,
+    "new_blocking_deploy_gates": 0,
+    "drawer_cap_per_crawl": 2,
+    "request_methods_allowed": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ],
+    "manifest_payload_policy": "bounded sanitized summary and violation codes only; no secrets, tokens, full API payloads, or raw upstream reason strings"
+  },
+  "tested_blobs": {
+    "scripts/lib/data-source-detail-check.mjs": "95e6ed5a2cdc24e3b45e5e19125fd20b0692e9b2",
+    "scripts/accept-management-hosted-production.mjs": "ff034085077db8e9056e506f4a14d4f9ddc0ba45",
+    "scripts/__tests__/data-source-detail-check.test.mjs": "4eb61062b2034aa3b85a17fdc3ceedd43d7c0110",
+    "src/test/accept-management-honest-not-found.test.ts": "74eacd24ed92c2bfde3820e34e20903c8c236456"
+  },
+  "delivered": [
+    "Added pure helper scripts/lib/data-source-detail-check.mjs with zero Node I/O and zero Playwright imports covering all three RC6 L2075 assertions (DGBAS/not-offered table+drawer with non-empty host reason in en-US and zh-TW; drawer datasets readability and zero [object Object]/undefined/NaN/Invalid Date; NDC last_record_at vs freshness age consistency preventing the 31.9d regression), plus non-GET request counting, bounded sanitized summary, markdown renderer, self-contained DOM extractors, and read-only Playwright runner capped at 2 drawers.",
+    "Integrated runDataSourceDetailChecks and dataSourceDetailMarkdown into scripts/accept-management-hosted-production.mjs with typeof guards (mirroring readabilityResult for vm.runInNewContext test harnesses), running after page.off(...) on /management/data-sources (excluding persona= focus and readability-only mode) so frozen verdictReads/verdictRequests stay intact; violations flow into detailHonestyViolations with zero new gate checks or blocking deploy gates.",
+    "Added deterministic unit tests in scripts/__tests__/data-source-detail-check.test.mjs (pass and regression-fail cases for all 3 assertions, en-US and zh-TW, target selection cap, non-GET guard, and sanitization) and added stub + real-Chromium GET-only loopback drawer integration tests in src/test/accept-management-honest-not-found.test.ts (with // @vitest-environment node matching accept-management-route-attribution.test.ts)."
+  ],
+  "verification": [
+    {
+      "command": "node --check scripts/accept-management-hosted-production.mjs && node --check scripts/lib/data-source-detail-check.mjs && node --check scripts/__tests__/data-source-detail-check.test.mjs",
+      "exit_code": 0,
+      "summary": "syntax OK"
+    },
+    {
+      "command": "node --test scripts/__tests__/data-source-detail-check.test.mjs scripts/__tests__/management-readability.test.mjs",
+      "exit_code": 0,
+      "summary": "24/24 passed (13 new data-source-detail-check + 11 existing management-readability)"
+    },
+    {
+      "command": "npx vitest run src/test/accept-management-honest-not-found.test.ts src/test/accept-management-route-attribution.test.ts",
+      "exit_code": 0,
+      "summary": "2 files, 102/102 passed (42 honest-not-found including real-Chromium L2075 pass/regression fixture + 60 route-attribution)"
+    },
+    {
+      "command": "python3 summarize_crawl compatibility check against $PANTHEON_COMMAND_ROOT/scripts/dev_acceptance_stage.py",
+      "exit_code": 0,
+      "summary": "PASS manifest: pass=True, failedRoutes=[], nonGetRequests=[]; FAIL manifest: pass=False, /management/data-sources flagged with problems=['detail_honesty']"
+    },
+    {
+      "command": "npm run lint && npx eslint src/test/accept-management-honest-not-found.test.ts",
+      "exit_code": 0,
+      "summary": "0 errors (178 pre-existing warnings in eslint .; updated test file clean)"
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "exit_code": 0,
+      "summary": "0 errors"
+    }
+  ],
+  "not_verified": [
+    "No live hosted dev crawl execution in this worker session; post-switch hosted acceptance runs in pantheon nonprod-deploy.yml after merge and deploy.",
+    "Full npm run test and vite build left to Branch CI Gate on the PR head."
+  ]
+}
