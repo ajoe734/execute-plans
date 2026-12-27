@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import type { StrategyPaperResults } from "@/lib/bff-v1";
@@ -29,9 +29,11 @@ describe("daily account equity", () => {
     expect(container).toHaveTextContent("報酬率持平");
     expect(container).toHaveTextContent("未設定比較基準");
     expect(container).not.toHaveTextContent("尚無資料");
-    expect(container.querySelectorAll(".recharts-line")).toHaveLength(1);
     const dots = () => Array.from(container.querySelectorAll(".recharts-line-dot"));
-    expect(dots()).toHaveLength(9);
+    await waitFor(() => {
+      expect(container.querySelectorAll(".recharts-line")).toHaveLength(1);
+      expect(dots()).toHaveLength(9);
+    });
     expect(new Set(dots().map(dot => dot.getAttribute("cy"))).size).toBe(1);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "週" }));
     expect(dots()).toHaveLength(3);
@@ -57,7 +59,9 @@ describe("daily account equity", () => {
     equity.unvalued_row_count++;
     const { container } = mount(response);
     await screen.findByText(/有 1 個交易日缺少報酬率/);
-    expect(container.querySelectorAll(".recharts-line-dot")).toHaveLength(8);
+    await waitFor(() => {
+      expect(container.querySelectorAll(".recharts-line-dot")).toHaveLength(8);
+    });
     fireEvent.mouseDown(screen.getByRole("tab", { name: "月" }));
     expect(container).toHaveTextContent("帳戶缺少可用的權益估值");
     expect(screen.queryByRole("img")).toBeNull();
