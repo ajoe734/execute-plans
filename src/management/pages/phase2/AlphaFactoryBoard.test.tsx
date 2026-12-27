@@ -344,6 +344,7 @@ function buildBffAlphaFactoryPayload(overrides?: {
   counts?: Record<string, unknown> | null;
   surface?: { status: string; source?: string; message?: string };
   extraSurfaces?: Record<string, unknown>;
+  templates?: unknown[];
 }) {
   const discovered = overrides?.discovered ?? [DEMAND_MOMENTUM, DEMAND_UNNAMED];
   const scaffolded = overrides?.scaffolded ?? [
@@ -373,7 +374,7 @@ function buildBffAlphaFactoryPayload(overrides?: {
       document_checked: documentChecked,
       ...(overrides?.counts === null ? {} : { counts: overrides?.counts ?? OK_COUNTS }),
       items,
-      templates: [],
+      templates: overrides?.templates ?? [],
     },
     items,
     page_info: { page: 1, page_size: 20, total: items.length, next_page_token: null },
@@ -807,5 +808,84 @@ describe("AlphaFactoryBoardPage time budget reason and card cap (FE-MGMT-DATASOU
     fireEvent.click(more);
     expect(cards()).toBe(45);
     expect(screen.queryByTestId("alpha-factory-show-more-scaffolded")).not.toBeInTheDocument();
+  });
+});
+
+describe("AlphaFactoryBoardPage template evaluations paging (FE-MGMT-DATASOURCES-TRUTH-AND-ALPHA-PAGING-20261227)", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en-US");
+    setLiveEnv();
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "https://api.dev.mvl-cap.tw" });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    liveStatus._reset();
+    vi.restoreAllMocks();
+  });
+
+  const makeTemplates = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      template_id: `tpl-${i + 1}`,
+      name: `Template ${i + 1}`,
+      family: "momentum",
+      status: "evaluated",
+      evaluation: { rank_ic: 0.01 },
+    }));
+
+  const templateRowCount = () =>
+    document.querySelectorAll('[data-testid^="alpha-factory-templates-row-"]').length;
+
+  it("caps TemplateEvaluationsPanel at 20 rows initially and reveals the rest with Show more (en-US & zh-TW)", async () => {
+    mockFetch(buildBffAlphaFactoryPayload({ templates: makeTemplates(45) }));
+    renderBoard();
+
+    const more = await screen.findByTestId("alpha-factory-show-more-templates");
+    expect(templateRowCount()).toBe(20);
+    expect(screen.getByTestId("alpha-factory-templates-count")).toHaveTextContent(
+      "Showing 20 of 45 templates",
+    );
+    expect(more).toHaveTextContent("Show more (25 remaining)");
+
+    await i18n.changeLanguage("zh-TW");
+    expect(screen.getByTestId("alpha-factory-templates-count")).toHaveTextContent(
+      "已顯示 20 / 45 個範本",
+    );
+    expect(more).toHaveTextContent("顯示更多（還有 25 筆）");
+
+    await i18n.changeLanguage("en-US");
+    fireEvent.click(more);
+    expect(templateRowCount()).toBe(40);
+    expect(screen.getByTestId("alpha-factory-templates-count")).toHaveTextContent(
+      "Showing 40 of 45 templates",
+    );
+    expect(more).toHaveTextContent("Show more (5 remaining)");
+
+    fireEvent.click(more);
+    expect(templateRowCount()).toBe(45);
+    expect(screen.getByTestId("alpha-factory-templates-count")).toHaveTextContent(
+      "Showing 45 of 45 templates",
+    );
+    expect(screen.queryByTestId("alpha-factory-show-more-templates")).not.toBeInTheDocument();
+  });
+
+  it("renders all rows without Show more or count footer when templates <= 20", async () => {
+    mockFetch(buildBffAlphaFactoryPayload({ templates: makeTemplates(5) }));
+    renderBoard();
+
+    expect(await screen.findByTestId("alpha-factory-templates-row-tpl-5")).toBeInTheDocument();
+    expect(templateRowCount()).toBe(5);
+    expect(screen.queryByTestId("alpha-factory-templates-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("alpha-factory-show-more-templates")).not.toBeInTheDocument();
+  });
+
+  it("renders empty dash without Show more when templates list is empty", async () => {
+    mockFetch(buildBffAlphaFactoryPayload({ templates: [] }));
+    renderBoard();
+
+    expect(await screen.findByTestId("alpha-factory-templates-empty")).toHaveTextContent("—");
+    expect(screen.queryByTestId("alpha-factory-templates-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("alpha-factory-show-more-templates")).not.toBeInTheDocument();
   });
 });
