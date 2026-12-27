@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
@@ -17,12 +17,18 @@ vi.mock("@/management/pages/v5/useV5Live", () => ({
 
 void i18n.changeLanguage("en-US");
 
+function PoolDetailProbe() {
+  const { id } = useParams();
+  return <h1>{id}</h1>;
+}
+
 function renderPage(initialEntry = "/management/performance?tab=exposure") {
   return render(
     <I18nextProvider i18n={i18n}>
       <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/management/performance" element={<PortfolioExposurePage />} />
+          <Route path="/management/capital/:id" element={<PoolDetailProbe />} />
         </Routes>
       </MemoryRouter>
     </I18nextProvider>,
@@ -88,6 +94,74 @@ describe("PortfolioExposurePage", () => {
     expect(screen.queryByText("undefined")).not.toBeInTheDocument();
   });
 
+  it("links each pool name by capitalPoolId and keeps the separate performance link", () => {
+    renderExposure(monitor);
+    const rows = screen.getAllByTestId("exposure-pool-row");
+    monitor.items.forEach(({ name, capitalPoolId }, index) => {
+      const row = within(rows[index]);
+      expect(row.getByRole("link", { name })).toHaveAttribute("href", `/management/capital/${capitalPoolId}`);
+      expect(row.getByRole("link", { name: "View holdings" })).toHaveAttribute(
+        "href", `/management/performance?tab=overview&capital_pool_id=${capitalPoolId}`,
+      );
+    });
+  });
+
+  it("encodes a special pool ID as one segment and opens the matching detail route", async () => {
+    const capitalPoolId = "台 /a?b#c%";
+    renderExposure({ ...monitor, items: [{ ...monitor.items[0], capitalPoolId }] });
+    const link = screen.getByRole("link", { name: "Alpha Pool" });
+    expect(link).toHaveAttribute("href", "/management/capital/%E5%8F%B0%20%2Fa%3Fb%23c%25");
+    fireEvent.click(link);
+    expect(await screen.findByRole("heading", { name: capitalPoolId })).toBeInTheDocument();
+  });
+
+  it.each(["", "   ", ".", ".."])("keeps the name as text for unusable pool ID %j", (capitalPoolId) => {
+    renderExposure({ ...monitor, items: [{ ...monitor.items[0], capitalPoolId }] });
+    expect(screen.getByText("Alpha Pool")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Alpha Pool" })).not.toBeInTheDocument();
+  });
+
+  it("supports Tab and Enter on the rendered pool link in Chromium", async () => {
+    renderExposure(monitor);
+    // jsdom does not implement native Tab traversal or Enter activation.
+    const { chromium } = await import("@playwright/test");
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(screen.getByRole("table").outerHTML);
+      await page.evaluate(() => {
+        document.addEventListener("click", (event) => {
+          event.preventDefault();
+          document.title = (event.target as HTMLAnchorElement).getAttribute("href") ?? "";
+        }, { once: true });
+      });
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Alpha Pool");
+      await page.keyboard.press("Enter");
+      expect(await page.title()).toBe("/management/capital/pool-alpha");
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("focuses and clears holdings independently of pool detail navigation", async () => {
+    renderExposure(monitor);
+    const beta = within(screen.getAllByTestId("exposure-pool-row")[1]);
+    fireEvent.click(beta.getByRole("button", { name: "Focus pool" }));
+    expect(await screen.findByText("Focused capital pool: pool-beta")).toBeInTheDocument();
+    expect(beta.queryByRole("button", { name: "Focus pool" })).not.toBeInTheDocument();
+    expect(beta.getByRole("link", { name: "Beta Pool" })).toHaveAttribute("href", "/management/capital/pool-beta");
+    fireEvent.click(screen.getByRole("button", { name: "Show all pools" }));
+    expect(await beta.findByRole("button", { name: "Focus pool" })).toBeInTheDocument();
+    expect(screen.queryByTestId("exposure-focused-pool")).not.toBeInTheDocument();
+  });
+
+  it("keeps an empty result free of pool links", () => {
+    renderExposure({ ...monitor, items: [] });
+    expect(screen.getByText("No capital pools match the current filters.")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("uses explicit currency and the TW paper fallback for all exposure amounts", () => {
     renderExposure({
       ...monitor,
@@ -151,7 +225,9 @@ describe("PortfolioExposurePage", () => {
     fireEvent.click(toggle);
     const rows = screen.getAllByTestId("exposure-pool-row");
     expect(rows[0]).toHaveTextContent("Beta Pool");
-    expect(rows[1]).toHaveTextContent("Hosted all12");
+    expect(within(rows[1]).getByRole("link", { name: "Hosted all12" })).toHaveAttribute(
+      "href", "/management/capital/pool-alpha",
+    );
     expect(screen.getByText("-18,000")).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Hide archived" }));
