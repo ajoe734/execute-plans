@@ -562,11 +562,16 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
     const bffOrigin = `http://127.0.0.1:${await listen(bffServer)}`;
 
     let mode = "pass_control";
+    const longCleanDatasets = Array.from({ length: 320 }, (_, i) => `tw_consumer_prices_${i}`).join(" / ");
     const feServer = createServer((_req, res) => {
       const regressed = mode === "fail_combined";
       const dgbasHealth = regressed
         ? `<div><span>healthy</span><span>converged</span></div>`
-        : `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`;
+        : mode === "fail_dgbas_empty_table_reason_en"
+          ? `<div><span>Not offered</span><span>converged</span></div><div>Host reason: </div><div><div>Age: —</div></div>`
+          : mode === "fail_dgbas_empty_table_reason_zh"
+            ? `<div><span>未提供</span><span>已收斂</span></div><div>主機回報原因：</div><div><div>Age: —</div></div>`
+            : `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`;
       const dgbasDatasets = regressed ? "[object Object]" : "tw_cpi / tw_gdp";
       const ndcAge = regressed ? "31.9d ago" : "2.0d ago";
       const dgbasBanner = regressed
@@ -583,7 +588,17 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
           ? ""
           : mode === "pass_empty_datasets"
             ? `<div><span>Datasets:</span><p>—</p></div>`
-            : `<div><span>Datasets:</span><p>tw_business_indicator</p></div>`;
+            : mode === "pass_long_datasets_320"
+              ? `<div><span>Datasets:</span><p>${longCleanDatasets}</p></div>`
+              : mode === "fail_long_datasets_320_object"
+                ? `<div><span>Datasets:</span><p>${longCleanDatasets} / [object Object]</p></div>`
+                : mode === "fail_long_datasets_320_undefined"
+                  ? `<div><span>Datasets:</span><p>${longCleanDatasets} / undefined</p></div>`
+                  : mode === "fail_long_datasets_320_nan"
+                    ? `<div><span>Datasets:</span><p>${longCleanDatasets} / NaN</p></div>`
+                    : mode === "fail_long_datasets_320_invalid_date"
+                      ? `<div><span>Datasets:</span><p>${longCleanDatasets} / Invalid Date</p></div>`
+                      : `<div><span>Datasets:</span><p>tw_business_indicator</p></div>`;
       const ndcViewCell =
         mode === "fail_ndc_missing_view_button"
           ? `<span>—</span>`
@@ -592,13 +607,10 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
         mode === "fail_ndc_wrong_drawer_source" ? "collector-tw-macro-other" : "collector-tw-macro-ndc";
       const ndcSpinner =
         mode === "fail_ndc_loading_timeout" ? `<span class="animate-spin">Loading</span>` : "";
-
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(`<!doctype html>
-        <main>
-          <h1>Data Sources Control Center</h1>
-          <table>
-            <tbody>
+      const tbodyHtml =
+        mode === "pass_empty_table"
+          ? `<tr data-testid="instances-table-empty-row"><td colspan="9">No data sources</td></tr>`
+          : `
               <tr data-id="collector-tw-macro-dgbas">
                 <td><div>DGBAS</div><div class="font-mono">collector-tw-macro-dgbas</div><div>Datasets: <span>${dgbasDatasets}</span></div></td>
                 <td>supported</td>
@@ -620,7 +632,14 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
                 <td>—</td>
                 <td>—</td>
                 <td>${ndcViewCell}</td>
-              </tr>
+              </tr>`;
+
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+        <main>
+          <h1>Data Sources Control Center</h1>
+          <table>
+            <tbody>${tbodyHtml}
             </tbody>
           </table>
           <div id="drawer-host"></div>
@@ -700,13 +719,74 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
       });
       expect(emptyDatasetsRes.detailHonestyViolations).toEqual([]);
 
-      const isolatedCases: Array<{ mode: string; violation: string; expectedOpened: number }> = [
-        { mode: "fail_ndc_last_success_label", violation: "data_source_ndc_last_record_label_fallback", expectedOpened: 2 },
-        { mode: "fail_dgbas_running_banner", violation: "data_source_drawer_not_offered_status_invalid", expectedOpened: 2 },
-        { mode: "fail_ndc_missing_datasets_field", violation: "data_source_drawer_datasets_missing", expectedOpened: 2 },
-        { mode: "fail_ndc_missing_view_button", violation: "data_source_view_button_missing", expectedOpened: 1 },
-        { mode: "fail_ndc_wrong_drawer_source", violation: "data_source_drawer_identity_mismatch", expectedOpened: 2 },
-        { mode: "fail_ndc_loading_timeout", violation: "data_source_drawer_load_timeout", expectedOpened: 2 },
+      mode = "pass_long_datasets_320";
+      const longCleanRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+        source: "baseline-or-live-nav",
+        transport: navTransport,
+      });
+      expect(longCleanRes.dataSourceDetailCheck).toMatchObject({
+        checked: true,
+        drawersOpened: 2,
+        nonGetRequestCount: 0,
+        pass: true,
+        violations: [],
+      });
+      expect(longCleanRes.detailHonestyViolations).toEqual([]);
+
+      mode = "pass_empty_table";
+      const emptyTableRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+        source: "baseline-or-live-nav",
+        transport: navTransport,
+      });
+      expect(emptyTableRes.dataSourceDetailCheck).toMatchObject({
+        checked: false,
+        reason: "no_table_rows",
+        drawersOpened: 0,
+        nonGetRequestCount: 0,
+        pass: true,
+        violations: [],
+      });
+      expect(emptyTableRes.detailHonestyViolations).toEqual([]);
+
+      const isolatedCases: Array<{ mode: string; violations: string[]; notViolations?: string[]; expectedOpened: number }> = [
+        { mode: "fail_ndc_last_success_label", violations: ["data_source_ndc_last_record_label_fallback"], expectedOpened: 2 },
+        { mode: "fail_dgbas_running_banner", violations: ["data_source_drawer_not_offered_status_invalid"], expectedOpened: 2 },
+        { mode: "fail_ndc_missing_datasets_field", violations: ["data_source_drawer_datasets_missing"], expectedOpened: 2 },
+        { mode: "fail_ndc_missing_view_button", violations: ["data_source_view_button_missing"], expectedOpened: 1 },
+        { mode: "fail_ndc_wrong_drawer_source", violations: ["data_source_drawer_identity_mismatch"], expectedOpened: 2 },
+        { mode: "fail_ndc_loading_timeout", violations: ["data_source_drawer_load_timeout"], expectedOpened: 2 },
+        {
+          mode: "fail_dgbas_empty_table_reason_en",
+          violations: ["data_source_dgbas_table_reason_missing"],
+          notViolations: ["data_source_drawer_not_offered_reason_empty"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_dgbas_empty_table_reason_zh",
+          violations: ["data_source_dgbas_table_reason_missing"],
+          notViolations: ["data_source_drawer_not_offered_reason_empty"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_long_datasets_320_object",
+          violations: ["data_source_drawer_raw_object", "data_source_drawer_datasets_unreadable"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_long_datasets_320_undefined",
+          violations: ["data_source_drawer_raw_undefined", "data_source_drawer_datasets_unreadable"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_long_datasets_320_nan",
+          violations: ["data_source_drawer_raw_nan", "data_source_drawer_datasets_unreadable"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_long_datasets_320_invalid_date",
+          violations: ["data_source_drawer_invalid_date", "data_source_drawer_datasets_unreadable"],
+          expectedOpened: 2,
+        },
       ];
       for (const tc of isolatedCases) {
         mode = tc.mode;
@@ -717,7 +797,38 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
         expect(res.dataSourceDetailCheck?.pass, tc.mode).toBe(false);
         expect(res.dataSourceDetailCheck?.drawersOpened, tc.mode).toBe(tc.expectedOpened);
         expect(res.dataSourceDetailCheck?.nonGetRequestCount, tc.mode).toBe(0);
-        expect(res.detailHonestyViolations, tc.mode).toContain(tc.violation);
+        for (const code of tc.violations) {
+          expect(res.detailHonestyViolations, tc.mode).toContain(code);
+        }
+        for (const excluded of tc.notViolations ?? []) {
+          expect(res.detailHonestyViolations, tc.mode).not.toContain(excluded);
+        }
+      }
+
+      mode = "pass_control";
+      const origEvaluate = page.evaluate.bind(page);
+      page.evaluate = (async (pageFunction: unknown, arg?: unknown) => {
+        if (typeof pageFunction === "function" && pageFunction.name === "extractDataSourceTableRowsFromDocument") {
+          throw new Error("Execution context was destroyed");
+        }
+        return origEvaluate(pageFunction as never, arg as never);
+      }) as typeof page.evaluate;
+      try {
+        const evalErrRes = await vm.crawlRoute(page, { path: dsPath, kind: "nav" }, {
+          source: "baseline-or-live-nav",
+          transport: navTransport,
+        });
+        expect(evalErrRes.dataSourceDetailCheck).toMatchObject({
+          checked: false,
+          reason: "drawer_check_error",
+          drawersOpened: 0,
+          nonGetRequestCount: 0,
+          pass: false,
+          violations: ["data_source_drawer_check_error"],
+        });
+        expect(evalErrRes.detailHonestyViolations).toContain("data_source_drawer_check_error");
+      } finally {
+        page.evaluate = origEvaluate;
       }
 
       mode = "fail_combined";
@@ -737,5 +848,5 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
       await browser.close();
       await Promise.all([close(bffServer), close(feServer)]);
     }
-  }, 25_000);
+  }, 45_000);
 });

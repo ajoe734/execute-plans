@@ -609,3 +609,189 @@ test("runDataSourceDetailChecks degrades safely without Playwright page methods"
   assert.equal(result.drawersOpened, 0);
   assert.equal(result.pass, true);
 });
+
+// --- Regression coverage for PR #1277 review findings (f57c110e) -------------
+
+test("host reason extraction does not cross lines into Age: — in en-US or zh-TW", () => {
+  for (const bad of [
+    "Host reason:\nAge: —",
+    "Host reason:   \r\nAge: —",
+    "主機回報原因：\nAge: —",
+    "Not offered\nconverged\nHost reason:\nAge: —",
+    "未提供\n已收斂\n主機回報原因：\nAge: —",
+  ]) {
+    assert.equal(extractHostReason(bad), "", `expected empty reason for ${JSON.stringify(bad)}`);
+    assert.equal(hasNonEmptyHostReason(bad), false, `expected false for ${JSON.stringify(bad)}`);
+  }
+
+  assert.equal(
+    extractHostReason("Not offered\nconverged\nHost reason: disabled_by_fetch_policy\nAge: —"),
+    "disabled_by_fetch_policy",
+  );
+  assert.equal(
+    extractHostReason("未提供\n已收斂\n主機回報原因：採集主機已停用\nAge: —"),
+    "採集主機已停用",
+  );
+
+  const emptyEnRow = checkNotOfferedSource({
+    row: makeDgbasRow({
+      healthCellText: "Not offered\nconverged\nHost reason:\nAge: —",
+      healthReasonText: "Host reason:",
+    }),
+    drawer: makeDgbasDrawer(),
+  });
+  assert.equal(emptyEnRow.pass, false);
+  assert.equal(emptyEnRow.tableReasonOk, false);
+  assert.ok(emptyEnRow.violations.includes("data_source_dgbas_table_reason_missing"));
+  assert.ok(!emptyEnRow.violations.includes("data_source_drawer_not_offered_reason_empty"));
+
+  const emptyZhRow = checkNotOfferedSource({
+    row: makeDgbasRow({
+      healthCellText: "未提供\n已收斂\n主機回報原因：\nAge: —",
+      healthBadges: ["未提供", "已收斂"],
+      healthReasonText: "主機回報原因：",
+    }),
+    drawer: makeDgbasDrawer({
+      notOfferedBannerText: "採集主機目前未提供此資料來源\n主機回報原因：disabled_by_fetch_policy",
+    }),
+  });
+  assert.equal(emptyZhRow.pass, false);
+  assert.equal(emptyZhRow.tableReasonOk, false);
+  assert.ok(emptyZhRow.violations.includes("data_source_dgbas_table_reason_missing"));
+  assert.ok(!emptyZhRow.violations.includes("data_source_drawer_not_offered_reason_empty"));
+
+  // Even when healthCellText is empty string, do not fall back to row.text.
+  const emptyHealthCell = checkNotOfferedSource({
+    row: makeDgbasRow({
+      healthCellText: "",
+      healthReasonText: "",
+      text: "DGBAS\nHost reason: fallback_should_not_be_used",
+    }),
+    drawer: makeDgbasDrawer(),
+  });
+  assert.equal(emptyHealthCell.pass, false);
+  assert.equal(emptyHealthCell.tableReasonOk, false);
+  assert.ok(emptyHealthCell.violations.includes("data_source_dgbas_table_reason_missing"));
+});
+
+test("drawer datasets check handles clean 320-item lists, tail defects, and allowlisted honesty codes", () => {
+  const longCleanDatasets = Array.from({ length: 320 }, (_, i) => `tw_consumer_prices_${i}`).join(" / ");
+
+  const cleanRaw = checkDrawerDatasetsAndHonesty(makeNdcDrawer({ datasetsText: longCleanDatasets }));
+  assert.equal(cleanRaw.pass, true);
+  assert.deepEqual(cleanRaw.violations, []);
+
+  const cleanScanned = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({
+      text: undefined,
+      datasetsText: undefined,
+      datasetsScannedInPage: true,
+      datasetsPresent: true,
+      datasetsEmpty: false,
+      datasetsIsDash: false,
+      datasetsReadable: true,
+      honestyViolationCodes: [],
+    }),
+  );
+  assert.equal(cleanScanned.pass, true);
+  assert.deepEqual(cleanScanned.violations, []);
+
+  const tailCases = [
+    { token: "[object Object]", code: "data_source_drawer_raw_object" },
+    { token: "undefined", code: "data_source_drawer_raw_undefined" },
+    { token: "NaN", code: "data_source_drawer_raw_nan" },
+    { token: "Invalid Date", code: "data_source_drawer_invalid_date" },
+  ];
+  for (const tc of tailCases) {
+    const rawResult = checkDrawerDatasetsAndHonesty(
+      makeNdcDrawer({
+        text: "collector-tw-macro-ndc\nData Age:\n2.0d ago",
+        datasetsText: `${longCleanDatasets} / ${tc.token}`,
+      }),
+    );
+    assert.equal(rawResult.pass, false, `raw tail case ${tc.token}`);
+    assert.ok(rawResult.violations.includes(tc.code), `expected ${tc.code} for raw ${tc.token}`);
+    assert.ok(rawResult.violations.includes("data_source_drawer_datasets_unreadable"));
+
+    const scannedResult = checkDrawerDatasetsAndHonesty(
+      makeNdcDrawer({
+        text: undefined,
+        datasetsText: undefined,
+        datasetsScannedInPage: true,
+        datasetsPresent: true,
+        datasetsEmpty: false,
+        datasetsIsDash: false,
+        datasetsReadable: false,
+        honestyViolationCodes: [tc.code],
+      }),
+    );
+    assert.equal(scannedResult.pass, false, `scanned tail case ${tc.token}`);
+    assert.ok(scannedResult.violations.includes(tc.code), `expected ${tc.code} for scanned ${tc.token}`);
+    assert.ok(scannedResult.violations.includes("data_source_drawer_datasets_unreadable"));
+  }
+
+  // Unknown codes in honestyViolationCodes are ignored and never leak into output.
+  const unknownFiltered = checkDrawerDatasetsAndHonesty(
+    makeNdcDrawer({
+      text: undefined,
+      datasetsText: undefined,
+      datasetsScannedInPage: true,
+      datasetsPresent: true,
+      datasetsEmpty: false,
+      datasetsIsDash: false,
+      datasetsReadable: true,
+      honestyViolationCodes: ["secret_leaked_token_not_a_code"],
+    }),
+  );
+  assert.equal(unknownFiltered.pass, true);
+  assert.deepEqual(unknownFiltered.violations, []);
+  assert.ok(!JSON.stringify(unknownFiltered).includes("secret_leaked_token_not_a_code"));
+});
+
+test("runDataSourceDetailChecks distinguishes table evaluate error and non-array from empty table", async () => {
+  const makeMockPage = (evaluateImpl) => {
+    const events = { onCalled: false, offCalled: false };
+    return {
+      events,
+      page: {
+        on(name) {
+          if (name === "request") events.onCalled = true;
+        },
+        off(name) {
+          if (name === "request") events.offCalled = true;
+        },
+        evaluate: evaluateImpl,
+        locator: () => {
+          throw new Error("locator should not be called");
+        },
+      },
+    };
+  };
+
+  const throwing = makeMockPage(async () => {
+    throw new Error("Execution context was destroyed");
+  });
+  const errRes = await runDataSourceDetailChecks(throwing.page, { nowMs: NOW_MS });
+  assert.equal(throwing.events.onCalled, true);
+  assert.equal(throwing.events.offCalled, true);
+  assert.equal(errRes.checked, false);
+  assert.equal(errRes.reason, "drawer_check_error");
+  assert.equal(errRes.drawersOpened, 0);
+  assert.equal(errRes.pass, false);
+  assert.deepEqual(errRes.violations, ["data_source_drawer_check_error"]);
+
+  const nonArray = makeMockPage(async () => null);
+  const nonArrRes = await runDataSourceDetailChecks(nonArray.page, { nowMs: NOW_MS });
+  assert.equal(nonArray.events.offCalled, true);
+  assert.equal(nonArrRes.reason, "drawer_check_error");
+  assert.equal(nonArrRes.pass, false);
+  assert.deepEqual(nonArrRes.violations, ["data_source_drawer_check_error"]);
+
+  const empty = makeMockPage(async () => []);
+  const emptyRes = await runDataSourceDetailChecks(empty.page, { nowMs: NOW_MS });
+  assert.equal(empty.events.offCalled, true);
+  assert.equal(emptyRes.reason, "no_table_rows");
+  assert.equal(emptyRes.drawersOpened, 0);
+  assert.equal(emptyRes.pass, true);
+  assert.deepEqual(emptyRes.violations, []);
+});

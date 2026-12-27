@@ -21,6 +21,8 @@ export const DRAWER_HONESTY_PATTERNS = Object.freeze([
   Object.freeze({ id: "data_source_drawer_invalid_date", pattern: /Invalid Date/ }),
 ]);
 
+const ALLOWED_HONESTY_CODES = new Set(DRAWER_HONESTY_PATTERNS.map((rule) => rule.id));
+
 const DGBAS_PATTERN = /collector-tw-macro-dgbas|\bdgbas\b/i;
 const NDC_PATTERN = /collector-tw-macro-ndc|\bndc\b/i;
 const NOT_OFFERED_PATTERN = /\bnot offered\b|未提供/i;
@@ -29,7 +31,7 @@ const DRAWER_RUNNING_STATUS_PATTERN = /\b(?:running|healthy|active)\b|運作中|
 const LAST_RECORD_LABEL_PATTERN = /^(?:last records? received|最後收到資料時間)\s*[:：]?$/i;
 const LAST_SUCCESS_FALLBACK_LABEL_PATTERN = /^(?:last ingest success|最後成功擷取時間)\s*[:：]?$/i;
 const NO_REASON_PATTERN = /did not report a reason|未回報原因/i;
-const HOST_REASON_PATTERN = /(?:host reason\s*[:：]|主機回報原因\s*[:：])\s*([^\r\n]+)/i;
+const HOST_REASON_PATTERN = /(?:host reason[ \t\u00a0\u3000]*[:：]|主機回報原因[ \t\u00a0\u3000]*[:：])[ \t\u00a0\u3000]*([^\r\n]*)/i;
 const PLACEHOLDER_REASONS = new Set(["", "—", "-", "null", "undefined", "none", "n/a"]);
 const READABLE_TOKEN_PATTERN = /[A-Za-z0-9\u4e00-\u9fff]/;
 
@@ -42,7 +44,7 @@ function sanitizeSourceId(value) {
 
 function extractStatusWithoutHostReason(text) {
   return String(text ?? "")
-    .replace(/(?:host reason\s*[:：]|主機回報原因\s*[:：])[^\r\n]*/gi, "")
+    .replace(/(?:host reason[ \t\u00a0\u3000]*[:：]|主機回報原因[ \t\u00a0\u3000]*[:：])[^\r\n]*/gi, "")
     .trim();
 }
 
@@ -213,7 +215,13 @@ export function checkNotOfferedSource({ row, drawer } = {}) {
     pushUnique(violations, "data_source_dgbas_table_not_offered_missing");
   }
 
-  const tableReasonOk = hasNonEmptyHostReason(row?.healthCellText || row?.text || "");
+  const tableReasonSource =
+    typeof row?.healthReasonText === "string" && row.healthReasonText.length > 0
+      ? row.healthReasonText
+      : typeof row?.healthCellText === "string"
+        ? row.healthCellText
+        : String(row?.text ?? "");
+  const tableReasonOk = hasNonEmptyHostReason(tableReasonSource);
   if (!tableReasonOk) {
     pushUnique(violations, "data_source_dgbas_table_reason_missing");
   }
@@ -252,62 +260,124 @@ export function checkNotOfferedSource({ row, drawer } = {}) {
 function areNonEmptyDatasetsReadable(datasetsText) {
   const raw = String(datasetsText ?? "").trim();
   if (!raw || raw === "—" || raw === "-") return false;
-  if (/\[object Object\]|\{.*\}|\bundefined\b|\bNaN\b|Invalid Date/.test(raw)) return false;
+  if (/\[object Object\]|\{[^}]*\}|\bundefined\b|\bNaN\b|Invalid Date/.test(raw)) return false;
   const parts = raw.split(" / ").map((part) => part.trim());
   if (parts.some((part) => !part || !READABLE_TOKEN_PATTERN.test(part))) return false;
   return true;
 }
 
-export function checkDrawerDatasetsAndHonesty(drawer, { tableDatasetsText = "" } = {}) {
+export function checkDrawerDatasetsAndHonesty(
+  drawer,
+  {
+    tableDatasetsText = "",
+    tableHasDatasets,
+    tableDatasetsReadable,
+    tableHonestyViolationCodes,
+    tableDatasetsScannedInPage = false,
+  } = {},
+) {
   const violations = [];
   const text = String(drawer?.text ?? "");
 
   for (const rule of DRAWER_HONESTY_PATTERNS) {
     if (rule.pattern.test(text)) pushUnique(violations, rule.id);
   }
+  if (Array.isArray(drawer?.honestyViolationCodes)) {
+    for (const code of drawer.honestyViolationCodes) {
+      if (ALLOWED_HONESTY_CODES.has(code)) pushUnique(violations, code);
+    }
+  }
 
-  const rawDrawerDatasets = String(drawer?.datasetsText ?? "").trim();
-  const datasetsPresent =
-    typeof drawer?.datasetsPresent === "boolean" ? drawer.datasetsPresent : rawDrawerDatasets.length > 0;
   const rawTableDatasets = String(tableDatasetsText || drawer?.tableDatasetsText || "").trim();
-  const tableHasDatasets = Boolean(rawTableDatasets) && rawTableDatasets !== "—" && rawTableDatasets !== "-";
-  const drawerIsDash = rawDrawerDatasets === "—" || rawDrawerDatasets === "-";
+  const resolvedTableHasDatasets = tableDatasetsScannedInPage
+    ? Boolean(tableHasDatasets)
+    : Boolean(rawTableDatasets) && rawTableDatasets !== "—" && rawTableDatasets !== "-";
 
+  let datasetsPresent = false;
   let datasetsReadable = true;
-  if (!datasetsPresent) {
-    datasetsReadable = false;
-    pushUnique(violations, "data_source_drawer_datasets_missing");
-  } else if (!rawDrawerDatasets) {
-    datasetsReadable = false;
-    pushUnique(violations, "data_source_drawer_datasets_unreadable");
-  } else if (drawerIsDash) {
-    if (tableHasDatasets) {
+
+  if (drawer?.datasetsScannedInPage) {
+    datasetsPresent = Boolean(drawer.datasetsPresent);
+    const datasetsEmpty = Boolean(drawer.datasetsEmpty);
+    const datasetsIsDash = Boolean(drawer.datasetsIsDash);
+    if (!datasetsPresent) {
       datasetsReadable = false;
       pushUnique(violations, "data_source_drawer_datasets_missing");
+    } else if (datasetsEmpty) {
+      datasetsReadable = false;
+      pushUnique(violations, "data_source_drawer_datasets_unreadable");
+    } else if (datasetsIsDash) {
+      if (resolvedTableHasDatasets) {
+        datasetsReadable = false;
+        pushUnique(violations, "data_source_drawer_datasets_missing");
+      } else {
+        datasetsReadable = true;
+      }
     } else {
-      datasetsReadable = true;
+      datasetsReadable = Boolean(drawer.datasetsReadable);
+      if (!datasetsReadable) {
+        pushUnique(violations, "data_source_drawer_datasets_unreadable");
+      }
     }
   } else {
-    datasetsReadable = areNonEmptyDatasetsReadable(rawDrawerDatasets);
-    if (!datasetsReadable) {
+    const rawDrawerDatasets = String(drawer?.datasetsText ?? "").trim();
+    datasetsPresent =
+      typeof drawer?.datasetsPresent === "boolean" ? drawer.datasetsPresent : rawDrawerDatasets.length > 0;
+    const drawerIsDash = rawDrawerDatasets === "—" || rawDrawerDatasets === "-";
+
+    if (rawDrawerDatasets) {
+      for (const rule of DRAWER_HONESTY_PATTERNS) {
+        if (rule.pattern.test(rawDrawerDatasets)) pushUnique(violations, rule.id);
+      }
+    }
+
+    if (!datasetsPresent) {
+      datasetsReadable = false;
+      pushUnique(violations, "data_source_drawer_datasets_missing");
+    } else if (!rawDrawerDatasets) {
+      datasetsReadable = false;
       pushUnique(violations, "data_source_drawer_datasets_unreadable");
+    } else if (drawerIsDash) {
+      if (resolvedTableHasDatasets) {
+        datasetsReadable = false;
+        pushUnique(violations, "data_source_drawer_datasets_missing");
+      } else {
+        datasetsReadable = true;
+      }
+    } else {
+      datasetsReadable = areNonEmptyDatasetsReadable(rawDrawerDatasets);
+      if (!datasetsReadable) {
+        pushUnique(violations, "data_source_drawer_datasets_unreadable");
+      }
     }
   }
 
-  const tableDatasetsReadable = !tableHasDatasets || areNonEmptyDatasetsReadable(rawTableDatasets);
-  if (!tableDatasetsReadable) {
-    pushUnique(violations, "data_source_drawer_datasets_unreadable");
+  let resolvedTableDatasetsReadable = true;
+  if (tableDatasetsScannedInPage) {
+    resolvedTableDatasetsReadable = !resolvedTableHasDatasets || Boolean(tableDatasetsReadable);
+    if (Array.isArray(tableHonestyViolationCodes)) {
+      for (const code of tableHonestyViolationCodes) {
+        if (ALLOWED_HONESTY_CODES.has(code)) pushUnique(violations, code);
+      }
+    }
+  } else {
+    resolvedTableDatasetsReadable = !resolvedTableHasDatasets || areNonEmptyDatasetsReadable(rawTableDatasets);
+    if (rawTableDatasets) {
+      for (const rule of DRAWER_HONESTY_PATTERNS) {
+        if (rule.pattern.test(rawTableDatasets)) pushUnique(violations, rule.id);
+      }
+    }
   }
 
-  if (/\[object Object\]/.test(rawTableDatasets)) {
-    pushUnique(violations, "data_source_drawer_raw_object");
+  if (!resolvedTableDatasetsReadable) {
+    pushUnique(violations, "data_source_drawer_datasets_unreadable");
   }
 
   return {
     pass: violations.length === 0,
     datasetsPresent,
     datasetsReadable,
-    tableDatasetsReadable,
+    tableDatasetsReadable: resolvedTableDatasetsReadable,
     violations,
   };
 }
@@ -381,7 +451,24 @@ export function evaluateDataSourceDetailChecks({
   openedDrawers = [],
   nowMs = Date.now(),
   nonGetRequestCount = 0,
+  tableExtractError = false,
 } = {}) {
+  const safeNonGetCount = Math.max(0, Number(nonGetRequestCount) || 0);
+  if (tableExtractError) {
+    const errorViolations = ["data_source_drawer_check_error"];
+    if (safeNonGetCount > 0) pushUnique(errorViolations, "data_source_drawer_non_get_request");
+    return {
+      checked: false,
+      reason: "drawer_check_error",
+      maxDrawers: MAX_DATA_SOURCE_DRAWERS,
+      drawersOpened: 0,
+      nonGetRequestCount: safeNonGetCount,
+      pass: false,
+      checks: [],
+      violations: errorViolations,
+    };
+  }
+
   const safeRows = Array.isArray(rows) ? rows : [];
   const bounded = (Array.isArray(openedDrawers) ? openedDrawers : []).slice(0, MAX_DATA_SOURCE_DRAWERS);
   const violations = [];
@@ -436,6 +523,10 @@ export function evaluateDataSourceDetailChecks({
 
     const honesty = checkDrawerDatasetsAndHonesty(drawer, {
       tableDatasetsText: row?.tableDatasetsText || "",
+      tableHasDatasets: row?.tableHasDatasets,
+      tableDatasetsReadable: row?.tableDatasetsReadable,
+      tableHonestyViolationCodes: row?.tableHonestyViolationCodes,
+      tableDatasetsScannedInPage: Boolean(row?.tableDatasetsScannedInPage),
     });
     for (const code of honesty.violations) pushUnique(itemViolations, code);
 
@@ -506,7 +597,6 @@ export function evaluateDataSourceDetailChecks({
     }
   }
 
-  const safeNonGetCount = Math.max(0, Number(nonGetRequestCount) || 0);
   if (safeNonGetCount > 0) {
     pushUnique(violations, "data_source_drawer_non_get_request");
   }
@@ -563,7 +653,16 @@ export function extractDataSourceTableRowsFromDocument() {
   const NOT_OFFERED_RE = /\bnot offered\b|未提供/i;
   const HEALTHY_BADGE_RE = /^(?:healthy|fresh|ok|running|enabled|正常|健康|運作中|執行中|已啟用)$/i;
   const VIEW_BTN_RE = /^(?:view|檢視)$/i;
-  const DATASETS_LINE_RE = /(?:^|\n)\s*(?:datasets|資料集)\s*[:：]\s*([^\r\n]+)/i;
+  const DATASETS_LINE_RE = /(?:^|[\r\n])[ \t]*(?:datasets|資料集)[ \t\u00a0\u3000]*[:：][ \t\u00a0\u3000]*([^\r\n]*)/i;
+  const HOST_REASON_ELEM_RE = /(?:host reason[ \t\u00a0\u3000]*[:：]|主機回報原因[ \t\u00a0\u3000]*[:：]|did not report a reason|未回報原因)/i;
+  const READABLE_TOKEN_RE = /[A-Za-z0-9\u4e00-\u9fff]/;
+  const DATASET_BAD_RE = /\[object Object\]|\{[^}]*\}|\bundefined\b|\bNaN\b|Invalid Date/;
+  const HONESTY_RULES = [
+    { id: "data_source_drawer_raw_object", re: /\[object Object\]/ },
+    { id: "data_source_drawer_raw_undefined", re: /\bundefined\b/ },
+    { id: "data_source_drawer_raw_nan", re: /\bNaN\b/ },
+    { id: "data_source_drawer_invalid_date", re: /Invalid Date/ },
+  ];
 
   const isVisible = (el) => {
     if (!el) return false;
@@ -594,9 +693,29 @@ export function extractDataSourceTableRowsFromDocument() {
     const sourceId = sourceIdEl ? visibleText(sourceIdEl).slice(0, 120) : "";
     const firstCellText = firstCell ? visibleText(firstCell) : "";
     const datasetsMatch = firstCellText.match(DATASETS_LINE_RE);
-    const tableDatasetsText = datasetsMatch ? datasetsMatch[1].trim().slice(0, 400) : "";
+    const rawTableDatasets = datasetsMatch ? datasetsMatch[1].trim() : "";
+    const tableHasDatasets = Boolean(rawTableDatasets) && rawTableDatasets !== "—" && rawTableDatasets !== "-";
+    const tableHonestyViolationCodes = [];
+    if (rawTableDatasets) {
+      for (const rule of HONESTY_RULES) {
+        if (rule.re.test(rawTableDatasets) && !tableHonestyViolationCodes.includes(rule.id)) {
+          tableHonestyViolationCodes.push(rule.id);
+        }
+      }
+    }
+    const tableDatasetsReadable =
+      !tableHasDatasets ||
+      (!DATASET_BAD_RE.test(rawTableDatasets) &&
+        rawTableDatasets
+          .split(" / ")
+          .map((part) => part.trim())
+          .every((part) => Boolean(part) && READABLE_TOKEN_RE.test(part)));
 
     const healthCellText = healthCell ? visibleText(healthCell).slice(0, 400) : "";
+    const reasonEl = healthCell
+      ? Array.from(healthCell.children).find((el) => isVisible(el) && HOST_REASON_ELEM_RE.test(visibleText(el)))
+      : null;
+    const healthReasonText = reasonEl ? visibleText(reasonEl).slice(0, 400) : "";
     const badgeContainer = healthCell ? healthCell.querySelector("div") : null;
     const healthBadges = badgeContainer
       ? Array.from(badgeContainer.children)
@@ -615,10 +734,14 @@ export function extractDataSourceTableRowsFromDocument() {
       sourceId,
       text: visibleText(tr).slice(0, 600),
       healthCellText,
+      healthReasonText,
       healthBadges,
       hasNotOfferedBadge,
       hasRunningOrHealthyBadge,
-      tableDatasetsText,
+      tableHasDatasets,
+      tableDatasetsReadable,
+      tableHonestyViolationCodes,
+      tableDatasetsScannedInPage: true,
       hasViewButton,
     });
   }
@@ -628,6 +751,14 @@ export function extractDataSourceTableRowsFromDocument() {
 export function extractDataSourceDrawerFromDocument() {
   const AGE_LABEL_RE = /^(?:data age|資料延遲)\s*[:：]?$/i;
   const DATASETS_LABEL_RE = /^(?:datasets|資料集)\s*[:：]?$/i;
+  const READABLE_TOKEN_RE = /[A-Za-z0-9\u4e00-\u9fff]/;
+  const DATASET_BAD_RE = /\[object Object\]|\{[^}]*\}|\bundefined\b|\bNaN\b|Invalid Date/;
+  const HONESTY_RULES = [
+    { id: "data_source_drawer_raw_object", re: /\[object Object\]/ },
+    { id: "data_source_drawer_raw_undefined", re: /\bundefined\b/ },
+    { id: "data_source_drawer_raw_nan", re: /\bNaN\b/ },
+    { id: "data_source_drawer_invalid_date", re: /Invalid Date/ },
+  ];
 
   const isVisible = (el) => {
     if (!el) return false;
@@ -655,7 +786,16 @@ export function extractDataSourceDrawerFromDocument() {
     ) || dialog.getAttribute("aria-busy") === "true";
   const titleEl = dialog.querySelector("h2");
   const sourceId = visibleText(titleEl).slice(0, 120);
-  const text = visibleText(dialog).slice(0, 6000);
+  const fullText = visibleText(dialog);
+  const honestyViolationCodes = [];
+  const recordHonesty = (sample) => {
+    for (const rule of HONESTY_RULES) {
+      if (rule.re.test(sample) && !honestyViolationCodes.includes(rule.id)) {
+        honestyViolationCodes.push(rule.id);
+      }
+    }
+  };
+  recordHonesty(fullText);
 
   const notOfferedEl = dialog.querySelector('[data-testid="data-source-not-offered"]');
   const notOfferedBannerVisible = isVisible(notOfferedEl);
@@ -670,18 +810,36 @@ export function extractDataSourceDrawerFromDocument() {
 
   let ageText = "";
   let datasetsPresent = false;
-  let datasetsText = "";
+  let datasetsEmpty = false;
+  let datasetsIsDash = false;
+  let datasetsReadable = false;
   const spans = Array.from(dialog.querySelectorAll("span"));
   for (const span of spans) {
     if (!isVisible(span)) continue;
     const label = visibleText(span);
     const siblingP = span.parentElement ? span.parentElement.querySelector("p") : null;
     if (!siblingP || !isVisible(siblingP)) continue;
-    const value = visibleText(siblingP).slice(0, 400);
-    if (!ageText && AGE_LABEL_RE.test(label)) ageText = value;
+    if (!ageText && AGE_LABEL_RE.test(label)) {
+      ageText = visibleText(siblingP).slice(0, 120);
+    }
     if (!datasetsPresent && DATASETS_LABEL_RE.test(label)) {
+      const fullDatasetsText = visibleText(siblingP);
+      recordHonesty(fullDatasetsText);
       datasetsPresent = true;
-      datasetsText = value;
+      datasetsEmpty = fullDatasetsText.length === 0;
+      datasetsIsDash = fullDatasetsText === "—" || fullDatasetsText === "-";
+      if (datasetsEmpty) {
+        datasetsReadable = false;
+      } else if (datasetsIsDash) {
+        datasetsReadable = true;
+      } else if (DATASET_BAD_RE.test(fullDatasetsText)) {
+        datasetsReadable = false;
+      } else {
+        datasetsReadable = fullDatasetsText
+          .split(" / ")
+          .map((part) => part.trim())
+          .every((part) => Boolean(part) && READABLE_TOKEN_RE.test(part));
+      }
     }
   }
 
@@ -689,7 +847,6 @@ export function extractDataSourceDrawerFromDocument() {
     open: true,
     loading,
     sourceId,
-    text,
     notOfferedBannerPresent,
     notOfferedBannerVisible,
     notOfferedBannerText,
@@ -698,7 +855,11 @@ export function extractDataSourceDrawerFromDocument() {
     lastRecordValue,
     ageText,
     datasetsPresent,
-    datasetsText,
+    datasetsEmpty,
+    datasetsIsDash,
+    datasetsReadable,
+    datasetsScannedInPage: true,
+    honestyViolationCodes,
   };
 }
 
@@ -722,11 +883,21 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
   if (hasEvents) page.on("request", onRequest);
 
   let rows = [];
+  let tableExtractError = false;
   const openedDrawers = [];
 
   try {
-    rows = await page.evaluate(extractDataSourceTableRowsFromDocument).catch(() => []);
-    const targets = selectDataSourceDrawerTargets(rows, MAX_DATA_SOURCE_DRAWERS);
+    try {
+      const extractedRows = await page.evaluate(extractDataSourceTableRowsFromDocument);
+      if (Array.isArray(extractedRows)) {
+        rows = extractedRows;
+      } else {
+        tableExtractError = true;
+      }
+    } catch {
+      tableExtractError = true;
+    }
+    const targets = tableExtractError ? [] : selectDataSourceDrawerTargets(rows, MAX_DATA_SOURCE_DRAWERS);
 
     for (const target of targets) {
       if (target.hasViewButton === false) {
@@ -807,5 +978,5 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
     if (hasEvents) page.off("request", onRequest);
   }
 
-  return evaluateDataSourceDetailChecks({ rows, openedDrawers, nowMs, nonGetRequestCount });
+  return evaluateDataSourceDetailChecks({ rows, openedDrawers, nowMs, nonGetRequestCount, tableExtractError });
 }
