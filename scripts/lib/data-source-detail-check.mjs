@@ -9,6 +9,8 @@
 //   the returned summary (bounded sanitized codes and flags only).
 
 export const MAX_DATA_SOURCE_DRAWERS = 2;
+export const EXACT_DGBAS_SOURCE_ID = "collector-tw-macro-dgbas";
+export const EXACT_NDC_SOURCE_ID = "collector-tw-macro-ndc";
 export const NDC_FRESHNESS_TOLERANCE_SECONDS = 86_400; // 24h tolerance; catches 31.9d vs ~10d regressions.
 export const FUTURE_TIMESTAMP_TOLERANCE_SECONDS = 86_400;
 
@@ -42,6 +44,31 @@ function sanitizeSourceId(value) {
   return cleaned || "";
 }
 
+function sanitizeIdentityField(value) {
+  const cleaned = sanitizeSourceId(value);
+  if (!cleaned || cleaned === "—" || cleaned === "-" || cleaned === "未回報") return "";
+  return cleaned;
+}
+
+function rowIdentityFields(row) {
+  if (!row || typeof row !== "object") return [];
+  return [row.sourceId, row.connectorId, row.providerLabel, row.provider, row.definitionId]
+    .map(sanitizeIdentityField)
+    .filter(Boolean);
+}
+
+export function isExactDgbasSource(row) {
+  if (!row || typeof row !== "object") return false;
+  const id = sanitizeIdentityField(row.sourceId) || sanitizeIdentityField(row.connectorId);
+  return id.toLowerCase() === EXACT_DGBAS_SOURCE_ID;
+}
+
+export function isExactNdcSource(row) {
+  if (!row || typeof row !== "object") return false;
+  const id = sanitizeIdentityField(row.sourceId) || sanitizeIdentityField(row.connectorId);
+  return id.toLowerCase() === EXACT_NDC_SOURCE_ID;
+}
+
 function extractStatusWithoutHostReason(text) {
   return String(text ?? "")
     .replace(/(?:host reason[ \t\u00a0\u3000]*[:：]|主機回報原因[ \t\u00a0\u3000]*[:：])[^\r\n]*/gi, "")
@@ -49,8 +76,7 @@ function extractStatusWithoutHostReason(text) {
 }
 
 export function isDgbasSource(row) {
-  if (!row || typeof row !== "object") return false;
-  return DGBAS_PATTERN.test(String(row.sourceId || "")) || DGBAS_PATTERN.test(String(row.text || ""));
+  return rowIdentityFields(row).some((field) => DGBAS_PATTERN.test(field));
 }
 
 export function isNotOfferedTableRow(row) {
@@ -62,8 +88,7 @@ export function isNotOfferedTableRow(row) {
 }
 
 export function isNdcSource(row) {
-  if (!row || typeof row !== "object") return false;
-  return NDC_PATTERN.test(String(row.sourceId || "")) || NDC_PATTERN.test(String(row.text || ""));
+  return rowIdentityFields(row).some((field) => NDC_PATTERN.test(field));
 }
 
 export function extractHostReason(text) {
@@ -163,33 +188,68 @@ export function selectDataSourceDrawerTargets(rows, maxDrawers = MAX_DATA_SOURCE
     return matches.find(({ row }) => row.hasViewButton !== false) || matches[0];
   };
 
-  const selected = [];
-  const usedIndices = new Set();
+  // Tiered matching ensures exact canonical IDs always beat sourceId pattern
+  // matches, which always beat fallback identity fields, even when View is missing.
+  const pickTiered = (tiers, excludeIndices = null) => {
+    for (const tier of tiers) {
+      const match = pickBest(tier, excludeIndices);
+      if (match) return match;
+    }
+    return null;
+  };
 
-  const pushTarget = (entry, role) => {
-    if (!entry || usedIndices.has(entry.rowIndex) || selected.length >= limit) return;
-    usedIndices.add(entry.rowIndex);
-    selected.push({
+  const dgbasTiers = [
+    (row) => isExactDgbasSource(row),
+    (row) => DGBAS_PATTERN.test(sanitizeIdentityField(row?.sourceId)),
+    (row) => isDgbasSource(row),
+  ];
+  const ndcTiers = [
+    (row) => isExactNdcSource(row),
+    (row) => NDC_PATTERN.test(sanitizeIdentityField(row?.sourceId)),
+    (row) => isNdcSource(row),
+  ];
+
+  const dgbasTarget = pickTiered(dgbasTiers);
+  const ndcTarget = pickTiered(ndcTiers);
+
+  let notOfferedTarget = dgbasTarget;
+  if (!notOfferedTarget) {
+    const excludeNdc = ndcTarget ? new Set([ndcTarget.rowIndex]) : null;
+    notOfferedTarget = pickBest(isNotOfferedTableRow, excludeNdc) || pickBest(isNotOfferedTableRow);
+  }
+
+  const selected = [];
+  const byRowIndex = new Map();
+
+  const assignRole = (entry, role) => {
+    if (!entry) return;
+    const existing = byRowIndex.get(entry.rowIndex);
+    if (existing) {
+      if (!existing.roles.includes(role)) {
+        existing.roles.push(role);
+        existing.role = existing.roles.join("+");
+      }
+      return;
+    }
+    if (selected.length >= limit) return;
+    const target = {
       role,
+      roles: [role],
       rowIndex: entry.rowIndex,
       sourceId: sanitizeSourceId(entry.row.sourceId),
       hasViewButton: entry.row.hasViewButton !== false,
       row: entry.row,
-    });
+    };
+    byRowIndex.set(entry.rowIndex, target);
+    selected.push(target);
   };
 
-  // Slot 1: prefer DGBAS even if regressed or missing View button, else any not-offered source.
-  const dgbasTarget = pickBest(isDgbasSource);
-  const notOfferedFallback = pickBest(isNotOfferedTableRow);
-  pushTarget(dgbasTarget || notOfferedFallback, "dgbas_not_offered");
-
-  // Slot 2: NDC source for freshness consistency check (keep even if missing View button).
-  const ndcTarget = pickBest(isNdcSource, usedIndices);
-  pushTarget(ndcTarget, "ndc_freshness");
+  assignRole(notOfferedTarget, "dgbas_not_offered");
+  assignRole(ndcTarget, "ndc_freshness");
 
   // Fallback: if neither matched, open 1 sample drawer for dataset/honesty verification.
   if (selected.length === 0) {
-    pushTarget(indexed.find(({ row }) => row.hasViewButton !== false) || indexed[0], "datasets_sample");
+    assignRole(indexed.find(({ row }) => row.hasViewButton !== false) || indexed[0], "datasets_sample");
   }
 
   return selected;
@@ -446,6 +506,17 @@ export function checkNdcFreshness(
   };
 }
 
+function normalizeRoles(item) {
+  if (Array.isArray(item?.roles) && item.roles.length > 0) {
+    return [...new Set(item.roles.map((r) => String(r || "").trim()).filter(Boolean))];
+  }
+  const parts = String(item?.role || "datasets_sample")
+    .split("+")
+    .map((r) => r.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? [...new Set(parts)] : ["datasets_sample"];
+}
+
 export function evaluateDataSourceDetailChecks({
   rows = [],
   openedDrawers = [],
@@ -475,7 +546,8 @@ export function evaluateDataSourceDetailChecks({
   const checks = [];
 
   for (const item of bounded) {
-    const role = String(item?.role || "datasets_sample");
+    const itemRoles = normalizeRoles(item);
+    const role = itemRoles.length === 1 ? itemRoles[0] : itemRoles.join("+");
     const row = item?.row || null;
     const drawer = item?.drawer || null;
     const expectedSourceId = sanitizeSourceId(item?.sourceId || row?.sourceId);
@@ -491,6 +563,7 @@ export function evaluateDataSourceDetailChecks({
       }
       checks.push({
         role,
+        roles: itemRoles,
         sourceId,
         opened: false,
         pass: false,
@@ -510,10 +583,10 @@ export function evaluateDataSourceDetailChecks({
       identityMatched = false;
     }
     if (identityMatched && !expectedSourceId) {
-      if (role === "ndc_freshness" && !NDC_PATTERN.test(actualDrawerSourceId)) {
+      if (itemRoles.includes("ndc_freshness") && !NDC_PATTERN.test(actualDrawerSourceId)) {
         identityMatched = false;
       }
-      if (role === "dgbas_not_offered" && isDgbasSource(row) && !DGBAS_PATTERN.test(actualDrawerSourceId)) {
+      if (itemRoles.includes("dgbas_not_offered") && isDgbasSource(row) && !DGBAS_PATTERN.test(actualDrawerSourceId)) {
         identityMatched = false;
       }
     }
@@ -531,19 +604,20 @@ export function evaluateDataSourceDetailChecks({
     for (const code of honesty.violations) pushUnique(itemViolations, code);
 
     let notOfferedResult = null;
-    if (role === "dgbas_not_offered") {
+    if (itemRoles.includes("dgbas_not_offered")) {
       notOfferedResult = checkNotOfferedSource({ row, drawer });
       for (const code of notOfferedResult.violations) pushUnique(itemViolations, code);
     }
 
     let freshnessResult = null;
-    if (role === "ndc_freshness") {
+    if (itemRoles.includes("ndc_freshness")) {
       freshnessResult = checkNdcFreshness(drawer, { nowMs });
       for (const code of freshnessResult.violations) pushUnique(itemViolations, code);
     }
 
     checks.push({
       role,
+      roles: itemRoles,
       sourceId,
       drawerSourceId: actualDrawerSourceId,
       opened: true,
@@ -574,26 +648,33 @@ export function evaluateDataSourceDetailChecks({
     for (const code of itemViolations) pushUnique(violations, code);
   }
 
-  // Ensure every expected target from safeRows was checked (catches omitted missing-View rows).
+  // Ensure every expected target and role from safeRows was checked (catches omitted missing-View rows and dropped overlap roles).
   const expectedTargets = selectDataSourceDrawerTargets(safeRows, MAX_DATA_SOURCE_DRAWERS);
   for (const target of expectedTargets) {
-    const covered = checks.some((check) => {
-      if (check.role !== target.role) return false;
-      if (check.sourceId && target.sourceId) {
-        return check.sourceId.toLowerCase() === target.sourceId.toLowerCase();
-      }
-      return true;
-    });
-    if (!covered && checks.length < MAX_DATA_SOURCE_DRAWERS) {
+    const targetRoles = normalizeRoles(target);
+    const missingRoles = targetRoles.filter(
+      (requiredRole) =>
+        !checks.some((check) => {
+          if (!normalizeRoles(check).includes(requiredRole)) return false;
+          if (check.sourceId && target.sourceId) {
+            return check.sourceId.toLowerCase() === target.sourceId.toLowerCase();
+          }
+          return true;
+        }),
+    );
+    if (missingRoles.length > 0) {
       const code = target.hasViewButton === false ? "data_source_view_button_missing" : "data_source_target_not_checked";
-      checks.push({
-        role: target.role,
-        sourceId: target.sourceId,
-        opened: false,
-        pass: false,
-        violations: [code],
-      });
       pushUnique(violations, code);
+      if (checks.length < MAX_DATA_SOURCE_DRAWERS) {
+        checks.push({
+          role: missingRoles.join("+"),
+          roles: missingRoles,
+          sourceId: target.sourceId,
+          opened: false,
+          pass: false,
+          violations: [code],
+        });
+      }
     }
   }
 
@@ -653,6 +734,7 @@ export function extractDataSourceTableRowsFromDocument() {
   const NOT_OFFERED_RE = /\bnot offered\b|未提供/i;
   const HEALTHY_BADGE_RE = /^(?:healthy|fresh|ok|running|enabled|正常|健康|運作中|執行中|已啟用)$/i;
   const VIEW_BTN_RE = /^(?:view|檢視)$/i;
+  const DATASETS_PREFIX_RE = /^(?:datasets|資料集)[ \t\u00a0\u3000]*[:：]/i;
   const DATASETS_LINE_RE = /(?:^|[\r\n])[ \t]*(?:datasets|資料集)[ \t\u00a0\u3000]*[:：][ \t\u00a0\u3000]*([^\r\n]*)/i;
   const HOST_REASON_ELEM_RE = /(?:host reason[ \t\u00a0\u3000]*[:：]|主機回報原因[ \t\u00a0\u3000]*[:：]|did not report a reason|未回報原因)/i;
   const READABLE_TOKEN_RE = /[A-Za-z0-9\u4e00-\u9fff]/;
@@ -688,9 +770,47 @@ export function extractDataSourceTableRowsFromDocument() {
     if (cells.length < 2 || tr.querySelector('[data-testid="instances-table-empty-row"]')) continue;
 
     const firstCell = cells[0];
+    const supportCell = cells[1];
     const healthCell = cells[3];
-    const sourceIdEl = firstCell ? firstCell.querySelector(".font-mono") : null;
+    const firstCellChildren = firstCell ? Array.from(firstCell.children) : [];
+    const sourceIdEl =
+      firstCellChildren.find(
+        (el) =>
+          isVisible(el) &&
+          el.classList?.contains("font-mono") &&
+          !DATASETS_PREFIX_RE.test(visibleText(el)),
+      ) ||
+      (firstCell
+        ? Array.from(firstCell.querySelectorAll(".font-mono")).find(
+            (el) =>
+              isVisible(el) &&
+              !el.classList?.contains("inline-flex") &&
+              !DATASETS_PREFIX_RE.test(visibleText(el.parentElement)),
+          )
+        : null);
     const sourceId = sourceIdEl ? visibleText(sourceIdEl).slice(0, 120) : "";
+    const providerEl =
+      (firstCell
+        ? Array.from(firstCell.querySelectorAll(".font-semibold")).find((el) => isVisible(el))
+        : null) ||
+      firstCellChildren.find(
+        (el) =>
+          isVisible(el) &&
+          el !== sourceIdEl &&
+          !el.classList?.contains("font-mono") &&
+          !DATASETS_PREFIX_RE.test(visibleText(el)),
+      );
+    const providerLabel = providerEl ? visibleText(providerEl).slice(0, 120) : "";
+    const definitionEl = supportCell
+      ? Array.from(supportCell.children).find((el) => {
+          if (!isVisible(el) || !el.classList?.contains("font-mono") || el.classList?.contains("inline-flex")) {
+            return false;
+          }
+          const txt = visibleText(el);
+          return Boolean(txt) && txt !== "—" && txt !== "-" && !/^sha\s*:/i.test(txt);
+        })
+      : null;
+    const definitionId = definitionEl ? visibleText(definitionEl).slice(0, 120) : "";
     const firstCellText = firstCell ? visibleText(firstCell) : "";
     const datasetsMatch = firstCellText.match(DATASETS_LINE_RE);
     const rawTableDatasets = datasetsMatch ? datasetsMatch[1].trim() : "";
@@ -732,7 +852,8 @@ export function extractDataSourceTableRowsFromDocument() {
     results.push({
       rowIndex,
       sourceId,
-      text: visibleText(tr).slice(0, 600),
+      providerLabel,
+      definitionId,
       healthCellText,
       healthReasonText,
       healthBadges,
@@ -903,6 +1024,7 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
       if (target.hasViewButton === false) {
         openedDrawers.push({
           role: target.role,
+          roles: target.roles,
           sourceId: target.sourceId,
           row: target.row,
           drawer: { open: false, missingViewButton: true },
@@ -920,7 +1042,13 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
       try {
         await viewButton.click({ timeout: 3_000 });
       } catch {
-        openedDrawers.push({ role: target.role, sourceId: target.sourceId, row: target.row, drawer: { open: false } });
+        openedDrawers.push({
+          role: target.role,
+          roles: target.roles,
+          sourceId: target.sourceId,
+          row: target.row,
+          drawer: { open: false },
+        });
         continue;
       }
 
@@ -946,7 +1074,13 @@ export async function runDataSourceDetailChecks(page, { settleTimeoutMs = 5_000,
         }
       } while (true);
 
-      openedDrawers.push({ role: target.role, sourceId: target.sourceId, row: target.row, drawer });
+      openedDrawers.push({
+        role: target.role,
+        roles: target.roles,
+        sourceId: target.sourceId,
+        row: target.row,
+        drawer,
+      });
 
       // Close drawer read-only via Escape, falling back to the explicit Close button.
       if (drawer?.open) {

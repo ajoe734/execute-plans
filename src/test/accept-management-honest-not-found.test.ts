@@ -607,10 +607,140 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
         mode === "fail_ndc_wrong_drawer_source" ? "collector-tw-macro-other" : "collector-tw-macro-ndc";
       const ndcSpinner =
         mode === "fail_ndc_loading_timeout" ? `<span class="animate-spin">Loading</span>` : "";
+      const makeRowHtml = ({
+        provider,
+        sourceId,
+        datasets = "",
+        healthHtml,
+        viewHtml,
+      }: {
+        provider: string;
+        sourceId: string;
+        datasets?: string;
+        healthHtml: string;
+        viewHtml: string;
+      }) => `
+              <tr data-id="${sourceId}">
+                <td><div class="flex items-center gap-1.5"><span class="font-semibold">${provider}</span></div><div class="font-mono">${sourceId}</div>${datasets ? `<div>Datasets: <span class="font-mono">${datasets}</span></div>` : ""}</td>
+                <td>supported</td>
+                <td>enabled</td>
+                <td>${healthHtml}</td>
+                <td>not_required</td>
+                <td>Live ON</td>
+                <td>—</td>
+                <td>—</td>
+                <td>${viewHtml}</td>
+              </tr>`;
       const tbodyHtml =
         mode === "pass_empty_table"
           ? `<tr data-testid="instances-table-empty-row"><td colspan="9">No data sources</td></tr>`
-          : `
+          : mode === "fail_order_cbc_ndc_dataset_before_ndc"
+            ? [
+                makeRowHtml({
+                  provider: "CBC",
+                  sourceId: "collector-tw-macro-cbc",
+                  datasets: "NDC indicator",
+                  healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 2.0d ago</div>`,
+                  viewHtml: `<button type="button" onclick="openDrawer('cbc_ok')">View</button>`,
+                }),
+                makeRowHtml({
+                  provider: "DGBAS",
+                  sourceId: "collector-tw-macro-dgbas",
+                  datasets: "tw_cpi / tw_gdp",
+                  healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`,
+                  viewHtml: `<button type="button" onclick="openDrawer('dgbas')">View</button>`,
+                }),
+                makeRowHtml({
+                  provider: "NDC",
+                  sourceId: "collector-tw-macro-ndc",
+                  datasets: "tw_business_indicator",
+                  healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 31.9d ago</div>`,
+                  viewHtml: `<button type="button" onclick="openDrawer('ndc_stale')">View</button>`,
+                }),
+              ].join("")
+            : mode === "fail_order_cbc_dgbas_dataset_before_healthy_dgbas"
+              ? [
+                  makeRowHtml({
+                    provider: "CBC",
+                    sourceId: "collector-tw-macro-cbc",
+                    datasets: "DGBAS monthly CPI",
+                    healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`,
+                    viewHtml: `<button type="button" onclick="openDrawer('cbc_not_offered')">View</button>`,
+                  }),
+                  makeRowHtml({
+                    provider: "DGBAS",
+                    sourceId: "collector-tw-macro-dgbas",
+                    datasets: "tw_cpi / tw_gdp",
+                    healthHtml: `<div><span>healthy</span><span>converged</span></div>`,
+                    viewHtml: `<button type="button" onclick="openDrawer('dgbas_healthy')">View</button>`,
+                  }),
+                  makeRowHtml({
+                    provider: "NDC",
+                    sourceId: "collector-tw-macro-ndc",
+                    datasets: "tw_business_indicator",
+                    healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 2.0d ago</div>`,
+                    viewHtml: `<button type="button" onclick="openDrawer('ndc')">View</button>`,
+                  }),
+                ].join("")
+              : mode === "fail_exact_ndc_missing_view_after_provider_fallback"
+                ? [
+                    makeRowHtml({
+                      provider: "NDC",
+                      sourceId: "collector-tw-macro-proxy",
+                      datasets: "tw_proxy_indicator",
+                      healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 2.0d ago</div>`,
+                      viewHtml: `<button type="button" onclick="openDrawer('ndc_proxy')">View</button>`,
+                    }),
+                    makeRowHtml({
+                      provider: "DGBAS",
+                      sourceId: "collector-tw-macro-dgbas",
+                      datasets: "tw_cpi / tw_gdp",
+                      healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`,
+                      viewHtml: `<button type="button" onclick="openDrawer('dgbas')">View</button>`,
+                    }),
+                    makeRowHtml({
+                      provider: "NDC",
+                      sourceId: "collector-tw-macro-ndc",
+                      datasets: "tw_business_indicator",
+                      healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 2.0d ago</div>`,
+                      viewHtml: `<span>—</span>`,
+                    }),
+                  ].join("")
+                : mode === "fail_overlap_ndc_only_not_offered_31d"
+                  ? [
+                      makeRowHtml({
+                        provider: "NDC",
+                        sourceId: "collector-tw-macro-ndc",
+                        datasets: "tw_business_indicator",
+                        healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: paused_on_host</div><div>Age: 31.9d ago</div>`,
+                        viewHtml: `<button type="button" onclick="openDrawer('ndc_not_offered_stale')">View</button>`,
+                      }),
+                      makeRowHtml({
+                        provider: "CBC",
+                        sourceId: "collector-tw-macro-cbc",
+                        datasets: "tw_policy_rate",
+                        healthHtml: `<div><span>healthy</span><span>converged</span></div><div>Age: 2.0d ago</div>`,
+                        viewHtml: `<button type="button" onclick="openDrawer('cbc_ok')">View</button>`,
+                      }),
+                    ].join("")
+                  : mode === "fail_overlap_ndc_first_not_offered_with_cbc_fallback"
+                    ? [
+                        makeRowHtml({
+                          provider: "NDC",
+                          sourceId: "collector-tw-macro-ndc",
+                          datasets: "tw_business_indicator",
+                          healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: paused_on_host</div><div>Age: 31.9d ago</div>`,
+                          viewHtml: `<button type="button" onclick="openDrawer('ndc_not_offered_stale')">View</button>`,
+                        }),
+                        makeRowHtml({
+                          provider: "CBC",
+                          sourceId: "collector-tw-macro-cbc",
+                          datasets: "tw_policy_rate",
+                          healthHtml: `<div><span>Not offered</span><span>converged</span></div><div>Host reason: disabled_by_fetch_policy</div>`,
+                          viewHtml: `<button type="button" onclick="openDrawer('cbc_not_offered')">View</button>`,
+                        }),
+                      ].join("")
+                    : `
               <tr data-id="collector-tw-macro-dgbas">
                 <td><div>DGBAS</div><div class="font-mono">collector-tw-macro-dgbas</div><div>Datasets: <span>${dgbasDatasets}</span></div></td>
                 <td>supported</td>
@@ -658,6 +788,52 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
                 <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
                 ${dgbasBanner}
                 <div><span>Datasets:</span><p>${dgbasDatasets}</p></div>
+              </div>\`;
+            } else if (kind === "dgbas_healthy") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-dgbas</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div><span>Datasets:</span><p>tw_cpi / tw_gdp</p></div>
+              </div>\`;
+            } else if (kind === "cbc_ok") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-cbc</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div><span>Data Age:</span><p>2.0d ago</p></div>
+                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
+                <div><span>Datasets:</span><p>NDC indicator</p></div>
+              </div>\`;
+            } else if (kind === "cbc_not_offered") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-cbc</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div data-testid="data-source-not-offered"><p>Source is not offered by the collector host</p><p>Host reason: disabled_by_fetch_policy</p></div>
+                <div><span>Datasets:</span><p>DGBAS monthly CPI</p></div>
+              </div>\`;
+            } else if (kind === "ndc_proxy") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-proxy</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div><span>Data Age:</span><p>2.0d ago</p></div>
+                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
+                <div><span>Datasets:</span><p>tw_proxy_indicator</p></div>
+              </div>\`;
+            } else if (kind === "ndc_stale") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-ndc</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div><span>Data Age:</span><p>31.9d ago</p></div>
+                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
+                <div><span>Datasets:</span><p>tw_business_indicator</p></div>
+              </div>\`;
+            } else if (kind === "ndc_not_offered_stale") {
+              host.innerHTML = \`<div role="dialog">
+                <h2>collector-tw-macro-ndc</h2>
+                <button type="button" aria-label="Close" onclick="closeDrawer()">Close</button>
+                <div data-testid="data-source-not-offered"><p>Source is not offered by the collector host</p><p>Host reason: paused_on_host</p></div>
+                <div><span>Data Age:</span><p>31.9d ago</p></div>
+                <div data-testid="data-source-last-record"><span>Last Records Received:</span><p>${recentTs}</p></div>
+                <div><span>Datasets:</span><p>tw_business_indicator</p></div>
               </div>\`;
             } else {
               host.innerHTML = \`<div role="dialog">
@@ -785,6 +961,32 @@ describe("RC6 L2075 data-source detail drawer integration in crawlRoute", () => 
         {
           mode: "fail_long_datasets_320_invalid_date",
           violations: ["data_source_drawer_invalid_date", "data_source_drawer_datasets_unreadable"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_order_cbc_ndc_dataset_before_ndc",
+          violations: ["data_source_ndc_freshness_contradicts_last_record"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_order_cbc_dgbas_dataset_before_healthy_dgbas",
+          violations: ["data_source_dgbas_table_not_offered_missing", "data_source_drawer_not_offered_missing"],
+          expectedOpened: 2,
+        },
+        {
+          mode: "fail_exact_ndc_missing_view_after_provider_fallback",
+          violations: ["data_source_view_button_missing"],
+          expectedOpened: 1,
+        },
+        {
+          mode: "fail_overlap_ndc_only_not_offered_31d",
+          violations: ["data_source_ndc_freshness_contradicts_last_record"],
+          notViolations: ["data_source_dgbas_table_reason_missing"],
+          expectedOpened: 1,
+        },
+        {
+          mode: "fail_overlap_ndc_first_not_offered_with_cbc_fallback",
+          violations: ["data_source_ndc_freshness_contradicts_last_record"],
           expectedOpened: 2,
         },
       ];

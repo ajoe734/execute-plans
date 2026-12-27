@@ -10,6 +10,8 @@ import {
   extractHostReason,
   hasNonEmptyHostReason,
   isDgbasSource,
+  isExactDgbasSource,
+  isExactNdcSource,
   isNdcSource,
   isNotOfferedTableRow,
   parseAgeSeconds,
@@ -794,4 +796,272 @@ test("runDataSourceDetailChecks distinguishes table evaluate error and non-array
   assert.equal(emptyRes.drawersOpened, 0);
   assert.equal(emptyRes.pass, true);
   assert.deepEqual(emptyRes.violations, []);
+});
+
+// --- Regression coverage for PR #1277 review findings (bd931215) -------------
+
+test("source identity matching ignores arbitrary row text and preserves identity-field fallbacks", () => {
+  const cbcWithNdcDataset = {
+    rowIndex: 0,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    definitionId: "def-cbc",
+    text: "CBC\ncollector-tw-macro-cbc\nDatasets: NDC indicator\nHost reason: unrelated",
+    tableDatasetsText: "NDC indicator",
+    healthCellText: "healthy\nconverged\nAge: 2.0d ago",
+    hasViewButton: true,
+  };
+  const cbcWithDgbasDataset = {
+    rowIndex: 0,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    definitionId: "def-cbc",
+    text: "CBC\ncollector-tw-macro-cbc\nDatasets: DGBAS monthly CPI",
+    tableDatasetsText: "DGBAS monthly CPI",
+    healthCellText: "Not offered\nHost reason: disabled_by_fetch_policy",
+    hasNotOfferedBadge: true,
+    hasViewButton: true,
+  };
+
+  assert.equal(isNdcSource(cbcWithNdcDataset), false);
+  assert.equal(isDgbasSource(cbcWithDgbasDataset), false);
+  assert.equal(isExactDgbasSource(makeDgbasRow()), true);
+  assert.equal(isExactNdcSource(makeNdcRow()), true);
+  assert.equal(isExactDgbasSource({ sourceId: "collector-tw-macro-dgbas-shadow" }), false);
+  assert.equal(isExactNdcSource({ sourceId: "collector-tw-macro-ndc-shadow" }), false);
+
+  // Fallback identity fields still match when canonical ID is absent.
+  assert.equal(isDgbasSource({ sourceId: "collector-custom-1", providerLabel: "DGBAS" }), true);
+  assert.equal(isNdcSource({ sourceId: "collector-custom-2", provider: "NDC" }), true);
+  assert.equal(isNdcSource({ sourceId: "collector-custom-3", definitionId: "def-ndc-macro" }), true);
+});
+
+test("selectDataSourceDrawerTargets enforces row-order independence and exact-ID precedence even without View", () => {
+  const cbcNdcDataset = {
+    rowIndex: 0,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    text: "CBC\nDatasets: NDC indicator",
+    healthCellText: "healthy\nAge: 2.0d ago",
+    hasViewButton: true,
+  };
+  const ndcProxyProvider = {
+    rowIndex: 1,
+    sourceId: "collector-tw-macro-proxy",
+    providerLabel: "NDC proxy",
+    healthCellText: "healthy\nAge: 2.0d ago",
+    hasViewButton: true,
+  };
+  const dgbasRow = makeDgbasRow({ rowIndex: 2 });
+  const ndcRow = makeNdcRow({ rowIndex: 3, healthCellText: "healthy\nAge: 31.9d ago" });
+
+  const targetsOrder1 = selectDataSourceDrawerTargets([cbcNdcDataset, ndcProxyProvider, dgbasRow, ndcRow]);
+  assert.equal(targetsOrder1.length, 2);
+  assert.equal(targetsOrder1[0].sourceId, "collector-tw-macro-dgbas");
+  assert.equal(targetsOrder1[1].sourceId, "collector-tw-macro-ndc");
+
+  const cbcNotOfferedDgbasDataset = {
+    rowIndex: 0,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    text: "CBC\nDatasets: DGBAS monthly CPI",
+    healthCellText: "Not offered\nHost reason: disabled_by_fetch_policy",
+    hasNotOfferedBadge: true,
+    hasViewButton: true,
+  };
+  const regressedDgbas = makeDgbasRow({
+    rowIndex: 1,
+    healthCellText: "healthy\nconverged",
+    healthBadges: ["healthy", "converged"],
+    hasNotOfferedBadge: false,
+    hasRunningOrHealthyBadge: true,
+  });
+  const targetsOrder2 = selectDataSourceDrawerTargets([cbcNotOfferedDgbasDataset, regressedDgbas, ndcRow]);
+  assert.equal(targetsOrder2.length, 2);
+  assert.equal(targetsOrder2[0].sourceId, "collector-tw-macro-dgbas");
+  assert.equal(targetsOrder2[1].sourceId, "collector-tw-macro-ndc");
+
+  // Exact canonical IDs win over provider-fallback rows even when missing View button.
+  const exactNdcMissingView = makeNdcRow({ rowIndex: 4, hasViewButton: false });
+  const targetsMissingNdcView = selectDataSourceDrawerTargets([ndcProxyProvider, dgbasRow, exactNdcMissingView]);
+  assert.equal(targetsMissingNdcView.length, 2);
+  assert.equal(targetsMissingNdcView[1].sourceId, "collector-tw-macro-ndc");
+  assert.equal(targetsMissingNdcView[1].hasViewButton, false);
+
+  const missingViewEval = evaluateDataSourceDetailChecks({
+    rows: [ndcProxyProvider, dgbasRow, exactNdcMissingView],
+    openedDrawers: [
+      { role: "dgbas_not_offered", sourceId: "collector-tw-macro-dgbas", row: dgbasRow, drawer: makeDgbasDrawer() },
+      {
+        role: "ndc_freshness",
+        sourceId: "collector-tw-macro-ndc",
+        row: exactNdcMissingView,
+        drawer: { open: false, missingViewButton: true },
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(missingViewEval.pass, false);
+  assert.ok(missingViewEval.violations.includes("data_source_view_button_missing"));
+
+  const dgbasAliasWithView = {
+    rowIndex: 0,
+    sourceId: "collector-tw-macro-dgbas-alias",
+    providerLabel: "DGBAS alias",
+    healthCellText: "Not offered\nHost reason: disabled_by_fetch_policy",
+    hasNotOfferedBadge: true,
+    hasViewButton: true,
+  };
+  const exactDgbasMissingView = makeDgbasRow({ rowIndex: 1, hasViewButton: false });
+  const targetsMissingDgbasView = selectDataSourceDrawerTargets([dgbasAliasWithView, exactDgbasMissingView, ndcRow]);
+  assert.equal(targetsMissingDgbasView[0].sourceId, "collector-tw-macro-dgbas");
+  assert.equal(targetsMissingDgbasView[0].hasViewButton, false);
+});
+
+test("overlap handling preserves both not-offered and NDC freshness checks when DGBAS is absent", () => {
+  const notOfferedNdc = makeNdcRow({
+    rowIndex: 0,
+    healthCellText: "Not offered\nconverged\nHost reason: paused_on_host\nAge: 31.9d ago",
+    healthReasonText: "Host reason: paused_on_host",
+    healthBadges: ["Not offered", "converged"],
+    hasNotOfferedBadge: true,
+    hasRunningOrHealthyBadge: false,
+  });
+  const notOfferedNdcDrawerBadFreshness = makeNdcDrawer({
+    notOfferedBannerPresent: true,
+    notOfferedBannerVisible: true,
+    notOfferedBannerText: "Source is not offered by the collector host\nHost reason: paused_on_host",
+    ageText: "31.9d ago",
+  });
+  const notOfferedCbc = {
+    rowIndex: 1,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    healthCellText: "Not offered\nconverged\nHost reason: disabled_by_fetch_policy",
+    healthReasonText: "Host reason: disabled_by_fetch_policy",
+    healthBadges: ["Not offered", "converged"],
+    hasNotOfferedBadge: true,
+    hasRunningOrHealthyBadge: false,
+    tableDatasetsText: "tw_policy_rate",
+    hasViewButton: true,
+  };
+
+  // When another not-offered fallback exists, choose it for slot 1 and keep NDC on slot 2.
+  const twoTargets = selectDataSourceDrawerTargets([notOfferedNdc, notOfferedCbc]);
+  assert.equal(twoTargets.length, 2);
+  assert.equal(twoTargets[0].role, "dgbas_not_offered");
+  assert.equal(twoTargets[0].sourceId, "collector-tw-macro-cbc");
+  assert.equal(twoTargets[1].role, "ndc_freshness");
+  assert.equal(twoTargets[1].sourceId, "collector-tw-macro-ndc");
+
+  // When NDC is the ONLY not-offered source, merge both roles onto 1 drawer.
+  const healthyCbc = {
+    rowIndex: 1,
+    sourceId: "collector-tw-macro-cbc",
+    providerLabel: "CBC",
+    healthCellText: "healthy\nconverged\nAge: 1.0d ago",
+    healthBadges: ["healthy", "converged"],
+    hasNotOfferedBadge: false,
+    hasRunningOrHealthyBadge: true,
+    hasViewButton: true,
+  };
+  const overlapRows = [notOfferedNdc, healthyCbc];
+  const overlapTargets = selectDataSourceDrawerTargets(overlapRows);
+  assert.equal(overlapTargets.length, 1);
+  assert.equal(overlapTargets[0].role, "dgbas_not_offered+ndc_freshness");
+  assert.deepEqual(overlapTargets[0].roles, ["dgbas_not_offered", "ndc_freshness"]);
+  assert.equal(overlapTargets[0].sourceId, "collector-tw-macro-ndc");
+
+  // Catch 31.9d vs ~10d even when not-offered reason is valid.
+  const badFreshness = evaluateDataSourceDetailChecks({
+    rows: overlapRows,
+    openedDrawers: [
+      {
+        role: overlapTargets[0].role,
+        roles: overlapTargets[0].roles,
+        sourceId: overlapTargets[0].sourceId,
+        row: notOfferedNdc,
+        drawer: notOfferedNdcDrawerBadFreshness,
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(badFreshness.pass, false);
+  assert.equal(badFreshness.drawersOpened, 1);
+  assert.deepEqual(badFreshness.violations, ["data_source_ndc_freshness_contradicts_last_record"]);
+  assert.equal(badFreshness.checks[0].tableReasonOk, true);
+  assert.equal(badFreshness.checks[0].drawerReasonOk, true);
+
+  // Catch missing host reason even when freshness is consistent (9.9d vs ~10d).
+  const notOfferedNdcNoReason = makeNdcRow({
+    rowIndex: 0,
+    healthCellText: "Not offered\nconverged\nThe host did not report a reason.\nAge: 9.9d ago",
+    healthReasonText: "The host did not report a reason.",
+    healthBadges: ["Not offered", "converged"],
+    hasNotOfferedBadge: true,
+    hasRunningOrHealthyBadge: false,
+  });
+  const badReason = evaluateDataSourceDetailChecks({
+    rows: [notOfferedNdcNoReason, healthyCbc],
+    openedDrawers: [
+      {
+        role: "dgbas_not_offered+ndc_freshness",
+        roles: ["dgbas_not_offered", "ndc_freshness"],
+        sourceId: "collector-tw-macro-ndc",
+        row: notOfferedNdcNoReason,
+        drawer: makeNdcDrawer({
+          notOfferedBannerPresent: true,
+          notOfferedBannerVisible: true,
+          notOfferedBannerText: "Source is not offered by the collector host\nThe host did not report a reason.",
+          ageText: "9.9d ago",
+        }),
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(badReason.pass, false);
+  assert.equal(badReason.drawersOpened, 1);
+  assert.ok(badReason.violations.includes("data_source_dgbas_table_reason_missing"));
+  assert.ok(badReason.violations.includes("data_source_drawer_not_offered_reason_empty"));
+  assert.ok(!badReason.violations.includes("data_source_ndc_freshness_contradicts_last_record"));
+
+  // Pass when both host reason is valid and freshness is consistent.
+  const bothOk = evaluateDataSourceDetailChecks({
+    rows: overlapRows,
+    openedDrawers: [
+      {
+        role: "dgbas_not_offered+ndc_freshness",
+        roles: ["dgbas_not_offered", "ndc_freshness"],
+        sourceId: "collector-tw-macro-ndc",
+        row: notOfferedNdc,
+        drawer: makeNdcDrawer({
+          notOfferedBannerPresent: true,
+          notOfferedBannerVisible: true,
+          notOfferedBannerText: "Source is not offered by the collector host\nHost reason: paused_on_host",
+          ageText: "9.9d ago",
+        }),
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(bothOk.pass, true);
+  assert.equal(bothOk.drawersOpened, 1);
+  assert.deepEqual(bothOk.violations, []);
+  assert.match(dataSourceDetailMarkdown(bothOk), /dgbas_not_offered\+ndc_freshness/);
+
+  // Guard: dropping ndc_freshness on an overlapped target fails coverage.
+  const droppedNdcRole = evaluateDataSourceDetailChecks({
+    rows: overlapRows,
+    openedDrawers: [
+      {
+        role: "dgbas_not_offered",
+        sourceId: "collector-tw-macro-ndc",
+        row: notOfferedNdc,
+        drawer: notOfferedNdcDrawerBadFreshness,
+      },
+    ],
+    nowMs: NOW_MS,
+  });
+  assert.equal(droppedNdcRole.pass, false);
+  assert.ok(droppedNdcRole.violations.includes("data_source_target_not_checked"));
 });
