@@ -3906,3 +3906,40 @@ test("assessWire keeps currency/stage cohort restarts, amount-only coexistence, 
   assert.equal(res.reconciled, false);
   assert.ok(res.failures.includes("rankings_name_or_value"));
 });
+
+// Root 52054260720 attempt 2 bounds, coverage and aggregate. Individual
+// amounts and identities are synthetic. Only the independent QA side has IDs.
+function cumulativeLedgerFixture() {
+  const { sources, overview, ranking } = deployedReturnOnCapitalFixture();
+  const latest = "2026-12-17T23:35:23Z", earlier = "2026-12-07T23:35:59Z";
+  const value = 17978.114634249985;
+  sources.rows[2].pnl = value - sources.rows[0].pnl - sources.rows[1].pnl;
+  for (const [i, row] of sources.rows.entries()) {
+    const end = i === 0 ? latest : earlier;
+    row.pnl_period_end_at = end;
+    row.return_on_capital = row.pnl / 100000;
+    const wire = overview.data.runtime_rows[i];
+    wire.telemetry_summary.metrics.pnl = row.pnl;
+    for (const item of [wire, ...ranking.data.items.flatMap((b) => b.items.filter((x) => x.runtime_id === row.runtime_id))]) {
+      item.performance_context.pnl_at = end;
+      item.performance_context.metric_periods.pnl.as_of = end;
+      item.return_on_capital = item.performance_context.return_on_capital = row.return_on_capital;
+      if (item !== wire) item.pnl = row.pnl;
+      if (item.ranking_metric === "pnl") item.ranking_metric_value = row.return_on_capital;
+    }
+  }
+  const group = { ...sources.pnl_groups[0], period_end_at: latest, as_of: latest, value, covered_persona_count: 3 };
+  overview.data.summary.pnl_groups = [group];
+  sources.pnl_groups = [{ ...group, member_runtime_ids: sources.rows.map((r) => r.runtime_id).reverse() }];
+  const doc = input();
+  doc.expected.tenant_id = sources.tenant_id;
+  doc.sources = sources;
+  return { doc, sources, overview, ranking };
+}
+
+test("Root 52054260720 cumulative ledger accepts three distinct row periods and one 3/3 subtotal", () => {
+  const { doc, sources, overview, ranking } = cumulativeLedgerFixture();
+  validateInput(doc);
+  overview.data.runtime_rows.reverse();
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+});
