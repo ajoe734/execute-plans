@@ -118,3 +118,137 @@ describe("Deployments list & detail BFF contract alignment", () => {
     expect(screen.queryByText("Loading...")).not.toBeInTheDocument();
   });
 });
+
+describe("Deployment detail read-only inspection views", () => {
+  const ok = { status: "ok" };
+  const plan = {
+    plan_id: "plan-dp-001",
+    artifact_id: "artifact-abc123",
+    artifact_version: "1.0.0",
+    target_stage: "paper",
+    stage_truth: { binding: { runtime_id: "runtime-042" } },
+  };
+  const diff = (surface: string, allowedActions = { canProceedToApproval: true, canEscalateDiff: false }) => ({
+    plan_id: "plan-dp-001",
+    previous_plan_id: "plan-dp-000",
+    first_deployment: false,
+    changes: [{ field_path: "parameters.max_drawdown", previous_value: "0.08", current_value: "0.10", risk_tier: "medium" }],
+    change_summary: { total_changes: 1 },
+    allowedActions,
+    meta: { surfaces: { deployment_diff: { status: surface }, allowedActions: ok } },
+  });
+  const review = ({ stale = false, surface = "ok" } = {}) => ({
+    rollback_id: "rollback-rb-001",
+    target_plan_id: "plan-dp-000",
+    trigger_reason: "max_drawdown breached",
+    position_impact: [{ binding_id: "binding-003", position_impact_summary: null, position_data_stale: stale }],
+    allowedActions: { canApproveRollback: true, canRejectRollback: true },
+    meta: { surfaces: { rollback_review: { status: surface }, position_data: ok } },
+  });
+
+  beforeEach(() => {
+    vi.stubEnv("VITE_BFF_MODE", "live");
+    vi.stubEnv("VITE_BFF_FALLBACK", "strict");
+    liveStatus._reset({ mode: "live", effective: "live", baseUrl: "" });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    liveStatus._reset();
+  });
+
+  function mount(responses: { diff?: Response; review?: unknown }, search = "") {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const { pathname } = new URL(String(input), "http://localhost");
+      if (pathname === "/bff/deployments/plan-dp-001") return jsonResponse({ data: plan });
+      if (pathname === "/api/v1/operator/deployment-diff/plan-dp-001") return responses.diff ?? jsonResponse(diff("ok"));
+      if (pathname === "/api/v1/runtimes/runtime-042/rollbacks") return jsonResponse({ data: [{ id: "rollback-rb-001" }], meta: {} });
+      if (pathname === "/api/v1/operator/rollback-review/rollback-rb-001") return jsonResponse(responses.review ?? review());
+      return jsonResponse({ data: [], items: [] });
+    });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[`/management/deployments/plan-dp-001${search}`]}>
+            <Routes>
+              <Route path="/management/deployments/:id" element={<DeploymentDetail />} />
+              <Route path="/management/approvals" element={<LocationProbe />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </I18nextProvider>,
+    );
+    return fetchSpy;
+  }
+
+  const openTab = async (name: string) => fireEvent.mouseDown(await screen.findByRole("tab", { name }), { button: 0 });
+  const approvalCta = () => screen.findByRole("button", { name: "Go to approvals" });
+  const writes = (spy: ReturnType<typeof mount>) =>
+    spy.mock.calls.filter(([, init]) => (init?.method ?? "GET").toUpperCase() !== "GET");
+
+  it("shows the version diff with backend allowedActions and only navigates to approvals", async () => {
+    const spy = mount({});
+    await openTab("Version diff");
+
+    expect(await screen.findByText("parameters.max_drawdown")).toBeInTheDocument();
+    expect(screen.getByText("canProceedToApproval").parentElement).toHaveTextContent(/Allowed$/);
+    expect(screen.getByText("canEscalateDiff").parentElement).toHaveTextContent("Not allowed");
+    expect(screen.queryByTestId("deployment-diff-degraded")).not.toBeInTheDocument();
+    const cta = await approvalCta();
+    expect(cta).toBeEnabled();
+    fireEvent.click(cta);
+    expect(await screen.findByTestId("location")).toHaveTextContent("/management/approvals");
+    expect(writes(spy)).toHaveLength(0);
+  });
+
+  it.each(["degraded", "unavailable"])("warns and disables approval when the diff surface is %s", async (surface) => {
+    mount({ diff: jsonResponse(diff(surface)) });
+    await openTab("Version diff");
+
+    expect(await screen.findByTestId("deployment-diff-degraded")).toBeInTheDocument();
+    expect(await approvalCta()).toBeDisabled();
+  });
+
+  it("disables approval when the backend does not allow it", async () => {
+    mount({ diff: jsonResponse(diff("ok", { canProceedToApproval: false, canEscalateDiff: true })) });
+    await openTab("Version diff");
+
+    expect(await approvalCta()).toBeDisabled();
+  });
+
+  it("shows a failed diff read as an error, not as an empty diff", async () => {
+    mount({ diff: jsonResponse({ detail: "Deployment diff not found" }, 404) });
+    await openTab("Version diff");
+
+    expect(await screen.findByTestId("section-read-error")).toBeInTheDocument();
+    expect(screen.queryByText("No changes reported.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to approvals" })).not.toBeInTheDocument();
+  });
+
+  it("loads a rollback review picked from the runtime's rollback records", async () => {
+    const spy = mount({});
+    await openTab("Rollback review");
+    fireEvent.click(await screen.findByRole("button", { name: "rollback-rb-001" }));
+
+    expect(await screen.findByText("max_drawdown breached")).toBeInTheDocument();
+    expect(await approvalCta()).toBeEnabled();
+    expect(screen.queryByTestId("rollback-review-stale-positions")).not.toBeInTheDocument();
+    expect(writes(spy)).toHaveLength(0);
+  });
+
+  it("warns about stale positions and disables approval for a linked rollback id", async () => {
+    mount({ review: review({ stale: true }) }, "?rollback=rollback-rb-001");
+
+    expect(await screen.findByTestId("rollback-review-stale-positions")).toBeInTheDocument();
+    expect(await approvalCta()).toBeDisabled();
+  });
+
+  it("warns and disables approval when the rollback review surface is unavailable", async () => {
+    mount({ review: review({ surface: "unavailable" }) }, "?rollback=rollback-rb-001");
+
+    expect(await screen.findByTestId("rollback-review-degraded")).toBeInTheDocument();
+    expect(await approvalCta()).toBeDisabled();
+  });
+});

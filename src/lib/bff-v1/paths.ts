@@ -99,6 +99,9 @@ export const paths = {
 
   deployments: () => `${BASE}/deployments`,
   deployment: (id: string) => `${BASE}/deployments/${enc(id)}`,
+  deploymentDiff: (planId: string) => `/api/v1/operator/deployment-diff/${enc(planId)}`,
+  rollbackReview: (rollbackId: string) => `/api/v1/operator/rollback-review/${enc(rollbackId)}`,
+  runtimeRollbacks: (runtimeId: string) => `/api/v1/runtimes/${enc(runtimeId)}/rollbacks`,
 
   // ---- Evolution ----
   evolutionPrograms: () => `${BASE}/evolution-programs`,
