@@ -1,0 +1,113 @@
+{
+  "task_id": "FE-MEETING-RESULT-DECISION-REASON-20261226",
+  "repository": "ajoe734/execute-plans",
+  "owner": "Antigravity2",
+  "reviewer": "Codex2",
+  "base_branch": "dev",
+  "base_sha": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a",
+  "implementation_anchor": "81f7d1c4301986cc41595433491559ac873de2ed",
+  "implementation_commit": "7da58f4bdc2b26fab50c59ee07e9e4a9ef1bfc01",
+  "problem_class": "RC6 WP6.3 W48 meeting work in the Persona decision case file",
+  "paired_bff_task": "BFF-MEETING-RESULT-DECISION-REASON-20261226",
+  "hosted_receipt_reference": {
+    "pair_root": "51974486158",
+    "fe": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
+    "bff": "f393f43e8122830e827b88e06913344cfa84309a",
+    "path": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/meeting-followthrough-20261130.1uo81kGt/check-20261226-PyhrFe70/decision-proof-51974486158.json",
+    "sha256": "94c68577230e8f8aa5aab1e1f3606dc47be703520719344217135dc5ad8e54c0",
+    "sha256_verified": true
+  },
+  "before_after_reproduction": {
+    "before_commit": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a",
+    "before_command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx",
+    "before_result": "8 failed | 13 passed (21); exit code 1. All 10 existing tests and the negative leak-boundary test passed; all eligible no_action rows citing visible research-svc meeting_action_result items failed because unmodified CaseFileViewPanel.tsx rendered literal 'no_action · no_action' and omitted data-testid='v-decision-N-reason'.",
+    "after_result": "21 passed (21); exit code 0. Eligible no_action rows render localized '本次未採取行動 · 引用 {{count}} 筆會議成果' / 'No action this cycle · {{count}} meeting result(s) cited' plus verbatim authorized decision.reason or explicit '無可顯示的理由' / 'No displayable reason'."
+  },
+  "changes": [
+    "src/management/components/case-file/CaseFileViewPanel.tsx: Added isVisibleMeetingActionResult (requires both kind === 'meeting_action_result' and source_owner === 'research-svc') and boundMeetingResultCount (requires non-empty bound decision.case_file_id matching a visible case file, checks cited_item_ids only and never unresolved_item_ids, deduplicates repeated IDs via Set). Updated DecisionSummary to keep meeting_action intact and render localized no_action + meeting-result count + authorized reason (or explicit noDisplayableReason fallback) strictly for eligible no_action decisions with status 'no_action'/null/undefined/empty. Added mobile 320px wrap classes (max-w-full, text-left, min-w-0, break-words, [overflow-wrap:anywhere]) to Citations, Group item rows, DecisionSummary reason blocks, and Unavailable reason spans (the 2-line Unavailable fix in commit 7da58f4bd resolved a real 11px overflow caught by Playwright on 320px en-US).",
+    "src/i18n/locales/zh-TW.ts: Added caseFile.noActionThisCycle, caseFile.meetingResultCited, and caseFile.noDisplayableReason inside the existing caseFile block without touching unrelated RC6 sections.",
+    "src/i18n/locales/en-US.ts: Added exact symmetric caseFile.noActionThisCycle, caseFile.meetingResultCited, and caseFile.noDisplayableReason keys inside the existing caseFile block.",
+    "src/management/components/case-file/CaseFileViewPanel.test.tsx: Added 11 focused unit tests (total 21) covering two meeting results in zh-TW/en-US, pending chair-review MT2 neutrality, same citation across distinct decisions, missing/null/blank/non-string legacy reasons with independent none_applicable_reason, unresolved badges and unresolved-only blocking, duplicate cited_item_ids deduplication, same item_id across case files plus unbound null/empty case_file_id, and non-qualifying leak boundaries (regular fact, ticket-only, wrong source_owner, prefix spoofing, unexpected deferred status)."
+  ],
+  "verification": [
+    {
+      "commit": "9c88299c65769eae0f2ec51afc42e6a9dc59a24a (before-fix CaseFileViewPanel.tsx)",
+      "command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx",
+      "exit_code": 1,
+      "result": "8 failed | 13 passed (21); reproduced literal 'no_action · no_action' and absent '-reason' element on eligible meeting-result no_action rows."
+    },
+    {
+      "commit": "81f7d1c4301986cc41595433491559ac873de2ed",
+      "command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx src/management/components/persona/PersonaCyclePanel.test.tsx src/agora/pages/learning/CommitteePage.test.tsx src/agora/pages/learning/learning.pages.test.tsx src/lib/bff-v1/meetings.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts src/agora/i18n.guard.test.ts",
+      "exit_code": 0,
+      "result": "7 files passed, 92 passed (92) in 27.29s: CaseFileViewPanel (21), PersonaCyclePanel (8), CommitteePage (5), learning.pages (9), meetings (21), i18nParity (19), i18n.guard (9)."
+    },
+    {
+      "commit": "81f7d1c4301986cc41595433491559ac873de2ed",
+      "command": "./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit",
+      "exit_code": 0,
+      "result": "Both app and agora TypeScript checks passed with zero errors."
+    },
+    {
+      "commit": "81f7d1c4301986cc41595433491559ac873de2ed",
+      "command": "./node_modules/.bin/eslint src/management/components/case-file/CaseFileViewPanel.tsx src/management/components/case-file/CaseFileViewPanel.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_code": 0,
+      "result": "Passed with 0 errors."
+    },
+    {
+      "commit": "81f7d1c4301986cc41595433491559ac873de2ed",
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false ./node_modules/.bin/vite build && rm -rf dist",
+      "exit_code": 0,
+      "result": "Passed (7068 modules transformed, built in 1m 56s; existing >500kB chunk-size warning only; dist/ removed)."
+    },
+    {
+      "commit": "81f7d1c4301986cc41595433491559ac873de2ed (pre-wrap-fix catch)",
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false node $TMPDIR/check-layout-20261226.mjs",
+      "exit_code": 1,
+      "result": "Caught pre-existing 11px overflow at 320px en-US (panelClientWidth=288, panelScrollWidth=299) from Unavailable span '(evidence_owner_unconfigured)'. All decision rows, reasons, citations, and meeting_action_result items had zero overflow."
+    },
+    {
+      "commit": "7da58f4bdc2b26fab50c59ee07e9e4a9ef1bfc01 (post-wrap-fix)",
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false node $TMPDIR/check-layout-20261226.mjs",
+      "exit_code": 0,
+      "result": "8/8 Playwright Chromium checks passed (320px/1280px x zh-TW/en-US x normal/500-char unbroken stress): 320px panel=288/288 doc=320/320, 1280px panel=868/868 doc=1280/1280, whiteSpace='pre-wrap', non-meeting row hides reason, unresolved badges and explicit missing-reason label present, independent citation click-to-focus passed, keyboard Enter focus passed, 0 page errors. Local synthetic Vite/Playwright fixture only; not hosted evidence."
+    },
+    {
+      "commit": "7da58f4bdc2b26fab50c59ee07e9e4a9ef1bfc01",
+      "command": "./node_modules/.bin/eslint src/management/components/case-file/CaseFileViewPanel.tsx && ./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx src/management/components/persona/PersonaCyclePanel.test.tsx && git diff --check origin/dev",
+      "exit_code": 0,
+      "result": "ESLint 0 errors; Vitest 2 files passed, 29 passed (29) (CaseFileViewPanel 21, PersonaCyclePanel 8); git diff --check passed."
+    }
+  ],
+  "runtime_budget_and_cleanup": {
+    "manifest_sync_required": false,
+    "new_persistent_writer": false,
+    "new_schedule_or_job": false,
+    "existing_read_path": "GET /bff/ooda/packets/:packetId (on-demand when operator toggles a packet case file)",
+    "hosted_scale_estimate": "3 trading personas x 1 daily cycle per trading day ~= 3 packets/day; 1-4 decisions per packet; 1-2 meeting_action_result citations per eligible no_action decision; decision reason bounded by BFF _DECISION_REASON_MAX = 4000 chars. Pure in-memory React render discarded on unmount.",
+    "cleanup": "Temporary Playwright harness and results JSON live in task-scoped $TMPDIR (auto-removed when execution ends); Vite server and Chromium browser are closed in finally; dist/ build output and temporary ./node_modules symlink are removed before PR handoff."
+  },
+  "fixtures": {
+    "classification": "synthetic public DTO; not hosted evidence",
+    "not_hosted_evidence": true
+  },
+  "boundaries": {
+    "new_api_or_route": false,
+    "new_component_copy_or_page": false,
+    "new_button_or_inbox": false,
+    "extra_read_or_write": false,
+    "persistent_writer": false,
+    "schedule_added": false,
+    "historical_data_mutated": false,
+    "raw_packet_or_excerpt_reason_synthesis": false,
+    "implication_of_chair_approval_or_trade": false
+  },
+  "hosted_acceptance": {
+    "delivery_state": "pending independent review (Codex2), supervisor integration to dev, matched FE/BFF deployment, and coordinator read-only hosted acceptance",
+    "natural_event_gate": "none; future natural occurrences are non-blocking passive operational observation"
+  },
+  "residual_findings": [
+    "Until paired BFF-MEETING-RESULT-DECISION-REASON-20261226 deploys alongside this frontend change, eligible no_action rows on hosted dev will display the explicit legacy-BFF fallback '無可顯示的理由' / 'No displayable reason' rather than a reason.",
+    "Pre-existing Citations component uses key={id} when mapping cited_item_ids, which emits a React duplicate-key warning if a BFF response ever contains duplicate IDs in cited_item_ids (observed in the duplicate-ID deduplication unit test; boundMeetingResultCount itself deduplicates via Set)."
+  ]
+}
