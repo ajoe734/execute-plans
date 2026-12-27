@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
 import { adaptDataSource, adaptDataSourceV2OrLegacy } from "@/lib/bff-v1/managementConsoleReads";
-import type { ManagementPersonaFleetRow } from "@/lib/bff-v1/management";
+import {
+  adaptManagementPersonaFleet,
+  type ManagementPersonaFleetRow,
+} from "@/lib/bff-v1/management";
 import {
   managementDataSourceReads,
   normalizeManagementDataSourceDetail,
@@ -928,7 +931,7 @@ describe("DataSourceControlCenter — consuming personas truth (FE-MGMT-DATASOUR
     );
   }
 
-  it("counts only unique active non-seed personas with bound data sources", () => {
+  it("counts only unique active non-seed non-archived personas with bound data sources", () => {
     const rows: ManagementPersonaFleetRow[] = [
       makePersonaRow({
         personaId: "p-active-1",
@@ -942,7 +945,23 @@ describe("DataSourceControlCenter — consuming personas truth (FE-MGMT-DATASOUR
       }),
       makePersonaRow({
         personaId: "p-active-2",
+        state: "paper_running",
         dataSourceStatus: { state: "ok", summary: "ok", providerStatuses: { finmind: "read_ok" }, providerStatusCounts: { read_ok: 1 }, providerCount: 1, readbackRefs: [], unavailableRefs: [], readOnly: true, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false, liveIngestionEnabled: true },
+      }),
+      makePersonaRow({
+        personaId: "p-canary-running",
+        state: "canary_running",
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      makePersonaRow({
+        personaId: "p-live-running",
+        state: "live_running",
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      makePersonaRow({
+        personaId: "p-running",
+        state: "running",
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
       }),
       makePersonaRow({
         personaId: "p-active-empty",
@@ -950,12 +969,34 @@ describe("DataSourceControlCenter — consuming personas truth (FE-MGMT-DATASOUR
         dataSources: [],
       }),
       makePersonaRow({
+        personaId: "p-missing-state",
+        state: undefined,
+        dataSourceStatus: { state: "ok", summary: "ok", providerStatuses: { finmind: "read_ok" }, providerStatusCounts: { read_ok: 1 }, providerCount: 1, readbackRefs: [], unavailableRefs: [], readOnly: true, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false, liveIngestionEnabled: true },
+      }),
+      makePersonaRow({
+        personaId: "p-archived-running",
+        state: "paper_running",
+        archived: true,
+        dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
+      }),
+      makePersonaRow({
         personaId: "p-seed",
         state: "active",
         seedRow: true,
         dataSources: [{ providerKey: "twse", provider: "TWSE", status: "read_ok", readOnly: true, orderCapableProvider: false, orderSideEffectsAllowed: false, capitalSideEffectsAllowed: false }],
       }),
-      ...["draft", "paused", "deprecated", "retired", "archived", "failed"].map((state) =>
+      ...[
+        "draft",
+        "paused",
+        "deprecated",
+        "retired",
+        "archived",
+        "failed",
+        "stopped",
+        "canary_authorized_not_started",
+        "needs_human_approval",
+        "rollback_required",
+      ].map((state) =>
         makePersonaRow({
           personaId: `p-${state}`,
           state,
@@ -966,7 +1007,135 @@ describe("DataSourceControlCenter — consuming personas truth (FE-MGMT-DATASOUR
 
     expect(countFleetConsumingPersonas(undefined)).toBe(0);
     expect(countFleetConsumingPersonas([])).toBe(0);
-    expect(countFleetConsumingPersonas(rows)).toBe(2);
+    expect(countFleetConsumingPersonas(rows)).toBe(5);
+  });
+
+  it("renders a dash and unreported subtext when adapted persona fleet contains only inactive or unstarted rows", async () => {
+    const fleetRows =
+      adaptManagementPersonaFleet([
+        {
+          persona_id: "p-stopped",
+          state: "stopped",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-canary-not-started",
+          state: "canary_authorized_not_started",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-needs-human-approval",
+          state: "needs_human_approval",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-rollback-required",
+          state: "rollback_required",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-archived-running",
+          state: "paper_running",
+          archived: true,
+          data_source_status: { provider_count: 1 },
+        },
+      ]) ?? [];
+
+    mockLiveData([makeHealthyV2Source("ds-1")], fleetRows);
+
+    renderControlCenter();
+    const card = screen.getByTestId("data-sources-metric-consumers");
+    expect(card).toHaveTextContent("—");
+    expect(card).toHaveTextContent("Per-source bindings unreported");
+    expect(card).not.toHaveTextContent("From active persona fleet");
+    expect(within(card).queryByText("2")).not.toBeInTheDocument();
+    expect(within(card).queryByText("0")).not.toBeInTheDocument();
+
+    await i18n.changeLanguage("zh-TW");
+    expect(card).toHaveTextContent("未回報單一來源綁定");
+  });
+
+  it("counts only confirmed running non-seed non-archived rows from a mixed adapted persona fleet", async () => {
+    const fleetRows =
+      adaptManagementPersonaFleet([
+        {
+          persona_id: "p-paper",
+          state: "paper_running",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-paper",
+          state: "paper_running",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-canary",
+          state: "canary_running",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-live",
+          state: "live_running",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-stopped",
+          state: "stopped",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-canary-not-started",
+          state: "canary_authorized_not_started",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-needs-human-approval",
+          state: "needs_human_approval",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-rollback-required",
+          state: "rollback_required",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-paused",
+          state: "paused",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-retired",
+          state: "retired",
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-archived-running",
+          state: "paper_running",
+          archived: true,
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-seed-running",
+          state: "paper_running",
+          seed_row: true,
+          data_source_status: { provider_count: 1 },
+        },
+        {
+          persona_id: "p-missing-state",
+          data_source_status: { provider_count: 1 },
+        },
+      ]) ?? [];
+
+    mockLiveData([makeHealthyV2Source("ds-1")], fleetRows);
+
+    renderControlCenter();
+    const card = screen.getByTestId("data-sources-metric-consumers");
+    expect(card).toHaveTextContent("3");
+    expect(card).toHaveTextContent("From active persona fleet");
+    expect(card).not.toHaveTextContent("Per-source bindings unreported");
+
+    await i18n.changeLanguage("zh-TW");
+    expect(card).toHaveTextContent("來自運行中 Persona 艦隊");
   });
 
   it("derives active consuming persona count from persona fleet when per-source bindings are omitted or empty", async () => {

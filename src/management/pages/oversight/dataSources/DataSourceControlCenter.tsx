@@ -251,13 +251,12 @@ function summarizeFocusedPersona(
   };
 }
 
-const NON_CONSUMING_PERSONA_STATES = new Set([
-  "draft",
-  "paused",
-  "deprecated",
-  "retired",
-  "archived",
-  "failed",
+const ACTIVE_CONSUMING_PERSONA_STATES = new Set([
+  "active",
+  "running",
+  "paper_running",
+  "canary_running",
+  "live_running",
 ]);
 
 export function countFleetConsumingPersonas(
@@ -266,14 +265,16 @@ export function countFleetConsumingPersonas(
   if (!Array.isArray(fleetRows) || fleetRows.length === 0) return 0;
   const ids = new Set<string>();
   for (const row of fleetRows) {
-    if (!row?.personaId) continue;
+    const personaId = row?.personaId?.trim();
+    if (!personaId) continue;
     if (row.seedRow || row.seed_row) continue;
+    if (row.archived) continue;
     const state = row.state?.trim().toLowerCase();
-    if (state && NON_CONSUMING_PERSONA_STATES.has(state)) continue;
+    if (!state || !ACTIVE_CONSUMING_PERSONA_STATES.has(state)) continue;
     const hasBoundSources =
       personaFleetDataSources(row).length > 0 || dataSourceProviderCount(row) > 0;
     if (hasBoundSources) {
-      ids.add(row.personaId);
+      ids.add(personaId);
     }
   }
   return ids.size;
