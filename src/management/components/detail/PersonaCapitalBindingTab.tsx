@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { bffV1 } from "@/lib/bff-v1";
-import type { CapitalPool, Strategy } from "@/lib/bff-v1";
-import { DataTable } from "@/platform/components/DataTable";
+import { bffV1, formatBindingBudget } from "@/lib/bff-v1";
+import type { PersonaCapitalBinding } from "@/lib/bff-v1";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DataTable } from "@/platform/components/DataTable";
 import { Section } from "@/management/pages/ObjectDetailLayout";
 import { useT } from "@/platform/hooks";
 import { tradeJourneyHref } from "@/management/navigation/tradeJourneyLinks";
@@ -12,33 +13,18 @@ export const PersonaCapitalBindingTab = ({ personaId }: { personaId: string }) =
   const t = useT();
   const nav = useNavigate();
   const location = useLocation();
-  const [rows, setRows] = useState<Array<CapitalPool & { boundStrategies: Strategy[] }>>([]);
+  const [rows, setRows] = useState<PersonaCapitalBinding[]>([]);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+
   useEffect(() => {
     let cancelled = false;
     setRows([]);
     setLoadState("loading");
-    Promise.all([bffV1.capitalPools.list(), bffV1.strategies.listForPersona(personaId)])
-      .then(([pools, strs]) => {
+    bffV1.capitalPools
+      .listBindings({ persona_id: personaId })
+      .then((bindings) => {
         if (cancelled) return;
-        const personaStrategies = strs.filter(
-          (s) =>
-            s.personaIds.length === 0 ||
-            s.personaIds.includes(personaId) ||
-            (s as { persona_id?: string; personaId?: string }).persona_id === personaId ||
-            (s as { persona_id?: string; personaId?: string }).personaId === personaId,
-        );
-        const filtered = pools
-          .map((pool) => ({
-            ...pool,
-            boundStrategies: personaStrategies.filter(
-              (s) =>
-                s.capitalPoolId === pool.id ||
-                (s as { capital_pool_id?: string }).capital_pool_id === pool.id,
-            ),
-          }))
-          .filter((p) => p.boundStrategies.length > 0);
-        setRows(filtered);
+        setRows(bindings);
         setLoadState("ready");
       })
       .catch(() => {
@@ -50,55 +36,93 @@ export const PersonaCapitalBindingTab = ({ personaId }: { personaId: string }) =
       cancelled = true;
     };
   }, [personaId]);
+
+  const noData = t("common.noData");
+
   return (
     <Section title={t("phase13.persona.tabs.capitalBinding")}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">{t("phase13.persona.capital.hint")}</p>
-        <Button asChild size="sm" variant="outline">
-          <Link aria-label={`${personaId} trade journeys`} to={tradeJourneyHref(location, { personaId }, `Persona ${personaId}`)}>
-            {t("nav.tradeJourneys", { defaultValue: "Trade Journeys" })}
+        <div className="flex items-center gap-2">
+          <Link
+            to={`/management/bindings?persona_id=${encodeURIComponent(personaId)}`}
+            className="text-xs text-primary hover:underline"
+          >
+            {t("capitalPool.bindings.viewAll")}
           </Link>
-        </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link aria-label={`${personaId} trade journeys`} to={tradeJourneyHref(location, { personaId }, `Persona ${personaId}`)}>
+              {t("nav.tradeJourneys", { defaultValue: "Trade Journeys" })}
+            </Link>
+          </Button>
+        </div>
       </div>
       <DataTable
         rows={rows}
         loading={loadState === "loading"}
-        onRowClick={(r) => nav(`/management/governance-decisions?tab=capital&capital_id=${encodeURIComponent(r.id)}`)}
+        loadingText={t("common.loading")}
+        onRowClick={(r) => nav(`/management/bindings/${encodeURIComponent(r.id)}`)}
         columns={[
           {
-            key: "name",
-            header: t("table.name"),
+            key: "bindingId",
+            header: t("capitalPool.bindings.fields.bindingId"),
             cell: (r) => (
+              <Link
+                to={`/management/bindings/${encodeURIComponent(r.id)}`}
+                onClick={(e) => e.stopPropagation()}
+                className="text-mono text-xs text-primary hover:underline"
+              >
+                {r.id}
+              </Link>
+            ),
+          },
+          {
+            key: "capitalPool",
+            header: t("capitalPool.bindings.fields.capitalPool"),
+            cell: (r) => r.capitalPoolId ? (
               <div>
-                <div className="font-medium">{r.name}</div>
-                {r.id !== r.name && <div className="text-mono text-xs text-muted-foreground">{r.id}</div>}
-              </div>
-            ),
-          },
-          { key: "currency", header: "Currency", cell: (r) => <span className="text-mono text-xs">{r.currency || t("common.noData")}</span> },
-          {
-            key: "alloc",
-            header: "Allocated",
-            cell: (r) => (
-              <span className="text-mono text-xs">
-                {typeof r.allocated === "number" && Number.isFinite(r.allocated)
-                  ? `$${(r.allocated / 1e6).toFixed(1)}M`
-                  : t("common.noData")}
-              </span>
-            ),
-          },
-          {
-            key: "bound",
-            header: t("nav.strategies"),
-            cell: (r) => (
-              <div className="text-mono text-xs">
-                <span>{r.boundStrategies.length}</span>
-                {r.boundStrategies.length > 0 && (
-                  <span className="ml-1.5 text-muted-foreground">
-                    ({r.boundStrategies.map((s) => s.id).join(", ")})
-                  </span>
+                <Link
+                  to={`/management/capital/${encodeURIComponent(r.capitalPoolId)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {r.capitalPoolName ?? r.capitalPoolId}
+                </Link>
+                {r.capitalPoolName && r.capitalPoolName !== r.capitalPoolId && (
+                  <div className="text-mono text-xs text-muted-foreground">{r.capitalPoolId}</div>
                 )}
               </div>
+            ) : (
+              <span className="text-xs text-muted-foreground">{noData}</span>
+            ),
+          },
+          {
+            key: "role",
+            header: t("capitalPool.bindings.fields.role"),
+            cell: (r) => <Badge variant="outline" className="text-xs">{r.role || noData}</Badge>,
+          },
+          {
+            key: "scope",
+            header: t("capitalPool.bindings.fields.allowedScope"),
+            cell: (r) => <span className="text-mono text-xs">{r.allowedDeploymentScope || noData}</span>,
+          },
+          {
+            key: "status",
+            header: t("capitalPool.bindings.fields.status"),
+            cell: (r) => <Badge variant="secondary" className="text-xs uppercase">{r.status || noData}</Badge>,
+          },
+          {
+            key: "currency",
+            header: t("capitalPool.bindings.fields.currency"),
+            cell: (r) => <span className="text-mono text-xs">{r.currency || noData}</span>,
+          },
+          {
+            key: "budget",
+            header: t("capitalPool.bindings.fields.budget"),
+            cell: (r) => (
+              <span className="text-mono text-xs">
+                {formatBindingBudget(r.budget, r.currency, noData)}
+              </span>
             ),
           },
         ]}

@@ -1,0 +1,102 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227",
+  "owner": "Antigravity",
+  "reviewer": "Codex2",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227",
+  "merge_target": "dev",
+  "base_sha": "021d64bb1a272f93eaefd9aef3a78595bcc86ee3",
+  "status": "ready_for_review",
+  "timestamp": "2026-12-27T08:12:45Z",
+  "integrated_prerequisites": [
+    {
+      "task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
+      "pr": 1268,
+      "merge_commit": "809d34dc410c17fe88dff52f5a6b6cb0a92233c3",
+      "status": "merged_on_dev"
+    },
+    {
+      "task_id": "FE-RC6-CAPITAL-BINDING-DRILLDOWNS-20261227-DEV",
+      "pr": 1269,
+      "merge_commit": "9b614ca86f32faacc5f22018ec755bda4726f344",
+      "status": "merged_on_dev",
+      "notes": "Preserved PortfolioExposure.tsx and PortfolioExposure.test.tsx intact without modification."
+    }
+  ],
+  "tested_blobs": {
+    "src/App.tsx": "144c07465a3174e36521eddaebfd46371d7689f1",
+    "src/i18n/locales/en-US.ts": "328329e834064fb94513b1a38b1c218adb500884",
+    "src/i18n/locales/zh-TW.ts": "e620238973aa36fba97d183042e3e0b30198f8d1",
+    "src/lib/bff-v1/__tests__/capitalPools.test.ts": "3ca872f766aecf33ba2791ec0ab01226a698868b",
+    "src/lib/bff-v1/capitalPools.ts": "2549aa1e55f2b5d4ed283230bdbaabd217152cc1",
+    "src/lib/bff-v1/dto.ts": "6f017e6558808d588c1844ac491b55b2029e849d",
+    "src/lib/bff-v1/paths.ts": "dabe45f48806756bb0007565080342ce744a6283",
+    "src/management/components/detail/BindingsMatrix.tsx": "953d790f98688c7dc5d2a485739515046987d393",
+    "src/management/components/detail/PersonaCapitalBindingTab.test.tsx": "0df1354d8c2486bb3baa8efda5aab3aad5481d79",
+    "src/management/components/detail/PersonaCapitalBindingTab.tsx": "9187173382f745238cdc3c2a5d768ca5b433bdc6",
+    "src/management/navigation/managementRouteManifest.ts": "2d9a7f58d8a7c02a2ef9e89d2040cbf8b3f5c9eb",
+    "src/management/pages/CapitalPoolDetail.test.tsx": "9716ea10238ba05cc3b050cbca2039f0b5b9592c",
+    "src/management/pages/CapitalPoolDetail.tsx": "fc2b0496d8d7308497c7597a25c38e7816ba7598",
+    "src/management/pages/PersonaDetail.test.ts": "e80634941dfe4b45b5b3186176321960b3878172",
+    "src/management/pages/oversight/PortfolioExposure.test.tsx": "afb70266dae545bdff2d21848a92c51fb9f24dec",
+    "src/management/pages/oversight/PortfolioExposure.tsx": "ce88109efa368f6b22d2027651816ab6ac033268",
+    "src/routes/management/registry.tsx": "2d5a5398a705fe1ab64c199865eece0c6dd8ae63"
+  },
+  "acceptance": [
+    "AC1: Wired read-only CP-03 (GET /api/v1/bindings with server-side persona_id/capital_pool_id/role/validity params) and CP-04 (GET /api/v1/bindings/{binding_id}) through paths.ts, dto.ts, and capitalPools.ts with zero client-side joining or writes; fails closed when binding surfaces report unavailable and never fabricates missing currency defaults.",
+    "AC2: CapitalPoolDetail Overview and Bindings tab render actual PersonaCapitalBinding rows from CP-03 with links to /management/bindings/:id and /management/personas/:id; removed the dead Edit button while keeping Adjust Risk Budget. Review fixes: (1) Details Bindings summary now gates on poolBindingsStatus === 'ready' (including empty array []) so summary and rows stay consistent, preserving embedded CP-02 snapshots during loading/error and showing loading/unavailable (never false 0) when absent; (2) bilingual en-US/zh-TW pool bindings hints now cover all statuses while preserving revoked rows; (3) CP-04 CapitalBindingDetail distinguishes true 404/RESOURCE_NOT_FOUND, typed 403 no_permission (NoPermissionState contract), untyped 403/401 permission errors, and 5xx/service errors with Retry, and CP-03 CapitalBindingsList renders distinct NoPermissionState / alert+Retry states.",
+    "AC3: PersonaCapitalBindingTab queries GET /api/v1/bindings?persona_id={personaId} directly without hiding bindings lacking strategies, formats currency/budget truthfully via shared formatBindingBudget (removed hardcoded '$'), and links to Binding Detail and Capital Pool Detail.",
+    "AC4: Preserved #1269 PortfolioExposure.tsx pool name links to /management/capital/:id and re-verified PortfolioExposure.test.tsx (22/22 passed).",
+    "AC5: All 7 focused Vitest suites (214/214 including 3 new regression tests; CapitalPoolDetail 16/16 re-verified on final blob), Tier-1 selector test (19/19), eslint on all 13 touched .ts/.tsx files (0 errors, 2 pre-existing warnings in dto.ts; CapitalPoolDetail.test.tsx re-linted cleanly on final blob), final typecheck:app on final blobs, test:contract (12/12 + Agora bundle aligned), and governed dev build passed.",
+    "AC6: Ready for Codex2 independent cross-family re-review and required GitHub CI checks on exact PR #1272 head; zero trading, capital-limit, or release mutations."
+  ],
+  "verification": [
+    {
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/capitalPools.test.ts src/management/pages/CapitalPoolDetail.test.tsx src/management/components/detail/PersonaCapitalBindingTab.test.tsx src/management/pages/oversight/PortfolioExposure.test.tsx src/management/pages/PersonaDetail.test.ts src/management/navigation/managementRouteManifest.test.ts src/management/pages/approvalsNoPermission.test.tsx",
+      "exit_code": 1,
+      "summary": "6/7 files passed (198/198: managementRouteManifest 34, PortfolioExposure 22, capitalPools 11, approvalsNoPermission 39, PersonaCapitalBindingTab 3, PersonaDetail 89); 1 test-selector mismatch in new CapitalPoolDetail.test.tsx Case 2 fixed immediately and re-run below."
+    },
+    {
+      "command": "npx vitest run src/management/pages/CapitalPoolDetail.test.tsx && node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_code": 0,
+      "summary": "CapitalPoolDetail.test.tsx 16/16 passed (combined 214/214 across all 7 Vitest suites); Tier-1 selector 19/19 passed (sidebar count remains 50)."
+    },
+    {
+      "command": "npx eslint src/lib/bff-v1/paths.ts src/lib/bff-v1/dto.ts src/lib/bff-v1/capitalPools.ts src/lib/bff-v1/__tests__/capitalPools.test.ts src/App.tsx src/management/navigation/managementRouteManifest.ts src/routes/management/registry.tsx src/management/pages/CapitalPoolDetail.tsx src/management/components/detail/BindingsMatrix.tsx src/management/components/detail/PersonaCapitalBindingTab.tsx src/management/pages/CapitalPoolDetail.test.tsx src/management/components/detail/PersonaCapitalBindingTab.test.tsx src/management/pages/PersonaDetail.test.ts && npx eslint src/management/pages/CapitalPoolDetail.test.tsx",
+      "exit_code": 0,
+      "summary": "0 errors, 2 pre-existing warnings in src/lib/bff-v1/dto.ts (v3 deprecated imports); final CapitalPoolDetail.test.tsx blob linted with 0 errors / 0 warnings."
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0,
+      "summary": "TypeScript 5.9.3 passed with 0 errors on final blobs (re-run after CapitalPoolDetail.test.tsx selector fix)."
+    },
+    {
+      "command": "PANTHEON_CONTRACT_ROOT=\"$PANTHEON_COMMAND_ROOT\" npm run test:contract",
+      "exit_code": 0,
+      "summary": "Agora bundle aligned (62 schemas, 99 routes, 96 sha256 entries, 5 widget registry releases, 81ca10a5578b); contract-drift.test.ts 12/12 passed."
+    },
+    {
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false npm run build",
+      "exit_code": 0,
+      "summary": "Governed dev build succeeded cleanly (7068 modules transformed, built in 59.60s) on final production blobs."
+    },
+    {
+      "command": "git merge --no-ff origin/dev && npx vitest run src/management/pages/CapitalPoolDetail.test.tsx && node --test scripts/select-affected-management-specs.test.mjs",
+      "exit_code": 0,
+      "summary": "Clean merge of origin/dev (021d64bb1a272f93eaefd9aef3a78595bcc86ee3, PR #1271) touched zero src/ files; all 17 tested_blobs remain unchanged; post-merge CapitalPoolDetail 16/16 and Tier-1 selector 19/19 passed."
+    }
+  ],
+  "ci": {
+    "record": "GitHub Branch CI Gate runs on the PR #1272 head frozen at governed handoff. See PR Checks tab and handoff receipt for run IDs.",
+    "independent_review": "Codex2 via Pantheon canonical review gate before supervisor MERGE",
+    "status_at_manifest_commit": "pending"
+  },
+  "manifest_sync_required": false,
+  "runtime_budget": {
+    "new_writers": 0,
+    "new_jobs": 0,
+    "new_emitters": 0
+  }
+}
