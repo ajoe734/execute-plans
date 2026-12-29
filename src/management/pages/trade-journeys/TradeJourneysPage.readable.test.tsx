@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import { TradeJourneyDetailPage, TradeJourneysPage } from "./TradeJourneysPage";
 import * as api from "@/lib/bff-v1/tradeJourneys";
-import { UPSTREAM_STAGES, KNOWN_REASON_CODES, reconciliationAnalysisView } from "./journeyReadable";
+import { UPSTREAM_STAGES, KNOWN_REASON_CODES, missingEvidenceText, reconciliationAnalysisView } from "./journeyReadable";
 import {
   completedRow,
   deferredRow,
@@ -267,6 +267,52 @@ describe("readable trade journey list (zh-TW)", () => {
     renderList();
     const values = Array.from((screen.getByLabelText("關注視圖") as HTMLSelectElement).options).map(o => o.value);
     expect(values).toEqual(["", "attention", "risk_reject", "broker_reject", "partial_fill", "recon_mismatch"]);
+  });
+});
+
+describe.each([
+  {
+    locale: "zh-TW",
+    summary: "這筆旅程的情況",
+    figures: "2317.TWSE · 賣 1 · @ 218.5 · 成交 1 股",
+    pending: "對帳待確認",
+    variance: "對帳差異",
+    missing: "證據不足（缺少：入帳前部位數量、入帳後部位數量、手續費、交易稅、入帳前現金餘額、入帳後現金餘額）",
+    otherFields: "證據不足（缺少：買賣方向、部位變動（成交數量）、現金變動（成交價格）、乘數、future_field）",
+  },
+  {
+    locale: "en-US",
+    summary: "What happened to this journey",
+    figures: /^2317\.TWSE · Sell 1 · @ 218\.5 · filled 1 shares?$/,
+    pending: "Reconciliation pending",
+    variance: "Reconciliation variance",
+    missing: "Insufficient evidence (missing: position quantity before booking, position quantity after booking, fee, tax, cash balance before booking, cash balance after booking)",
+    otherFields: "Insufficient evidence (missing: trade side, position change (fill quantity), cash change (fill price), multiplier, future_field)",
+  },
+])("booking evidence ($locale)", ({ locale, summary, figures, pending, variance, missing, otherFields }) => {
+  it("lists missing evidence in the sale summary and timeline without claiming a variance", async () => {
+    await i18n.changeLanguage(locale);
+    const sale = {
+      ...tj57418ba7UnverifiedRow,
+      outcome: {
+        ...tj57418ba7UnverifiedRow.outcome!,
+        reason_code: "reconciliation_evidence_incomplete",
+        missing_evidence: ["position_quantity_before", "position_quantity_after", "fee", "tax", "cash_before", "cash_after"],
+      },
+    };
+    renderDetail(sale, makeTj57418ba7Timeline(sale));
+    const panel = await screen.findByRole("region", { name: summary });
+    expect(screen.getByText(figures)).toBeInTheDocument();
+    for (const section of [panel, screen.getByRole("list")]) {
+      expect(section).toHaveTextContent(pending);
+      expect(section).not.toHaveTextContent(variance);
+      expect.soft(section).toHaveTextContent(missing);
+    }
+  });
+
+  it("translates bare and qualified booking fields and preserves unknown codes", () => {
+    const fields = ["side", "position_change:fill_quantity", "cash_change:fill_price", "multiplier", "future_field"];
+    expect(missingEvidenceText(fields, i18n.getFixedT(locale))).toBe(otherFields);
   });
 });
 
