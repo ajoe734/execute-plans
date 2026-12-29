@@ -3125,7 +3125,7 @@ describe("meeting wait-for-evidence action row link and anchor (FE-MEETING-WAIT-
     );
     const row = screen.getByTestId("meeting-action-rt-wait-001");
     expect(row).toHaveAttribute("id", "meeting-action-rt-wait-001");
-    expect(screen.getByTestId("meeting-action-blocking-wait")).toHaveTextContent("本會議等候中");
+    expect(screen.getByTestId("meeting-action-blocking-wait")).toHaveTextContent("本會議等待中");
     cleanup();
 
     // Failed meeting suppresses blocking badge

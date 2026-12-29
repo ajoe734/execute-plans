@@ -5285,6 +5285,16 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
         href: "/management/meetings/mtg-wait-legacy",
         wait_state: undefined,
       };
+      const missingAssigneeItem = {
+        ...waitMeetingListItem,
+        meeting_id: "mtg-wait-no-assignee",
+        id: "mtg-wait-no-assignee",
+        href: "/management/meetings/mtg-wait-no-assignee",
+        wait_state: {
+          ...waitMeetingListItem.wait_state,
+          assignee: null,
+        },
+      };
       const failedRound2Item = {
         ...waitMeetingListItem,
         meeting_id: "mtg-wait-failed-r2",
@@ -5307,7 +5317,13 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
       on("GET", "/bff/management/meetings", {
         status: "ok",
         data: {
-          items: [waitMeetingListItem, legacyWaitItem, failedRound2Item, staleClosedItem],
+          items: [
+            waitMeetingListItem,
+            legacyWaitItem,
+            missingAssigneeItem,
+            failedRound2Item,
+            staleClosedItem,
+          ],
           next_cursor: null,
           summary: { dead_letter_count: 0 },
         },
@@ -5317,6 +5333,12 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
 
       renderCenter("/management/meetings?tab=upcoming&include_failed=true");
       const waitCard = await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+      expect(waitCard).toHaveTextContent(
+        locale === "zh-TW" ? "第 2 輪，等待補件" : "Round 2, waiting for evidence",
+      );
+      expect(waitCard).not.toHaveTextContent("彙整與結案");
+      expect(waitCard).not.toHaveTextContent("before synthesis can resume");
+      expect(waitCard).not.toHaveTextContent("等候補件後繼續");
       expect(screen.getByTestId("meeting-wait-assignee-mtg-wait-r2")).toHaveTextContent("衡岳");
       expect(screen.getByTestId("meeting-wait-assignee-mtg-wait-r2")).not.toHaveTextContent("persona-hengyue");
       const deadlineNode = screen.getByTestId("meeting-wait-deadline-mtg-wait-r2");
@@ -5332,6 +5354,15 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
       );
       expect(waitCard).not.toHaveTextContent("waiting_for_evidence");
       expect(waitCard).not.toHaveTextContent(originalWaitTicket);
+
+      // Missing assignee renders "not provided" instead of guessing "unassigned"
+      const missingAssigneeEl = screen.getByTestId("meeting-wait-assignee-mtg-wait-no-assignee");
+      expect(missingAssigneeEl).toHaveTextContent(
+        locale === "zh-TW" ? "未提供" : "Not provided",
+      );
+      expect(missingAssigneeEl).not.toHaveTextContent(
+        locale === "zh-TW" ? "未指派" : "Unassigned",
+      );
 
       // Legacy BFF without wait_state renders honest unavailable message without guessing
       expect(screen.getByTestId("meeting-wait-unavailable-mtg-wait-legacy")).toHaveTextContent(
@@ -5412,9 +5443,18 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
       );
 
       const waitCard = await screen.findByTestId("meeting-detail-wait-state");
-      expect(screen.getByTestId("meeting-detail-wait-relation")).toHaveTextContent(
+      const relationEl = screen.getByTestId("meeting-detail-wait-relation");
+      expect(relationEl).toHaveTextContent(
         i18n.t("meetingsCenter.waitEvidence.relationPriorMeeting"),
       );
+      expect(relationEl).toHaveTextContent(
+        locale === "zh-TW"
+          ? "收到合格補件或期限到了，會議會繼續"
+          : "qualifying evidence is submitted or the deadline is reached",
+      );
+      expect(relationEl).not.toHaveTextContent("彙整與結案");
+      expect(relationEl).not.toHaveTextContent("before synthesis can resume");
+      expect(relationEl).not.toHaveTextContent(/synthesis/i);
       expect(screen.getByTestId("meeting-detail-wait-assignee")).toHaveTextContent("衡岳");
       expect(screen.getByTestId("meeting-detail-wait-assignee")).not.toHaveTextContent("persona-hengyue");
       if (localDeadline.state === "ok") {
@@ -5447,6 +5487,125 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
       expect(calls.map((c) => [c.method, c.path])).toEqual([
         ["GET", "/bff/management/meetings/mtg-wait-r2"],
       ]);
+    },
+  );
+
+  it.each(["zh-TW", "en-US"])(
+    "states both resume paths without promising closure or guessing origin/cause across remaining detail relation variants in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const resumeFragment =
+        locale === "zh-TW"
+          ? "收到合格補件或期限到了，會議會繼續"
+          : "qualifying evidence is submitted or the deadline is reached";
+
+      // 1. current_meeting (matched in adopted_actions)
+      on("GET", "/bff/management/meetings/mtg-wait-current", {
+        status: "ok",
+        data: {
+          ...waitMeetingListItem,
+          meeting_id: "mtg-wait-current",
+          id: "mtg-wait-current",
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          prior_actions: [],
+          adopted_actions: [
+            {
+              action_id: originalWaitTicket,
+              ticket_id: originalWaitTicket,
+              meeting_id: "mtg-wait-current",
+              owner: "persona-hengyue",
+              owner_display_name: "衡岳",
+              owner_kind: "persona",
+              deliverable: "research_note",
+              state: "open",
+            },
+          ],
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-current");
+      const currentRelation = await screen.findByTestId("meeting-detail-wait-relation");
+      expect(currentRelation).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.relationCurrentMeeting"),
+      );
+      expect(currentRelation).toHaveTextContent(resumeFragment);
+      expect(currentRelation).not.toHaveTextContent("彙整與結案");
+      expect(currentRelation).not.toHaveTextContent("before synthesis can resume");
+      expect(currentRelation).not.toHaveTextContent(/synthesis/i);
+      cleanup();
+
+      // 2. unknown_origin (ticket present, not matched in prior/adopted actions) + missing assignee
+      on("GET", "/bff/management/meetings/mtg-wait-unknown", {
+        status: "ok",
+        data: {
+          ...waitMeetingListItem,
+          meeting_id: "mtg-wait-unknown",
+          id: "mtg-wait-unknown",
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          prior_actions: [],
+          adopted_actions: [],
+          wait_state: {
+            ticket_id: "rt-origin-unknown",
+            assignee: null,
+            question: "Verify borrow rate series.",
+            deadline_at: deadlineIso,
+          },
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-unknown");
+      const unknownRelation = await screen.findByTestId("meeting-detail-wait-relation");
+      expect(unknownRelation).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.relationUnknownOrigin"),
+      );
+      expect(unknownRelation).toHaveTextContent(resumeFragment);
+      expect(unknownRelation).not.toHaveTextContent("可能承接");
+      expect(unknownRelation).not.toHaveTextContent("from this or an earlier");
+      expect(unknownRelation).not.toHaveTextContent("彙整與結案");
+      expect(unknownRelation).not.toHaveTextContent("before synthesis can resume");
+      expect(unknownRelation).not.toHaveTextContent(/synthesis/i);
+      const detailMissingAssignee = screen.getByTestId("meeting-detail-wait-assignee");
+      expect(detailMissingAssignee).toHaveTextContent(
+        locale === "zh-TW" ? "未提供" : "Not provided",
+      );
+      expect(detailMissingAssignee).not.toHaveTextContent(
+        locale === "zh-TW" ? "未指派" : "Unassigned",
+      );
+      cleanup();
+
+      // 3. legacy / no wait_state detail
+      on("GET", "/bff/management/meetings/mtg-wait-legacy-detail", {
+        status: "ok",
+        data: {
+          ...waitMeetingListItem,
+          meeting_id: "mtg-wait-legacy-detail",
+          id: "mtg-wait-legacy-detail",
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          wait_state: undefined,
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-legacy-detail");
+      const noTicketRelation = await screen.findByTestId("meeting-detail-wait-relation");
+      expect(noTicketRelation).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.relationNoTicket"),
+      );
+      expect(noTicketRelation).toHaveTextContent(resumeFragment);
+      expect(noTicketRelation).not.toHaveTextContent("彙整與結案");
+      expect(noTicketRelation).not.toHaveTextContent("before synthesis can resume");
+      expect(noTicketRelation).not.toHaveTextContent(/synthesis/i);
+      const unavailableEl = screen.getByTestId("meeting-detail-wait-unavailable");
+      expect(unavailableEl).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.detailsUnavailableDetail"),
+      );
+      expect(unavailableEl).not.toHaveTextContent("可能為舊版");
+      expect(unavailableEl).not.toHaveTextContent("legacy response or access restriction");
     },
   );
 

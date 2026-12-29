@@ -615,11 +615,13 @@ export const MeetingDetailPage = () => {
             className="text-sm leading-relaxed text-muted-foreground break-words"
             data-testid="meeting-detail-wait-relation"
           >
-            {waitNav?.relation === "prior_meeting"
-              ? t("meetingsCenter.waitEvidence.relationPriorMeeting")
-              : waitNav?.relation === "current_meeting"
-                ? t("meetingsCenter.waitEvidence.relationCurrentMeeting")
-                : t("meetingsCenter.waitEvidence.relationUnknownOrigin")}
+            {!waitState || !waitNav?.ticketId
+              ? t("meetingsCenter.waitEvidence.relationNoTicket")
+              : waitNav.relation === "prior_meeting"
+                ? t("meetingsCenter.waitEvidence.relationPriorMeeting")
+                : waitNav.relation === "current_meeting"
+                  ? t("meetingsCenter.waitEvidence.relationCurrentMeeting")
+                  : t("meetingsCenter.waitEvidence.relationUnknownOrigin")}
           </p>
           {waitState ? (
             <>

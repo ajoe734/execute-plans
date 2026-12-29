@@ -16,12 +16,12 @@
     "src/lib/bff-v1/meetings.test.ts": "d86cc682df1fc59aa91fdcf6bae51653deab7335",
     "src/management/pages/meetings/meetingDisplay.ts": "65a9db42ce6a0447d69134eb6c0513daabc0a8fb",
     "src/management/pages/meetings/MeetingsCenterPage.tsx": "c5c6f395cfc1e3d234d404773ee4a51dcdbcb670",
-    "src/management/pages/meetings/MeetingDetailPage.tsx": "e24e1777570ff10a8f5561d7d827b1bf73e7a36e",
+    "src/management/pages/meetings/MeetingDetailPage.tsx": "111612e2f66737e84e8d615ed98f26fd5cf6c228",
     "src/management/pages/meetings/MeetingActionCards.tsx": "3678977acd24bfbf7a7d150d183d7300fc444316",
-    "src/management/pages/meetings/MeetingActionCards.test.tsx": "7085617914a2e2afeb5a618dbd92182c21e1e6f5",
-    "src/management/pages/meetings/meetings.test.tsx": "444888f79f8bef8c82731ef692ff96e1fe79edd4",
-    "src/i18n/locales/zh-TW.ts": "a648e35e1ba794cd374fc8a09e95c1644e9799fc",
-    "src/i18n/locales/en-US.ts": "9d99c4ef49c821d3653be19588e2ea569535d19b"
+    "src/management/pages/meetings/MeetingActionCards.test.tsx": "80b05eebf0667a5cc1e2f7891a23d956b862941c",
+    "src/management/pages/meetings/meetings.test.tsx": "374db253a1b200ab98c12c0e1fda233b371c6971",
+    "src/i18n/locales/zh-TW.ts": "77a1e7299fae8aa2e467b8a8e3ea9841346fe68c",
+    "src/i18n/locales/en-US.ts": "3c4b31f196a7ba993b7ed49fbaef18710c2da2e4"
   },
   "delivered": [
     "src/lib/bff-v1/meetings.ts: Added MeetingWaitState DTO ({ticket_id, assignee, question, deadline_at}), optional wait_state on MeetingSummaryItem/MeetingDetail, safe route/href helpers (isSafeMeetingRouteId, safeManagementHref, buildMeetingActionTicketHref, buildMeetingDetailHref, hasControlChar), isMeetingEffectivelyWaiting, and normalizeMeetingWaitState. Wired wait_state normalization and href sanitization into getMeetings, normalizeMeetingDetailPayload, and normalizeMeetingAction so extra internal/private wait fields are stripped, non-waiting/terminal/failed/dead_letter/resumed_once/timed_out states drop wait_state, and untrusted hrefs (javascript:, external https:, //, .., control chars) are rejected.",
@@ -29,19 +29,15 @@
     "src/management/pages/meetings/MeetingsCenterPage.tsx: Uses effective status for the non-failed badge, sanitizes meeting card hrefs, respects explicit non-operator roles and anonymised_labels_revealed=false, and renders a responsive wait-for-evidence callout showing paused round, assignee, local deadline, wrapped question (line-clamp-3 break-words), and safe original research ticket link (or honest restricted/missing/legacy fallback).",
     "src/management/pages/meetings/MeetingDetailPage.tsx: Uses effective status for the header badge, renders a dedicated wait-for-evidence card right below the header with round badge, carryover relationship copy, assignee, local deadline, full wrapped question, safe ticket link, originating meeting link only for cross-meeting carryover, in-page jump link when matched in rendered actions, and collapsible technical details omitted for unrevealed viewers. Passes wait ticket focus down to PriorActionsSection/AdoptedActionsSection.",
     "src/management/pages/meetings/MeetingActionCards.tsx: Adds stable anchor id=meeting-action-<encoded_id> and scroll-mt-4 on MeetingActionRow, guards action.ticket_href with safeManagementHref, and shows a blocking-this-meeting badge only when matching an active effectively-waiting meeting's wait_state.ticket_id.",
-    "src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added globally symmetric status.waiting_for_evidence and meetingsCenter.waitEvidence.* keys.",
-    "Tests: Added unit and component coverage in src/lib/bff-v1/meetings.test.ts, src/management/pages/meetings/meetings.test.tsx (including in-place React Router route transition from waiting to failed meeting), and src/management/pages/meetings/MeetingActionCards.test.tsx covering legacy missing fields, partial/bad types, privacy/masking/forbidden roles, unresolvable assignees, technical English defaults, raw enums, long unbroken text, invalid calendar dates (2026-02-31), non-waiting/closed/gate_panel/round-2 dead_letter precedence, cross-meeting original ticket navigation, no self-loops, unsafe href/ID rejection, and zero extra fetches."
+    "src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added globally symmetric status.waiting_for_evidence (等待補件 / Waiting for evidence) and meetingsCenter.waitEvidence.* keys. Clarified resume copy per Human/Ops review: short card label (第 {{round}} 輪，等待補件 / Round {{round}}, waiting for evidence), all three relation strings plus relationNoTicket explicitly state both resume paths (qualifying evidence submitted or deadline reached) without promising synthesis/closure or guessing unknown ticket origin or missing-field causes, and badge text updated to 本會議等待中 / Waiting for this ticket.",
+    "src/management/pages/meetings/MeetingDetailPage.tsx: Uses relationNoTicket when waitState or ticketId is missing instead of referring to an original research ticket.",
+    "Tests: Added unit and component coverage in src/lib/bff-v1/meetings.test.ts, src/management/pages/meetings/meetings.test.tsx (including in-place React Router route transition from waiting to failed meeting, short card label, missing assignee rendering 未提供/Not provided instead of guessing 未指派/Unassigned, and all four detail relation variants stating both resume paths without promising closure or guessing origin/cause), and src/management/pages/meetings/MeetingActionCards.test.tsx covering legacy missing fields, partial/bad types, privacy/masking/forbidden roles, unresolvable assignees, technical English defaults, raw enums, long unbroken text, invalid calendar dates (2026-02-31), non-waiting/closed/gate_panel/round-2 dead_letter precedence, cross-meeting original ticket navigation, no self-loops, unsafe href/ID rejection, and zero extra fetches."
   ],
   "verification": [
     {
       "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/__tests__/enumLabels.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
       "exit_code": 0,
-      "summary": "6 files, 218/218 tests passed (40.72s) on pinned vitest 3.2.7"
-    },
-    {
-      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/management/pages/meetings/meetings.test.tsx",
-      "exit_code": 0,
-      "summary": "1 file, 70/70 tests passed (25.06s) after optional roles mock type update"
+      "summary": "6 files, 220/220 tests passed (73.70s) on pinned vitest 3.2.7"
     },
     {
       "command": "npx eslint src/lib/bff-v1/meetings.ts src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/meetingDisplay.ts src/management/pages/meetings/MeetingsCenterPage.tsx src/management/pages/meetings/MeetingDetailPage.tsx src/management/pages/meetings/MeetingActionCards.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
@@ -104,6 +100,8 @@
           "cardScrollWidth": 1150,
           "cardClientWidth": 1150
         },
+        "list_card_label_ok": true,
+        "detail_resume_phrase_ok": true,
         "list_failed_precedence_ok": true,
         "list_legacy_fallback_visible": true,
         "ticket_href": "/management/human-inbox/meeting_action%3Art-action-w48-carryover",
@@ -127,6 +125,8 @@
           "cardScrollWidth": 340,
           "cardClientWidth": 340
         },
+        "list_card_label_ok": true,
+        "detail_resume_phrase_ok": true,
         "list_failed_precedence_ok": true,
         "list_legacy_fallback_visible": true,
         "ticket_href": "/management/human-inbox/meeting_action%3Art-action-w48-carryover",
@@ -150,6 +150,8 @@
           "cardScrollWidth": 1150,
           "cardClientWidth": 1150
         },
+        "list_card_label_ok": true,
+        "detail_resume_phrase_ok": true,
         "list_failed_precedence_ok": true,
         "list_legacy_fallback_visible": true,
         "ticket_href": "/management/human-inbox/meeting_action%3Art-action-w48-carryover",
@@ -173,6 +175,8 @@
           "cardScrollWidth": 340,
           "cardClientWidth": 340
         },
+        "list_card_label_ok": true,
+        "detail_resume_phrase_ok": true,
         "list_failed_precedence_ok": true,
         "list_legacy_fallback_visible": true,
         "ticket_href": "/management/human-inbox/meeting_action%3Art-action-w48-carryover",
@@ -185,11 +189,11 @@
     "screenshots_outside_repo": [
       {
         "file": "meetings-list-zh-TW-desktop-1440.png",
-        "sha256": "4f71488ee18038f032b8255df2ae5f42b966a006fae70500727d4853018ab894"
+        "sha256": "adf2867407d922f3a8b61f25a270444b67178abc9e6b603da26c775648f58f11"
       },
       {
         "file": "meeting-detail-zh-TW-desktop-1440.png",
-        "sha256": "5c379628e6ebb38eb347d74f9a6e0836867b325ce8dff0efac1808a276b22c0a"
+        "sha256": "be8cf4c176b1a86e03832ba54d1d4fcfbce50bd01e958ffc40a508cc252eda40"
       },
       {
         "file": "meetings-list-zh-TW-mobile-390.png",
@@ -197,15 +201,15 @@
       },
       {
         "file": "meeting-detail-zh-TW-mobile-390.png",
-        "sha256": "dcb6082dec80e1a32c7248dfcf8a12b3ee45ce8a5371607b145e4e0a0bd0790e"
+        "sha256": "ac1437fd0a4e19ea0d1ed2881aad40e5071b09c1f2a9c3e8d541f94538c79952"
       },
       {
         "file": "meetings-list-en-US-desktop-1440.png",
-        "sha256": "e60d32bc622bca984d124c2cfe4aec5413d965dc2fc881975617aff0a3d6cb7f"
+        "sha256": "938806e6e54266092c56c83aab461a020d150773fd0c42cca2a7390a44f046df"
       },
       {
         "file": "meeting-detail-en-US-desktop-1440.png",
-        "sha256": "5340e5bde79a2f905503d7ce45e4f813b47e3a9b94531a29fac78ab18da51e5a"
+        "sha256": "f7d6cdc04a1bd012c43adb9f8a581d99584de1f217b4c9bc20170e1ba1f63f6b"
       },
       {
         "file": "meetings-list-en-US-mobile-390.png",
@@ -213,10 +217,10 @@
       },
       {
         "file": "meeting-detail-en-US-mobile-390.png",
-        "sha256": "75356a7789e1e1cf1cb57d4bada20308936c34d2c4859b6ddcbc687513069cfe"
+        "sha256": "558dc156367f14c41481ec53509645197e4e796f58bf6cba338d5258bf54ab4b"
       }
     ],
-    "visual_inspection": "Inspected all 8 local Chromium screenshots (desktop 1440x900 and mobile 390x844 in zh-TW and en-US): clean Tailwind v4 layout, readable typography, wrapped long unbroken tokens without overflow, local Taipei deadline formatting, visible keyboard focus rings on navigation actions, and collapsed technical details. Screenshots are stored outside git because the declared artifact contract includes only evidence.json.",
+    "visual_inspection": "Inspected updated local Chromium screenshots (desktop 1440x900 and mobile 390x844 in zh-TW and en-US): verified short list card label (第 2 輪，等待補件 / Round 2, waiting for evidence), updated detail relation sentence explaining both qualifying-evidence and deadline-reached resume paths without promising closure, clean Tailwind v4 layout, wrapped long unbroken tokens without overflow, local Taipei deadline formatting, visible keyboard focus rings on navigation actions, and collapsed technical details. Screenshots are stored outside git because the declared artifact contract includes only evidence.json.",
     "notes": "3 benign 404 resource console logs occurred during local shell boot (unrelated to meetings routes; all meetings/auth routes returned 200)."
   },
   "not_verified": [
