@@ -1,15 +1,15 @@
 {
-  "acquiredAt": "2026-12-29T09:32:18Z",
+  "acquiredAt": "2026-12-29T10:33:23Z",
   "branch": "environment-coordination",
-  "expectedBackendSha": "270f00f978efbcdcc5c94cb186126ca6fed342fd",
-  "expiresAt": "2026-12-29T09:37:18Z",
-  "heartbeatAt": "2026-12-29T09:32:18Z",
-  "leaseId": "2fcf931a-273e-4887-8d6e-4e3a3e93d0c4",
+  "expectedBackendSha": "544f6ac577759b6f4340c981adb50e749844af6a",
+  "expiresAt": "2026-12-29T10:38:23Z",
+  "heartbeatAt": "2026-12-29T10:33:23Z",
+  "leaseId": "b6d4da4e-dc51-42cb-95fe-a59f1f1ff386",
   "mode": "deployment",
-  "owner": "pantheon:ajoe734/pantheon:52491482062:1",
+  "owner": "pantheon:ajoe734/pantheon:52499284769:1",
   "path": ".pantheon/environment-leases/pantheon-dev-environment.json",
   "repository": "ajoe734/execute-plans",
   "resource": "pantheon-dev-environment",
-  "runUrl": "https://github.com/ajoe734/pantheon/actions/runs/52491482062",
+  "runUrl": "https://github.com/ajoe734/pantheon/actions/runs/52499284769",
   "schemaVersion": 1
 }
