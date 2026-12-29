@@ -43,9 +43,14 @@ import { CaseFileViewPanel } from "@/management/components/case-file/CaseFileVie
 import {
   asGatePanelConclusion,
   buildMeetingPersonaNameMap,
+  buildMeetingSummaryPersonaNameMap,
+  canAccessMeetingTicketRoute,
   collectGatePanelReviewers,
   formatMeetingOutcomeDisplay,
   formatMeetingSpeakerLabel,
+  formatMeetingWaitDeadline,
+  formatMeetingWaitQuestion,
+  meetingEffectiveStatus,
   meetingSpeakerRoles,
   formatGatePanelConclusionText,
   formatGatePanelDecisionLabel,
@@ -53,12 +58,15 @@ import {
   formatGatePanelTitle,
   isFailedMeeting,
   isGatePanelMeeting,
+  isWaitingForEvidenceMeeting,
   knownMeetingRound,
   meetingExecutionStatus,
   meetingLastError,
   meetingTopicText,
   replaceMeetingPersonaIds,
   resolveMeetingPersonaSubject,
+  resolveMeetingWaitAssignee,
+  resolveMeetingWaitNavigation,
 } from "./meetingDisplay";
 
 function BffSubjectInline({
@@ -328,6 +336,8 @@ export const MeetingDetailPage = () => {
   const isReviewed = operatorReview?.status === "reviewed";
   const shownDate = m.completed_at ?? m.closed_at ?? m.created_at;
   const failed = isFailedMeeting(m);
+  const waiting = isWaitingForEvidenceMeeting(m);
+  const effectiveStatus = meetingEffectiveStatus(m);
   const historicalSources = failed || ["closed", "completed", "review"].includes(String(m.status).toLowerCase());
   const executionStatus = meetingExecutionStatus(m);
   const executionError = meetingLastError(m);
@@ -377,6 +387,33 @@ export const MeetingDetailPage = () => {
       (access.writeAllowed === false ||
         (!hasExplicitOperatorRole && access.interactionAllowed === false)));
   const canWriteReview = (isUnmockedMockResolverSession || !access.loading) && !isReadOnlyViewer;
+  const canAccessTicketRoute = canAccessMeetingTicketRoute({
+    roles: access.roles,
+    loading: access.loading,
+    anonymisedLabelsRevealed: m.anonymised_labels_revealed,
+    priorActionsState: m.prior_actions?.state,
+  });
+  const showRestrictedTicketNotice =
+    !access.loading ||
+    m.anonymised_labels_revealed === false ||
+    m.prior_actions?.state === "forbidden";
+  const waitState = waiting ? (m.wait_state ?? null) : null;
+  const waitPersonaNames = waitState ? buildMeetingSummaryPersonaNameMap(m, t) : undefined;
+  const waitAssignee = waitState
+    ? resolveMeetingWaitAssignee(waitState.assignee, m, t, waitPersonaNames)
+    : null;
+  const waitQuestion = waitState
+    ? formatMeetingWaitQuestion(waitState.question, m, t, waitPersonaNames)
+    : null;
+  const waitDeadline = waitState
+    ? formatMeetingWaitDeadline(waitState.deadline_at, i18n.resolvedLanguage)
+    : null;
+  const waitNav = waitState
+    ? resolveMeetingWaitNavigation(waitState, m, { canAccessTicketRoute })
+    : null;
+  const waitRound = knownMeetingRound(m.round);
+  const effectiveFocusedActionId =
+    focusedActionId ?? (waiting && waitState?.ticket_id ? waitState.ticket_id : undefined);
   const trimmedReviewNote = reviewNote.trim();
   const reviewNoteCharCount = countMeetingReviewNoteChars(trimmedReviewNote);
   const followUpCenterHref = `/management/meetings?tab=upcoming&type=${encodeURIComponent(
@@ -464,7 +501,7 @@ export const MeetingDetailPage = () => {
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {topic && typeLabel ? <span className="text-muted-foreground">{typeLabel}</span> : null}
             <Badge variant={failed ? "destructive" : "outline"}>
-              {failed ? t("meetingsCenter.executionFailed") : statusLabel(m.status, t)}
+              {failed ? t("meetingsCenter.executionFailed") : statusLabel(effectiveStatus, t)}
             </Badge>
             <span className="text-muted-foreground">{t("meetingsCenter.authorityBadge")}</span>
           </div>
@@ -543,6 +580,11 @@ export const MeetingDetailPage = () => {
           <a className="underline underline-offset-4" href="#meeting-discussion">
             {t(isGatePanel ? "meetingsCenter.detail.gatePanel.reviewersTitle" : "meetingsCenter.detail.roundsTitle")}
           </a>
+          {waiting ? (
+            <a className="underline underline-offset-4" href="#meeting-wait-state">
+              {t("meetingsCenter.waitEvidence.title")}
+            </a>
+          ) : null}
           {isGatePanel || gateMemos.length > 0 ? (
             <a className="underline underline-offset-4" href="#meeting-memo">
               {t("meetingsCenter.detail.gatePanel.memoTitle")}
@@ -556,6 +598,168 @@ export const MeetingDetailPage = () => {
           ) : null}
         </nav>
       </Card>
+
+      {/* 1a. Wait-for-evidence status & safe original ticket navigation */}
+      {waiting ? (
+        <Card
+          id="meeting-wait-state"
+          role="region"
+          aria-label={t("meetingsCenter.waitEvidence.title")}
+          data-testid="meeting-detail-wait-state"
+          className="space-y-4 border-primary/40 p-4 sm:p-6 [overflow-wrap:anywhere]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-foreground">
+              {t("meetingsCenter.waitEvidence.title")}
+            </h2>
+            {waitRound !== null ? (
+              <Badge variant="outline" data-testid="meeting-detail-wait-round">
+                {t("meetingsCenter.detail.roundLabel", { round: waitRound })}
+              </Badge>
+            ) : null}
+          </div>
+          <p
+            className="text-sm leading-relaxed text-muted-foreground break-words"
+            data-testid="meeting-detail-wait-relation"
+          >
+            {!waitState || !waitNav?.ticketId
+              ? t("meetingsCenter.waitEvidence.relationNoTicket")
+              : waitNav.relation === "prior_meeting"
+                ? t("meetingsCenter.waitEvidence.relationPriorMeeting")
+                : waitNav.relation === "current_meeting"
+                  ? t("meetingsCenter.waitEvidence.relationCurrentMeeting")
+                  : t("meetingsCenter.waitEvidence.relationUnknownOrigin")}
+          </p>
+          {waitState ? (
+            <>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t("meetingsCenter.waitEvidence.assigneeLabel")}
+                  </dt>
+                  <dd
+                    className="mt-0.5 font-medium text-foreground break-words"
+                    data-testid="meeting-detail-wait-assignee"
+                  >
+                    {waitAssignee?.text ?? t("meetingsCenter.waitEvidence.notProvided")}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-xs text-muted-foreground">
+                    {t("meetingsCenter.waitEvidence.deadlineLabel")}
+                  </dt>
+                  <dd
+                    className="mt-0.5 font-medium text-foreground break-words"
+                    data-testid="meeting-detail-wait-deadline"
+                  >
+                    {waitDeadline?.state === "ok" ? (
+                      <time dateTime={waitDeadline.iso}>{waitDeadline.text}</time>
+                    ) : waitDeadline?.state === "invalid" ? (
+                      t("meetingsCenter.waitEvidence.deadlineInvalid")
+                    ) : (
+                      t("meetingsCenter.waitEvidence.notProvided")
+                    )}
+                  </dd>
+                </div>
+                <div className="min-w-0 sm:col-span-2">
+                  <dt className="text-xs text-muted-foreground">
+                    {t("meetingsCenter.waitEvidence.questionLabel")}
+                  </dt>
+                  <dd
+                    className="mt-0.5 whitespace-pre-wrap break-words leading-relaxed text-foreground [overflow-wrap:anywhere]"
+                    data-testid="meeting-detail-wait-question"
+                  >
+                    {waitQuestion?.text ?? t("meetingsCenter.waitEvidence.notProvided")}
+                  </dd>
+                </div>
+              </dl>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {waitNav?.linkState === "available" && waitNav.ticketHref ? (
+                  <Button asChild size="sm" variant="default">
+                    <Link
+                      to={waitNav.ticketHref}
+                      data-testid="meeting-detail-wait-ticket-link"
+                    >
+                      {t("meetingsCenter.waitEvidence.openTicket")}
+                    </Link>
+                  </Button>
+                ) : waitNav?.linkState === "restricted" ? (
+                  showRestrictedTicketNotice ? (
+                    <span
+                      className="text-xs text-muted-foreground"
+                      data-testid="meeting-detail-wait-ticket-restricted"
+                    >
+                      {t("meetingsCenter.waitEvidence.ticketRestricted")}
+                    </span>
+                  ) : null
+                ) : (
+                  <span
+                    className="text-xs text-muted-foreground"
+                    data-testid="meeting-detail-wait-ticket-missing"
+                  >
+                    {t("meetingsCenter.waitEvidence.ticketMissing")}
+                  </span>
+                )}
+                {waitNav?.originMeetingHref ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link
+                      to={waitNav.originMeetingHref}
+                      data-testid="meeting-detail-wait-origin-meeting-link"
+                    >
+                      {t("meetingsCenter.waitEvidence.openOriginMeeting")}
+                    </Link>
+                  </Button>
+                ) : null}
+                {waitNav?.inPageActionAnchor ? (
+                  <Button asChild size="sm" variant="outline">
+                    <a
+                      href={waitNav.inPageActionAnchor}
+                      data-testid="meeting-detail-wait-jump-action"
+                    >
+                      {t("meetingsCenter.waitEvidence.jumpToAction")}
+                    </a>
+                  </Button>
+                ) : null}
+              </div>
+              {m.anonymised_labels_revealed !== false ? (
+                <details
+                  className="rounded-md border border-border p-3 text-xs text-muted-foreground"
+                  data-testid="meeting-detail-wait-technical"
+                >
+                  <summary className="cursor-pointer font-medium">
+                    {t("meetingsCenter.waitEvidence.technicalSummary")}
+                  </summary>
+                  <dl className="mt-2 space-y-1 break-all font-mono">
+                    <div>
+                      <dt className="inline">ticket_id: </dt>
+                      <dd className="inline">{waitState.ticket_id ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline">assignee: </dt>
+                      <dd className="inline">{waitState.assignee ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline">deadline_at: </dt>
+                      <dd className="inline">{waitState.deadline_at ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline">question: </dt>
+                      <dd className="inline whitespace-pre-wrap">{waitState.question ?? "—"}</dd>
+                    </div>
+                  </dl>
+                </details>
+              ) : null}
+            </>
+          ) : (
+            <p
+              className="text-sm text-muted-foreground break-words"
+              data-testid="meeting-detail-wait-unavailable"
+            >
+              {t("meetingsCenter.waitEvidence.detailsUnavailableDetail")}
+            </p>
+          )}
+        </Card>
+      ) : null}
 
       {/* 1b. Meeting Synthesis Review & Operator Disposition (FE-MEETING-REVIEW-DISPOSITION-20261121) */}
       {isReview ? (
@@ -945,16 +1149,18 @@ export const MeetingDetailPage = () => {
           <PriorActionsSection
             meeting={m}
             read={m.prior_actions}
-            focusedActionId={focusedActionId}
+            focusedActionId={effectiveFocusedActionId}
             personaNameMap={personaNameMap}
+            canAccessTicketRoute={canAccessTicketRoute}
           />
           <AdoptedActionsSection
             meeting={m}
             actions={m.adopted_actions ?? []}
             noActionReason={m.no_action_reason}
             decisionKind={m.decision_kind}
-            focusedActionId={focusedActionId}
+            focusedActionId={effectiveFocusedActionId}
             personaNameMap={personaNameMap}
+            canAccessTicketRoute={canAccessTicketRoute}
           />
           <ParticipantCapabilities
             meeting={m}
