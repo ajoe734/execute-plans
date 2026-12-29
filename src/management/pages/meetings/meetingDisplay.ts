@@ -9,6 +9,13 @@ import type {
   MeetingRoundPosition,
   MeetingsListData,
   MeetingSummaryItem,
+  MeetingWaitState,
+} from "@/lib/bff-v1/meetings";
+import {
+  buildMeetingActionTicketHref,
+  buildMeetingDetailHref,
+  isMeetingEffectivelyWaiting,
+  isSafeMeetingRouteId,
 } from "@/lib/bff-v1/meetings";
 import { readCaseFileView, type CaseFileClaim } from "@/lib/bff-v1/caseFile";
 
@@ -45,6 +52,15 @@ export const GATE_PANEL_TERMINAL_STATUSES = new Set([
 
 const RAW_ID_PATTERN = /^(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+$/i;
 const INTERNAL_ID_IN_TEXT_PATTERN = /\b(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+\b/i;
+const WAIT_RAW_ASSIGNEE_ID_RE =
+  /^(?:persona|user|trader|advisor|servant|agent|rt|tkt|act|mtg|consult)[-_][a-z0-9_-]+$/i;
+const WAIT_RAW_ENUM_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
+const WAIT_DEFAULT_QUESTION_RES = [
+  /^Await submitted research return for\s+\S+\.?$/i,
+  /^Wait(?:ing)? for (?:submitted )?(?:research )?(?:evidence|return) (?:for|on)\s+\S+\.?$/i,
+];
+const WAIT_ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -188,6 +204,322 @@ export function summarizeHiddenFailedMeetings(
     isPartial: hasNextPage && clientFilteredCount > 0,
     ownerExcludedCount,
     clientFilteredCount,
+  };
+}
+
+export function meetingEffectiveStatus(
+  meeting: Pick<MeetingSummaryItem, "effective_status" | "status">,
+): string {
+  const effective = String(meeting.effective_status ?? "").trim();
+  if (effective) return effective;
+  return String(meeting.status ?? "").trim();
+}
+
+export function isWaitingForEvidenceMeeting(
+  meeting: Pick<
+    MeetingSummaryItem,
+    | "status"
+    | "outcome"
+    | "effective_status"
+    | "execution_state"
+    | "session_class"
+    | "meeting_type"
+    | "consultation_type"
+    | "closed_at"
+    | "completed_at"
+  > & { synthesis?: { outcome?: string | null } | null },
+): boolean {
+  if (isGatePanelMeeting(meeting) || isFailedMeeting(meeting)) {
+    return false;
+  }
+  return isMeetingEffectivelyWaiting(meeting as unknown as Record<string, unknown>);
+}
+
+export type FormattedWaitDeadline =
+  | { state: "missing" }
+  | { state: "invalid"; raw: string }
+  | { state: "ok"; text: string; iso: string };
+
+export function formatMeetingWaitDeadline(
+  iso: string | null | undefined,
+  locale?: string,
+): FormattedWaitDeadline {
+  const raw = String(iso ?? "").trim();
+  if (!raw) return { state: "missing" };
+  const match = WAIT_ISO_DATE_RE.exec(raw);
+  if (!match) return { state: "invalid", raw };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hasTime = match[4] !== undefined;
+  const hour = hasTime ? Number(match[4]) : 0;
+  const minute = hasTime ? Number(match[5]) : 0;
+  const second = match[6] !== undefined ? Number(match[6]) : 0;
+  if (
+    !Number.isInteger(year) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return { state: "invalid", raw };
+  }
+  const checkDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    checkDate.getUTCFullYear() !== year ||
+    checkDate.getUTCMonth() !== month - 1 ||
+    checkDate.getUTCDate() !== day
+  ) {
+    return { state: "invalid", raw };
+  }
+  const parsed = Date.parse(raw);
+  if (Number.isNaN(parsed)) return { state: "invalid", raw };
+  const date = new Date(parsed);
+  const text = new Intl.DateTimeFormat(locale || undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    ...(hasTime
+      ? {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+          timeZoneName: "short",
+        }
+      : {}),
+  })
+    .format(date)
+    .replace(/[\u00a0\u2009\u202f]+/g, " ")
+    .trim();
+  return { state: "ok", text, iso: raw };
+}
+
+export function buildMeetingSummaryPersonaNameMap(
+  meeting: MeetingSummaryItem | MeetingDetail | undefined,
+  t: TFunction,
+): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  if (!meeting) return map;
+  const detail = meeting as MeetingDetail;
+  if (detail.anonymised_labels_revealed === false) return map;
+
+  const addEntry = (
+    id: string | null | undefined,
+    displayName: string | null | undefined,
+    nameMissing?: boolean | null,
+  ) => {
+    const cleanId = String(id ?? "").trim();
+    if (!cleanId || nameMissing === true) return;
+    const normalized = formatMeetingSystemPersonaName(cleanId, displayName, false, t);
+    if (isDistinctDisplayName(normalized, cleanId)) {
+      map.set(cleanId, normalized.trim());
+    }
+  };
+
+  addEntry(meeting.chair_persona_id, meeting.chair_persona_display_name, meeting.chair_persona_name_missing);
+  addEntry(meeting.subject_persona_id, meeting.subject_persona_display_name, meeting.subject_persona_name_missing);
+  addEntry(meeting.persona_id, meeting.persona_display_name, meeting.persona_name_missing);
+  addEntry(meeting.sponsor_persona_id, meeting.sponsor_persona_display_name, meeting.sponsor_persona_name_missing);
+  for (const p of meeting.participants ?? []) {
+    addEntry(p.persona_id, p.persona_display_name, p.persona_name_missing);
+  }
+  const detailMap = buildMeetingPersonaNameMap(detail, t);
+  for (const [k, v] of detailMap.entries()) {
+    if (!map.has(k)) map.set(k, v);
+  }
+  const actions = [
+    ...(detail.adopted_actions ?? []),
+    ...(detail.prior_actions?.state === "ok" ? detail.prior_actions.items : []),
+  ];
+  for (const action of actions) {
+    addEntry(action.owner_id, action.owner_label, false);
+  }
+  return map;
+}
+
+export interface ResolvedWaitAssignee {
+  text: string | null;
+  state: "missing" | "resolved" | "masked" | "unresolved";
+}
+
+export function resolveMeetingWaitAssignee(
+  assignee: string | null | undefined,
+  meeting: MeetingSummaryItem | MeetingDetail | undefined,
+  t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
+): ResolvedWaitAssignee {
+  const trimmed = String(assignee ?? "").trim();
+  if (!trimmed) return { text: null, state: "missing" };
+  const lower = trimmed.toLowerCase();
+  if (lower === "operator") {
+    return { text: t("meetingsCenter.detail.convenedByOperator"), state: "resolved" };
+  }
+  if (lower === "human") {
+    return { text: t("meetingsCenter.detail.followThrough.humanOwner"), state: "resolved" };
+  }
+  const revealed = (meeting as MeetingDetail | undefined)?.anonymised_labels_revealed !== false;
+  if (!revealed) {
+    if (/^#\d+$/.test(trimmed)) {
+      return { text: trimmed, state: "masked" };
+    }
+    return { text: t("meetingsCenter.detail.followThrough.anonymousParticipant"), state: "masked" };
+  }
+  if (lower === "unassigned") {
+    return { text: t("meetingsCenter.waitEvidence.unassigned"), state: "unresolved" };
+  }
+  const systemName = formatMeetingSystemPersonaName(trimmed, null, false, t);
+  if (isDistinctDisplayName(systemName, trimmed)) {
+    return { text: systemName.trim(), state: "resolved" };
+  }
+  const names = personaNameMap ?? buildMeetingSummaryPersonaNameMap(meeting, t);
+  const mappedName = names.get(trimmed);
+  if (mappedName) {
+    return { text: mappedName, state: "resolved" };
+  }
+  const matchedParticipant = (meeting?.participants ?? []).find(
+    (p) => String(p.persona_id ?? "").trim() === trimmed,
+  );
+  if (matchedParticipant?.role) {
+    return { text: formatMeetingRoleLabel(matchedParticipant.role, t), state: "resolved" };
+  }
+  if (meeting?.chair_persona_id && String(meeting.chair_persona_id).trim() === trimmed) {
+    return { text: formatMeetingRoleLabel("chair", t), state: "resolved" };
+  }
+  if (
+    RAW_ID_PATTERN.test(trimmed) ||
+    WAIT_RAW_ASSIGNEE_ID_RE.test(trimmed) ||
+    /^role:/i.test(trimmed) ||
+    WAIT_RAW_ENUM_RE.test(trimmed)
+  ) {
+    return { text: t("meetingsCenter.waitEvidence.assigneeUnresolved"), state: "unresolved" };
+  }
+  return { text: trimmed, state: "resolved" };
+}
+
+export interface FormattedWaitQuestion {
+  text: string | null;
+  replaced: boolean;
+}
+
+export function formatMeetingWaitQuestion(
+  question: string | null | undefined,
+  meeting: MeetingSummaryItem | MeetingDetail | undefined,
+  t: TFunction,
+  personaNameMap?: ReadonlyMap<string, string>,
+): FormattedWaitQuestion {
+  const trimmed = String(question ?? "").trim();
+  if (!trimmed) return { text: null, replaced: false };
+  if (WAIT_DEFAULT_QUESTION_RES.some((re) => re.test(trimmed))) {
+    return { text: t("meetingsCenter.waitEvidence.defaultQuestionFallback"), replaced: true };
+  }
+  const deliverableLabel = formatMeetingDeliverable(trimmed, t);
+  if (deliverableLabel !== trimmed) {
+    return { text: deliverableLabel, replaced: true };
+  }
+  if (
+    RAW_ID_PATTERN.test(trimmed) ||
+    WAIT_RAW_ASSIGNEE_ID_RE.test(trimmed) ||
+    WAIT_RAW_ENUM_RE.test(trimmed)
+  ) {
+    return { text: t("meetingsCenter.waitEvidence.questionUnreadableFallback"), replaced: true };
+  }
+  const revealed = (meeting as MeetingDetail | undefined)?.anonymised_labels_revealed !== false;
+  if (!revealed) {
+    const anonText = t("meetingsCenter.detail.followThrough.anonymousParticipant");
+    const redacted = trimmed.replace(/\bpersona-[a-z0-9-]+\b/gi, anonText);
+    return { text: redacted, replaced: redacted !== trimmed };
+  }
+  const names = personaNameMap ?? buildMeetingSummaryPersonaNameMap(meeting, t);
+  const rendered = replaceMeetingPersonaIds(trimmed, names);
+  return { text: rendered, replaced: rendered !== trimmed };
+}
+
+export interface ResolvedMeetingWaitNavigation {
+  ticketId: string | null;
+  linkState: "missing" | "invalid" | "restricted" | "available";
+  ticketHref: string | null;
+  relation: "prior_meeting" | "current_meeting" | "unknown_origin";
+  originMeetingId: string | null;
+  originMeetingHref: string | null;
+  matchedActionId: string | null;
+  inPageActionAnchor: string | null;
+}
+
+export function resolveMeetingWaitNavigation(
+  waitState: MeetingWaitState | null | undefined,
+  meeting: MeetingSummaryItem | MeetingDetail,
+  opts: { canAccessTicketRoute: boolean },
+): ResolvedMeetingWaitNavigation {
+  const rawTicketId = String(waitState?.ticket_id ?? "").trim() || null;
+  const detail = meeting as MeetingDetail;
+  const currentMeetingId = String(meeting.meeting_id ?? meeting.id ?? "").trim();
+
+  const priorItems = detail.prior_actions?.state === "ok" ? detail.prior_actions.items : [];
+  const adoptedItems = Array.isArray(detail.adopted_actions) ? detail.adopted_actions : [];
+  const matchedPrior = rawTicketId
+    ? priorItems.find((a) => a.ticket_id === rawTicketId || a.action_id === rawTicketId)
+    : undefined;
+  const matchedAdopted = rawTicketId
+    ? adoptedItems.find((a) => a.ticket_id === rawTicketId || a.action_id === rawTicketId)
+    : undefined;
+  const matchedAction = matchedPrior ?? matchedAdopted;
+
+  let relation: ResolvedMeetingWaitNavigation["relation"] = "unknown_origin";
+  let originMeetingId: string | null = null;
+  if (matchedPrior) {
+    const priorOrigin = String(matchedPrior.origin_meeting_id ?? "").trim();
+    if (priorOrigin && priorOrigin !== currentMeetingId && isSafeMeetingRouteId(priorOrigin)) {
+      relation = "prior_meeting";
+      originMeetingId = priorOrigin;
+    } else if (priorOrigin && priorOrigin === currentMeetingId) {
+      relation = "current_meeting";
+    }
+  } else if (matchedAdopted) {
+    relation = "current_meeting";
+  }
+
+  let linkState: ResolvedMeetingWaitNavigation["linkState"] = "missing";
+  let ticketHref: string | null = null;
+  if (!rawTicketId) {
+    linkState = "missing";
+  } else if (!isSafeMeetingRouteId(rawTicketId)) {
+    linkState = "invalid";
+  } else if (!opts.canAccessTicketRoute) {
+    linkState = "restricted";
+  } else {
+    ticketHref = buildMeetingActionTicketHref(rawTicketId);
+    linkState = ticketHref ? "available" : "invalid";
+  }
+
+  const originMeetingHref =
+    relation === "prior_meeting" &&
+    opts.canAccessTicketRoute &&
+    originMeetingId &&
+    originMeetingId !== currentMeetingId &&
+    rawTicketId &&
+    isSafeMeetingRouteId(rawTicketId)
+      ? buildMeetingDetailHref(originMeetingId, rawTicketId)
+      : null;
+
+  const inPageActionAnchor = matchedAction
+    ? `#meeting-action-${encodeURIComponent(matchedAction.action_id)}`
+    : null;
+
+  return {
+    ticketId: rawTicketId,
+    linkState,
+    ticketHref,
+    relation,
+    originMeetingId,
+    originMeetingHref,
+    matchedActionId: matchedAction?.action_id ?? null,
+    inPageActionAnchor,
   };
 }
 

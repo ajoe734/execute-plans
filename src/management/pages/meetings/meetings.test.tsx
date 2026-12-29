@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import "@/i18n";
 import i18n from "@/i18n";
 
@@ -25,8 +25,13 @@ import {
 import { MeetingsCenterPage } from "./MeetingsCenterPage";
 import { MeetingDetailPage } from "./MeetingDetailPage";
 import {
+  formatMeetingWaitDeadline,
+  formatMeetingWaitQuestion,
   isFailedMeeting,
+  isWaitingForEvidenceMeeting,
   knownMeetingRound,
+  resolveMeetingWaitAssignee,
+  resolveMeetingWaitNavigation,
   summarizeHiddenFailedMeetings,
 } from "./meetingDisplay";
 import { ConsultRulesPage } from "../governance/ConsultRulesPage";
@@ -38,9 +43,16 @@ const access = vi.hoisted(() => ({
   value: {
     loading: false,
     interactionAllowed: true,
-    interactionDisabledReason: null as string | null,
+    interactionDisabledReason: null,
     writeAllowed: true,
-    writeDisabledReason: null as string | null,
+    writeDisabledReason: null,
+  } as {
+    loading: boolean;
+    interactionAllowed: boolean;
+    interactionDisabledReason: string | null;
+    writeAllowed: boolean;
+    writeDisabledReason: string | null;
+    roles?: string[];
   },
 }));
 
@@ -5215,4 +5227,442 @@ describe("meeting historical record readability R2", () => {
       expect(partialText).not.toHaveTextContent(/未開成|did not convene/);
     },
   );
+});
+
+describe("waiting_for_evidence display and safe original ticket navigation (FE-MEETING-WAIT-EVIDENCE-20261229)", () => {
+  const originalWaitTicket = "rt-action-w48-carryover";
+  const deadlineIso = "2026-12-30T13:30:00Z";
+  const longQuestion = `Please verify slippage across 2330.TW and 2454.TW with exact fee decomposition before resuming. ${"LONGTOKEN".repeat(45)} ${"additional context ".repeat(25)}`;
+
+  const expectedLocalDate = (locale: string, iso: string) =>
+    formatMeetingWaitDeadline(iso, locale);
+
+  const waitMeetingListItem = {
+    id: "mtg-wait-r2",
+    meeting_id: "mtg-wait-r2",
+    meeting_type: "MT-1",
+    topic: "Pool evolution review",
+    status: "waiting_for_evidence",
+    effective_status: "waiting_for_evidence",
+    outcome: "IN_PROGRESS",
+    round: 2,
+    chair_persona_id: "persona-hengyue",
+    chair_persona_display_name: "衡岳",
+    participants: [
+      { persona_id: "persona-hengyue", persona_display_name: "衡岳", role: "chair", origin: "institutional" },
+      { persona_id: "persona-risk-officer", role: "risk", origin: "institutional" },
+    ],
+    participant_count: 2,
+    created_at: "2026-12-29T02:00:00Z",
+    closed_at: null,
+    href: "/management/meetings/mtg-wait-r2",
+    wait_state: {
+      ticket_id: originalWaitTicket,
+      assignee: "persona-hengyue",
+      question: longQuestion,
+      deadline_at: deadlineIso,
+    },
+  };
+
+  afterEach(() => {
+    access.value.roles = undefined;
+    access.value.writeAllowed = true;
+    access.value.interactionAllowed = true;
+    void i18n.changeLanguage("en-US");
+  });
+
+  it.each(["zh-TW", "en-US"])(
+    "renders readable assignee, local deadline, question, and safe ticket link on list card in %s with no extra requests",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const localDeadline = expectedLocalDate(locale, deadlineIso);
+      expect(localDeadline.state).toBe("ok");
+
+      const legacyWaitItem = {
+        ...waitMeetingListItem,
+        meeting_id: "mtg-wait-legacy",
+        id: "mtg-wait-legacy",
+        href: "/management/meetings/mtg-wait-legacy",
+        wait_state: undefined,
+      };
+      const failedRound2Item = {
+        ...waitMeetingListItem,
+        meeting_id: "mtg-wait-failed-r2",
+        id: "mtg-wait-failed-r2",
+        href: "/management/meetings/mtg-wait-failed-r2",
+        effective_status: "execution_failed",
+        execution_state: { status: "dead_letter", last_error: "transport_timeout" },
+      };
+      const staleClosedItem = {
+        ...waitMeetingListItem,
+        meeting_id: "mtg-wait-closed",
+        id: "mtg-wait-closed",
+        href: "/management/meetings/mtg-wait-closed",
+        status: "closed",
+        effective_status: "closed",
+        outcome: "completed_no_proposal",
+        closed_at: "2026-12-29T03:00:00Z",
+      };
+
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: {
+          items: [waitMeetingListItem, legacyWaitItem, failedRound2Item, staleClosedItem],
+          next_cursor: null,
+          summary: { dead_letter_count: 0 },
+        },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+
+      renderCenter("/management/meetings?tab=upcoming&include_failed=true");
+      const waitCard = await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+      expect(screen.getByTestId("meeting-wait-assignee-mtg-wait-r2")).toHaveTextContent("衡岳");
+      expect(screen.getByTestId("meeting-wait-assignee-mtg-wait-r2")).not.toHaveTextContent("persona-hengyue");
+      const deadlineNode = screen.getByTestId("meeting-wait-deadline-mtg-wait-r2");
+      expect(deadlineNode.querySelector("time")).toHaveAttribute("dateTime", deadlineIso);
+      if (localDeadline.state === "ok") {
+        expect(deadlineNode).toHaveTextContent(localDeadline.text);
+      }
+      expect(screen.getByTestId("meeting-wait-question-mtg-wait-r2")).toHaveTextContent("Please verify slippage across 2330.TW");
+      expect(screen.getByTestId("meeting-wait-question-mtg-wait-r2")).toHaveClass("break-words");
+      expect(screen.getByTestId("meeting-wait-ticket-link-mtg-wait-r2")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/meeting_action%3A${originalWaitTicket}`,
+      );
+      expect(waitCard).not.toHaveTextContent("waiting_for_evidence");
+      expect(waitCard).not.toHaveTextContent(originalWaitTicket);
+
+      // Legacy BFF without wait_state renders honest unavailable message without guessing
+      expect(screen.getByTestId("meeting-wait-unavailable-mtg-wait-legacy")).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.detailsUnavailableCard"),
+      );
+
+      // Round-2 dead_letter failure takes precedence over waiting_for_evidence
+      expect(screen.getByTestId("meeting-execution-failed-mtg-wait-failed-r2")).toHaveTextContent(
+        i18n.t("meetingsCenter.executionFailed"),
+      );
+      expect(screen.queryByTestId("meeting-wait-state-mtg-wait-failed-r2")).not.toBeInTheDocument();
+
+      // Closed meeting with stale wait_state never displays waiting UI
+      expect(screen.queryByTestId("meeting-wait-state-mtg-wait-closed")).not.toBeInTheDocument();
+
+      // Zero extra fetches (no /api/v1/research/tickets or /personas reads)
+      expect(calls.some((c) => c.path.includes("/research/tickets"))).toBe(false);
+      expect(calls.some((c) => c.path.includes("/personas"))).toBe(false);
+    },
+  );
+
+  it.each(["zh-TW", "en-US"])(
+    "renders cross-meeting carryover ticket relation, origin link, in-page anchor, and technical details on detail page in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const localDeadline = expectedLocalDate(locale, deadlineIso);
+
+      on("GET", "/bff/management/meetings/mtg-wait-r2", {
+        status: "ok",
+        data: {
+          ...waitMeetingListItem,
+          anonymised_labels_revealed: true,
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          prior_actions: [
+            {
+              action_id: originalWaitTicket,
+              ticket_id: originalWaitTicket,
+              meeting_id: "mtg-prev-w48",
+              owner: "persona-hengyue",
+              owner_display_name: "衡岳",
+              owner_kind: "persona",
+              deliverable: "research_note",
+              state: "open",
+            },
+          ],
+          adopted_actions: [],
+        },
+      });
+      on("GET", "/bff/management/meetings/mtg-closed-next", {
+        status: "ok",
+        data: {
+          meeting_id: "mtg-closed-next",
+          meeting_type: "MT-1",
+          status: "closed",
+          effective_status: "closed",
+          outcome: "completed_no_proposal",
+          closed_at: "2026-12-29T04:00:00Z",
+          participants: [],
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          wait_state: waitMeetingListItem.wait_state,
+        },
+      });
+
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={["/management/meetings/mtg-wait-r2"]}>
+            <Routes>
+              <Route path="/management/meetings/:id" element={<MeetingDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      const waitCard = await screen.findByTestId("meeting-detail-wait-state");
+      expect(screen.getByTestId("meeting-detail-wait-relation")).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.relationPriorMeeting"),
+      );
+      expect(screen.getByTestId("meeting-detail-wait-assignee")).toHaveTextContent("衡岳");
+      expect(screen.getByTestId("meeting-detail-wait-assignee")).not.toHaveTextContent("persona-hengyue");
+      if (localDeadline.state === "ok") {
+        expect(screen.getByTestId("meeting-detail-wait-deadline")).toHaveTextContent(localDeadline.text);
+      }
+      expect(screen.getByTestId("meeting-detail-wait-question")).toHaveTextContent("LONGTOKEN");
+      expect(screen.getByTestId("meeting-detail-wait-ticket-link")).toHaveAttribute(
+        "href",
+        `/management/human-inbox/meeting_action%3A${originalWaitTicket}`,
+      );
+      const originLink = screen.getByTestId("meeting-detail-wait-origin-meeting-link");
+      expect(originLink).toHaveAttribute(
+        "href",
+        `/management/meetings/mtg-prev-w48?action=${originalWaitTicket}`,
+      );
+      expect(originLink.getAttribute("href")).not.toContain("/mtg-wait-r2");
+      expect(screen.getByTestId("meeting-detail-wait-jump-action")).toHaveAttribute(
+        "href",
+        `#meeting-action-${originalWaitTicket}`,
+      );
+      expect(screen.getByTestId("meeting-action-blocking-wait")).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.blockingThisMeetingBadge"),
+      );
+      // Technical details collapsed by default yet auditable
+      const techDetails = screen.getByTestId("meeting-detail-wait-technical");
+      expect(techDetails).not.toHaveAttribute("open");
+      expect(techDetails).toHaveTextContent(originalWaitTicket);
+      expect(waitCard).toBeInTheDocument();
+      // Zero extra fetches
+      expect(calls.map((c) => [c.method, c.path])).toEqual([
+        ["GET", "/bff/management/meetings/mtg-wait-r2"],
+      ]);
+    },
+  );
+
+  it.each(["zh-TW", "en-US"])(
+    "masks identities, suppresses ticket links and hides technical details for restricted viewers in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      access.value.roles = ["viewer"];
+      access.value.writeAllowed = false;
+      access.value.interactionAllowed = false;
+
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: { items: [waitMeetingListItem], next_cursor: null },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+      renderCenter("/management/meetings?tab=upcoming");
+      await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+      expect(screen.queryByTestId("meeting-wait-ticket-link-mtg-wait-r2")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-wait-ticket-restricted-mtg-wait-r2")).toHaveTextContent(
+        i18n.t("meetingsCenter.waitEvidence.ticketRestricted"),
+      );
+      cleanup();
+
+      on("GET", "/bff/management/meetings/mtg-wait-masked", {
+        status: "ok",
+        data: {
+          ...waitMeetingListItem,
+          meeting_id: "mtg-wait-masked",
+          anonymised_labels_revealed: false,
+          prior_actions: { status: "forbidden", reason: "permission_denied" },
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-masked");
+      await screen.findByTestId("meeting-detail-wait-state");
+      expect(screen.getByTestId("meeting-detail-wait-assignee")).toHaveTextContent(
+        i18n.t("meetingsCenter.detail.followThrough.anonymousParticipant"),
+      );
+      expect(screen.getByTestId("meeting-detail-wait-assignee")).not.toHaveTextContent("衡岳");
+      expect(screen.queryByTestId("meeting-detail-wait-ticket-link")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-detail-wait-origin-meeting-link")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-detail-wait-technical")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-detail-wait-ticket-restricted")).toBeInTheDocument();
+    },
+  );
+
+  it("handles unreadable dates, technical English defaults, unresolvable assignees, raw enums, and unsafe ticket IDs", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const t = i18n.t.bind(i18n);
+
+    // Invalid dates must never render "Invalid Date"
+    for (const bad of ["not-a-date", "2026-02-31T10:00:00Z", "2026-13-01T10:00:00Z", "12345"]) {
+      expect(formatMeetingWaitDeadline(bad, "zh-TW")).toEqual({ state: "invalid", raw: bad });
+    }
+    expect(formatMeetingWaitDeadline(null, "zh-TW")).toEqual({ state: "missing" });
+    expect(formatMeetingWaitDeadline("2026-12-30", "zh-TW").state).toBe("ok");
+
+    // Technical English default boilerplate & raw enums
+    expect(formatMeetingWaitQuestion("Await submitted research return for rt-action-123", undefined, t)).toEqual({
+      text: "等候原研究單回傳研究結果與佐證。",
+      replaced: true,
+    });
+    expect(formatMeetingWaitQuestion("research_note", undefined, t)).toEqual({
+      text: "研究筆記",
+      replaced: true,
+    });
+    expect(formatMeetingWaitQuestion("unknown_raw_enum_token", undefined, t)).toEqual({
+      text: "補件說明未提供",
+      replaced: true,
+    });
+
+    // Assignee resolution fallbacks (never expose raw IDs or enums)
+    expect(resolveMeetingWaitAssignee("persona-risk-officer", undefined, t)).toEqual({
+      text: "風控官",
+      state: "resolved",
+    });
+    expect(resolveMeetingWaitAssignee("operator", undefined, t)).toEqual({
+      text: "操作員",
+      state: "resolved",
+    });
+    expect(resolveMeetingWaitAssignee("unassigned", undefined, t)).toEqual({
+      text: "未指派",
+      state: "unresolved",
+    });
+    expect(resolveMeetingWaitAssignee("persona-unknown-9999", undefined, t)).toEqual({
+      text: "負責人（名稱未登記）",
+      state: "unresolved",
+    });
+    expect(
+      resolveMeetingWaitAssignee(
+        "persona-alpha",
+        {
+          meeting_id: "mtg-1",
+          meeting_type: "MT-1",
+          status: "waiting_for_evidence",
+          chair_persona_id: "persona-alpha",
+          chair_persona_name_missing: true,
+          participants: [],
+        },
+        t,
+      ),
+    ).toEqual({
+      text: "主席",
+      state: "resolved",
+    });
+
+    // Unsafe ticket_id and non-self-loop navigation
+    expect(
+      resolveMeetingWaitNavigation(
+        { ticket_id: "../evil-ticket", assignee: null, question: null, deadline_at: null },
+        { meeting_id: "mtg-1", meeting_type: "MT-1", status: "waiting_for_evidence", participants: [] },
+        { canAccessTicketRoute: true },
+      ),
+    ).toMatchObject({
+      linkState: "invalid",
+      ticketHref: null,
+      originMeetingHref: null,
+    });
+
+    // Unmatched ticket must not invent a self-loop meeting link
+    expect(
+      resolveMeetingWaitNavigation(
+        { ticket_id: "rt-new-r2", assignee: null, question: null, deadline_at: null },
+        { meeting_id: "mtg-curr", meeting_type: "MT-1", status: "waiting_for_evidence", participants: [] },
+        { canAccessTicketRoute: true },
+      ),
+    ).toEqual({
+      ticketId: "rt-new-r2",
+      linkState: "available",
+      ticketHref: "/management/human-inbox/meeting_action%3Art-new-r2",
+      relation: "unknown_origin",
+      originMeetingId: null,
+      originMeetingHref: null,
+      matchedActionId: null,
+      inPageActionAnchor: null,
+    });
+
+    // isWaitingForEvidenceMeeting rejects non-waiting / failed / terminal / gate_panel
+    expect(isWaitingForEvidenceMeeting({ meeting_type: "MT-1", status: "waiting_for_evidence", effective_status: "execution_failed" })).toBe(false);
+    expect(isWaitingForEvidenceMeeting({ meeting_type: "MT-1", status: "waiting_for_evidence", execution_state: { status: "dead_letter" } })).toBe(false);
+    expect(isWaitingForEvidenceMeeting({ meeting_type: "gate_panel", status: "waiting_for_evidence" })).toBe(false);
+    expect(isWaitingForEvidenceMeeting({ meeting_type: "MT-1", status: "in_round" })).toBe(false);
+    expect(isWaitingForEvidenceMeeting({ meeting_type: "MT-1", status: "waiting_for_evidence", effective_status: "waiting_for_evidence" })).toBe(true);
+
+    // Detail page renders bad date and boilerplate cleanly without "Invalid Date" or raw default text
+    on("GET", "/bff/management/meetings/mtg-wait-edge", {
+      status: "ok",
+      data: {
+        meeting_id: "mtg-wait-edge",
+        meeting_type: "MT-1",
+        status: "waiting_for_evidence",
+        effective_status: "waiting_for_evidence",
+        round: 2,
+        participants: [],
+        case_file_items: [],
+        rounds: [],
+        proposals: [],
+        writebacks: [],
+        wait_state: {
+          ticket_id: "rt-action-edge",
+          assignee: "persona-unknown-9999",
+          question: "Await submitted research return for rt-action-edge",
+          deadline_at: "2026-02-31T10:00:00Z",
+        },
+      },
+    });
+    renderDetail("/management/meetings/mtg-wait-edge");
+    await screen.findByTestId("meeting-detail-wait-state");
+    expect(screen.getByTestId("meeting-detail-wait-assignee")).toHaveTextContent("負責人（名稱未登記）");
+    expect(screen.getByTestId("meeting-detail-wait-question")).toHaveTextContent("等候原研究單回傳研究結果與佐證。");
+    expect(screen.getByTestId("meeting-detail-wait-question")).not.toHaveTextContent("Await submitted research return");
+    const deadlineEl = screen.getByTestId("meeting-detail-wait-deadline");
+    expect(deadlineEl).toHaveTextContent("期限格式無法解析");
+    expect(deadlineEl).not.toHaveTextContent("Invalid Date");
+    expect(deadlineEl.querySelector("time")).toBeNull();
+  });
+
+  it("clears wait UI when route transitions from a waiting meeting to a failed meeting", async () => {
+    await i18n.changeLanguage("zh-TW");
+    on("GET", "/bff/management/meetings/mtg-a", {
+      status: "ok",
+      data: waitMeetingListItem,
+    });
+    on("GET", "/bff/management/meetings/mtg-b", {
+      status: "ok",
+      data: {
+        ...waitMeetingListItem,
+        meeting_id: "mtg-b",
+        effective_status: "execution_failed",
+        execution_state: { status: "dead_letter", last_error: "transport_timeout" },
+      },
+    });
+
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/management/meetings/mtg-a"]}>
+          <Link to="/management/meetings/mtg-b" data-testid="switch-to-failed">
+            switch
+          </Link>
+          <Routes>
+            <Route path="/management/meetings/:id" element={<MeetingDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByTestId("meeting-detail-wait-state");
+
+    // In-place route transition within the same mounted MeetingDetailPage
+    fireEvent.click(screen.getByTestId("switch-to-failed"));
+    const header = await screen.findByTestId("meeting-detail-header");
+    expect(header).toHaveTextContent("執行失敗");
+    expect(container.querySelector('[data-testid="meeting-detail-wait-state"]')).toBeNull();
+  });
 });

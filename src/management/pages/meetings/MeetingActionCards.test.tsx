@@ -3084,3 +3084,72 @@ describe("original chair review readback", () => {
     });
   }
 });
+
+describe("meeting wait-for-evidence action row link and anchor (FE-MEETING-WAIT-EVIDENCE-20261229)", () => {
+  afterEach(cleanup);
+
+  it("sets stable anchor id, shows blocking badge only during active matching wait, and blocks unsafe ticket_href", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const action = normalizeMeetingAction({
+      ticket_id: "rt-wait-001",
+      meeting_id: "mtg-prev",
+      owner_display_name: "衡岳",
+      owner_kind: "persona",
+      deliverable: "research_note",
+      state: "open",
+      ticket_href: "javascript:alert(1)",
+    })!;
+
+    // Unsafe ticket_href replaced with safe deterministic route during normalization
+    expect(action.ticket_href).toBe("/management/human-inbox/meeting_action%3Art-wait-001");
+
+    // Matching active wait shows blocking badge and anchor id
+    wrap(
+      <MeetingActionRow
+        action={action}
+        meeting={{
+          meeting_id: "mtg-curr",
+          meeting_type: "MT-1",
+          status: "waiting_for_evidence",
+          effective_status: "waiting_for_evidence",
+          wait_state: {
+            ticket_id: "rt-wait-001",
+            assignee: "persona-hengyue",
+            question: "Need slippage data",
+            deadline_at: "2026-12-30T13:30:00Z",
+          },
+          participants: [],
+          rounds: [],
+        } as unknown as MeetingDetail}
+      />,
+    );
+    const row = screen.getByTestId("meeting-action-rt-wait-001");
+    expect(row).toHaveAttribute("id", "meeting-action-rt-wait-001");
+    expect(screen.getByTestId("meeting-action-blocking-wait")).toHaveTextContent("本會議等候中");
+    cleanup();
+
+    // Failed meeting suppresses blocking badge
+    wrap(
+      <MeetingActionRow
+        action={{ ...action, ticket_href: "https://evil.example/bad" }}
+        meeting={{
+          meeting_id: "mtg-curr",
+          meeting_type: "MT-1",
+          status: "waiting_for_evidence",
+          effective_status: "execution_failed",
+          execution_state: { status: "dead_letter" },
+          wait_state: {
+            ticket_id: "rt-wait-001",
+            assignee: "persona-hengyue",
+            question: "Need slippage data",
+            deadline_at: "2026-12-30T13:30:00Z",
+          },
+          participants: [],
+          rounds: [],
+        } as unknown as MeetingDetail}
+      />,
+    );
+    expect(screen.queryByTestId("meeting-action-blocking-wait")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "開啟原始工單" })).not.toBeInTheDocument();
+  });
+});

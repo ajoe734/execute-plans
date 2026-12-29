@@ -21,6 +21,7 @@ import {
   type MeetingActionEvidenceRef,
   normalizeMeetingAction,
   projectMeetingActionIdentity,
+  safeManagementHref,
   type MeetingDetail,
   type MeetingActionItem,
   type MeetingActionResponseResult,
@@ -35,6 +36,7 @@ import {
   formatMeetingActor,
   formatMeetingActionWhen,
   formatMeetingDeliverable,
+  isWaitingForEvidenceMeeting,
   replaceMeetingPersonaIds,
 } from "./meetingDisplay";
 import {
@@ -269,9 +271,18 @@ export function MeetingActionRow({
     t,
   );
 
+  const safeTicketHref = hasRealTicket ? safeManagementHref(action.ticket_href, null) : null;
+  const isBlockingCurrentWait = Boolean(
+    meeting &&
+      isWaitingForEvidenceMeeting(meeting) &&
+      meeting.wait_state?.ticket_id &&
+      (action.ticket_id === meeting.wait_state.ticket_id ||
+        action.action_id === meeting.wait_state.ticket_id),
+  );
   return (
     <li
-      className={`min-w-0 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
+      id={`meeting-action-${encodeURIComponent(action.action_id)}`}
+      className={`min-w-0 scroll-mt-4 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
         focused ? "border-primary bg-primary/5" : "border-border"
       }`}
       data-testid={`meeting-action-${action.action_id}`}
@@ -294,6 +305,11 @@ export function MeetingActionRow({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {isBlockingCurrentWait ? (
+            <Badge variant="default" data-testid="meeting-action-blocking-wait">
+              {t("meetingsCenter.waitEvidence.blockingThisMeetingBadge")}
+            </Badge>
+          ) : null}
           {action.overdue && !isTerminalState ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
@@ -444,8 +460,8 @@ export function MeetingActionRow({
         </p>
       ) : null}
       <div className="text-[11px] text-muted-foreground">
-        {hasRealTicket && action.ticket_href ? (
-          <Link to={action.ticket_href} className="text-primary underline-offset-4 hover:underline">
+        {safeTicketHref ? (
+          <Link to={safeTicketHref} className="text-primary underline-offset-4 hover:underline">
             {t(`${FT}.openTicket`)}
           </Link>
         ) : null}
