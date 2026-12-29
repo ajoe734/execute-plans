@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { mgmt } from "@/lib/bff-v1";
-import { MeetingActionResponseCard } from "@/management/pages/meetings/MeetingActionCards";
+import { MeetingActionResponseCard, needsHumanResponse } from "@/management/pages/meetings/MeetingActionCards";
 import { formatMeetingDeliverable } from "@/management/pages/meetings/meetingDisplay";
 import {
   MEETING_OPERATOR_REVIEW_NOTE_MAX_CHARS,
@@ -66,10 +66,7 @@ function synthesizeDetailFromCanonicalTicket(
     (meetingId
       ? `/management/meetings/${encodeURIComponent(meetingId)}?action=${encodeURIComponent(ticket.action_id)}`
       : undefined);
-  const actionable =
-    ticket.state === "waiting_for_input" ||
-    (ticket.owner_kind === "human" &&
-      (ticket.state === "open" || ticket.state === "in_progress" || ticket.state === "returned"));
+  const actionable = needsHumanResponse(ticket);
   const responseAction =
     ticket.next_transition ??
     (actionable
