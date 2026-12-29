@@ -43,6 +43,7 @@ import {
   describeFailedChairReview,
   formatMeetingActionNextStep,
   isAnonymousTicketActor,
+  projectMeetingTicketIdentity,
   resolveMeetingWorkPresentation,
 } from "../researchPresentation";
 
@@ -126,7 +127,9 @@ export function MeetingActionRow({
   canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
-  const action = projectMeetingActionIdentity(sourceAction, meeting);
+  const inRound = source === "inRound" || source === "inRoundAndAdopted";
+  const projected = projectMeetingActionIdentity(sourceAction, meeting);
+  const action = inRound ? projectMeetingTicketIdentity(projected).ticket : projected;
   const isAnonymous =
     meeting?.anonymised_labels_revealed === false ||
     isAnonymousTicketActor(action.owner_id, action.owner_label);
@@ -156,7 +159,6 @@ export function MeetingActionRow({
     live.state !== "dispatch_pending"
       ? live.state
       : null;
-  const inRound = source === "inRound" || source === "inRoundAndAdopted";
   const unknownProgress = inRound && liveState === null;
   const currentState = unknownProgress ? "unknown" : liveState ?? action.state;
   const isTerminalState = currentState === "accepted" || currentState === "superseded";
@@ -311,7 +313,7 @@ export function MeetingActionRow({
           ) : null}
           {workPresentation.subject ? (
             <>
-              <span className="font-medium break-words" data-testid="meeting-action-subject">
+              <span className="min-w-0 font-medium break-words" data-testid="meeting-action-subject">
                 {workPresentation.subject}
               </span>
               <Badge variant="outline" data-testid="meeting-action-primary-label">
@@ -352,7 +354,7 @@ export function MeetingActionRow({
           {t(`${FT}.retainPoolDecision`)}
         </p>
       ) : null}
-      <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.owner`)}</dt>
           <dd data-testid="meeting-action-owner">{owner}</dd>

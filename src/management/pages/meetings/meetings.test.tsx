@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import "@/i18n";
 import i18n from "@/i18n";
@@ -5249,7 +5249,7 @@ describe("closed meeting in-round assignments", () => {
     prior_actions: [], actions: [], in_round_actions: [receipt],
     synthesis: { actions: [], no_action_reason: "Evidence deadline elapsed.", summary: "Keep existing limits." },
   };
-  afterEach(async () => { await i18n.changeLanguage("en-US"); });
+  afterAll(async () => { await i18n.changeLanguage("en-US"); });
 
   it.each(["zh-TW", "en-US"])("keeps a timed-out meeting's open ticket and original conclusion in %s", async locale => {
     await i18n.changeLanguage(locale);
@@ -5301,7 +5301,10 @@ describe("closed meeting in-round assignments", () => {
 
   it.each([false, true])("masks the ticket for a viewer even with expanded details (revealed=%s)", async revealed => {
     access.value.roles = ["viewer"];
-    on("GET", path, { status: "ok", data: { ...detail, anonymised_labels_revealed: revealed } });
+    on("GET", path, { status: "ok", data: {
+      ...detail, anonymised_labels_revealed: revealed,
+      in_round_actions: [{ ...receipt, title: "Check estimates from persona-analyst" }],
+    } });
     renderDetail("/management/meetings/mtg-round");
     const card = await screen.findByTestId(`meeting-action-${id}`);
     for (const el of card.querySelectorAll("details")) el.open = true;
