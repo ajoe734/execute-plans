@@ -18,7 +18,14 @@ const dash = (v: unknown) => (v === null || v === undefined || v === "" ? "—" 
 const isVisibleMeetingActionResult = (item: CaseFileItem) =>
   item.kind === "meeting_action_result" && item.source_owner === "research-svc";
 
-const boundMeetingResultCount = (cases: CaseFile[], d: CaseFileDecision): number => {
+const isVisibleMeetingActionTicket = (item: CaseFileItem) =>
+  item.kind === "meeting_action_ticket" && item.source_owner === "research-svc";
+
+const boundMeetingCitedCount = (
+  cases: CaseFile[],
+  d: CaseFileDecision,
+  predicate: (item: CaseFileItem) => boolean,
+): number => {
   if (typeof d.case_file_id !== "string" || !d.case_file_id.trim()) return 0;
   if (!Array.isArray(d.cited_item_ids) || d.cited_item_ids.length === 0) return 0;
   const targetCase = cases.find((c) => c.case_file_id === d.case_file_id);
@@ -26,7 +33,7 @@ const boundMeetingResultCount = (cases: CaseFile[], d: CaseFileDecision): number
   const qualifiedIds = new Set<string>();
   for (const group of Object.values(targetCase.groups ?? {})) {
     for (const item of group?.items ?? []) {
-      if (isVisibleMeetingActionResult(item)) qualifiedIds.add(item.item_id);
+      if (predicate(item)) qualifiedIds.add(item.item_id);
     }
   }
   const citedQualified = new Set<string>();
@@ -40,10 +47,12 @@ function DecisionSummary({
   decision: d,
   testId,
   meetingResultCount = 0,
+  meetingTicketCount = 0,
 }: {
   decision: CaseFileDecision;
   testId: string;
   meetingResultCount?: number;
+  meetingTicketCount?: number;
 }) {
   const { t } = useTranslation();
   const reason = typeof d.reason === "string" && d.reason.trim() ? d.reason : null;
@@ -75,6 +84,13 @@ function DecisionSummary({
           <span className="font-medium">{t("caseFile.decisionReason")}: </span>
           <span>{reason ?? t("caseFile.noDisplayableReason")}</span>
         </p>
+      </>
+    );
+  }
+  if (d.kind === "no_action" && isNoActionStatus && meetingTicketCount > 0) {
+    return (
+      <>
+        {t("caseFile.noActionThisCycle")} · {t("caseFile.meetingTicketCited", { count: meetingTicketCount })}
       </>
     );
   }
@@ -245,7 +261,8 @@ export function CaseFileViewPanel({
                 <DecisionSummary
                   decision={d}
                   testId={`${testId}-decision-${n}`}
-                  meetingResultCount={boundMeetingResultCount(cases, d)}
+                  meetingResultCount={boundMeetingCitedCount(cases, d, isVisibleMeetingActionResult)}
+                  meetingTicketCount={boundMeetingCitedCount(cases, d, isVisibleMeetingActionTicket)}
                 />
                 {" "}{cite(d, `${testId}-decision-${n}`, d.case_file_id)}
                 {d.none_applicable_reason ? (

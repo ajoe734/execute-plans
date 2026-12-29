@@ -2255,6 +2255,7 @@ export default {
     meetingActionAdjudicated: "已裁定", meetingActionRejected: "已駁回",
     noActionThisCycle: "本次未採取行動",
     meetingResultCited: "引用 {{count}} 筆會議成果",
+    meetingTicketCited: "引用 {{count}} 筆會議交辦單",
     noDisplayableReason: "無可顯示的理由",
     rejectionReason: "退回原因", noneApplicable: "無適用條目原因", loading: "讀取卷宗中…",
     open: "檢視卷宗", close: "收合卷宗",
