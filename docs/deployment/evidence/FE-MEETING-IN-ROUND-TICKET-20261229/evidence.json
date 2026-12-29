@@ -4,7 +4,7 @@
   "target_repo": "execute-plans",
   "branch": "task/FE-MEETING-IN-ROUND-TICKET-20261229",
   "merge_target": "dev",
-  "base_sha": "63ee13c8bec25eaff4f1b3608cd17901594441ce",
+  "base_sha": "accf0b3be26f909f6d1f262ddb13b59921dbf0c3",
   "owner": "Codex2",
   "reviewer": "Antigravity2",
   "status": "ready_for_review",
@@ -12,23 +12,24 @@
   "delivered": [
     "Closed meeting detail reads optional top-level in_round_actions through the shared action and identity projections. A wait reference, prior action or text alone creates no dispatch.",
     "The original work list shows the assignment source, the recorded decision and reason, and one canonical row per ticket. A receipt also adopted at close carries both labels.",
-    "The original ticket history stays separate from live owner progress. Unavailable or denied progress has no current execution claim or stale next step. Existing ticket access controls apply."
+    "The original ticket history stays separate from live owner progress. Unavailable or denied progress has no current execution claim or stale next step. Existing ticket access controls apply.",
+    "The inbox displays the current owner ticket or latest receipt once, including revision zero. Meeting context still resolves actor names. Only meeting rows compare a snapshot with live status."
   ],
   "tested_blobs": {
     "src/i18n/locales/en-US.ts": "c1f3d5c131373d83906e5f40989d5d56a64799f6",
     "src/i18n/locales/zh-TW.ts": "0d653a960243b9429968fdb48b9d602a1898f8da",
     "src/lib/bff-v1/meetings.test.ts": "d9fd5b2dd7eefbcf270bcac1298bd4f3cb7646e7",
     "src/lib/bff-v1/meetings.ts": "ea755501f8ff1e5ac118f7d1b9db2dd33d6b989a",
-    "src/management/pages/meetings/MeetingActionCards.test.tsx": "60e8b6fe12c550a7a0cddca82ce60ec0339f5d37",
-    "src/management/pages/meetings/MeetingActionCards.tsx": "891cf3cea8a0c9b7772f2991535bf8bdbcddb3fe",
+    "src/management/pages/meetings/MeetingActionCards.test.tsx": "9386812c3b3c9ccab37fb1b6084ae5e5d1b27b43",
+    "src/management/pages/meetings/MeetingActionCards.tsx": "ebf77c4a59d96288fa8adc068d58b536a4744b40",
     "src/management/pages/meetings/MeetingDetailPage.tsx": "b31911a1fa0bebbe52565aa8322d646ac5ba4d9d",
     "src/management/pages/meetings/meetings.test.tsx": "6b9369e483d448d8508a10c8e23048fd88b0868f"
   },
   "verification": [
     {
-      "command": "npm test -- src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "command": "npm test -- src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx src/management/pages/oversight/HumanInboxPage.test.tsx",
       "exit_code": 0,
-      "summary": "199 passed across 4 suites (29 client, 65 work cards, 86 meeting routes, 19 translation parity)."
+      "summary": "240 passed across 6 suites (29 client, 67 cards, 86 meeting routes, 19 translation parity, 23 Human Gate, 16 inbox). React Router future flags and act warnings were non-fatal."
     },
     {
       "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev -- src)",
@@ -38,12 +39,17 @@
     {
       "command": "npm run typecheck",
       "exit_code": 0,
-      "summary": "App check started before the final narrow layout and redaction edits. Separately ran TypeScript syntactic and semantic diagnostics with tsconfig.app.json against all eight final source and test blobs, zero issues."
+      "summary": "TypeScript app check passed on all final source changes."
     },
     {
-      "command": "npm run build -- --outDir \"$(mktemp -d)\"",
+      "command": "build=$(mktemp -d) && npm run build -- --outDir \"$build\"",
       "exit_code": 0,
-      "summary": "Live mode, strict fallback, dev BFF base URL, real writes disabled, synthetic public identity configuration from scripts/build-e2e-server.mjs. Vite warned about large chunks."
+      "summary": "Temporary output from mktemp -d, live mode, strict fallback, dev BFF base URL, real writes disabled, synthetic public identity configuration from scripts/build-e2e-server.mjs. Vite warned about large chunks."
+    },
+    {
+      "command": "node_modules/.bin/playwright test e2e/meeting-action-followthrough.spec.ts --project=chromium --retries=0 --workers=2 --reporter=list --output=\"$CHECK_DIR\"",
+      "exit_code": 0,
+      "summary": "16 passed against the loopback preview of the temporary build with PANTHEON_FE_BASE_URL set to its URL. Normal routes, operator and viewer projections, original chair review history at 390px and 1440px in both languages. Intercepted fixtures only."
     },
     {
       "command": "git diff --check origin/dev && python3 scripts/git/check_commit_trailers.py --range origin/dev..HEAD && python3 scripts/git/check_generated_files.py $(git diff --name-only origin/dev)",
@@ -120,7 +126,8 @@
         "card": 1100,
         "scroll": 1100
       }
-    ]
+    ],
+    "source_before_inbox_fix": "a82a544256d844d192bf60a20fd78dda95dd4072"
   },
   "runtime_budget": {
     "extra_business_requests": 0,
@@ -132,5 +139,12 @@
   "manifest_sync_required": false,
   "not_verified": [
     "Coordinator owns hosted Dev acceptance and the end-to-end join with CONSULT-CLOSED-IN-ROUND-TICKET-20261229. No live API, user data or writes were used."
-  ]
+  ],
+  "inbox_regression": {
+    "source_commit": "1876b25987e3049afff7e4d84399d9aab5fa99f0",
+    "reproduction": "All four direct submission and input cases in the two locales failed on the timeline assertion before the fix. With meeting context, the shared row previously treated the current inbox item as a snapshot.",
+    "component_checks": "Initial human assignment v0, PATCH receipt v1 when GET unavailable, reopened canonical ticket v1, and Persona input v3 followed by canonical GET v4. Mock calls only. One post-save GET. No history comparison, duplicate next step, or stale input request after submission.",
+    "browser_checks": "Loopback Chromium, intercepted BFF, synthetic operator. From a timed-out closed meeting with duplicate in_round_actions v0 and no closing actions, click the unique original link. Change the fixture to submitted v1, remove the inbox item, and reload. Check the localized status, revision, next step, form availability and absence of a meeting timeline on both inbox views. Return to the meeting and verify snapshot v0 and current v1.",
+    "results": "zh-TW and en-US both passed at 390x900 and 1440x900. No automatic ticket read from the meeting or pending inbox. One ticket GET on canonical reload, zero writes. Document widths matched viewports. Card client and scroll widths both measured 340px on mobile and 1150px on desktop."
+  }
 }
