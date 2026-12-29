@@ -5824,4 +5824,161 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
     expect(header).toHaveTextContent("執行失敗");
     expect(container.querySelector('[data-testid="meeting-detail-wait-state"]')).toBeNull();
   });
+
+  it.each(["zh-TW", "en-US"])(
+    "neutralizes unresolved participant/meeting/ticket IDs in wait_state.question while keeping visible names in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const t = i18n.t.bind(i18n);
+      const participantPlaceholder = i18n.t("meetingsCenter.waitEvidence.unresolvedParticipant");
+      const meetingPlaceholder = i18n.t("meetingsCenter.waitEvidence.unresolvedMeetingRef");
+      const ticketPlaceholder = i18n.t("meetingsCenter.waitEvidence.unresolvedTicketRef");
+      const riskOfficerLabel = locale === "zh-TW" ? "風控官" : "Risk Officer";
+      const anonLabel = i18n.t("meetingsCenter.detail.followThrough.anonymousParticipant");
+      const mixedQuestion = "請 persona-external-42 與 persona-hengyue 確認手續費。";
+
+      const meetingWithHengyue = {
+        ...waitMeetingListItem,
+        wait_state: {
+          ...waitMeetingListItem.wait_state,
+          question: mixedQuestion,
+        },
+      };
+
+      // Unit-level checks: mixed known + unknown, system persona, embedded mtg-/rt- IDs, masked viewer
+      expect(formatMeetingWaitQuestion(mixedQuestion, meetingWithHengyue, t)).toEqual({
+        text: `請 ${participantPlaceholder} 與 衡岳 確認手續費。`,
+        replaced: true,
+      });
+      expect(
+        formatMeetingWaitQuestion(
+          "請 persona-risk-officer 檢視 mtg-prev-01 的 rt-action-99。",
+          meetingWithHengyue,
+          t,
+        ),
+      ).toEqual({
+        text: `請 ${riskOfficerLabel} 檢視 ${meetingPlaceholder} 的 ${ticketPlaceholder}。`,
+        replaced: true,
+      });
+      expect(
+        formatMeetingWaitQuestion(
+          mixedQuestion,
+          { ...meetingWithHengyue, anonymised_labels_revealed: false } as unknown as typeof meetingWithHengyue,
+          t,
+        ),
+      ).toEqual({
+        text: `請 ${anonLabel} 與 ${anonLabel} 確認手續費。`,
+        replaced: true,
+      });
+
+      // Rendered MeetingsCenterPage list card
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: { items: [meetingWithHengyue], next_cursor: null },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+      renderCenter("/management/meetings?tab=upcoming");
+      const listQuestion = await screen.findByTestId("meeting-wait-question-mtg-wait-r2");
+      expect(listQuestion).toHaveTextContent(`請 ${participantPlaceholder} 與 衡岳 確認手續費。`);
+      expect(listQuestion).not.toHaveTextContent("persona-external-42");
+      expect(listQuestion).not.toHaveTextContent("persona-hengyue");
+      cleanup();
+
+      // Rendered MeetingDetailPage
+      on("GET", "/bff/management/meetings/mtg-wait-r2", {
+        status: "ok",
+        data: {
+          ...meetingWithHengyue,
+          anonymised_labels_revealed: true,
+          case_file_items: [],
+          rounds: [],
+          proposals: [],
+          writebacks: [],
+          prior_actions: [],
+          adopted_actions: [],
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-r2");
+      const detailQuestion = await screen.findByTestId("meeting-detail-wait-question");
+      expect(detailQuestion).toHaveTextContent(`請 ${participantPlaceholder} 與 衡岳 確認手續費。`);
+      expect(detailQuestion).not.toHaveTextContent("persona-external-42");
+      expect(detailQuestion).not.toHaveTextContent("persona-hengyue");
+    },
+  );
+
+  it.each(["zh-TW", "en-US"])(
+    "keeps wait card and prior_actions ticket links consistent and permission-gated against self-looping ticket_href in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const carryoverTicketId = "rt-action-carryover";
+      const canonicalTicketHref = `/management/human-inbox/meeting_action%3A${carryoverTicketId}`;
+      const openActionTicketLabel =
+        locale === "zh-TW" ? "開啟原始工單" : "Open the original ticket";
+      const detailPayload = {
+        ...waitMeetingListItem,
+        wait_state: {
+          ticket_id: carryoverTicketId,
+          assignee: "persona-hengyue",
+          question: "Confirm slippage decomposition.",
+          deadline_at: deadlineIso,
+        },
+        anonymised_labels_revealed: true,
+        case_file_items: [],
+        rounds: [],
+        proposals: [],
+        writebacks: [],
+        prior_actions: [
+          {
+            action_id: carryoverTicketId,
+            ticket_id: carryoverTicketId,
+            meeting_id: "mtg-prev",
+            owner: "persona-hengyue",
+            owner_display_name: "衡岳",
+            owner_kind: "persona",
+            deliverable: "research_note",
+            state: "open",
+            ticket_href: "/management/meetings/mtg-wait-r2",
+          },
+        ],
+        adopted_actions: [],
+      };
+
+      // Operator: BOTH wait card and prior_actions row link to canonical ticket route (never /management/meetings/mtg-wait-r2)
+      on("GET", "/bff/management/meetings/mtg-wait-r2", {
+        status: "ok",
+        data: detailPayload,
+      });
+      renderDetail("/management/meetings/mtg-wait-r2");
+      const waitTicketLink = await screen.findByTestId("meeting-detail-wait-ticket-link");
+      expect(waitTicketLink).toHaveAttribute("href", canonicalTicketHref);
+      const priorRow = screen.getByTestId(`meeting-action-${carryoverTicketId}`);
+      const actionTicketLink = within(priorRow).getByRole("link", { name: openActionTicketLabel });
+      expect(actionTicketLink).toHaveAttribute("href", canonicalTicketHref);
+      expect(actionTicketLink.getAttribute("href")).not.toContain("/management/meetings/mtg-wait-r2");
+      cleanup();
+
+      // Restricted viewer with anonymised_labels_revealed=false even when prior_actions returns state=ok items
+      access.value.roles = ["viewer"];
+      access.value.writeAllowed = false;
+      access.value.interactionAllowed = false;
+      on("GET", "/bff/management/meetings/mtg-wait-r2", {
+        status: "ok",
+        data: {
+          ...detailPayload,
+          anonymised_labels_revealed: false,
+        },
+      });
+      renderDetail("/management/meetings/mtg-wait-r2");
+      await screen.findByTestId("meeting-detail-wait-state");
+      expect(screen.queryByTestId("meeting-detail-wait-ticket-link")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-detail-wait-ticket-restricted")).toBeInTheDocument();
+      const maskedPriorRow = screen.getByTestId(`meeting-action-${carryoverTicketId}`);
+      expect(
+        within(maskedPriorRow).queryByRole("link", { name: openActionTicketLabel }),
+      ).not.toBeInTheDocument();
+      expect(maskedPriorRow.querySelector('a[href*="/management/human-inbox/"]')).toBeNull();
+      expect(maskedPriorRow.querySelector('a[href*="/management/meetings/mtg-wait-r2"]')).toBeNull();
+    },
+  );
 });

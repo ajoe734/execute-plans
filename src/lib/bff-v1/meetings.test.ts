@@ -1937,5 +1937,25 @@ describe("BFF v1 meetings client (FE-MANAGEMENT-MEETINGS-20261115)", () => {
     expect(unsafeTicketAction.ticket_href).toBe(
       "/management/human-inbox/meeting_action%3Art-action-safe-fallback",
     );
+
+    const selfLoopAction = normalizeMeetingAction({
+      ticket_id: "rt-action-carryover",
+      action_id: "rt-action-carryover",
+      meeting_id: "mtg-prev",
+      state: "open",
+      ticket_href: "/management/meetings/mtg-wait-r2",
+      downstream: { href: "/management/meetings/mtg-wait-r2" },
+    })!;
+    expect(selfLoopAction.ticket_href).toBe(
+      "/management/human-inbox/meeting_action%3Art-action-carryover",
+    );
+
+    const unsafeIdAction = normalizeMeetingAction({
+      ticket_id: "../evil-ticket",
+      action_id: "../evil-ticket",
+      state: "open",
+      ticket_href: "/management/meetings/mtg-wait-r2",
+    })!;
+    expect(unsafeIdAction.ticket_href).toBeNull();
   });
 });

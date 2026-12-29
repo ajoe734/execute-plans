@@ -44,6 +44,7 @@ import {
   asGatePanelConclusion,
   buildMeetingPersonaNameMap,
   buildMeetingSummaryPersonaNameMap,
+  canAccessMeetingTicketRoute,
   collectGatePanelReviewers,
   formatMeetingOutcomeDisplay,
   formatMeetingSpeakerLabel,
@@ -386,10 +387,11 @@ export const MeetingDetailPage = () => {
       (access.writeAllowed === false ||
         (!hasExplicitOperatorRole && access.interactionAllowed === false)));
   const canWriteReview = (isUnmockedMockResolverSession || !access.loading) && !isReadOnlyViewer;
-  const canAccessTicketRoute =
-    m.anonymised_labels_revealed !== false &&
-    !hasExplicitNonOperatorRole &&
-    m.prior_actions?.state !== "forbidden";
+  const canAccessTicketRoute = canAccessMeetingTicketRoute({
+    roles: access.roles,
+    anonymisedLabelsRevealed: m.anonymised_labels_revealed,
+    priorActionsState: m.prior_actions?.state,
+  });
   const waitState = waiting ? (m.wait_state ?? null) : null;
   const waitPersonaNames = waitState ? buildMeetingSummaryPersonaNameMap(m, t) : undefined;
   const waitAssignee = waitState
@@ -1142,6 +1144,7 @@ export const MeetingDetailPage = () => {
             read={m.prior_actions}
             focusedActionId={effectiveFocusedActionId}
             personaNameMap={personaNameMap}
+            canAccessTicketRoute={canAccessTicketRoute}
           />
           <AdoptedActionsSection
             meeting={m}
@@ -1150,6 +1153,7 @@ export const MeetingDetailPage = () => {
             decisionKind={m.decision_kind}
             focusedActionId={effectiveFocusedActionId}
             personaNameMap={personaNameMap}
+            canAccessTicketRoute={canAccessTicketRoute}
           />
           <ParticipantCapabilities
             meeting={m}

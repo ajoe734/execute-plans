@@ -1640,13 +1640,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
           (downstreamHref && downstreamHref.startsWith("/api/") ? downstreamHref : null),
       ) ?? `/api/v1/research/tickets/${encodeURIComponent(ticketId)}`
     : null;
-  const ticketHref = ticketId
-    ? safeManagementHref(
-        raw.ticket_href ??
-          (downstreamHref && downstreamHref.startsWith("/management/") ? downstreamHref : null),
-        buildMeetingActionTicketHref(ticketId),
-      )
-    : null;
+  const ticketHref = ticketId ? buildMeetingActionTicketHref(ticketId) : null;
   const humanRequirement = optText(
     raw.human_requirement ?? (ownerKind === "human" ? raw.description : null),
   );

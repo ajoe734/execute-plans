@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   MEETING_ACTION_NOTE_BODY_MAX,
   MEETING_ACTION_NOTE_TITLE_MAX,
+  buildMeetingActionTicketHref,
   getMeetingActionTicket,
   resolveMeetingActionEvidenceHref,
   submitMeetingActionResponse,
@@ -21,7 +22,6 @@ import {
   type MeetingActionEvidenceRef,
   normalizeMeetingAction,
   projectMeetingActionIdentity,
-  safeManagementHref,
   type MeetingDetail,
   type MeetingActionItem,
   type MeetingActionResponseResult,
@@ -33,6 +33,7 @@ import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
 import type { HumanInboxMeetingAction } from "@/lib/v5/management/humanInbox";
 
 import {
+  canAccessMeetingTicketRoute,
   formatMeetingActor,
   formatMeetingActionWhen,
   formatMeetingDeliverable,
@@ -111,6 +112,7 @@ export function MeetingActionRow({
   inbox = false,
   personaNameMap,
   fallbackEvidenceItems,
+  canAccessTicketRoute = true,
 }: {
   inbox?: boolean;
   meeting?: MeetingDetail;
@@ -118,6 +120,7 @@ export function MeetingActionRow({
   focused?: boolean;
   personaNameMap?: ReadonlyMap<string, string>;
   fallbackEvidenceItems?: MeetingActionEvidenceRef[];
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   const action = projectMeetingActionIdentity(sourceAction, meeting);
@@ -271,7 +274,16 @@ export function MeetingActionRow({
     t,
   );
 
-  const safeTicketHref = hasRealTicket ? safeManagementHref(action.ticket_href, null) : null;
+  const allowTicketRoute =
+    canAccessTicketRoute &&
+    canAccessMeetingTicketRoute({
+      anonymisedLabelsRevealed: meeting?.anonymised_labels_revealed,
+      priorActionsState: meeting?.prior_actions?.state,
+    });
+  const safeTicketHref =
+    allowTicketRoute && hasRealTicket
+      ? buildMeetingActionTicketHref(action.ticket_id ?? action.action_id)
+      : null;
   const isBlockingCurrentWait = Boolean(
     meeting &&
       isWaitingForEvidenceMeeting(meeting) &&
@@ -492,11 +504,13 @@ export function PriorActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = true,
 }: {
   meeting?: MeetingDetail;
   read: MeetingActionsRead | undefined;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -541,6 +555,7 @@ export function PriorActionsSection({
                 meeting={meeting}
                 personaNameMap={personaNameMap}
                 focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+                canAccessTicketRoute={canAccessTicketRoute}
               />
             ))}
           </ul>
@@ -562,6 +577,7 @@ export function AdoptedActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = true,
 }: {
   meeting?: MeetingDetail;
   actions: MeetingActionItem[];
@@ -569,6 +585,7 @@ export function AdoptedActionsSection({
   decisionKind?: string | null;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   const isRetainPool = decisionKind === "retain_pool";
@@ -607,6 +624,7 @@ export function AdoptedActionsSection({
               meeting={meeting}
               personaNameMap={personaNameMap}
               focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+              canAccessTicketRoute={canAccessTicketRoute}
             />
           ))}
         </ul>

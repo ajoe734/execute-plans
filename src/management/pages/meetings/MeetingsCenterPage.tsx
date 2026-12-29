@@ -44,6 +44,7 @@ import {
 
 import {
   buildMeetingSummaryPersonaNameMap,
+  canAccessMeetingTicketRoute,
   collectGatePanelReviewers,
   extractGatePanelPoolVersion,
   formatDeliberativeConclusionText,
@@ -75,15 +76,6 @@ import {
   resolveMeetingWaitNavigation,
   summarizeHiddenFailedMeetings,
 } from "./meetingDisplay";
-
-const OPERATOR_TICKET_ROLES = new Set([
-  "operator",
-  "approver",
-  "admin",
-  "ops",
-  "platform_admin",
-  "portfolio_manager",
-]);
 
 const CENTER = CANONICAL_CENTERS.meetings;
 
@@ -337,7 +329,9 @@ function MeetingRowCard({
     : null;
   const effectiveCanAccessTicket =
     canAccessTicketRoute &&
-    (meeting as { anonymised_labels_revealed?: boolean }).anonymised_labels_revealed !== false;
+    canAccessMeetingTicketRoute({
+      anonymisedLabelsRevealed: (meeting as { anonymised_labels_revealed?: boolean }).anonymised_labels_revealed,
+    });
   const waitNav = waitState
     ? resolveMeetingWaitNavigation(waitState, meeting, {
         canAccessTicketRoute: effectiveCanAccessTicket,
@@ -694,12 +688,7 @@ export const MeetingsCenterPage = () => {
   const includeFailed = params.get("include_failed") === "true";
 
   const access = useAgoraWriteAccess();
-  const normalizedRoles = Array.isArray(access.roles)
-    ? access.roles.map((r) => String(r).trim().toLowerCase()).filter(Boolean)
-    : [];
-  const hasExplicitOperatorRole = normalizedRoles.some((r) => OPERATOR_TICKET_ROLES.has(r));
-  const hasExplicitNonOperatorRole = normalizedRoles.length > 0 && !hasExplicitOperatorRole;
-  const canAccessTicketRoute = !hasExplicitNonOperatorRole;
+  const canAccessTicketRoute = canAccessMeetingTicketRoute({ roles: access.roles });
   const writeAllowed =
     !access.loading &&
     (access.interactionAllowed !== undefined ? access.interactionAllowed : access.writeAllowed);

@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import { reasonCodeDisplay, statusLabel } from "@/lib/enumLabels";
 import type {
+  MeetingActionsRead,
   MeetingDeliberativeConclusion,
   MeetingDetail,
   MeetingGatePanelConclusion,
@@ -54,6 +55,36 @@ const RAW_ID_PATTERN = /^(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+
 const INTERNAL_ID_IN_TEXT_PATTERN = /\b(?:persona|consult|envelope-publication|mtg)-[a-z0-9-]+\b/i;
 const WAIT_RAW_ASSIGNEE_ID_RE =
   /^(?:persona|user|trader|advisor|servant|agent|rt|tkt|act|mtg|consult)[-_][a-z0-9_-]+$/i;
+const WAIT_PARTICIPANT_ID_IN_TEXT_RE =
+  /(?<![A-Za-z0-9_-])(?:persona|advisor|trader|servant|user|agent)[-_][a-z0-9][a-z0-9_-]*(?![A-Za-z0-9_-])/gi;
+const WAIT_MEETING_ID_IN_TEXT_RE =
+  /(?<![A-Za-z0-9_-])(?:consult|envelope-publication|mtg)[-_][a-z0-9][a-z0-9_-]*(?![A-Za-z0-9_-])/gi;
+const WAIT_TICKET_ID_IN_TEXT_RE =
+  /(?<![A-Za-z0-9_-])(?:rt|tkt|act)[-_][a-z0-9][a-z0-9_-]*(?![A-Za-z0-9_-])/gi;
+const OPERATOR_TICKET_ROLES = new Set([
+  "operator",
+  "approver",
+  "admin",
+  "ops",
+  "platform_admin",
+  "portfolio_manager",
+]);
+
+export function canAccessMeetingTicketRoute(opts: {
+  roles?: readonly string[] | null;
+  anonymisedLabelsRevealed?: boolean | null;
+  priorActionsState?: MeetingActionsRead["state"] | null;
+}): boolean {
+  if (opts.anonymisedLabelsRevealed === false) return false;
+  if (opts.priorActionsState === "forbidden") return false;
+  const normalizedRoles = Array.isArray(opts.roles)
+    ? opts.roles.map((r) => String(r).trim().toLowerCase()).filter(Boolean)
+    : [];
+  if (normalizedRoles.length > 0) {
+    return normalizedRoles.some((r) => OPERATOR_TICKET_ROLES.has(r));
+  }
+  return true;
+}
 const WAIT_RAW_ENUM_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const WAIT_DEFAULT_QUESTION_RES = [
   /^Await submitted research return for\s+\S+\.?$/i,
@@ -430,13 +461,27 @@ export function formatMeetingWaitQuestion(
     return { text: t("meetingsCenter.waitEvidence.questionUnreadableFallback"), replaced: true };
   }
   const revealed = (meeting as MeetingDetail | undefined)?.anonymised_labels_revealed !== false;
+  const meetingRefText = t("meetingsCenter.waitEvidence.unresolvedMeetingRef");
+  const ticketRefText = t("meetingsCenter.waitEvidence.unresolvedTicketRef");
   if (!revealed) {
     const anonText = t("meetingsCenter.detail.followThrough.anonymousParticipant");
-    const redacted = trimmed.replace(/\bpersona-[a-z0-9-]+\b/gi, anonText);
+    const redacted = trimmed
+      .replace(WAIT_PARTICIPANT_ID_IN_TEXT_RE, anonText)
+      .replace(WAIT_MEETING_ID_IN_TEXT_RE, meetingRefText)
+      .replace(WAIT_TICKET_ID_IN_TEXT_RE, ticketRefText);
     return { text: redacted, replaced: redacted !== trimmed };
   }
   const names = personaNameMap ?? buildMeetingSummaryPersonaNameMap(meeting, t);
-  const rendered = replaceMeetingPersonaIds(trimmed, names);
+  const participantRefText = t("meetingsCenter.waitEvidence.unresolvedParticipant");
+  const rendered = replaceMeetingPersonaIds(trimmed, names)
+    .replace(WAIT_PARTICIPANT_ID_IN_TEXT_RE, (matched) => {
+      const systemName = formatMeetingSystemPersonaName(matched, null, false, t);
+      return isDistinctDisplayName(systemName, matched)
+        ? systemName.trim()
+        : participantRefText;
+    })
+    .replace(WAIT_MEETING_ID_IN_TEXT_RE, meetingRefText)
+    .replace(WAIT_TICKET_ID_IN_TEXT_RE, ticketRefText);
   return { text: rendered, replaced: rendered !== trimmed };
 }
 

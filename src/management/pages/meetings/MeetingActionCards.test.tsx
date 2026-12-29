@@ -1230,10 +1230,12 @@ describe("meeting action follow-through", () => {
       expect(viewerContainer).not.toHaveTextContent(chairId);
       expect(viewerContainer).not.toHaveTextContent(chairName);
       expect(viewerContainer.querySelector('a[href*="/api/v1/research/tickets/"]')).toBeNull();
-      expect(screen.getByRole("link")).toHaveAttribute(
-        "href",
-        `/management/human-inbox/${encodeURIComponent(`meeting_action:${ticketId}`)}`,
-      );
+      expect(viewerContainer.querySelector('a[href*="/management/human-inbox/"]')).toBeNull();
+      expect(
+        screen.queryByRole("link", {
+          name: locale === "zh-TW" ? "開啟原始工單" : "Open the original ticket",
+        }),
+      ).toBeNull();
       const viewerTech = screen.getByTestId("meeting-action-technical");
       expect(viewerTech).toHaveTextContent("state: open");
       expect(viewerTech).toHaveTextContent("revision: 0");
@@ -2009,10 +2011,12 @@ describe("meeting action follow-through", () => {
       expect(viewerContainer).not.toHaveTextContent(qingheId);
       expect(viewerContainer).not.toHaveTextContent(qingheName);
       expect(viewerContainer.querySelector('a[href*="/api/v1/research/tickets/"]')).toBeNull();
-      expect(screen.getByRole("link")).toHaveAttribute(
-        "href",
-        `/management/human-inbox/${encodeURIComponent(`meeting_action:${dupTicketId}`)}`,
-      );
+      expect(viewerContainer.querySelector('a[href*="/management/human-inbox/"]')).toBeNull();
+      expect(
+        screen.queryByRole("link", {
+          name: locale === "zh-TW" ? "開啟原始工單" : "Open the original ticket",
+        }),
+      ).toBeNull();
       const viewerTech = screen.getByTestId("meeting-action-technical");
       expect(viewerTech).toHaveTextContent("state: open");
       expect(viewerTech).toHaveTextContent("revision: 0");
@@ -3150,6 +3154,105 @@ describe("meeting wait-for-evidence action row link and anchor (FE-MEETING-WAIT-
       />,
     );
     expect(screen.queryByTestId("meeting-action-blocking-wait")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "開啟原始工單" })).not.toBeInTheDocument();
+    const safeLink = screen.getByRole("link", { name: "開啟原始工單" });
+    expect(safeLink).toHaveAttribute(
+      "href",
+      "/management/human-inbox/meeting_action%3Art-wait-001",
+    );
+    expect(safeLink.getAttribute("href")).not.toContain("evil.example");
   });
+
+  it.each(["zh-TW", "en-US"])(
+    "ignores arbitrary /management/ ticket_href, blocks unsafe ticket_id, and shares permission gating in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const openTicketName = locale === "zh-TW" ? "開啟原始工單" : "Open the original ticket";
+      const carryover = normalizeMeetingAction({
+        ticket_id: "rt-action-carryover",
+        action_id: "rt-action-carryover",
+        meeting_id: "mtg-prev",
+        owner_display_name: "衡岳",
+        owner_kind: "persona",
+        deliverable: "research_note",
+        state: "open",
+        ticket_href: "/management/meetings/mtg-wait-r2",
+      })!;
+
+      expect(carryover.ticket_href).toBe(
+        "/management/human-inbox/meeting_action%3Art-action-carryover",
+      );
+
+      // Even if a caller passes a mutated /management/meetings/... ticket_href,
+      // MeetingActionRow always builds the canonical validated ticket route.
+      wrap(
+        <MeetingActionRow
+          action={{ ...carryover, ticket_href: "/management/meetings/mtg-wait-r2" }}
+          meeting={{
+            meeting_id: "mtg-wait-r2",
+            meeting_type: "MT-1",
+            status: "waiting_for_evidence",
+            effective_status: "waiting_for_evidence",
+            anonymised_labels_revealed: true,
+            participants: [],
+            rounds: [],
+          } as unknown as MeetingDetail}
+        />,
+      );
+      const link = screen.getByRole("link", { name: openTicketName });
+      expect(link).toHaveAttribute(
+        "href",
+        "/management/human-inbox/meeting_action%3Art-action-carryover",
+      );
+      expect(link.getAttribute("href")).not.toContain("/management/meetings/mtg-wait-r2");
+      cleanup();
+
+      // Unsafe ticket_id with /management/ ticket_href renders no link
+      wrap(
+        <MeetingActionRow
+          action={{
+            ...carryover,
+            action_id: "../evil",
+            ticket_id: "../evil",
+            ticket_href: "/management/meetings/mtg-wait-r2",
+          }}
+        />,
+      );
+      expect(screen.queryByRole("link", { name: openTicketName })).not.toBeInTheDocument();
+      cleanup();
+
+      // canAccessTicketRoute=false hides original ticket link
+      wrap(
+        <MeetingActionRow
+          action={carryover}
+          canAccessTicketRoute={false}
+          meeting={{
+            meeting_id: "mtg-wait-r2",
+            meeting_type: "MT-1",
+            status: "waiting_for_evidence",
+            anonymised_labels_revealed: true,
+            participants: [],
+            rounds: [],
+          } as unknown as MeetingDetail}
+        />,
+      );
+      expect(screen.queryByRole("link", { name: openTicketName })).not.toBeInTheDocument();
+      cleanup();
+
+      // anonymised_labels_revealed=false hides original ticket link
+      wrap(
+        <MeetingActionRow
+          action={carryover}
+          meeting={{
+            meeting_id: "mtg-wait-r2",
+            meeting_type: "MT-1",
+            status: "waiting_for_evidence",
+            anonymised_labels_revealed: false,
+            participants: [],
+            rounds: [],
+          } as unknown as MeetingDetail}
+        />,
+      );
+      expect(screen.queryByRole("link", { name: openTicketName })).not.toBeInTheDocument();
+    },
+  );
 });
