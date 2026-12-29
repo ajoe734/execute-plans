@@ -1,0 +1,71 @@
+{
+  "task_id": "FE-PLUGIN-MANIFEST-CODEPOINT-SORT-20261226",
+  "owner": "Claude2",
+  "reviewer": "Antigravity2",
+  "register_class": "RC4",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "recorded_at": "2026-12-26",
+  "base_sha": "6310d7f9a8ca30a764ffc36efdcbef0fa8697c0c",
+  "status": "implementation_verified; independent review pending",
+  "verified_source_sha256": {
+    "scripts/generate-plugin-manifest.mjs": "4bc823957aa26813460a7e659c6de0d591ebcd083e507a1265a38896cea4d05d",
+    "src/agora/plugins/pluginManifest.test.ts": "066afd5fa6b98389db4736efab63a5b445a3c1d99d96a9b7d33e9ac244406619"
+  },
+  "change": "buildManifest orders artifact files by JS string comparison instead of localeCompare, matching the backend check `paths != sorted(paths)` (pantheon bff/agora/widget_runtime_records.py:222, read from a local pantheon checkout).",
+  "verification": [
+    {
+      "command": "npx vitest run src/agora/plugins/pluginManifest.test.ts src/agora/plugins/candidateArtifact.test.ts",
+      "exit_status": 0,
+      "result": "2 files / 16 tests passed"
+    },
+    {
+      "command": "npx vitest run src/agora/plugins/pluginManifest.test.ts (negative control: localeCompare temporarily restored)",
+      "exit_status": 1,
+      "result": "new ordering test failed, 5 others passed; fix restored and source hash unchanged"
+    },
+    {
+      "command": "npx vite build --outDir <fresh temp dir> (placeholder public GCP Identity values, not real config)",
+      "exit_status": 0,
+      "result": "built"
+    },
+    {
+      "command": "node scripts/generate-plugin-manifest.mjs --check <that temp dir>",
+      "exit_status": 0,
+      "result": "emitted artifact graph parity OK, including the 1.2.0 artifact_digest pin"
+    },
+    {
+      "command": "node scripts/generate-plugin-manifest.mjs --check",
+      "exit_status": 1,
+      "result": "default target dist/ does not exist in this worktree (plugin-manifest.json missing); dist/ was deliberately not created, so parity was checked against the temp build above"
+    },
+    {
+      "command": "node scripts/generate-plugin-manifest.mjs",
+      "exit_status": 0,
+      "result": "allowlist OK (3 reviewed plugins)"
+    },
+    {
+      "command": "npx eslint scripts/generate-plugin-manifest.mjs src/agora/plugins/pluginManifest.test.ts",
+      "exit_status": 0,
+      "result": "no lint output"
+    },
+    {
+      "command": "git diff --check",
+      "exit_status": 0,
+      "result": "passed"
+    }
+  ],
+  "notes": [
+    "Each of the three current releases emits exactly one file, so their manifests and pinned digests are unaffected.",
+    "JS `<` compares UTF-16 code units; this equals Python code-point order except when a supplementary-plane character is compared with one in U+E000-U+FFFF. Vite emits ASCII asset names for these plugins."
+  ],
+  "runtime_budget": {
+    "new_writers": 0,
+    "new_requests": 0,
+    "new_persisted_state": 0
+  },
+  "review": {
+    "status": "pending",
+    "assigned_reviewer": "Antigravity2"
+  }
+}

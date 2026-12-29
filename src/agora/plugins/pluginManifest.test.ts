@@ -131,6 +131,22 @@ describe("plugin build manifest generator", () => {
     fs.rmSync(dist, { recursive: true, force: true });
   });
 
+  it("orders files by code point, not locale collation, so the digest is deterministic", () => {
+    const allow = buildAllowlist();
+    const [p] = allow.plugins;
+    const expected = ["assets/A.js", "assets/a-b.js", "assets/a.js", "assets/a_b.js"];
+    const build = (paths: string[]) => {
+      const files = paths.map((file) => ({ path: file, kind: "js", data: Buffer.from(file) }));
+      const graphs = new Map<string, Graph>([[`${p.plugin_id}@${p.plugin_version}`, { entry: "assets/a.js", files }]]);
+      return buildManifest(allow, graphs, buildRecipeDigest({ tool: "vite" })).artifacts[0];
+    };
+    const forward = build(expected);
+    const reversed = build([...expected].reverse());
+    expect(forward.files.map((f: { path: string }) => f.path)).toEqual(expected);
+    expect(reversed.files.map((f: { path: string }) => f.path)).toEqual(expected);
+    expect(canonicalDigest(reversed)).toBe(canonicalDigest(forward));
+  });
+
   it("chunk isolation: a reviewed plugin must be emitted alone", () => {
     const allow = buildAllowlist();
     const p = allow.plugins[0];

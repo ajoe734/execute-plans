@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ArrowRight, MessagesSquare, Plus, Trash2 } from "lucide-react";
-import { bffV1, managementConsoleReads } from "@/lib/bff-v1";
+import { bffV1, managementConsoleReads, type ManagementListMeta } from "@/lib/bff-v1";
 import {
   formatMeetingRosterRule,
   getMeetingCatalogue,
@@ -22,6 +22,27 @@ import type { ConsultRule, Persona } from "@/lib/bff-v1";
 import { useT } from "@/platform/hooks";
 import { safeDateTime } from "@/lib/utils";
 import { NonProductionActionButton } from "@/management/components/NonProductionActionButton";
+
+const UNAVAILABLE_STATUSES = new Set(["unavailable", "error", "failed"]);
+
+function isEnvelopeUnavailable(meta: ManagementListMeta | undefined, surface?: string): string | null {
+  if (!meta) return null;
+  const surfaceMeta = surface ? meta.surfaces?.[surface] : undefined;
+  const surfaceStatus = surfaceMeta?.status?.toLowerCase() ?? "";
+  if (UNAVAILABLE_STATUSES.has(surfaceStatus)) {
+    const surfaceReason =
+      typeof (surfaceMeta as { reason?: unknown } | undefined)?.reason === "string"
+        ? ((surfaceMeta as { reason?: string }).reason ?? "").trim()
+        : "";
+    return surfaceReason || surfaceStatus;
+  }
+  const metaStatus = meta.status?.toLowerCase() ?? "";
+  if (UNAVAILABLE_STATUSES.has(metaStatus)) {
+    const metaReason = typeof meta.reason === "string" ? meta.reason.trim() : "";
+    return metaReason || metaStatus;
+  }
+  return null;
+}
 
 const ENVS: ("research" | "paper" | "live")[] = ["research", "paper", "live"];
 const MODES: ConsultRule["mode"][] = ["advisory", "blocking", "ack"];
@@ -35,14 +56,71 @@ const modeTone: Record<ConsultRule["mode"], string> = {
 export const ConsultRulesPage = () => {
   const t = useT();
   const [rules, setRules] = useState<ConsultRule[]>([]);
+  const [rulesLoading, setRulesLoading] = useState(true);
+  const [rulesError, setRulesError] = useState<string | null>(null);
   const [personas, setPersonas] = useState<Persona[]>([]);
+  const [personasError, setPersonasError] = useState<string | null>(null);
   const [catalogueRead, setCatalogueRead] = useState<MeetingsRead<MeetingCatalogueData> | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
 
   useEffect(() => {
-    managementConsoleReads.consultRules().then((envelope) => setRules(envelope.items)).catch(() => setRules([]));
-    bffV1.personas.list().then(setPersonas).catch(() => setPersonas([]));
-    void getMeetingCatalogue().then(setCatalogueRead);
-  }, []);
+    let alive = true;
+    setRulesLoading(true);
+    setRulesError(null);
+    setPersonasError(null);
+
+    managementConsoleReads
+      .consultRules()
+      .then((envelope) => {
+        if (!alive) return;
+        const unavailableReason = isEnvelopeUnavailable(envelope?.meta, "consult_rules");
+        if (unavailableReason) {
+          setRules([]);
+          setRulesError(unavailableReason);
+        } else {
+          setRules(envelope.items);
+          setRulesError(null);
+        }
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setRules([]);
+        setRulesError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (alive) setRulesLoading(false);
+      });
+
+    bffV1.personas
+      .list()
+      .then((items) => {
+        if (!alive) return;
+        setPersonas(items);
+        setPersonasError(null);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setPersonas([]);
+        setPersonasError(err instanceof Error ? err.message : String(err));
+      });
+
+    void getMeetingCatalogue()
+      .then((res) => {
+        if (alive) setCatalogueRead(res);
+      })
+      .catch((err) => {
+        if (alive) {
+          setCatalogueRead({
+            state: "unavailable",
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [reloadSeq]);
 
   const personaName = (id: string) => personas.find((p) => p.id === id)?.name ?? id;
 
@@ -94,155 +172,203 @@ export const ConsultRulesPage = () => {
               <Badge variant="outline">Gate Panels · 1 Round · Risk Veto</Badge>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
-              <Card className="p-4">
-                <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
-                  {t("governance.consult.totalRules")}
+            {rulesError ? (
+              <Card
+                role="alert"
+                data-testid="consult-rules-error"
+                className="border-status-failed/40 bg-status-failed/5 p-6 space-y-2"
+              >
+                <div className="text-sm font-semibold text-foreground">
+                  {t("governance.consult.loadErrorTitle")}
                 </div>
-                <div className="text-2xl font-semibold mt-1">{rules.length}</div>
+                <p className="text-xs text-muted-foreground">
+                  {t("governance.consult.loadErrorBody")}
+                </p>
+                <p className="text-mono text-xs text-muted-foreground">{rulesError}</p>
+                <div className="pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="consult-rules-retry"
+                    onClick={() => setReloadSeq((n) => n + 1)}
+                  >
+                    {t("common.retry")}
+                  </Button>
+                </div>
               </Card>
-              <Card className="p-4">
-                <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
-                  {t("governance.consult.enabled")}
-                </div>
-                <div className="text-2xl font-semibold mt-1 text-status-success">{enabledCount}</div>
+            ) : rulesLoading ? (
+              <Card
+                role="status"
+                data-testid="consult-rules-loading"
+                className="p-4 text-xs text-muted-foreground"
+              >
+                {t("common.loading")}
               </Card>
-              <Card className="p-4">
-                <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
-                  {t("governance.consult.blocking")}
-                </div>
-                <div className="text-2xl font-semibold mt-1 text-risk-high">
-                  {rules.filter((r) => r.mode === "blocking" && r.enabled).length}
-                </div>
-              </Card>
-            </div>
+            ) : (
+              <>
+                {personasError && (
+                  <Card
+                    role="alert"
+                    data-testid="consult-personas-error"
+                    className="border-status-warning/40 bg-status-warning/10 p-3 text-xs text-foreground"
+                  >
+                    <div>{t("governance.consult.personasLoadError")}</div>
+                    <div className="text-mono text-[11px] text-muted-foreground mt-0.5">{personasError}</div>
+                  </Card>
+                )}
 
-            <div className="space-y-2">
-              {rules.map((r) => (
-                <Card key={r.id} className="p-4">
-                  <div className="flex items-center gap-3 mb-3">
-                    <Switch checked={r.enabled} disabled />
-                    <Input value={r.name} disabled className="h-8 text-sm font-medium flex-1" />
-                    <Badge variant="outline" className={`text-[10px] uppercase ${modeTone[r.mode]}`}>
-                      {r.mode}
-                    </Badge>
-                    <NonProductionActionButton
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 p-0"
-                      aria-label={t("actions.delete")}
-                      status="no executing owner"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </NonProductionActionButton>
-                  </div>
-                  <div className="grid grid-cols-12 gap-2 items-end">
-                    <div className="col-span-3">
-                      <label className="text-[10px] uppercase text-muted-foreground">
-                        {t("governance.consult.from")}
-                      </label>
-                      <select
-                        className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
-                        value={r.fromPersonaId}
-                        disabled
-                      >
-                        {personas.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                <div className="grid grid-cols-3 gap-3">
+                  <Card className="p-4">
+                    <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
+                      {t("governance.consult.totalRules")}
                     </div>
-                    <div className="col-span-1 flex items-center justify-center pb-1.5">
-                      <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                    <div className="text-2xl font-semibold mt-1">{rules.length}</div>
+                  </Card>
+                  <Card className="p-4">
+                    <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
+                      {t("governance.consult.enabled")}
                     </div>
-                    <div className="col-span-3">
-                      <label className="text-[10px] uppercase text-muted-foreground">
-                        {t("governance.consult.to")}
-                      </label>
-                      <select
-                        className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
-                        value={r.toPersonaId}
-                        disabled
-                      >
-                        {personas.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="text-2xl font-semibold mt-1 text-status-success">{enabledCount}</div>
+                  </Card>
+                  <Card className="p-4">
+                    <div className="text-[10px] uppercase text-muted-foreground tracking-wider">
+                      {t("governance.consult.blocking")}
                     </div>
-                    <div className="col-span-2">
-                      <label className="text-[10px] uppercase text-muted-foreground">
-                        {t("governance.consult.mode")}
-                      </label>
-                      <select
-                        className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
-                        value={r.mode}
-                        disabled
-                      >
-                        {MODES.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="text-2xl font-semibold mt-1 text-risk-high">
+                      {rules.filter((r) => r.mode === "blocking" && r.enabled).length}
                     </div>
-                    <div className="col-span-3">
-                      <label className="text-[10px] uppercase text-muted-foreground">
-                        {t("governance.consult.envScope")}
-                      </label>
-                      <div className="flex gap-1 mt-1">
-                        {ENVS.map((e) => {
-                          const on = r.envScope.includes(e);
-                          return (
-                            <button
-                              key={e}
-                              disabled
-                              className={`px-2 py-0.5 rounded text-[10px] uppercase border ${
-                                on
-                                  ? "border-accent text-accent bg-accent/10"
-                                  : "border-border text-muted-foreground"
-                              }`}
-                            >
-                              {e}
-                            </button>
-                          );
-                        })}
+                  </Card>
+                </div>
+
+                <div className="space-y-2">
+                  {rules.map((r) => (
+                    <Card key={r.id} className="p-4">
+                      <div className="flex items-center gap-3 mb-3">
+                        <Switch checked={r.enabled} disabled />
+                        <Input value={r.name} disabled className="h-8 text-sm font-medium flex-1" />
+                        <Badge variant="outline" className={`text-[10px] uppercase ${modeTone[r.mode]}`}>
+                          {r.mode}
+                        </Badge>
+                        <NonProductionActionButton
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 p-0"
+                          aria-label={t("actions.delete")}
+                          status="no executing owner"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </NonProductionActionButton>
                       </div>
-                    </div>
-                    <div className="col-span-12 mt-1">
-                      <label className="text-[10px] uppercase text-muted-foreground">
-                        {t("governance.consult.trigger")}
-                      </label>
-                      <Input
-                        value={r.trigger}
-                        disabled
-                        className="h-8 text-xs text-mono mt-0.5"
-                        placeholder="e.g. order.risk>=high"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border text-[10px] text-muted-foreground">
-                    <span>
-                      {t("table.owner")}: <span className="text-mono text-foreground">{r.owner}</span>
-                    </span>
-                    <span>·</span>
-                    <span>
-                      {t("table.updated")}: {safeDateTime(r.updatedAt)}
-                    </span>
-                    <span className="ml-auto text-mono">
-                      {personaName(r.fromPersonaId)} → {personaName(r.toPersonaId)}
-                    </span>
-                  </div>
-                </Card>
-              ))}
-              {rules.length === 0 && (
-                <Card className="p-8 text-center text-sm text-muted-foreground">
-                  {t("empty.none")}
-                </Card>
-              )}
-            </div>
+                      <div className="grid grid-cols-12 gap-2 items-end">
+                        <div className="col-span-3">
+                          <label className="text-[10px] uppercase text-muted-foreground">
+                            {t("governance.consult.from")}
+                          </label>
+                          <select
+                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
+                            value={r.fromPersonaId}
+                            disabled
+                          >
+                            {personas.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-1 flex items-center justify-center pb-1.5">
+                          <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                        </div>
+                        <div className="col-span-3">
+                          <label className="text-[10px] uppercase text-muted-foreground">
+                            {t("governance.consult.to")}
+                          </label>
+                          <select
+                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
+                            value={r.toPersonaId}
+                            disabled
+                          >
+                            {personas.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-[10px] uppercase text-muted-foreground">
+                            {t("governance.consult.mode")}
+                          </label>
+                          <select
+                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs mt-0.5"
+                            value={r.mode}
+                            disabled
+                          >
+                            {MODES.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-3">
+                          <label className="text-[10px] uppercase text-muted-foreground">
+                            {t("governance.consult.envScope")}
+                          </label>
+                          <div className="flex gap-1 mt-1">
+                            {ENVS.map((e) => {
+                              const on = r.envScope.includes(e);
+                              return (
+                                <button
+                                  key={e}
+                                  disabled
+                                  className={`px-2 py-0.5 rounded text-[10px] uppercase border ${
+                                    on
+                                      ? "border-accent text-accent bg-accent/10"
+                                      : "border-border text-muted-foreground"
+                                  }`}
+                                >
+                                  {e}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="col-span-12 mt-1">
+                          <label className="text-[10px] uppercase text-muted-foreground">
+                            {t("governance.consult.trigger")}
+                          </label>
+                          <Input
+                            value={r.trigger}
+                            disabled
+                            className="h-8 text-xs text-mono mt-0.5"
+                            placeholder="e.g. order.risk>=high"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border text-[10px] text-muted-foreground">
+                        <span>
+                          {t("table.owner")}: <span className="text-mono text-foreground">{r.owner}</span>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {t("table.updated")}: {safeDateTime(r.updatedAt)}
+                        </span>
+                        <span className="ml-auto text-mono">
+                          {personaName(r.fromPersonaId)} → {personaName(r.toPersonaId)}
+                        </span>
+                      </div>
+                    </Card>
+                  ))}
+                  {rules.length === 0 && (
+                    <Card className="p-8 text-center text-sm text-muted-foreground">
+                      {t("empty.none")}
+                    </Card>
+                  )}
+                </div>
+              </>
+            )}
           </section>
 
           {/* Class 2: Deliberative Meetings (討論型會議) */}

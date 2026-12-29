@@ -2,7 +2,8 @@ import { bffV1 } from "@/lib/bff-v1";
 // Governance Queue — Spec Part 3 §9.6.
 // Phase 17 — adds batch approve/reject + per-row stage progress preview.
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import i18n from "@/i18n";
 import { PageBody, PageHeader } from "@/platform/components/PageHeader";
 import { Card } from "@/components/ui/card";
 import { DataTable } from "@/platform/components/DataTable";
@@ -24,6 +25,7 @@ import { sectionReadFallback } from "@/platform/components/NoPermissionState";
 
 export const GovernanceQueuePage = () => {
   const t = useT();
+  const isZh = i18n.language === "zh-TW";
   const nav = useNavigate();
   const [rows, setRows] = useState<ApprovalRequest[]>([]);
   const [filter, setFilter] = useState<"pending" | "all">("pending");
@@ -125,6 +127,14 @@ export const GovernanceQueuePage = () => {
         }
       />
       <PageBody>
+        <p className="text-sm text-muted-foreground">
+          {isZh ? "此佇列與" : "This queue and the "}
+          <Link to="/management/approvals" className="font-medium text-primary underline underline-offset-4">
+            {isZh ? "主要審批收件匣" : "primary approval inbox"}
+          </Link>
+          {isZh ? "都從 " : " both read from "}
+          <code>/bff/approvals</code>{isZh ? "。" : "."}
+        </p>
         {sectionReadFallback(listRead) ?? <Card>
           <DataTable
             rows={filtered}
@@ -133,6 +143,7 @@ export const GovernanceQueuePage = () => {
               {
                 key: "sel",
                 header: "",
+                minWidth: 40,
                 cell: (r) => (
                   <div onClick={(e) => e.stopPropagation()}>
                     <Checkbox
@@ -144,12 +155,12 @@ export const GovernanceQueuePage = () => {
                   </div>
                 ),
               },
-              { key: "kind", header: t("table.kind"), cell: (r) => <span className="text-mono text-xs">{r.kind}</span> },
-              { key: "subject", header: t("table.subject"), cell: (r) => <div className="font-medium">{r.subject}</div> },
-              { key: "req", header: t("table.requester"), cell: (r) => <span className="text-mono text-xs">{r.requester}</span> },
-              { key: "risk", header: t("table.risk"), cell: (r) => <RiskBadge level={r.riskLevel} /> },
-              { key: "state", header: t("table.state"), cell: (r) => <StatusBadge state={r.state} /> },
-              { key: "stages", header: t("section.approvalStages"), cell: (r) => {
+              { key: "kind", minWidth: 100, header: t("table.kind"), cell: (r) => <span className="text-mono text-xs break-all">{r.kind}</span> },
+              { key: "subject", minWidth: 200, header: t("table.subject"), cell: (r) => <div className="font-medium [overflow-wrap:anywhere]">{r.subject}</div> },
+              { key: "req", minWidth: 120, header: t("table.requester"), cell: (r) => <span className="text-mono text-xs break-all">{r.requester}</span> },
+              { key: "risk", minWidth: 80, header: t("table.risk"), cell: (r) => <RiskBadge level={r.riskLevel} /> },
+              { key: "state", minWidth: 100, header: t("table.state"), cell: (r) => <StatusBadge state={r.state} /> },
+              { key: "stages", minWidth: 180, header: t("section.approvalStages"), cell: (r) => {
                 const list = r.stages ?? (r.requiresStages ?? []).map((n) => ({ name: n, state: "pending" as const, slaHours: 0 }));
                 return (
                   <div className="flex flex-wrap gap-1">
@@ -170,12 +181,12 @@ export const GovernanceQueuePage = () => {
                   </div>
                 );
               }},
-              { key: "sla", header: t("approval.sla.label", { defaultValue: "SLA" }), cell: (r) => {
+              { key: "sla", minWidth: 120, header: t("approval.sla.label", { defaultValue: "SLA" }), cell: (r) => {
                 const cur = r.stages?.find((s) => s.state === "pending");
                 if (!cur) return <span className="text-mono text-xs text-muted-foreground">—</span>;
                 return <SlaCountdown startedAt={cur.startedAt} slaHours={cur.slaHours} escalated={cur.escalated} />;
               }},
-              { key: "created", header: t("table.created"), cell: (r) => <span className="text-mono text-xs text-muted-foreground">{safeDateTime(r.createdAt)}</span> },
+              { key: "created", minWidth: 140, header: t("table.created"), cell: (r) => <span className="text-mono text-xs text-muted-foreground">{safeDateTime(r.createdAt)}</span> },
             ]}
           />
         </Card>}

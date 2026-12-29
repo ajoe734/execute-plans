@@ -1,0 +1,35 @@
+{
+  "task_id": "FE-QUARTERLY-EVIDENCE-REFS-20261226",
+  "owner": "Claude",
+  "reviewer": "Antigravity",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "ccc1cf54d3b5cafe9c0b45375a41c1610ad93073",
+  "status": "candidate; independent review and CI pending; not merged or deployed; hosted browser check not done",
+  "verified_source_sha256": {
+    "src/management/pages/oversight/QuarterlyRanking.tsx": "9ee3559b29edc02367a83cacae82875c7bd8a34a20891d25b997e74834fadc28",
+    "src/management/pages/oversight/QuarterlyRanking.test.tsx": "27d8a955a817cf2ec77c776e074b639156a8421ab8aa435771d076f690e2addf"
+  },
+  "root_cause": "adaptQuarterlyRankingRows (src/lib/bff-v1/management.ts) runs String() on each evidence ref, so object refs reach the page as '[object Object]'. The raw snake_case evidence_refs stays on the row.",
+  "behaviour": "The Evidence Packets card reads raw evidence_refs plus evidenceRefs, takes the id from a string or ref_id/id/evidence_ref_id, shows display_label/label or the id, dedupes by id, and drops entries with no id.",
+  "verification": [
+    "npm ci",
+    "npm run typecheck:app: exit 0",
+    "npx vitest run QuarterlyRanking.test.tsx RankingRecommendationPages.test.tsx LiveOnlyFallbacks.test.tsx: 3 files, 54 passed",
+    "npx eslint <changed source files>: exit 0, 0 errors, warnings only (react-refresh/only-export-components)",
+    "python3 scripts/git/check_generated_files.py <changed source files>: exit 0"
+  ],
+  "negative_control": "QuarterlyRanking.tsx from base with the new tests: 4 failed of 4 (the camelCase case fails there because evidenceRefLinks does not exist).",
+  "not_verified_locally": [
+    "full npm run test and vite build: left to Branch CI",
+    "hosted BFF and browser behaviour"
+  ],
+  "known_gaps": [
+    "The adapter in management.ts still stringifies object refs (outside this task's artifacts). An object-shaped camelCase evidenceRefs with no evidence_refs would be lost there; the backend ranking rows use evidence_refs."
+  ],
+  "runtime_budget": {
+    "recurring_jobs": 0,
+    "new_bff_calls": 0
+  },
+  "manifest_sync_required": false
+}

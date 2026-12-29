@@ -14,6 +14,10 @@ export {
 export { StrategyDetail as StrategyDetailRoute } from "@/management/pages/StrategyDetail";
 export { PersonaDetail as PersonaDetailRoute } from "@/management/pages/PersonaDetail";
 export { CapitalPoolDetail as CapitalPoolDetailRoute } from "@/management/pages/CapitalPoolDetail";
+export {
+  CapitalBindingsList as CapitalBindingsListRoute,
+  CapitalBindingDetail as CapitalBindingDetailRoute,
+} from "@/management/components/detail/BindingsMatrix";
 export { RankingFormulaDetail as RankingFormulaDetailRoute } from "@/management/pages/RankingFormulaDetail";
 export { RebalanceDetail as RebalanceDetailRoute } from "@/management/pages/RebalanceDetail";
 export { EvolutionDetail as EvolutionDetailRoute } from "@/management/pages/EvolutionDetail";

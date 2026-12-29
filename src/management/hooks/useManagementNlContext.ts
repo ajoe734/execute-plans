@@ -33,7 +33,7 @@ export function clearManagementNlContext() {
 }
 
 const ROUTE_LABELS: Record<string, string> = {
-  "/management/cockpit": "Pathreon Management Cockpit",
+  "/management/cockpit": "Pantheon Management Cockpit",
   "/management/persona-fleet": "Persona Fleet",
   "/management/human-inbox": "Human Inbox",
   "/management/trading-pulse": "Trading Pulse",

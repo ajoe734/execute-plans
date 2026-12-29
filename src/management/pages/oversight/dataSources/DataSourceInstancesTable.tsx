@@ -46,6 +46,7 @@ import {
   resolveLegacyProviderKey,
   resolveLegacyProviderKeyLabel,
   resolveLegacyProviderLabel,
+  resolveNotOffered,
   toneClass,
   translateDataSourceSurfaceStatus,
 } from "./dataSourceModels";
@@ -240,6 +241,8 @@ function V2DataSourceRow({
     MISSING_DATA_SOURCE_FIELD_LABEL;
 
   const writesLive = realWritesEnabled();
+  const notOffered = resolveNotOffered(dto);
+  const datasets = joinOrDash(dto.instance?.datasets ?? dto.lineage_summary?.datasets);
 
   return (
     <tr className="hover:bg-muted/30 transition-colors align-top">
@@ -271,6 +274,11 @@ function V2DataSourceRow({
             </Badge>
           )}
         </div>
+        {datasets !== "—" && (
+          <div className="text-[10px] text-muted-foreground mt-1 max-w-[210px] break-words">
+            {t("mgmt.dataSources.detail.datasets")}: <span className="font-mono">{datasets}</span>
+          </div>
+        )}
       </td>
 
       {/* 2. Support / Deployment */}
@@ -317,13 +325,29 @@ function V2DataSourceRow({
       {/* 4. Observed Health / Freshness */}
       <td className="px-3 py-3 min-w-[200px]">
         <div className="flex items-center gap-1.5">
-          <Badge variant="outline" className={healthStateTone(healthState)}>
-            {fmtToken(healthState, MISSING_DATA_SOURCE_FIELD_LABEL)}
-          </Badge>
+          {notOffered ? (
+            <Badge variant="outline" className={toneClass.warn}>
+              {t("mgmt.dataSources.detail.notOfferedBadge")}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className={healthStateTone(healthState)}>
+              {fmtToken(healthState, MISSING_DATA_SOURCE_FIELD_LABEL)}
+            </Badge>
+          )}
           <Badge variant="outline" className={reconciliationTone(reconciliationStatus)}>
             {fmtToken(reconciliationStatus, MISSING_DATA_SOURCE_FIELD_LABEL)}
           </Badge>
         </div>
+        {notOffered && (
+          <div className="text-[11px] text-status-warning mt-1 max-w-[200px] break-words">
+            {notOffered.reason
+              ? t("mgmt.dataSources.detail.notOfferedReason", {
+                  reason: notOffered.reason,
+                  interpolation: { escapeValue: false },
+                })
+              : t("mgmt.dataSources.detail.notOfferedNoReason")}
+          </div>
+        )}
         <div className="text-[11px] text-muted-foreground mt-1 space-y-0.5">
           <div>Age: {formatAgeSeconds(dto.observed?.freshness?.age_seconds)}</div>
           {dto.observed?.freshness?.watermark && (
@@ -355,7 +379,7 @@ function V2DataSourceRow({
       {/* 6. Schedule / Watermark */}
       <td className="px-3 py-3 min-w-[160px]">
         <div className="flex items-center gap-1.5">
-          <Badge variant="outline" className={dto.desired?.schedule?.enabled ? toneClass.ok : toneClass.muted}>
+          <Badge variant="outline" className={dto.desired?.schedule?.enabled && !notOffered ? toneClass.ok : toneClass.muted}>
             {dto.desired?.schedule?.enabled !== undefined ? (dto.desired.schedule.enabled ? t("mgmt.dataSources.liveOn") : t("mgmt.dataSources.liveOff")) : "—"}
           </Badge>
         </div>

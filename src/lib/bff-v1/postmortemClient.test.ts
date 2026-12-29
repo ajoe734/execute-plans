@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bffFetch } from "./client";
-import { getPostmortem, listPostmortems } from "./postmortemClient";
+import { getPostmortem, listPostmortems, updatePostmortemStatus } from "./postmortemClient";
 
 vi.mock("./client", () => ({ bffFetch: vi.fn() }));
 
@@ -252,5 +252,28 @@ describe("postmortemClient", () => {
     });
     const nullHiddenRes = await listPostmortems({ page_size: 50 });
     expect(nullHiddenRes.meta.hidden_infrastructure_count).toBeNull();
+  });
+
+  it("posts only the target status to the BFF route", async () => {
+    vi.mocked(bffFetch).mockResolvedValue({ data: { ...canonicalRecord, status: "review" } });
+
+    const result = await updatePostmortemStatus(canonicalRecord.postmortem_id, "review");
+
+    expect(result.item.status).toBe("review");
+    expect(bffFetch).toHaveBeenCalledWith({
+      method: "POST",
+      path: `/api/v1/postmortems/${canonicalRecord.postmortem_id}/status`,
+      body: { status: "review" },
+    });
+  });
+
+  it.each([
+    ["another report", { data: { ...canonicalRecord, postmortem_id: "pm-other", status: "review" } }],
+    ["another status", { data: { ...canonicalRecord, status: "draft" } }],
+    ["no data envelope", { ...canonicalRecord, status: "review" }],
+  ])("does not accept a reply naming %s as confirmation", async (_name, reply) => {
+    vi.mocked(bffFetch).mockResolvedValue(reply);
+
+    await expect(updatePostmortemStatus(canonicalRecord.postmortem_id, "review")).rejects.toThrow();
   });
 });

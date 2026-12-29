@@ -1,0 +1,392 @@
+{
+  "task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV",
+  "development_for": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
+  "owner": "Antigravity",
+  "reviewer": "Codex",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "385d2800733a550f8f9034cd32dfbbf2824056b1",
+  "includes_required_ancestor": "de1ea94c0b7dcbcda800ab38ce8f4a586646fe8d",
+  "implementation_commit": "d79acc02806aedff7c3211d3131212817a9aaa68",
+  "status": "Candidate ready for independent review; not merged or deployed",
+  "verified_source_sha256": {
+    "src/management/navigation/managementRouteManifest.ts": "985383645353ec50edc737afdd094ff37998f705b31e14dc40a4f08421c11ff6",
+    "src/management/navigation/managementRouteManifest.test.ts": "cf05dc54de589ba5ef4853441e38f6a305e3162cb76b17238a00006f6da75022",
+    "scripts/select-affected-management-specs.mjs": "2a1ebf9e7a3a8ae4341c0ed6a359da85bd14c92e3c56b74178a1804255e1d4d5",
+    "scripts/select-affected-management-specs.test.mjs": "0f808c1be6b32baf1280da3a1bf6dd6b0fe6b6ba9ae5131aee7c09d0a1e40df4",
+    "src/management/components/detail/StrategyPerformanceTab.test.tsx": "07bf70414fcc75eb2889d59da798b212779ac77a5dbb56ed716a55e2322c0c52"
+  },
+  "route_inventory": {
+    "sidebar_route_count": 50,
+    "sidebar_route_ids": [
+      "cockpit",
+      "trade-journeys",
+      "persona-fleet",
+      "human-inbox",
+      "trading-pulse",
+      "persona-intent",
+      "performance-center",
+      "risk-center",
+      "rankings-center",
+      "governance-decisions",
+      "meetings",
+      "experiments",
+      "evolution-journal",
+      "evolution",
+      "alpha-factory",
+      "persona-memory-review",
+      "persona-lab",
+      "persona-feedback",
+      "strategies",
+      "personas",
+      "artifacts",
+      "lineage",
+      "evidence",
+      "postmortems",
+      "deployments",
+      "runtimes",
+      "loops",
+      "incidents",
+      "jobs",
+      "alerts",
+      "governance-queue",
+      "approvals",
+      "readiness-ep5",
+      "readiness-broker-live",
+      "readiness-bff-ha",
+      "readiness-strict-publish",
+      "data-sources",
+      "llm-provider-auth",
+      "governance-policies",
+      "permissions",
+      "memory-governance",
+      "consult-rules",
+      "tools",
+      "mcp",
+      "skills",
+      "workflows",
+      "hooks",
+      "channels",
+      "audit",
+      "settings"
+    ],
+    "canonical_center_count": 4,
+    "canonical_center_ids": [
+      "performance",
+      "rankings",
+      "governance-decisions",
+      "meetings"
+    ],
+    "non_sidebar_route_count": 30,
+    "non_sidebar_route_ids": [
+      "knowledge",
+      "studio-formula",
+      "studio-skill-sandbox",
+      "human-gate-detail",
+      "evidence-detail",
+      "trade-journey-detail",
+      "persona-intent-detail",
+      "loops-execution",
+      "loops-optimization",
+      "loops-research",
+      "loops-kind",
+      "strategy-detail",
+      "persona-detail",
+      "persona-onboarding",
+      "capital-pool-detail",
+      "ranking-formula-detail",
+      "rebalance-detail",
+      "evolution-detail",
+      "meeting-detail",
+      "experiment-detail",
+      "artifact-detail",
+      "incident-detail",
+      "governance-policy-detail",
+      "governance-review-detail",
+      "deployment-detail",
+      "tool-detail",
+      "mcp-server-detail",
+      "mcp-tool-detail",
+      "skill-detail",
+      "channel-detail"
+    ],
+    "mounted_app_management_route_count": 115,
+    "legacy_redirect_rule_count": 15,
+    "compatibility_redirect_route_count": 21,
+    "retired_center_tab_count": 1
+  },
+  "review_fixes_applied": [
+    "PR #1265 @40d3fde1bacd AC3: removed 6 unreachable/unmounted sources (EmergencyActionsPanel.tsx, CapitalBindingLiveReadiness.tsx, personaFleetActionLabels.ts, PersonaLeagueSnapshot.tsx, OodaPacketDrawer.tsx, src/lib/ooda/packets.ts) from route sourcePaths into explicit MANAGEMENT_UNUSED_SOURCE_PATHS (replacing cockpit/ dir prefix with the 7 active cockpit components), removed unused src/routes/management/phase2.tsx barrel from governance-queue (operations.tsx only), updated selector to emit unusedPaths and return none without falling back to full while preserving unmapped-management-source fallback (including renames), and added manifest/selector/CLI regressions.",
+    "PR #1265 @f380f16fd2d6 AC3: added exact bootstrap entry paths index.html and public/runtime-config.js to MANAGEMENT_SHARED_SHELL_PATHS alongside src/main.tsx (no broad public/ prefix); added manifest contract test and selector solo/mixed/CLI/delete/rename/combined/public-negative-control regressions.",
+    "PR #1265 @94f1c1eb9bc5 AC3: removed unused ResearchReasonText.tsx, researchPresentation.ts, and meetings/meetingDisplay.ts from evolution and strategies sourcePaths (ResearchReasonText -> experiments/experiment-detail only; researchPresentation & meetingDisplay -> human-inbox, meetings, experiments, alpha-factory, personas and their details). Added direct manifest ownership test and single-file selector/CLI regression tests.",
+    "PR #1265 @94f1c1eb9bc5 writeMode: changed loops-execution (/management/loops/execution -> ExecutionLoop.tsx + LoopRunDrawer.tsx -> liveWriteGated POST in v5Client.ts:78-125) and incident-detail (/management/incidents/:id -> IncidentDetail.tsx -> writes.ts:1638-1690) from read-only to gated-write; kept parent loops/incidents gated-write and loops-optimization read-only. Added direct sub-route contract and selector descriptor tests.",
+    "PR #1265 @e293ce931b2d CI job 160820050755: wrapped Recharts .recharts-line/.recharts-line-dot assertions in StrategyPerformanceTab.test.tsx in waitFor (default timeout) with all original assertions/counts preserved; synced with origin/dev (9b614ca86f32).",
+    "PR #1265 @b308ff5495a8: set evolution-journal writeMode to gated-write (paperPolicyApproval.ts) and excluded src/platform/pages/ from MANAGEMENT_SHARED_SHELL_EXCLUDES while keeping PlatformShell.tsx, src/config/, and src/lib/useMockRealtime.ts full/50.",
+    "Prior fixes retained: detail/CapabilityDetailEmptyState mappings, narrowed persona/readiness/studio/governance sourcePaths, and __fixtures__/__evidence__ ignored."
+  ],
+  "selector_verification": {
+    "manifest_loader": "tsx/esm/api tsImport (no parallel route list; zero @/ imports in manifest)",
+    "tracked_management_files": 342,
+    "unmapped_management_files_count": 0,
+    "key_cases": {
+      "RiskCenter + EmergencyActionsPanel (csv repro)": {
+        "mode": "affected",
+        "routeIds": [
+          "risk-center"
+        ],
+        "unusedPaths": [
+          "src/management/pages/oversight/EmergencyActionsPanel.tsx"
+        ]
+      },
+      "6 unused/unmounted sources (solo/del/non-mgmt rename)": {
+        "mode": "none",
+        "route_count": 0,
+        "unmappedManagementPaths": [],
+        "sources": [
+          "EmergencyActionsPanel.tsx",
+          "CapitalBindingLiveReadiness.tsx",
+          "personaFleetActionLabels.ts",
+          "PersonaLeagueSnapshot.tsx",
+          "OodaPacketDrawer.tsx",
+          "src/lib/ooda/packets.ts"
+        ]
+      },
+      "unused + active (RiskCenter or CockpitAttention)": {
+        "mode": "affected",
+        "route_count": 1,
+        "note": "returns only risk-center or cockpit"
+      },
+      "unused <-> unknown src/management/ rename & unknown cockpit/ooda solo": {
+        "mode": "full",
+        "reason": "unmapped-management-source",
+        "route_count": 50
+      },
+      "src/routes/management/phase2.tsx": {
+        "mode": "affected",
+        "routeIds": [
+          "alpha-factory",
+          "lineage",
+          "postmortems",
+          "workflows",
+          "hooks",
+          "settings",
+          "knowledge"
+        ]
+      },
+      "src/routes/management/operations.tsx": {
+        "mode": "affected",
+        "routeIds": [
+          "risk-center",
+          "incidents",
+          "jobs",
+          "alerts",
+          "governance-queue",
+          "approvals",
+          "governance-policies",
+          "permissions",
+          "memory-governance",
+          "consult-rules",
+          "audit"
+        ]
+      },
+      "index.html & public/runtime-config.js (solo/mixed/del/rename)": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 50
+      },
+      "public/robots.txt + public/favicon.ico": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/{QAChecklist,AuditViewer}.tsx": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/platform/pages/{QAChecklist,AuditViewer}.tsx + RiskCenter.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "risk-center"
+        ]
+      },
+      "src/management/pages/ResearchReasonText.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "experiments"
+        ]
+      },
+      "src/management/pages/researchPresentation.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "human-inbox",
+          "meetings",
+          "experiments",
+          "alpha-factory",
+          "personas"
+        ]
+      },
+      "src/management/pages/meetings/meetingDisplay.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 5,
+        "routeIds": [
+          "human-inbox",
+          "meetings",
+          "experiments",
+          "alpha-factory",
+          "personas"
+        ]
+      },
+      "src/management/pages/v5/ExecutionLoop.tsx + LoopRunDrawer.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "loops"
+        ],
+        "writeMode": "gated-write",
+        "subRouteWriteMode": {
+          "loops-execution": "gated-write"
+        }
+      },
+      "src/management/pages/IncidentDetail.tsx": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "incidents"
+        ],
+        "writeMode": "gated-write",
+        "subRouteWriteMode": {
+          "incident-detail": "gated-write"
+        }
+      },
+      "src/management/pages/oversight/paperPolicyApproval.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 1,
+        "routeIds": [
+          "evolution-journal"
+        ],
+        "writeMode": "gated-write"
+      },
+      "src/management/components/detail/__fixtures__/poolRules.ts": {
+        "mode": "none",
+        "reason": "no-management-routes-affected",
+        "route_count": 0,
+        "routeIds": []
+      },
+      "src/lib/bff-v1/agora/learning.ts": {
+        "mode": "affected",
+        "reason": "route-source-changed",
+        "route_count": 3,
+        "routeIds": [
+          "persona-memory-review",
+          "persona-lab",
+          "persona-feedback"
+        ]
+      },
+      "src/management/pages/studios/FormulaStudio.tsx + src/management/ManagementLayout.tsx": {
+        "mode": "full",
+        "reason": "shared-surface-changed",
+        "route_count": 51,
+        "extra_non_sidebar": [
+          "studio-formula"
+        ]
+      }
+    },
+    "actual_git_diff_origin_dev_to_head": {
+      "mode": "full",
+      "reason": "shared-surface-changed",
+      "route_count": 50,
+      "changedPaths": [
+        "docs/deployment/evidence/FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226-DEV/evidence.json",
+        "scripts/select-affected-management-specs.mjs",
+        "src/management/navigation/managementRouteManifest.ts"
+      ],
+      "sharedTriggers": [
+        "scripts/select-affected-management-specs.mjs",
+        "src/management/navigation/managementRouteManifest.ts"
+      ],
+      "unmappedManagementPaths": [],
+      "ignoredPaths": [
+        "scripts/select-affected-management-specs.test.mjs",
+        "src/management/components/detail/StrategyPerformanceTab.test.tsx",
+        "src/management/navigation/managementRouteManifest.test.ts"
+      ],
+      "unusedPaths": []
+    },
+    "esbuild_reachability_check": {
+      "entry": "src/main.tsx",
+      "manifest_exact_unreachable": 0,
+      "manifest_dir_unreachable": 0,
+      "unused_source_paths_count": 6,
+      "note": "5 files unreachable from src/main.tsx plus CapitalBindingLiveReadiness.tsx (re-exported by readiness.tsx barrel, unmounted in App.tsx:212,236)."
+    }
+  },
+  "verification": [
+    {
+      "command": "node scripts/select-affected-management-specs.mjs --file <path> [--file RiskCenter.tsx] --format csv|json",
+      "exit_code": 0,
+      "result": "RiskCenter+EmergencyActionsPanel=risk-center; EmergencyActionsPanel solo=none (unusedPaths); CapitalBindingLiveReadiness solo=empty; phase2.tsx excludes governance-queue; origin/dev..HEAD=full/50 (unusedPaths=[])"
+    },
+    {
+      "command": "node --check scripts/select-affected-management-specs.mjs && node --test scripts/select-affected-management-specs.test.mjs && expectedCanonicalPath('/management/capital-pools')",
+      "exit_code": 0,
+      "result": "syntax OK; 19 passed, 0 failed; /management/governance-decisions"
+    },
+    {
+      "command": "esbuild reachability cross-check from src/main.tsx (splitting+raw-loader)",
+      "exit_code": 0,
+      "result": "manifest exact unreachable: 0; manifest dir unreachable: 0; 5 unreachable tracked files plus unmounted CapitalBindingLiveReadiness.tsx"
+    },
+    {
+      "command": "npx vitest run (13 unique files: 8 files --maxWorkers=2 + 5 remaining files --maxWorkers=1; manifest re-run post TS2488 fix)",
+      "exit_code": 0,
+      "result": "13 files, 335 passed (meetings 62, route-attribution 60, EvolutionJournalPage 49, honest-not-found 39, manifest 34, personaTools 23, PerformanceAttribution 22, fullOperationAssembly 16, agora/performance 9, performance/attribution 7, StrategyPerformanceTab 6, tradeJourneyLinks 5, PerformanceCenterPage 3)"
+    },
+    {
+      "command": "npm run typecheck:app && npx eslint managementRouteManifest.{ts,test.ts} StrategyPerformanceTab.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 scripts/git/check_generated_files.py <6 files> && scripts/git/check_commit_trailers.py --range origin/dev..HEAD && $PANTHEON_COMMAND_ROOT/scripts/git/diff_budget.py --base origin/dev --head HEAD",
+      "exit_code": 0,
+      "result": "verified post-commit (evidence.json <= 400 lines)"
+    }
+  ],
+  "parent_integration_handoff": {
+    "parent_task_id": "FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226",
+    "manifest_exports": [
+      "MANAGEMENT_SIDEBAR_GROUPS",
+      "CANONICAL_CENTERS",
+      "MANAGEMENT_NON_SIDEBAR_ROUTES",
+      "LEGACY_REDIRECTS",
+      "COMPATIBILITY_REDIRECT_ROUTES",
+      "MANAGEMENT_SHARED_SHELL_PATHS",
+      "MANAGEMENT_SHARED_SHELL_EXCLUDES",
+      "MANAGEMENT_UNUSED_SOURCE_PATHS"
+    ],
+    "selector_cli": "node scripts/select-affected-management-specs.mjs --base origin/dev --head HEAD --format json|csv|lines",
+    "selector_notes": "Returns mode ('full'|'affected'|'none'), reason, canonically ordered deduplicated routeIds, and route descriptor metadata (id, path, kind, parentRouteId, lifecycle, ownerDomain, emptyDataPolicy, writeMode, maxLatencyMs) for the parent task's 4-worker Playwright matrix, branch-ci.yml wiring, and Tier 2 crawl."
+  },
+  "runtime_budget": {
+    "new_persistent_writers": 0,
+    "new_bff_calls": 0,
+    "new_jobs": 0
+  },
+  "manifest_sync_required": false,
+  "not_verified_locally": [
+    "Full repository Vitest suite and Vite build (left to Branch CI)",
+    "Playwright 4-worker fixture matrix, branch-ci.yml integration, and Tier 2 hosted crawl (owned by parent task FE-MGMT-ZERO-TOKEN-TIER1-GATE-20261226)"
+  ]
+}

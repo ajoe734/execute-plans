@@ -524,6 +524,65 @@ export interface CapitalPool extends BaseObject {
   summary?: string;
 }
 
+export type CapitalBindingRole = "advisor" | "paper_owner" | "live_owner" | (string & {});
+export type CapitalBindingScope = "none" | "paper" | "canary" | "live" | (string & {});
+export type CapitalBindingStatus = "pending" | "active" | "suspended" | "revoked" | "expired" | (string & {});
+
+export interface CapitalBindingFilters {
+  personaId?: string;
+  persona_id?: string;
+  capitalPoolId?: string;
+  capital_pool_id?: string;
+  role?: string;
+  validity?: string;
+}
+
+export interface PersonaCapitalBindingPersonaRef {
+  id: string;
+  name?: string;
+  archetype?: string;
+  status?: string;
+  lifecycleStatus?: string;
+  owner?: string;
+  [key: string]: unknown;
+}
+
+export interface PersonaCapitalBinding {
+  id: string;
+  bindingId: string;
+  binding_id: string;
+  personaId: string;
+  persona_id: string;
+  personaName?: string;
+  capitalPoolId: string;
+  capital_pool_id: string;
+  capitalPoolName?: string;
+  capitalSleeveId?: string;
+  capital_sleeve_id?: string;
+  role: CapitalBindingRole;
+  allowedDeploymentScope: CapitalBindingScope;
+  allowed_deployment_scope: CapitalBindingScope;
+  status: CapitalBindingStatus;
+  validity?: string;
+  currency?: string;
+  budget?: number | null;
+  mandate?: string;
+  effectiveFrom?: string;
+  effective_from?: string;
+  effectiveTo?: string;
+  effective_to?: string;
+  approvalDecisionId?: string;
+  approval_decision_id?: string;
+  createdAt?: string;
+  created_at?: string;
+  updatedAt?: string;
+  updated_at?: string;
+  createdBy?: string;
+  created_by?: string;
+  persona?: PersonaCapitalBindingPersonaRef;
+  metadata?: Record<string, unknown>;
+}
+
 export interface RankingFormulaComponent {
   key: string;
   label?: string;

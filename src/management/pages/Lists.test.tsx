@@ -759,7 +759,7 @@ describe("FE-REGISTRY-LISTS-CURRENT-FIRST-20261125 strategy table", () => {
       const group = screen.getByTestId("strategy-state-filter");
       expect(group).toHaveTextContent("Approved (14)");
       expect(group).toHaveTextContent("Draft (4205)");
-      expect(group).toHaveTextContent("All (4219)");
+      expect(group).toHaveTextContent("All (excl. retired) (4219)");
       for (const raw of ["7421", "170", "1556"]) expect(group).not.toHaveTextContent(raw);
       // Hidden-test banner: 153 + 4 = 157, with the breakdown.
       expect(screen.getByTestId("strategy-hidden-test-personas-text")).toHaveTextContent("157 test-persona strategies are hidden");
@@ -1677,6 +1677,82 @@ describe("FE-STRATEGY-HIDDEN-COHORT-BANNER-20261128 hidden persona cohort count 
         "Hide test and non-trading persona strategies",
       );
       expect(strategySpy).toHaveBeenCalledTimes(2);
+      unmount();
+    });
+  });
+
+  it("labels the all tab as excluding retired so retired > non-retired total never contradicts All (FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226)", async () => {
+    const visibleCounts = {
+      draft: 100,
+      review: 1,
+      approved: 19,
+      retired: 4306,
+    };
+    const extracted = extractStrategyStateCounts({ visible_state_counts: visibleCounts });
+    expect(extracted?.allCount).toBe(120);
+    expect(visibleCounts.draft).toBeLessThanOrEqual(extracted!.allCount);
+    expect(visibleCounts.review).toBeLessThanOrEqual(extracted!.allCount);
+    expect(visibleCounts.approved).toBeLessThanOrEqual(extracted!.allCount);
+
+    vi.spyOn(lists, "strategies").mockImplementation(async (query) => {
+      const q = (query ?? {}) as { state?: string; exclude_state?: string };
+      const total =
+        q.state === "retired"
+          ? 4306
+          : q.state === "draft"
+            ? 100
+            : q.state === "approved"
+              ? 19
+              : q.state === "review"
+                ? 1
+                : q.exclude_state === "draft"
+                  ? 20
+                  : 120;
+      return {
+        items: LIVE_STRATEGIES.slice(0, 1),
+        cursor: {},
+        pageSize: 1,
+        estimatedTotal: total,
+        totalCountExact: true,
+        meta: {
+          visible_state_counts: visibleCounts,
+          page_info: { page_size: 20, total, next_page_token: null },
+        },
+      };
+    });
+
+    await withLanguage("en-US", async () => {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/management/strategies"]}>
+          <StrategiesList />
+        </MemoryRouter>,
+      );
+
+      const allBtn = await screen.findByRole("button", { name: "All (excl. retired) (120)" });
+      expect(allBtn).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retired (4306)" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "All (120)" })).not.toBeInTheDocument();
+
+      fireEvent.click(allBtn);
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "All (excl. retired) (120)" })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+      });
+      unmount();
+    });
+
+    await withLanguage("zh-TW", async () => {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={["/management/strategies"]}>
+          <StrategiesList />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByRole("button", { name: "全部（不含已退役） (120)" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "已退役 (4306)" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "全部 (120)" })).not.toBeInTheDocument();
       unmount();
     });
   });

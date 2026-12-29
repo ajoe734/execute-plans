@@ -816,4 +816,139 @@ describe("LineageExplorerPage — registry lineage graph (FE-LINEAGE-REGISTRY-GR
     expect(screen.getByTestId("lineage-selected-name")).toHaveTextContent("衡岳");
     expect(screen.getByTestId("lineage-selected-id")).toHaveTextContent(LIVE_PERSONA_ID);
   });
+
+  it("displays explicit candidate load error when both strategies and personas fail and recovers on retry (FE-MGMT-BRAND-STRATEGIES-DEAD-BTNS-20261226)", async () => {
+    await i18n.changeLanguage("en-US");
+    let failMode = true;
+    const lineageRequests: string[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/bff/strategies")) {
+        if (failMode) {
+          return new Response(JSON.stringify({ error: { message: "strategies 503" } }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: LIVE_STRATEGY_ID,
+                strategy_id: LIVE_STRATEGY_ID,
+                name: LIVE_STRATEGY_TITLE,
+                state: "approved",
+                operationalStatus: "running",
+              },
+            ],
+            page_info: { next_page_token: null, total: 1, page_size: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.startsWith("/bff/personas")) {
+        if (failMode) {
+          return new Response(JSON.stringify({ error: { message: "personas 503" } }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: LIVE_PERSONA_ID,
+                persona_id: LIVE_PERSONA_ID,
+                name: "衡岳",
+                state: "paper_running",
+                listScope: "current",
+              },
+            ],
+            page_info: { next_page_token: null, total: 1, page_size: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.startsWith("/bff/lineage")) {
+        lineageRequests.push(url);
+        return new Response(JSON.stringify(buildRealBffLineageEnvelope()), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ data: [], items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderLineageExplorer("/management/lineage");
+
+    const errBanner = await screen.findByTestId("lineage-candidates-error");
+    expect(errBanner).toHaveAttribute("role", "alert");
+    expect(errBanner).toHaveTextContent(/strategies/i);
+    expect(errBanner).toHaveTextContent(/personas/i);
+
+    // Direct ID lookup still works even when candidate lists fail
+    const rootInput = screen.getByTestId("lineage-root-input");
+    fireEvent.change(rootInput, { target: { value: `strategy-persona-${FD}` } });
+    fireEvent.keyDown(rootInput, { key: "Enter", code: "Enter" });
+    await waitFor(() => {
+      expect(lineageRequests).toEqual([`/bff/lineage?root_id=strategy-persona-${FD}`]);
+    });
+
+    // Retry recovers candidates and clears error banner
+    failMode = false;
+    fireEvent.click(screen.getByTestId("lineage-candidates-retry"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("lineage-candidates-error")).not.toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("lineage-lookup-change"));
+    expect(await screen.findByTestId(`lineage-lookup-option-${LIVE_STRATEGY_ID}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`lineage-lookup-option-${LIVE_PERSONA_ID}`)).toBeInTheDocument();
+  });
+
+  it("shows partial candidate load error naming strategies while keeping loaded personas visible", async () => {
+    await i18n.changeLanguage("en-US");
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/bff/strategies")) {
+        return new Response(JSON.stringify({ error: { message: "strategies 503" } }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("/bff/personas")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: LIVE_PERSONA_ID,
+                persona_id: LIVE_PERSONA_ID,
+                name: "衡岳",
+                state: "paper_running",
+                listScope: "current",
+              },
+            ],
+            page_info: { next_page_token: null, total: 1, page_size: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ data: [], items: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderLineageExplorer("/management/lineage");
+
+    const errBanner = await screen.findByTestId("lineage-candidates-error");
+    expect(errBanner).toHaveAttribute("role", "alert");
+    expect(errBanner).toHaveTextContent(/strategies/i);
+    expect(errBanner).not.toHaveTextContent(/\(strategies, personas\)/i);
+    expect(screen.getByTestId(`lineage-lookup-option-${LIVE_PERSONA_ID}`)).toHaveTextContent("衡岳");
+  });
 });

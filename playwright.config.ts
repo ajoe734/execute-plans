@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import net from "node:net";
 import { targetsExternalE2eEnvironment } from "./e2e/helpers/auth";
 
+const matrixSpec = "**/management-page-matrix.spec.ts";
+const matrixRun = process.argv.some((arg) => arg === "--project=management-page-matrix" || arg === "management-page-matrix");
 const credentialedProofNoArtifacts =
   process.env.PANTHEON_CREDENTIALED_PLAYWRIGHT_NO_ARTIFACTS === "1";
 
@@ -38,7 +40,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
-  workers: 1,
+  workers: matrixRun ? 4 : 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: [
@@ -50,7 +52,9 @@ export default defineConfig({
     process.env.PANTHEON_FE_BASE_URL !== defaultBaseUrl
       ? undefined
       : {
-          command: `node scripts/build-e2e-server.mjs && npx vite preview --port ${dynamicPort} --host 127.0.0.1`,
+          command: matrixRun && process.env.PANTHEON_FIXTURE_E2E_DIST_DIR
+            ? `npx --no-install vite preview --outDir "$PANTHEON_FIXTURE_E2E_DIST_DIR" --port ${dynamicPort} --host 127.0.0.1 --strictPort`
+            : `node scripts/build-e2e-server.mjs && npx vite preview --port ${dynamicPort} --host 127.0.0.1`,
           port: dynamicPort,
           reuseExistingServer: false,
           timeout: 120_000,
@@ -86,8 +90,17 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: matrixSpec,
       grepInvert: targetsExternalE2eEnvironment() ? /@approval-local/ : /@approval-hosted/,
       use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "management-page-matrix",
+      testMatch: matrixSpec,
+      fullyParallel: true,
+      workers: 4,
+      retries: 0,
+      use: { serviceWorkers: "block", video: "off", trace: "off" },
     },
   ],
 });

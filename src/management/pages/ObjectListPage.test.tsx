@@ -2293,7 +2293,7 @@ describe("ObjectListPage", () => {
     expect(screen.getByRole("button", { name: "In Review (1)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Retired (2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Draft (4764)" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "All (4898)" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "All (excl. retired) (4898)" })).toHaveAttribute("aria-pressed", "false");
     // The raw state_counts (which include hidden test/stub rows) is never printed.
     const filterGroup = screen.getByTestId("strategy-state-filter");
     for (const raw of ["7421", "170", "1556"]) {
@@ -2334,7 +2334,7 @@ describe("ObjectListPage", () => {
 
     // Switch to all view and verify server paging through 4898 rows without loading all pages at once (AC 4)
     const callCountBeforeAll = requestedUrls.length;
-    fireEvent.click(screen.getByRole("button", { name: "All (4898)" }));
+    fireEvent.click(screen.getByRole("button", { name: "All (excl. retired) (4898)" }));
     expect(await screen.findByText("Pantheon Dev Paper Release 42123862167 Attempt 1")).toBeInTheDocument();
     expect(screen.getByTestId("strategy-location")).toHaveTextContent("/management/strategies?state=all");
     // Only 1 request was made for page 1 of all view
@@ -2422,7 +2422,7 @@ describe("ObjectListPage", () => {
     expect(screen.getByRole("button", { name: "In Review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retired" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Draft" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All (excl. retired)" })).toBeInTheDocument();
     expect(screen.getByTestId("strategy-hidden-drafts-banner")).toHaveTextContent(
       "Draft strategies are hidden by default.",
     );

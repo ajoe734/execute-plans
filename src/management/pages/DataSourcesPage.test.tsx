@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgoraOperationalReadiness } from "@/lib/bff-v1/agora/operationalReadiness";
@@ -21,8 +21,12 @@ import {
   ageLabel,
   formatAgeVsSla,
   formatDuration,
+  isNoWorkshopStrategiesReadiness,
   readinessExplanation,
 } from "./DataSourcesPage";
+import { DataSourceReceiptPanel } from "./oversight/dataSources/DataSourceReceiptPanel";
+import { DataSourceRunsPanel } from "./oversight/dataSources/DataSourceRunsPanel";
+import { managementDataSourceReads, type ManagementDataSourceV2DTO } from "@/lib/bff-v1/managementDataSources";
 
 function readiness(): AgoraOperationalReadiness {
   return {
@@ -178,5 +182,143 @@ describe("DataSourcesPage", () => {
     expect(await screen.findByTestId("data-sources-operational-readiness-unavailable")).toHaveTextContent(
       "No source state is inferred from this failure.",
     );
+  });
+
+  it("scopes not_configured with no_workshop_strategies as Agora trader-workshop scope distinct from management data sources", async () => {
+    const base = readiness();
+    const workshopReadiness: AgoraOperationalReadiness = {
+      ...base,
+      status: "not_configured",
+      source: {
+        ...base.source,
+        snapshot_id: null,
+        source_instance_id: null,
+        freshness: "not_configured",
+        desired_state: "not_configured",
+        observed_state: "not_configured",
+      },
+      signal_producer: {
+        ...base.signal_producer,
+        status: "not_configured",
+        active_binding: null,
+        consumed_snapshot_id: null,
+        last_success_at: null,
+        enqueued: 0,
+        reason: "no_workshop_strategies",
+      },
+      surfaces: {
+        signals: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+        decision_events: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+        candidates: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+      },
+    };
+    expect(isNoWorkshopStrategiesReadiness(workshopReadiness)).toBe(true);
+    mocks.getAgoraOperationalReadiness.mockResolvedValue(workshopReadiness);
+    render(<DataSourcesPage />);
+
+    const banner = await screen.findByTestId("data-sources-operational-readiness");
+    expect(banner).toHaveAttribute("data-readiness-status", "not_configured");
+    expect(banner).toHaveAttribute("data-readiness-scope", "trader-workshop");
+    expect(banner).toHaveTextContent("Agora trader-workshop readiness");
+    expect(screen.getByTestId("data-source-readiness-badge")).toHaveTextContent("No workshop strategies");
+    expect(screen.getByTestId("data-source-readiness-explanation")).toHaveTextContent(
+      "Agora Strategy Workshop, which has no workshop strategies configured. It does not indicate a failure or misconfiguration of the management data sources below.",
+    );
+    expect(banner.textContent).not.toMatch(/not_configured/i);
+    expect(screen.queryByTestId("data-source-readiness-snapshot")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("data-source-readiness-surface-signals")).not.toBeInTheDocument();
+  });
+
+  it("detects trader-workshop scope when only a downstream surface carries no_workshop_strategies", async () => {
+    const base = readiness();
+    const surfaceOnlyWorkshop: AgoraOperationalReadiness = {
+      ...base,
+      status: "not_configured",
+      source: {
+        ...base.source,
+        snapshot_id: null,
+        source_instance_id: null,
+        freshness: "not_configured",
+      },
+      signal_producer: {
+        ...base.signal_producer,
+        status: "not_configured",
+        reason: null,
+      },
+      surfaces: {
+        signals: { status: "not_configured", count: 0, reason: "no_workshop_strategies", freshness: "not_configured", cursor: null },
+      },
+    };
+    expect(isNoWorkshopStrategiesReadiness(surfaceOnlyWorkshop)).toBe(true);
+    mocks.getAgoraOperationalReadiness.mockResolvedValue(surfaceOnlyWorkshop);
+    render(<DataSourcesPage />);
+
+    expect(await screen.findByTestId("data-sources-operational-readiness")).toHaveAttribute(
+      "data-readiness-scope",
+      "trader-workshop",
+    );
+    expect(screen.getByTestId("data-source-readiness-badge")).toHaveTextContent("No workshop strategies");
+  });
+
+  it("keeps the standard full readiness card for not_configured with a non-workshop reason", async () => {
+    const base = readiness();
+    const otherNotConfigured: AgoraOperationalReadiness = {
+      ...base,
+      status: "not_configured",
+      source: {
+        ...base.source,
+        snapshot_id: null,
+        source_instance_id: null,
+        freshness: "not_configured",
+      },
+      signal_producer: {
+        ...base.signal_producer,
+        status: "not_configured",
+        reason: "upstream_unconfigured",
+      },
+      surfaces: {
+        signals: { status: "not_configured", count: 0, reason: "upstream_unconfigured", freshness: "not_configured", cursor: null },
+      },
+    };
+    expect(isNoWorkshopStrategiesReadiness(otherNotConfigured)).toBe(false);
+    mocks.getAgoraOperationalReadiness.mockResolvedValue(otherNotConfigured);
+    render(<DataSourcesPage />);
+
+    const card = await screen.findByTestId("data-sources-operational-readiness");
+    expect(card).not.toHaveAttribute("data-readiness-scope", "trader-workshop");
+    expect(screen.getByTestId("data-source-readiness-explanation")).toHaveTextContent(
+      "No active source snapshot can be confirmed.",
+    );
+    expect(screen.getByTestId("data-source-readiness-snapshot")).toBeInTheDocument();
+  });
+});
+
+describe("data source filter pills", () => {
+  const source = (id: string, provider: string) =>
+    ({ source_instance_id: id, connector_id: provider, provider }) as unknown as ManagementDataSourceV2DTO;
+  const sources = [
+    source("finmind-price", "FinMind"),
+    source("finmind-chip", "FinMind"),
+    source("finmind-chip", "FinMind"),
+    source("yahoo-daily", "Yahoo"),
+  ];
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["runs", DataSourceRunsPanel],
+    ["receipts", DataSourceReceiptPanel],
+  ])("labels each source instance once and uniquely in the %s panel", (_name, Panel) => {
+    vi.spyOn(managementDataSourceReads, "runs").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(managementDataSourceReads, "receipts").mockReturnValue(new Promise(() => {}));
+    render(<Panel sources={sources} />);
+
+    expect(screen.getByRole("button", { name: "FinMind · finmind-price" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "FinMind · finmind-chip" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Yahoo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "FinMind" })).not.toBeInTheDocument();
   });
 });

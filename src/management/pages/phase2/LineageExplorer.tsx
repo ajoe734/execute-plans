@@ -142,6 +142,11 @@ export const LineageExplorerPage = () => {
   const [isPickerExpanded, setIsPickerExpanded] = useState<boolean>(false);
   const [candidates, setCandidates] = useState<LineageLookupCandidate[]>([]);
   const [candidatesLoading, setCandidatesLoading] = useState<boolean>(true);
+  const [candidatesError, setCandidatesError] = useState<{
+    sources: Array<"strategies" | "personas">;
+    message: string;
+  } | null>(null);
+  const [candidatesReloadSeq, setCandidatesReloadSeq] = useState<number>(0);
   const [pendingNameLookup, setPendingNameLookup] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<LineageNode | null>(null);
@@ -163,11 +168,35 @@ export const LineageExplorerPage = () => {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      bffV1.strategies.listNonDraft({ hideRetiredPersonas: true }).catch(() => []),
-      bffV1.personas.list().catch(() => []),
-    ]).then(([strategyRows, personaRows]) => {
+    setCandidatesLoading(true);
+    setCandidatesError(null);
+    Promise.allSettled([
+      bffV1.strategies.listNonDraft({ hideRetiredPersonas: true }),
+      bffV1.personas.list(),
+    ]).then(([strategyRes, personaRes]) => {
       if (cancelled) return;
+      const failedSources: Array<"strategies" | "personas"> = [];
+      const errorMessages: string[] = [];
+      const strategyRows =
+        strategyRes.status === "fulfilled"
+          ? strategyRes.value
+          : (failedSources.push("strategies"),
+            errorMessages.push(
+              strategyRes.reason instanceof Error
+                ? strategyRes.reason.message
+                : String(strategyRes.reason),
+            ),
+            []);
+      const personaRows =
+        personaRes.status === "fulfilled"
+          ? personaRes.value
+          : (failedSources.push("personas"),
+            errorMessages.push(
+              personaRes.reason instanceof Error
+                ? personaRes.reason.message
+                : String(personaRes.reason),
+            ),
+            []);
       const byId = new Map<string, LineageLookupCandidate>();
       const personaNamesFromStrategies = new Map<string, string>();
       const excludedPersonaIds = new Set<string>();
@@ -241,12 +270,17 @@ export const LineageExplorerPage = () => {
       }
 
       setCandidates(Array.from(byId.values()));
+      setCandidatesError(
+        failedSources.length > 0
+          ? { sources: failedSources, message: errorMessages.join("; ") }
+          : null,
+      );
       setCandidatesLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [candidatesReloadSeq]);
 
   const { data, loading, error } = useV5Live<LineageRead | null>(
     (signal) =>
@@ -443,6 +477,39 @@ export const LineageExplorerPage = () => {
               className="pt-1 text-xs text-muted-foreground"
             >
               {t("lineageExplorer.loadingCandidates")}
+            </div>
+          )}
+          {!candidatesLoading && candidatesError && (
+            <div
+              role="alert"
+              data-testid="lineage-candidates-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-failed/40 bg-status-failed/5 px-3 py-2 text-xs text-foreground"
+            >
+              <div className="space-y-0.5">
+                <div>
+                  {t("lineageExplorer.candidatesLoadError", {
+                    sources: candidatesError.sources
+                      .map((src) =>
+                        src === "strategies"
+                          ? t("lineageExplorer.candidatesSourceStrategies")
+                          : t("lineageExplorer.candidatesSourcePersonas"),
+                      )
+                      .join(", "),
+                  })}
+                </div>
+                {candidatesError.message && (
+                  <div className="text-mono text-[11px] text-muted-foreground">{candidatesError.message}</div>
+                )}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="lineage-candidates-retry"
+                onClick={() => setCandidatesReloadSeq((n) => n + 1)}
+              >
+                {t("common.retry")}
+              </Button>
             </div>
           )}
           {(candidates.length > 0 || isCandidatesCollapsed) && (

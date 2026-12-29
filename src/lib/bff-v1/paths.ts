@@ -70,12 +70,38 @@ export const paths = {
 
   capitalPools: () => `${BASE}/capital-pools`,
   capitalPool: (id: string) => `${BASE}/capital-pools/${enc(id)}`,
+  capitalBindings: (
+    filters: {
+      personaId?: string;
+      persona_id?: string;
+      capitalPoolId?: string;
+      capital_pool_id?: string;
+      role?: string;
+      validity?: string;
+    } = {},
+  ) => {
+    const params = new URLSearchParams();
+    const personaId = (filters.persona_id ?? filters.personaId)?.trim();
+    const capitalPoolId = (filters.capital_pool_id ?? filters.capitalPoolId)?.trim();
+    const role = filters.role?.trim();
+    const validity = filters.validity?.trim();
+    if (personaId) params.set("persona_id", personaId);
+    if (capitalPoolId) params.set("capital_pool_id", capitalPoolId);
+    if (role) params.set("role", role);
+    if (validity) params.set("validity", validity);
+    const query = params.toString();
+    return `/api/v1/bindings${query ? `?${query}` : ""}`;
+  },
+  capitalBinding: (bindingId: string) => `/api/v1/bindings/${enc(bindingId)}`,
 
   rebalances: () => `${BASE}/rebalances`,
   rebalance: (id: string) => `${BASE}/rebalances/${enc(id)}`,
 
   deployments: () => `${BASE}/deployments`,
   deployment: (id: string) => `${BASE}/deployments/${enc(id)}`,
+  deploymentDiff: (planId: string) => `/api/v1/operator/deployment-diff/${enc(planId)}`,
+  rollbackReview: (rollbackId: string) => `/api/v1/operator/rollback-review/${enc(rollbackId)}`,
+  runtimeRollbacks: (runtimeId: string) => `/api/v1/runtimes/${enc(runtimeId)}/rollbacks`,
 
   // ---- Evolution ----
   evolutionPrograms: () => `${BASE}/evolution-programs`,

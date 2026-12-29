@@ -1,0 +1,207 @@
+{
+  "task_id": "AGORA-F03-WIRE-SHELL-HOSTED-SPEC-20261226",
+  "owner": "Codex2",
+  "reviewer": "Antigravity",
+  "target_repo": "ajoe734/execute-plans",
+  "target_branch": "dev",
+  "base_sha": "6d206155fbce7069aab51908f7ae41fb1800357d",
+  "implementation_commit": "9c8856fe05fd6ab3ebc10e3d0b334e97e58677dc",
+  "verified_source_sha256": {
+    "e2e/agora-shell-hosted.spec.ts": "b19bebbac47a8199e8ac655f9298cb74917fa433ba3a6b7cf1003889a6c3ba26",
+    ".github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml": "dc3a2b78a8a27fd1e5424f4fc2d5c8784db54f697d4cbdc7c89c4f79da4e6140"
+  },
+  "hosted_validation": {
+    "kind": "Local Chromium against the accepted dev pair. This exercises the changed spec against the base deployment before merge.",
+    "start_utc": "2026-12-26T11:09:36.681Z",
+    "duration_ms": 169008.119,
+    "fe": "https://app.dev.mvl-cap.tw",
+    "fe_commit": "6d206155fbce7069aab51908f7ae41fb1800357d",
+    "bff": "https://api.dev.mvl-cap.tw",
+    "bff_commit": "8e207cb9890541d02bb9cd28125c56ef4c1e9519",
+    "binding": "Before and after execution, deployment.json and /bff/version matched. The BFF source was known. The accepted operator-live profile already had real writes on and stub writes and embedded bearer off.",
+    "login": "Short-lived dev audit operator token, /bff/me operator and tenant-dev, /bff/auth/readiness ready and authReady, then /agora/auth via installHostedDevLogin per case. CI uses the existing operator A secret. No response interception.",
+    "selection": "npx playwright test 'e2e/agora-shell-hosted\\.spec\\.ts$' --project=chromium --grep 'AG-UIPOL-002 hosted standalone Agora shell' --retries=0 --trace=off",
+    "stages": [
+      "--list --reporter=list",
+      "--reporter=list,json"
+    ],
+    "exit_status": [
+      0,
+      0
+    ],
+    "listed": 13,
+    "executed": 13,
+    "passed": 13,
+    "skipped": 0,
+    "failed": 0,
+    "flaky": 0,
+    "scroll_matrix": {
+      "desktop-narrow": "1280x900",
+      "desktop-short": "1280x632",
+      "desktop-wide": "2560x1440",
+      "tabs": [
+        "/agora/trading-room",
+        "/agora/strategy-workshop",
+        "/agora/strategy-performance"
+      ],
+      "passed": 9
+    },
+    "other_cases": "Three zh-TW header views including command reply at 1600px, plus six drawers with correction submit and readback. All four passed.",
+    "exclusions": "Recorded drawers, both Library journeys, pure verdict controls, Management, Management AI, SRCM and PPL.",
+    "cases": [
+      {
+        "title": "trading-room has one page scroll owner at desktop-narrow",
+        "status": "passed",
+        "duration_ms": 18323
+      },
+      {
+        "title": "strategy-workshop has one page scroll owner at desktop-narrow",
+        "status": "passed",
+        "duration_ms": 14505
+      },
+      {
+        "title": "strategy-performance has one page scroll owner at desktop-narrow",
+        "status": "passed",
+        "duration_ms": 14771
+      },
+      {
+        "title": "trading-room has one page scroll owner at desktop-short",
+        "status": "passed",
+        "duration_ms": 16223
+      },
+      {
+        "title": "strategy-workshop has one page scroll owner at desktop-short",
+        "status": "passed",
+        "duration_ms": 19571
+      },
+      {
+        "title": "strategy-performance has one page scroll owner at desktop-short",
+        "status": "passed",
+        "duration_ms": 13159
+      },
+      {
+        "title": "trading-room has one page scroll owner at desktop-wide",
+        "status": "passed",
+        "duration_ms": 7118
+      },
+      {
+        "title": "strategy-workshop has one page scroll owner at desktop-wide",
+        "status": "passed",
+        "duration_ms": 7679
+      },
+      {
+        "title": "strategy-performance has one page scroll owner at desktop-wide",
+        "status": "passed",
+        "duration_ms": 7841
+      },
+      {
+        "title": "FE-AGORA-SHELL-ORIGINAL-IA-20261127 header, three zh-TW tabs, command bar, and round trip at 1600px",
+        "status": "passed",
+        "duration_ms": 7874
+      },
+      {
+        "title": "FE-AGORA-SHELL-ORIGINAL-IA-20261127 header, three zh-TW tabs, command bar, and round trip at 720px",
+        "status": "passed",
+        "duration_ms": 5808
+      },
+      {
+        "title": "FE-AGORA-SHELL-ORIGINAL-IA-20261127 header, three zh-TW tabs, command bar, and round trip at 390px",
+        "status": "passed",
+        "duration_ms": 6737
+      },
+      {
+        "title": "FE-AGORA-GLOBAL-DRAWERS-20261127 opens all six global drawers and submits & reads back a 修正助理 feedback item",
+        "status": "passed",
+        "duration_ms": 13652
+      }
+    ]
+  },
+  "contracts": [
+    "src/App.tsx and src/routes/agora.tsx expose the standalone shell, three tab routes and workshop session. Verify aria-current and rendered workspace, performance content or workshop runtime before measuring.",
+    "src/agora/responsive.css gives desktop workspace grids to document scrolling. Other tabs retain the fixed shell or short-screen document rule. Horizontal bounds, tab overflow and the workshop composer remain asserted.",
+    "Before the run, neither repository had an active hosted journey or deployment in its running Actions list. The workflow serializes within pfg-mgmt-journey-e2e-hosted-acceptance-dev with cancellation off. This group does not lock other workflows."
+  ],
+  "verification": [
+    {
+      "command": "npm ci --no-audit --no-fund",
+      "exit_status": 0
+    },
+    {
+      "command": "npm run typecheck",
+      "initial_batch_exit": 124,
+      "exit_status": 0,
+      "result": "The first local batch expired. A fresh complete run passed without modifying the project timeouts."
+    },
+    {
+      "command": "npm run typecheck:agora",
+      "exit_status": 0
+    },
+    {
+      "command": "npx eslint e2e/agora-shell-hosted.spec.ts",
+      "exit_status": 0
+    },
+    {
+      "command": "npm run test -- src/agora/TradingDeskLayout.test.tsx",
+      "exit_status": 0,
+      "passed": 44
+    },
+    {
+      "command": "npm run test -- src/test/public-build-auth-contract.test.ts -t \"before test execution without an explicit token\"",
+      "exit_status": 0,
+      "passed": 6,
+      "filtered": 76
+    },
+    {
+      "command": "npm run test -- src/test/retired-workflow-obligations-f04.test.ts -t \"wires all 5|enforces workflow input guards|clears retired dev hosts|rejects HEAD mismatch\"",
+      "exit_status": 1,
+      "passed": 3,
+      "timed_out": 1,
+      "filtered": 13,
+      "result": "The existing multi-process live-binding matrix at line 508 exceeded its 15 s Vitest limit locally, also on isolated Node 20 retry. This is not a pass. Check the full Branch CI suite at the candidate head."
+    },
+    {
+      "command": "actionlint .github/workflows/pfg-mgmt-journey-e2e-hosted-acceptance.yml",
+      "version": "1.7.12",
+      "exit_status": 0
+    },
+    {
+      "command": "bash -n on extracted workflow steps and direct shell input controls",
+      "exit_status": 0,
+      "result": "Rejected missing credentials, mixed SRCM/PPL with shell and a checkout different from deployed FE. Management command exited without invoking its journeys in shell mode."
+    },
+    {
+      "command": "Run the embedded report validator on the real Playwright JSON, then change one condition per negative control",
+      "exit_status": 0,
+      "result": "Accepted 13/13 on the same served pair. Rejected changed FE SHA, skipped, flaky, unexpected, zero tests, wrong scroll title, skipped drawer and oversized proof."
+    }
+  ],
+  "manifest_sync_required": true,
+  "runtime_budget": {
+    "new_persistent_writers": 0,
+    "new_jobs": 0,
+    "new_host_files": 0,
+    "new_host_bytes": 0,
+    "trigger": "Manual workflow_dispatch only with agora_shell_only=true. No schedule. One Chromium worker, 13 tests, no retries.",
+    "timeout_minutes": 30,
+    "test_timeout_ms": 120000,
+    "product_activity": "Existing dev-login exchange and 13 isolated browser logins. The existing suite submits one servant command and one correction per full attempt. Existing BFF services own their persistence. No new storage or cleanup path on dev.",
+    "transient": "20 explicit PNG captures on a complete pass, Playwright attachments and raw JSON stay on the ephemeral runner and are discarded with the job.",
+    "proposed_manifest_entry": {
+      "owner": "execute-plans hosted-acceptance",
+      "kind": "GitHub Actions artifact within existing upload",
+      "pattern": "pfg-mgmt-journey-e2e-hosted-acceptance-<run_id>-<attempt>/agora-shell.json",
+      "count_per_attempt": 1,
+      "measured_bytes": 1995,
+      "max_bytes_per_attempt": 4096,
+      "daily_growth": "0 scheduled bytes. At most 4096 bytes times manual shell attempts per day, before packaging. No daily dispatch quota added.",
+      "retention_days": 90,
+      "cleanup": "GitHub Actions artifact expiration",
+      "bound_proof": "The shell step checks UTF-8 Buffer.byteLength before writing its sole sanitized report. The existing upload retains it for 90 days."
+    }
+  },
+  "release_gate": "CI and independent review apply to the PR head. For merged-version proof, dispatch on the accepted dev SHA with agora_shell_only=true, srcm_readonly_only=false and ppl_allocation_mode=none, after the shared deployment window clears. Require checkout == expected FE == deployment.json commit, expected BFF == deployment.json BFF == known live /bff/version, and the same pair after 13/13. The local run does not establish publication of this PR.",
+  "review": {
+    "assigned_reviewer": "Antigravity",
+    "status": "pending independent exact-head review"
+  }
+}

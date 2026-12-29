@@ -98,7 +98,7 @@ type RawQuarterlyRankingRow = QuarterlyRankingRow & {
   tier_label?: string;
   pnl_quarter?: number;
   sharpe_quarter?: number;
-  evidence_refs?: string[];
+  evidence_refs?: unknown;
   ranking_snapshot_id?: string;
   rankingSnapshotId?: string;
   metrics?: { pnl?: number | null; sharpe?: number | null };
@@ -110,6 +110,41 @@ const pickSnapshotId = (
   const id = record?.ranking_snapshot_id?.trim() || record?.rankingSnapshotId?.trim();
   return id || undefined;
 };
+
+export type EvidenceRefLink = { id: string; label: string };
+
+const firstText = (...values: unknown[]): string => {
+  for (const value of values) {
+    const text = typeof value === "string" ? value.trim() : "";
+    // The row adapter stringifies object refs; that text is not an id.
+    if (text && text !== "[object Object]") return text;
+  }
+  return "";
+};
+
+/**
+ * The BFF sends evidence refs as objects (ref_id/id, display_label) or as plain id strings.
+ * The adapter's `evidenceRefs` loses object refs, so the raw `evidence_refs` is read as well.
+ */
+export function evidenceRefLinks(
+  rows: ReadonlyArray<{ evidence_refs?: unknown; evidenceRefs?: unknown }>,
+): EvidenceRefLink[] {
+  const labels = new Map<string, string>();
+  for (const row of rows) {
+    for (const source of [row.evidence_refs, row.evidenceRefs]) {
+      if (!Array.isArray(source)) continue;
+      for (const ref of source) {
+        const record = (typeof ref === "object" && ref !== null ? ref : {}) as Record<string, unknown>;
+        const id = firstText(ref, record.ref_id, record.id, record.evidence_ref_id);
+        if (!id) continue;
+        const label = firstText(record.display_label, record.label, id);
+        // A later labelled object replaces an earlier id-only entry.
+        if (!labels.has(id) || labels.get(id) === id) labels.set(id, label);
+      }
+    }
+  }
+  return [...labels].map(([id, label]) => ({ id, label }));
+}
 
 type SortField = "rank" | "prevRank" | "delta" | "score" | "pnl" | "sharpe";
 type SortOrder = "asc" | "desc";
@@ -437,7 +472,7 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
   const noneRanked = ranking.length > 0 && rankedTotal === 0;
   const showRankedTable = rankedRanking.length > 0 || unrankedRanking.length === 0;
   const readFailed = !rowsLoading && !rows && !!rowsError;
-  const evidence = ranking.flatMap((r) => r.evidenceRefs ?? []);
+  const evidence = evidenceRefLinks(ranking as RawQuarterlyRankingRow[]);
   const cutoffDate = quarterCutoffDate(quarter);
   const servedSnapshotId = useMemo(() => {
     const activeRows = filteredRanking.length > 0 ? filteredRanking : ranking;
@@ -885,13 +920,13 @@ export const QuarterlyRankingPage = ({ embedded = false }: { embedded?: boolean 
           <Info className="h-4 w-4 text-primary" /> {t("mgmt.quarterly.evidencePackets")}
         </h2>
         <div className="flex flex-wrap gap-2">
-          {evidence.map((e) => (
+          {evidence.map(({ id, label }) => (
             <Link
-              key={e}
-              to={`/management/evidence?query=${encodeURIComponent(e)}`}
+              key={id}
+              to={`/management/evidence?query=${encodeURIComponent(id)}`}
               className="text-xs font-mono text-primary hover:underline bg-primary/10 border border-primary/20 px-2 py-0.5 rounded transition-colors"
             >
-              {e}
+              {label}
             </Link>
           ))}
           {evidence.length === 0 && (
