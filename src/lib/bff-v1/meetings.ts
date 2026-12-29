@@ -841,6 +841,8 @@ export interface MeetingDetail extends MeetingSummaryItem {
   prior_action_review_failures?: FailedChairReviewRef[];
   /** Actions adopted by this meeting's chair (frozen reference). */
   adopted_actions?: MeetingActionItem[];
+  /** Tickets dispatched during deliberation, independent of the closing decision. */
+  in_round_actions?: MeetingActionItem[];
   /** Same-series obligations assembled for this meeting; reviewed first. */
   prior_actions?: MeetingActionsRead;
   /** Reason the chair ended without adopting an action. */
@@ -999,13 +1001,15 @@ function isGatePanelRecord(meeting: Record<string, unknown>): boolean {
   );
 }
 
-export function isMeetingEffectivelyWaiting(meeting: Record<string, unknown>): boolean {
-  if (isGatePanelRecord(meeting)) return false;
+function hasMeetingEnded(meeting: Record<string, unknown>): boolean {
   const status = String(meeting.status ?? "").trim().toLowerCase();
-  if (WAITING_TERMINAL_STATUSES.has(status)) return false;
-  if (Boolean(optText(meeting.closed_at)) || Boolean(optText(meeting.completed_at))) {
-    return false;
-  }
+  return WAITING_TERMINAL_STATUSES.has(status) ||
+    Boolean(optText(meeting.closed_at) || optText(meeting.completed_at));
+}
+
+export function isMeetingEffectivelyWaiting(meeting: Record<string, unknown>): boolean {
+  if (isGatePanelRecord(meeting) || hasMeetingEnded(meeting)) return false;
+  const status = String(meeting.status ?? "").trim().toLowerCase();
   const synthesisRec = isRecord(meeting.synthesis) ? meeting.synthesis : null;
   const outcome = String(meeting.outcome ?? "").trim().toLowerCase();
   const synthesisOutcome = String(synthesisRec?.outcome ?? "").trim().toLowerCase();
@@ -1558,17 +1562,21 @@ export function projectMeetingActionIdentity(
   };
 }
 
+function boundTicketId(raw: Record<string, unknown>): string | null {
+  return optText(
+    raw.ticket_id ??
+      (isRecord(raw.downstream) && typeof raw.downstream.id === "string" ? raw.downstream.id : null) ??
+      (typeof raw.action_id === "string" && raw.action_id.startsWith("rt-") ? raw.action_id : null),
+  );
+}
+
 export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
   if (!isRecord(raw)) return null;
   const origin = isRecord(raw.meeting_action) ? raw.meeting_action : {};
   const downstream = isRecord(raw.downstream) ? raw.downstream : {};
   const dispatchError = optText(raw.dispatch_error);
   const rawStateToken = String(raw.action_state ?? raw.state ?? raw.status ?? "").trim().toLowerCase();
-  const explicitTicketId = optText(
-    raw.ticket_id ??
-      (typeof downstream.id === "string" ? downstream.id : null) ??
-      (typeof raw.action_id === "string" && raw.action_id.startsWith("rt-") ? raw.action_id : null),
-  );
+  const explicitTicketId = boundTicketId(raw);
   const isDispatchPending =
     rawStateToken === "dispatch_pending" || Boolean(dispatchError && !explicitTicketId);
   const ticketId = isDispatchPending ? explicitTicketId : (explicitTicketId ?? optText(raw.action_id));
@@ -2220,6 +2228,21 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
   );
   const displayActionOwner = (action: MeetingActionItem) => projectMeetingActionIdentity(action, cleaned);
   if (priorActions?.state === "ok") priorActions.items = priorActions.items.map(displayActionOwner);
+  // A legacy local action_id can identify a draft. Only bound receipts belong here.
+  const inRoundActions: MeetingActionItem[] = [];
+  if (Array.isArray(cleaned.in_round_actions) && hasMeetingEnded(cleaned) && !isGatePanelRecord(cleaned)) {
+    const seen = new Set(priorActions?.state === "ok" ? priorActions.items.map(a => a.ticket_id) : []);
+    for (const receipt of cleaned.in_round_actions) {
+      if (!isRecord(receipt)) continue;
+      const ticket = boundTicketId(receipt);
+      if (!isSafeMeetingRouteId(ticket) || seen.has(ticket)) continue;
+      const action = normalizeMeetingAction(receipt);
+      if (!action || action.state === "dispatch_pending" || action.dispatch_error ||
+          (action.origin_meeting_id && action.origin_meeting_id !== resolvedId)) continue;
+      seen.add(ticket);
+      inRoundActions.push(displayActionOwner(action));
+    }
+  }
   const capabilities = normalizeCapabilities(
     cleaned.participant_capabilities ??
       cleaned.participant_action_capabilities ??
@@ -2304,6 +2327,7 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
     adopted_actions: normalizeMeetingActionList(
       cleaned.adopted_actions ?? cleaned.actions ?? synthesis?.actions,
     ).map(displayActionOwner),
+    in_round_actions: inRoundActions,
     ...(priorActions !== undefined ? { prior_actions: priorActions } : {}),
     no_action_reason: optText(cleaned.no_action_reason ?? synthesis?.no_action_reason),
     ...(decisionKind ? { decision_kind: decisionKind } : {}),

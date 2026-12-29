@@ -61,6 +61,61 @@ describe("BFF v1 meetings client (FE-MANAGEMENT-MEETINGS-20261115)", () => {
     });
   });
 
+  it("reads bound in-round receipts once, apart from closing and prior actions", async () => {
+    const ticket = "rt-round";
+    const receipt = {
+      action_id: "local-round", downstream: { id: ticket }, meeting_id: "mtg-round",
+      owner_kind: "persona", owner_id: "persona-author", owner_display_name: "Hidden author",
+      state: "open", revision: 0, required_actor: "persona-author",
+      live_owner_status: { status: "ok", ticket: { state: "submitted", revision: 1, required_actor: "persona-chair" } },
+    };
+    const data = {
+      meeting_id: "mtg-round", status: "closed", anonymised_labels_revealed: false,
+      wait_state: { ticket_id: ticket, status: "timed_out", resumed_once: true },
+      in_round_actions: [
+        null, {}, { action_id: "local-only" }, { ticket_id: "../unsafe" },
+        { ticket_id: "rt-pending", state: "dispatch_pending" },
+        { ticket_id: "rt-failed", dispatch_error: "failed" },
+        { ticket_id: "rt-elsewhere", origin_meeting_id: "mtg-other" },
+        { ticket_id: "rt-prior" }, receipt, { ticket_id: ticket, action_id: "other-local" },
+      ],
+      prior_actions: [{ ticket_id: "rt-prior" }],
+      actions: [{ ticket_id: "rt-closing" }],
+      synthesis: { actions: [], no_action_reason: "Original reason" },
+    };
+    setMockResolver(() => () => ({ kind: "json", status: 200, body: { status: "ok", data } }));
+    const read = await getMeetingDetail(data.meeting_id);
+    if (read.state !== "ok") throw new Error(read.state);
+    expect(read.data.in_round_actions).toEqual([expect.objectContaining({
+      action_id: ticket, source_action_id: "local-round", ticket_id: ticket,
+      ticket_href: buildMeetingActionTicketHref(ticket), state: "open", revision: 0,
+      owner_id: null, owner_label: "#?", required_actor: "#?",
+      live_owner_status: expect.objectContaining({ state: "submitted", revision: 1, required_actor: "#?" }),
+    })]);
+    expect(read.data.wait_state).toBeUndefined();
+    expect(read.data.adopted_actions?.map(a => a.ticket_id)).toEqual(["rt-closing"]);
+    expect(read.data.prior_actions).toMatchObject({ state: "ok", items: [{ ticket_id: "rt-prior" }] });
+    expect(read.data.synthesis).toMatchObject(data.synthesis);
+  });
+
+  it.each([
+    ["closed", undefined], ["closed", []], ["closed", { ticket_id: "rt-old" }],
+    ["open", [{ ticket_id: "rt-old" }]], ["waiting_for_evidence", [{ ticket_id: "rt-old" }]],
+  ] as const)("never derives in-round work from a wait, prior ticket or prose (%s, %j)", async (status, receipts) => {
+    const data = {
+      meeting_id: "mtg-old", status, in_round_actions: receipts,
+      wait_state: { ticket_id: "rt-old" }, prior_actions: [{ ticket_id: "rt-prior" }],
+      synthesis: { no_action_reason: "See rt-old", in_round_actions: [{ ticket_id: "rt-old" }] },
+    };
+    setMockResolver(() => () => ({ kind: "json", status: 200, body: { status: "ok", data } }));
+    const read = await getMeetingDetail(data.meeting_id);
+    if (read.state !== "ok") throw new Error(read.state);
+    expect(read.data.in_round_actions).toEqual([]);
+    expect(read.data.adopted_actions).toEqual([]);
+    expect(read.data.wait_state?.ticket_id).toBe(status === "waiting_for_evidence" ? "rt-old" : undefined);
+    expect(read.data.no_action_reason).toBe("See rt-old");
+  });
+
   it("builds canonical management meetings paths", () => {
     expect(paths.mgmtMeetings()).toBe("/bff/management/meetings");
     expect(paths.mgmtMeetings({ status: "open", type: "MT-1", personaId: "persona-alpha", limit: 25 })).toBe(
