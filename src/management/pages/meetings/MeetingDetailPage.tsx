@@ -1143,9 +1143,9 @@ export const MeetingDetailPage = () => {
         </Card>
       ) : null}
 
-      {/* Follow-through first: previous decisions, then what this meeting adopted. */}
+      {/* Previous decisions, then assignments and closing decisions from this meeting. */}
       {!isGatePanel ? (
-        <Card className="space-y-4 p-4 sm:p-6" data-testid="meeting-detail-follow-through">
+        <Card className="min-w-0 space-y-4 p-4 sm:p-6" data-testid="meeting-detail-follow-through">
           <PriorActionsSection
             meeting={m}
             read={m.prior_actions}
