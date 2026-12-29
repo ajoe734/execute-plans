@@ -771,6 +771,13 @@ const ERROR_KEYS: Record<string, string> = {
   transition: "errorTransition",
 };
 
+// Research retains input_request after provide_input. Match the inbox's current work filter.
+export function needsHumanResponse(ticket: MeetingActionItem): boolean {
+  return ticket.state === "waiting_for_input" ||
+    (ticket.owner_kind === "human" &&
+      (ticket.state === "open" || ticket.state === "in_progress" || ticket.state === "returned"));
+}
+
 export function MeetingActionResponseCard({
   work,
   meetingHref,
@@ -813,7 +820,9 @@ export function MeetingActionResponseCard({
     revision: work.revision, human_requirement: work.humanRequirement, review_reason: work.reviewReason });
   const responseState = continuedTicket?.state ?? work.state;
   const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
-  const showRequest = !saved && !isTerminalResponse && responseState !== "submitted";
+  const showRequest = !saved && (continuedTicket
+    ? needsHumanResponse(continuedTicket)
+    : !isTerminalResponse && responseState !== "submitted");
   const humanRequirement = continuedTicket?.human_requirement ?? work.humanRequirement;
   const primaryMissing = showRequest ? work.reason ?? work.missingInput ?? humanRequirement : null;
   const effectiveMeetingHref =
