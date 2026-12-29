@@ -135,6 +135,108 @@ describe("HumanGateDetailPage", () => {
   });
 
   for (const locale of ["en-US", "zh-TW"]) {
+    it(`keeps a resumed Persona ticket free of prompts after reloading the original inbox URL in ${locale}`, async () => {
+      await i18n.changeLanguage(locale);
+      const zh = locale === "zh-TW";
+      const { ticket_id, assignee, meeting_action } = hostedShape.ticket;
+      const { meeting_id } = meeting_action;
+      const id = `meeting_action:${ticket_id}`;
+      const path = `/api/v1/research/tickets/${ticket_id}`;
+      const reason = "Supply dated observations";
+      const note = { title: "Observations", body: "Baseline recorded on Monday" };
+      const pending = adaptHumanInboxDetail({ data: { item: {
+        id, kind: "meeting_action", ticket_id, meeting_id, assignee, assignee_kind: "persona",
+        status: "waiting_for_input", revision: 1, required_actor: "operator", reason,
+        response_action: "provide_input", can_respond: true, resumes_with: assignee,
+      } } })!;
+      const resumed = {
+        ticket_id, assignee, meeting_action, owner: assignee, required_actor: assignee,
+        action_state: "in_progress", revision: 2, input_request: { reason },
+        human_input: { evidence_refs: [{ kind: "research_note", artifact_id: "note-input" }] },
+        evidence_notes: [{ note_id: "note-input", ...note }],
+      };
+      const live = await vi.importActual<typeof import("@/management/pages/v5/useV5Live")>("@/management/pages/v5/useV5Live");
+      mocks.useV5Live.mockImplementation(live.useV5Live);
+      const inbox = vi.spyOn(mgmt.humanInbox, "get").mockResolvedValueOnce(pending)
+        .mockRejectedValue(Object.assign(new Error("HTTP 404"), { status: 404 }));
+      const requests: string[] = [];
+      const writes: unknown[] = [];
+      setMockResolver((method, url) => {
+        requests.push(`${method} ${url}`);
+        if (url === path) return ({ body }) => {
+          if (method === "PATCH") writes.push(body);
+          return { kind: "json", status: 200, body: { data: resumed } };
+        };
+        if (url === `/bff/management/meetings/${meeting_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: hostedShape.operator } });
+        }
+      });
+      const expectResumed = async () => {
+        const chair = zh ? "主席" : "Chair";
+        await waitFor(() => expect(screen.getByTestId("meeting-action-next")).toHaveTextContent(chair));
+        expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
+        expect(screen.getByTestId("inbox-meeting-action-state")).toHaveTextContent(zh ? "進行中" : "In progress");
+        expect(screen.getByText(zh ? "第 2 版" : "Revision 2")).toBeVisible();
+        expect(screen.getByTestId("inbox-meeting-action-notes")).toHaveTextContent(note.body);
+        expect(screen.getByTestId("inbox-meeting-action-meeting-link")).toHaveAttribute(
+          "href", `/management/meetings/${meeting_id}?action=${ticket_id}`,
+        );
+        expect(screen.queryByTestId("inbox-meeting-action-missing")).toBeNull();
+        expect(screen.queryByTestId("inbox-meeting-action-resumes")).toBeNull();
+        expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      };
+
+      const first = renderDetail(id);
+      const form = await screen.findByTestId("inbox-meeting-action-form");
+      expect(screen.getByTestId("inbox-meeting-action-missing")).toHaveTextContent(reason);
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toBeVisible();
+      fireEvent.change(form.querySelector("input")!, { target: { value: note.title } });
+      fireEvent.change(form.querySelector("textarea")!, { target: { value: note.body } });
+      fireEvent.click(screen.getByTestId("inbox-meeting-action-submit"));
+      await screen.findByTestId("inbox-meeting-action-saved");
+      await expectResumed();
+      first.unmount();
+      resetSharedQueryClientForTests();
+      inbox.mockClear();
+      const beforeReload = requests.length;
+      const reload = renderDetail(id);
+      await expectResumed();
+      expect(inbox).toHaveBeenCalledExactlyOnceWith(id, expect.anything());
+      expect(requests.slice(beforeReload)).toEqual([`GET ${path}`, `GET /bff/management/meetings/${meeting_id}`]);
+      expect(writes).toEqual([{ action: "provide_input", expected_revision: 1, evidence_note: note }]);
+      expect(screen.queryByTestId("inbox-meeting-action-saved")).toBeNull();
+      reload.unmount();
+      resetSharedQueryClientForTests();
+      await i18n.changeLanguage("en-US");
+    });
+
+    it.each([
+      ["human", "in_progress"], ["human", "returned"], ["persona", "waiting_for_input"],
+    ])(`preserves a read-only %s request in %s on a direct link in ${locale}`, async (kind, state) => {
+      await i18n.changeLanguage(locale);
+      const reason = "Add the observation date";
+      const ticket = {
+        ticket_id: "rt-action-required", action_state: state, revision: 3, required_actor: "operator",
+        assignee_kind: kind, assignee: kind === "human" ? "operator" : "persona-chair",
+        ...(kind === "human" ? { description: reason } : { input_request: { reason } }),
+        ...(state === "returned" ? { review_decision: { decision: "return", reason: "Correct the dates" } } : {}),
+      };
+      mocks.useV5Live.mockReturnValue({ loading: false, error: Object.assign(new Error("HTTP 404"), { status: 404 }) });
+      setMockResolver((method, path) => {
+        if (method === "GET" && path === `/api/v1/research/tickets/${ticket.ticket_id}`) {
+          return () => ({ kind: "json", status: 200, body: { data: ticket } });
+        }
+      });
+      const { unmount } = renderDetail(`meeting_action:${ticket.ticket_id}`);
+      expect(await screen.findByTestId("inbox-meeting-action-missing")).toHaveTextContent(
+        state === "returned" ? "Correct the dates" : reason,
+      );
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toBeVisible();
+      expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
+      unmount();
+      await i18n.changeLanguage("en-US");
+    });
+
     it(`shows the actual Persona next actor without a personal response prompt on an operator deep link in ${locale}`, async () => {
       await i18n.changeLanguage(locale);
       const ticket = hostedShape.ticket;
