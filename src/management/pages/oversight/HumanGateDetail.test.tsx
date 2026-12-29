@@ -155,7 +155,9 @@ describe("HumanGateDetailPage", () => {
         human_input: { evidence_refs: [{ kind: "research_note", artifact_id: "note-input" }] },
         evidence_notes: [{ note_id: "note-input", ...note }],
       };
-      const live = await vi.importActual<typeof import("@/management/pages/v5/useV5Live")>("@/management/pages/v5/useV5Live");
+      const live = await vi.importActual<typeof import("@/management/pages/v5/useV5Live")>(
+        "@/management/pages/v5/useV5Live",
+      );
       mocks.useV5Live.mockImplementation(live.useV5Live);
       const inbox = vi.spyOn(mgmt.humanInbox, "get").mockResolvedValueOnce(pending)
         .mockRejectedValue(Object.assign(new Error("HTTP 404"), { status: 404 }));
@@ -188,6 +190,7 @@ describe("HumanGateDetailPage", () => {
 
       const first = renderDetail(id);
       const form = await screen.findByTestId("inbox-meeting-action-form");
+      expect(screen.getByText(zh ? "第 1 版" : "Revision 1")).toBeVisible();
       expect(screen.getByTestId("inbox-meeting-action-missing")).toHaveTextContent(reason);
       expect(screen.getByTestId("inbox-meeting-action-resumes")).toBeVisible();
       fireEvent.change(form.querySelector("input")!, { target: { value: note.title } });
@@ -195,6 +198,7 @@ describe("HumanGateDetailPage", () => {
       fireEvent.click(screen.getByTestId("inbox-meeting-action-submit"));
       await screen.findByTestId("inbox-meeting-action-saved");
       await expectResumed();
+      expect(requests.filter(request => request.endsWith(path))).toEqual([`PATCH ${path}`, `GET ${path}`]);
       first.unmount();
       resetSharedQueryClientForTests();
       inbox.mockClear();
@@ -206,6 +210,19 @@ describe("HumanGateDetailPage", () => {
       expect(writes).toEqual([{ action: "provide_input", expected_revision: 1, evidence_note: note }]);
       expect(screen.queryByTestId("inbox-meeting-action-saved")).toBeNull();
       reload.unmount();
+      resetSharedQueryClientForTests();
+
+      // A new request on the same ticket must still be actionable on the original route.
+      const followUp = "Include the comparison period";
+      inbox.mockResolvedValueOnce({
+        ...pending, meetingAction: { ...pending.meetingAction!, revision: 3, reason: followUp },
+      });
+      const reopened = renderDetail(id);
+      expect(await screen.findByTestId("inbox-meeting-action-missing")).toHaveTextContent(followUp);
+      expect(screen.getByTestId("inbox-meeting-action-form")).toBeVisible();
+      expect(screen.getByTestId("inbox-meeting-action-resumes")).toBeVisible();
+      expect(writes).toHaveLength(1);
+      reopened.unmount();
       resetSharedQueryClientForTests();
       await i18n.changeLanguage("en-US");
     });
@@ -313,6 +330,17 @@ describe("HumanGateDetailPage", () => {
       await i18n.changeLanguage("en-US");
     });
   }
+
+  it.each(["PERMISSION_DENIED", "BACKEND_UNAVAILABLE"] as const)(
+    "does not infer a continuation or offer a response when the original ticket fails with %s",
+    async (code) => {
+      mocks.useV5Live.mockReturnValue({ loading: false, error: Object.assign(new Error("HTTP 404"), { status: 404 }) });
+      setMockResolver(() => () => ({ kind: "error", error: makeBffError({ code, message: "Ticket unavailable" }) }));
+      renderDetail("meeting_action:rt-action-unavailable");
+      expect(await screen.findByRole("heading", { name: i18n.t("mgmt.inbox.detailNotFoundTitle") })).toBeVisible();
+      expect(screen.queryByTestId("inbox-meeting-action-card")).toBeNull();
+    },
+  );
 
   it.each([
     ["human", "submit", true], ["human", "submit", false],
