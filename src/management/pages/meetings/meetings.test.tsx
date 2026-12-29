@@ -5230,6 +5230,88 @@ describe("meeting historical record readability R2", () => {
   );
 });
 
+describe("closed meeting in-round assignments", () => {
+  const id = "rt-action-during-round";
+  const path = "/bff/management/meetings/mtg-round";
+  const receipt = {
+    action_id: "chair-round-2", ticket_id: id, meeting_id: "mtg-round",
+    title: "Verify fee estimates", deliverable: "Compare fee schedules",
+    acceptance_criterion: "Include the reference rates.",
+    owner_id: "persona-analyst", owner_kind: "persona", owner_display_name: "Test Analyst",
+    state: "open", revision: 0, required_actor: "persona-analyst",
+    live_owner_status: { status: "ok", state: "open", required_actor: "persona-analyst", revision: 0 },
+    ticket_href: "/management/meetings/mtg-round",
+  };
+  const detail = {
+    meeting_id: "mtg-round", meeting_type: "MT-1", status: "closed",
+    outcome: "completed_no_proposal", anonymised_labels_revealed: true,
+    wait_state: { ticket_id: id, status: "timed_out", resumed_once: true },
+    prior_actions: [], actions: [], in_round_actions: [receipt],
+    synthesis: { actions: [], no_action_reason: "Evidence deadline elapsed.", summary: "Keep existing limits." },
+  };
+  afterEach(async () => { await i18n.changeLanguage("en-US"); });
+
+  it.each(["zh-TW", "en-US"])("keeps a timed-out meeting's open ticket and original conclusion in %s", async locale => {
+    await i18n.changeLanguage(locale);
+    const zh = locale === "zh-TW";
+    access.value.roles = ["operator"];
+    const resolve = vi.fn(() => () => json({ status: "ok", data: detail }));
+    setMockResolver(resolve);
+    renderDetail(`/management/meetings/mtg-round?action=${id}`);
+    const card = await screen.findByTestId(`meeting-action-${id}`);
+    expect(card).toHaveClass("border-primary");
+    expect(screen.queryByTestId("meeting-detail-wait-state")).toBeNull();
+    expect(screen.queryByTestId("meeting-adopted-actions-empty")).toBeNull();
+    expect(screen.getByTestId("meeting-detail-synthesis")).toHaveTextContent("Keep existing limits.");
+    const section = screen.getByTestId("meeting-adopted-actions");
+    expect(section).toHaveTextContent(zh ? "散會時未另行採納工作。" : "No additional tasks were adopted at close.");
+    expect(section).toHaveTextContent("Evidence deadline elapsed.");
+    expect(within(card).getByTestId("meeting-action-source")).toHaveTextContent(zh ? "會中交辦" : "Assigned during the meeting");
+    expect(within(card).getByTestId("meeting-action-owner")).toHaveTextContent("Test Analyst");
+    expect(card).toHaveTextContent(receipt.deliverable);
+    expect(card).toHaveTextContent(receipt.acceptance_criterion);
+    expect(within(card).getByTestId("meeting-action-live-status")).toHaveTextContent(zh ? "待處理" : "Open");
+    expect(within(card).getByTestId("meeting-action-current")).toHaveTextContent(zh ? "第 0 版" : "Revision 0");
+    expect(within(card).getByTestId("meeting-action-next")).toHaveTextContent("Test Analyst");
+    const link = within(section).getByRole("link");
+    expect(link).toHaveAttribute("href", `/management/human-inbox/meeting_action%3A${id}`);
+    link.focus();
+    expect(link).toHaveFocus();
+    expect(resolve.mock.calls).toEqual([["GET", path]]);
+  });
+
+  it("shows the original and closing tasks once each, with only the matching row focused", async () => {
+    access.value.roles = ["operator"];
+    on("GET", path, { status: "ok", data: {
+      ...detail, synthesis: { outcome: "actions_adopted" },
+      in_round_actions: [receipt, { ...receipt, action_id: "duplicate" }],
+      actions: [{ ticket_id: "rt-closing", state: "open" }, { ticket_id: id }],
+    } });
+    renderDetail("/management/meetings/mtg-round?action=rt-closing");
+    const section = await screen.findByTestId("meeting-adopted-actions");
+    const original = within(section).getByTestId(`meeting-action-${id}`);
+    const closing = within(section).getByTestId("meeting-action-rt-closing");
+    expect(original).toHaveTextContent("Assigned during the meeting and adopted at close");
+    expect(original).not.toHaveClass("border-primary");
+    expect(closing).toHaveClass("border-primary");
+    expect(closing).toHaveTextContent("Adopted at close");
+    expect(within(section).getAllByRole("link")).toHaveLength(2);
+    expect(section).not.toHaveTextContent("No additional tasks");
+  });
+
+  it.each([false, true])("masks the ticket for a viewer even with expanded details (revealed=%s)", async revealed => {
+    access.value.roles = ["viewer"];
+    on("GET", path, { status: "ok", data: { ...detail, anonymised_labels_revealed: revealed } });
+    renderDetail("/management/meetings/mtg-round");
+    const card = await screen.findByTestId(`meeting-action-${id}`);
+    for (const el of card.querySelectorAll("details")) el.open = true;
+    expect(card).toHaveTextContent("Anonymous participant");
+    expect(card).not.toHaveTextContent(/Test Analyst|persona-analyst/);
+    expect(card).toHaveTextContent(receipt.deliverable);
+    expect(within(card).queryByRole("link")).toBeNull();
+  });
+});
+
 describe("waiting_for_evidence display and safe original ticket navigation (FE-MEETING-WAIT-EVIDENCE-20261229)", () => {
   const originalWaitTicket = "rt-action-w48-carryover";
   const deadlineIso = "2026-12-30T13:30:00Z";

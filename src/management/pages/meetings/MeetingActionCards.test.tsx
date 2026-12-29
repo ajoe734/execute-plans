@@ -262,6 +262,23 @@ describe("meeting action follow-through", () => {
     ).toBeNull();
   });
 
+  it.each(["unavailable", "forbidden", undefined])("keeps in-round history separate from %s live progress", status => {
+    const receipt = normalizeMeetingAction({
+      ticket_id: "rt-round", state: "submitted", required_actor: "operator", revision: 2,
+      live_owner_status: status ? { status, state: "accepted", revision: 3 } : undefined,
+    })!;
+    const meeting = { ...hostedShape.operator, in_round_actions: [receipt] } as unknown as MeetingDetail;
+    wrap(<AdoptedActionsSection meeting={meeting} actions={[]} decisionKind="retain_pool"
+      noActionReason="Pool meets target" canAccessTicketRoute />);
+    expect(screen.getByTestId("meeting-retain-pool-decision")).toHaveTextContent("Pool meets target");
+    expect(screen.getByTestId("meeting-action-at-meeting")).toHaveTextContent("Revision 2 · Submitted");
+    expect(screen.getByTestId("meeting-action-current")).toHaveTextContent("cannot be confirmed");
+    expect(screen.getByTestId("meeting-action-state")).toHaveTextContent("Status unavailable");
+    expect(screen.queryByTestId("meeting-action-next")).toBeNull();
+    expect(screen.queryByTestId("meeting-action-result")).toBeNull();
+    expect(mocks.getTicket).not.toHaveBeenCalled();
+  });
+
   it("shows the chair's reason when no task was adopted and distinguishes a decision to retain the pool in en-US and zh-TW", async () => {
     wrap(<AdoptedActionsSection actions={[]} noActionReason="Pool retained" />);
     expect(screen.getByTestId("meeting-adopted-actions-empty")).toHaveTextContent("Pool retained");
