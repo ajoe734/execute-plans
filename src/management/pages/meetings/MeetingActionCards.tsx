@@ -145,7 +145,9 @@ export function MeetingActionRow({
   );
   const owner = formatMeetingActor({ id: action.owner_id, label: action.owner_label,
     role: action.owner_role, kind: action.owner_kind }, meeting, t, effectiveNameMap);
-  const live = action.live_owner_status;
+  // Inbox actions are current tickets or write receipts. The meeting supplies actor names.
+  const hasSnapshot = !inbox && Boolean(meeting);
+  const live = inbox ? null : action.live_owner_status;
   const hasRealTicket =
     action.state !== "dispatch_pending" &&
     action.ticket_id !== null &&
@@ -251,9 +253,9 @@ export function MeetingActionRow({
     revision: liveState !== null ? live?.revision : action.revision,
     origin_meeting_id: action.origin_meeting_id ?? meeting?.meeting_id,
     // A meeting snapshot alone cannot establish the current submitted version.
-    last_failed_chair_review: meeting && liveState === null ? null : action.last_failed_chair_review,
+    last_failed_chair_review: hasSnapshot && liveState === null ? null : action.last_failed_chair_review,
   }, t, isAnonymous);
-  const historicalReview = !isAnonymous && meeting?.prior_action_review_failures?.find((ref) =>
+  const historicalReview = hasSnapshot && !isAnonymous && meeting?.prior_action_review_failures?.find((ref) =>
     ref.action_id === (action.ticket_id ?? action.action_id) &&
     ref.origin_meeting_id === action.origin_meeting_id &&
     ref.reviewing_meeting_id === meeting.meeting_id &&
@@ -332,6 +334,9 @@ export function MeetingActionRow({
               {t("meetingsCenter.waitEvidence.blockingThisMeetingBadge")}
             </Badge>
           ) : null}
+          {inbox && hasRealTicket && action.revision != null ? (
+            <span className="text-xs text-muted-foreground">{revisionText(action.revision)}</span>
+          ) : null}
           {action.overdue && !isTerminalState && !unknownProgress ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
@@ -341,7 +346,9 @@ export function MeetingActionRow({
             variant={isTerminalState ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
-            {liveState !== null ? (
+            {inbox ? (
+              <span data-testid="inbox-meeting-action-state">{stateBadge}</span>
+            ) : liveState !== null ? (
               <span data-testid="meeting-action-live-status">{stateBadge}</span>
             ) : (
               stateBadge
@@ -405,7 +412,7 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
-      {meeting && hasRealTicket ? (
+      {hasSnapshot && hasRealTicket ? (
         <dl className="space-y-1 text-xs" data-testid="meeting-action-timeline">
           <div data-testid="meeting-action-at-meeting">
             <dt className="font-medium">{t("research.tickets.atMeeting")}</dt>
@@ -429,8 +436,8 @@ export function MeetingActionRow({
       ) : null}
       {nextStepText ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
-          {nextStepText}
-          {currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
+          {inbox ? <span data-testid="inbox-meeting-action-next-actor">{nextStepText}</span> : nextStepText}
+          {!inbox && currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
         </p>
       ) : null}
       {action.acceptance_criterion ? (
@@ -461,7 +468,7 @@ export function MeetingActionRow({
         </div>
       ) : null}
       {action.evidence_notes && action.evidence_notes.length > 0 ? (
-        <div className="space-y-1 text-xs" data-testid="meeting-action-evidence-notes">
+        <div className="space-y-1 text-xs" data-testid={inbox ? "inbox-meeting-action-notes" : "meeting-action-evidence-notes"}>
           {action.evidence_notes.map((note) => (
             <div key={note.note_id} className="rounded border border-border bg-muted/20 p-2">
               {note.title ? <div className="font-medium text-foreground">{renderText(note.title)}</div> : null}
@@ -815,67 +822,6 @@ export function MeetingActionResponseCard({
     (work.meetingId
       ? `/management/meetings/${encodeURIComponent(work.meetingId)}?action=${encodeURIComponent(work.ticketId)}`
       : undefined);
-  const projectedContinuation = continuedTicket
-    ? projectMeetingActionIdentity(continuedTicket, meeting)
-    : null;
-  const continuationHasOwner = Boolean(
-    projectedContinuation &&
-      (projectedContinuation.owner_id ||
-        projectedContinuation.owner_label ||
-        projectedContinuation.owner_role ||
-        projectedContinuation.owner_kind),
-  );
-  const continuationOwner = projectedContinuation
-    ? formatMeetingActor(
-        {
-          id: projectedContinuation.owner_id,
-          label: projectedContinuation.owner_label,
-          role: projectedContinuation.owner_role,
-          kind: projectedContinuation.owner_kind,
-        },
-        meeting,
-        t,
-      )
-    : null;
-  const continuationNextActor = projectedContinuation?.required_actor
-    ? formatMeetingActor(
-        {
-          id: projectedContinuation.required_actor,
-          label:
-            projectedContinuation.required_actor_label ||
-            (projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_label
-              : projectedContinuation.required_actor),
-          role:
-            projectedContinuation.required_actor_role ||
-            (projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_role
-              : null),
-          kind:
-            projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_kind
-              : projectedContinuation.required_actor === "human" ||
-                  projectedContinuation.required_actor === "operator"
-                ? "human"
-                : undefined,
-        },
-        meeting,
-        t,
-      )
-    : null;
-  const continuationNextStep = projectedContinuation
-    ? formatMeetingActionNextStep(
-        {
-          state: projectedContinuation.state,
-          requiredActor: projectedContinuation.required_actor,
-          nextActorDisplay: continuationNextActor,
-          ownerDisplay: continuationHasOwner ? continuationOwner : null,
-          ownerKind: projectedContinuation.owner_kind,
-          fallbackWhenNoRequiredActor: false,
-        },
-        t,
-      )
-    : null;
   const workEvidenceItems: MeetingActionEvidenceRef[] | undefined =
     !continuedTicket && work.evidenceRefs && work.evidenceRefs.length > 0
       ? work.evidenceRefs.map((ref) => ({
@@ -963,36 +909,29 @@ export function MeetingActionResponseCard({
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
           {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {work.overdue && !isTerminalResponse ? (
-            <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
-              {t(`${FT}.overdueBadge`)}
-            </Badge>
-          ) : null}
-          {responseState ? (
-            <Badge
-              variant={isTerminalResponse ? "secondary" : "outline"}
-              data-testid="inbox-meeting-action-state"
-            >
-              {t(`${FT}.state.${responseState}`, {
-                defaultValue: String(responseState),
-              })}
-            </Badge>
-          ) : null}
-        </div>
+        {work.overdue && !continuedTicket && !isTerminalResponse ? (
+          <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
+            {t(`${FT}.overdueBadge`)}
+          </Badge>
+        ) : null}
       </div>
-      {displayAction ? (
-        <ul>
-          <MeetingActionRow
-            action={displayAction}
-            meeting={meeting}
-            inbox
-            fallbackEvidenceItems={workEvidenceItems}
-          />
-        </ul>
-      ) : null}
+      <div className="space-y-2" data-testid={continuedTicket ? "inbox-meeting-action-continuation" : undefined}>
+        {continuedTicket ? (
+          <p className="text-xs font-semibold">{t(`${FT}.continuationTitle`)}</p>
+        ) : null}
+        {displayAction ? (
+          <ul>
+            <MeetingActionRow
+              action={displayAction}
+              meeting={meeting}
+              inbox
+              fallbackEvidenceItems={workEvidenceItems}
+            />
+          </ul>
+        ) : null}
+      </div>
       <dl className="space-y-1 text-sm">
-        {primaryMissing ? (
+        {primaryMissing && !isTerminalResponse && responseState !== "submitted" && !saved ? (
           <div data-testid="inbox-meeting-action-missing">
             <dt className="text-xs text-muted-foreground">
               {work.state === "returned" && work.reviewReason
@@ -1008,7 +947,7 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{distinctHumanRequirement}</dd>
           </div>
         ) : null}
-        {resumesLabel && !isTerminalResponse ? (
+        {resumesLabel && !isTerminalResponse && responseState !== "submitted" && !saved ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
             <dd>{resumesLabel}</dd>
@@ -1053,45 +992,6 @@ export function MeetingActionResponseCard({
         >
           {t(`${FT}.saved`)}
         </p>
-      ) : null}
-      {continuedTicket ? (
-        <div
-          className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-xs"
-          data-testid="inbox-meeting-action-continuation"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-foreground">{t(`${FT}.continuationTitle`)}</span>
-            <code className="font-mono text-[11px]">{continuedTicket.action_id}</code>
-          </div>
-          {continuationNextStep ? (
-            <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
-              {continuationNextStep}
-            </p>
-          ) : null}
-          {continuedTicket.evidence_notes && continuedTicket.evidence_notes.length > 0 ? (
-            <div className="space-y-1" data-testid="inbox-meeting-action-notes">
-              {continuedTicket.evidence_notes.map((note) => (
-                <div key={note.note_id} className="rounded border border-border bg-background p-2">
-                  {note.title ? <div className="font-medium text-foreground">{note.title}</div> : null}
-                  {note.body ? (
-                    <p className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">
-                      {note.body}
-                    </p>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-          {continuedTicket.evidence_items && continuedTicket.evidence_items.length > 0 ? (
-            <ul className="space-y-0.5">
-              {continuedTicket.evidence_items.map((ev) => (
-                <li key={ev.id}>
-                  <EvidenceLink href={ev.href ?? ev.id} label={ev.id} kind={ev.kind} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
       ) : null}
       {!canWrite ? (
         !saved && !continuedTicket ? (
