@@ -1,0 +1,92 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-MEETING-VIEWER-TICKET-ACCEPTANCE-20261229",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-MEETING-VIEWER-TICKET-ACCEPTANCE-20261229",
+  "merge_target": "dev",
+  "base_sha": "63ee13c8bec25eaff4f1b3608cd17901594441ce",
+  "status": "ready_for_review",
+  "manifest_sync_required": false,
+  "hosted_verified": false,
+  "runtime_budget": "Zero new pages, routes, recurring jobs, emitters, polling, extra API calls, or persistent writers. E2E test-only update in existing e2e/meeting-action-followthrough.spec.ts.",
+  "tested_blobs": {
+    "e2e/meeting-action-followthrough.spec.ts": "c654257bc45e9a31a11c41c23da88c16b6bfae4e"
+  },
+  "baseline_reproduction": {
+    "commit": "63ee13c8bec25eaff4f1b3608cd17901594441ce",
+    "build_note": "On a loaded host (~27-38 load avg on 12 cores), the default Playwright webServer build exceeded its 120000ms timeout. Prebuilt dist/ once with node scripts/build-e2e-server.mjs (SAFE_BUILD_MODE, 4m11s, exit 0) and served it on loopback with scripts/serve-release-candidate.mjs (127.0.0.1:40033) using PANTHEON_FE_BASE_URL and all external/hosted env vars unset.",
+    "command": "PANTHEON_FE_BASE_URL=http://127.0.0.1:40033 ./node_modules/.bin/playwright test e2e/meeting-action-followthrough.spec.ts --workers=1 --retries=0 --reporter=line",
+    "exit_code": 1,
+    "summary": "11 passed, 5 failed (6.2m): all 4 viewer cases in 'Meeting action readability from hosted shapes' (viewer-en-US-1440, viewer-en-US-390, viewer-zh-TW-1440, viewer-zh-TW-390) failed at e2e/meeting-action-followthrough.spec.ts:251 waiting for action.getByRole('link') hidden by #1286. Case [1/16] ('normal routes › en-US-1440') hit a transient 10000ms expect timeout on inbox-detail-header heading while a concurrent background tsc was competing for CPU; after cancelling tsc, all remaining non-viewer cases passed."
+  },
+  "delivered": [
+    "e2e/meeting-action-followthrough.spec.ts: Added shared ticket-route role and access helpers (OPERATOR_TICKET_ROLES, FORBIDDEN_PRIOR_ACTION_STATES, asRecord, hasOperatorTicketRole, priorActionsAreForbidden, expectsMeetingTicketRouteAccess) mirroring src/management/pages/meetings/meetingDisplay.ts::canAccessMeetingTicketRoute and src/lib/bff-v1/meetings.ts::normalizePriorActions (including skipping the action_read live_action_owner_status_not_recorded special case when prior_actions_source is absent).",
+    "e2e/meeting-action-followthrough.spec.ts ('Meeting action readability from hosted shapes'): Waits for GET /bff/me (200), asserts expectsMeetingTicketRouteAccess matches principal === 'operator', verifies zero automatic /api/v1/research/tickets/<tid> fetches on the meeting page, preserves all existing meeting-page/identity-redaction/overflow/historical/zero-write/no-persona-enumeration assertions. Operators verify exactly one matching ticket link, click it, and verify HTTP 200, exact ticket ID, criterion, and read-only work order. Unauthorized viewers verify zero ticket links, zero /management/human-inbox/ links, zero action links, and zero automatic ticket reads on the meeting page, then navigate directly to the same inbox URL to verify HTTP 404, localized '找不到收件匣項目' / 'Inbox item not found' h1, zero inbox card/form/detail-header/source-details, and no owner identity leak.",
+    "e2e/meeting-action-followthrough.spec.ts ('@approval-hosted meeting action readability'): Tracks GET /api/v1/research/tickets/<tid> requests on the meeting page via page.on('request') while onMeetingPage is true, enforces hasOperatorTicketRole(me.roles) === false for VIEWER and expectsMeetingTicketRouteAccess matching principal !== 'VIEWER', asserts zero automatic ticket reads on the meeting page, clicks the unique exact ticket link for operator (HTTP 200 + existing read-only assertions), and asserts zero ticket/inbox links for viewer before navigating directly to the same inbox URL to verify HTTP 404, localized h1, zero card/form/detail-header/source-details, and no ownerId leak. Augments hosted-readonly-result attachment with canAccessTicketRoute, ticketLinkCountOnMeeting, meetingPageTicketReads, and ticketEntry. Preserves zero business writes, before/after pair check, disabled screenshots/traces/video, and logout check.",
+    "Preserved Suites 1 ('Meeting action follow-through normal routes') and 4 ('Original chair readback fixtures' and '@approval-hosted original chair readback') unchanged. Zero product code (src/), API, auth configuration, CI workflow, storage-manifest.json, or parallel spec files were modified or added."
+  ],
+  "verification": [
+    {
+      "command": "node scripts/build-e2e-server.mjs",
+      "exit_code": 0,
+      "summary": "SAFE_BUILD_MODE production build for 63ee13c8bec25eaff4f1b3608cd17901594441ce succeeded in 4m 11s (7068 modules transformed); wrote dist/deployment.json."
+    },
+    {
+      "command": "env -u PANTHEON_HOSTED_E2E -u MEETING_ACTION_HOSTED -u ORIGINAL_CHAIR_HOSTED -u FE_INT_GATE_LIVE_BFF -u F08_CREATE_INTENT_LIVE_BFF -u RUN_LIVE_BFF_CONTRACTS -u PANTHEON_BROWSER_BFF_BASE_URL PANTHEON_FE_BASE_URL=http://127.0.0.1:44605 MEETING_ACTION_EVIDENCE_DIR=$EVID_DIR ./node_modules/.bin/playwright test e2e/meeting-action-followthrough.spec.ts --workers=1 --retries=0 --reporter=line",
+      "exit_code": 0,
+      "summary": "16 passed (2.2m), 0 failed, 0 skipped, 0 retries across normal routes (4), hosted-shape readability operator+viewer (8), and original chair readback fixtures (4) in en-US/zh-TW at 1440/390. Served prebuilt dist/ on loopback via scripts/serve-release-candidate.mjs."
+    },
+    {
+      "command": "PANTHEON_HOSTED_E2E=1 MEETING_ACTION_HOSTED=1 ./node_modules/.bin/playwright test e2e/meeting-action-followthrough.spec.ts --list",
+      "exit_code": 0,
+      "summary": "Total: 28 tests in 1 file parsed cleanly, including all 8 '@approval-hosted meeting action readability' cases (list-only, not executed against hosted)."
+    },
+    {
+      "command": "npx eslint e2e/meeting-action-followthrough.spec.ts",
+      "exit_code": 0,
+      "summary": "0 errors, 0 warnings."
+    },
+    {
+      "command": "npx --no-install tsc --noEmit --target ES2021 --module ESNext --moduleResolution bundler --skipLibCheck --lib ES2021,DOM,DOM.Iterable --types node e2e/meeting-action-followthrough.spec.ts",
+      "exit_code": 0,
+      "summary": "0 TypeScript errors in the edited E2E spec."
+    },
+    {
+      "command": "npm run typecheck:app && npm run typecheck:agora",
+      "exit_code": 0,
+      "summary": "0 TypeScript errors across tsconfig.app.json and tsconfig.agora.json."
+    },
+    {
+      "command": "git diff --check origin/dev",
+      "exit_code": 0,
+      "summary": "Clean whitespace and conflict check."
+    },
+    {
+      "command": "python3 scripts/git/check_generated_files.py e2e/meeting-action-followthrough.spec.ts docs/deployment/evidence/FE-MEETING-VIEWER-TICKET-ACCEPTANCE-20261229/evidence.json",
+      "exit_code": 0,
+      "summary": "Clean; no generated/build artifacts in commit scope."
+    }
+  ],
+  "browser_evidence": {
+    "hosted_verified": false,
+    "method": "Local Chromium Playwright run against SAFE_BUILD_MODE dist/ served by scripts/serve-release-candidate.mjs on loopback with intercepted contract fixtures and loopback auth. Zero hosted requests or writes.",
+    "locales": [
+      "zh-TW",
+      "en-US"
+    ],
+    "viewports": [
+      390,
+      1440
+    ],
+    "business_writes": 0,
+    "extra_persona_lookups": 0,
+    "viewer_meeting_page_ticket_reads": 0,
+    "visual_inspection": "Inspected local screenshots via read_file: viewer-en-US-390-readable-meeting.png, viewer-en-US-390-readable-inbox.png, viewer-zh-TW-1440-readable-meeting.png, viewer-zh-TW-1440-readable-inbox.png, viewer-zh-TW-390-readable-inbox.png, operator-zh-TW-1440-readable-meeting.png, operator-zh-TW-1440-readable-inbox.png, and operator-en-US-1440-readable-inbox.png. Confirmed viewer shows Anonymous participant / 匿名參與者, zero ticket/inbox links, masked technical details (owner_label: #?, required_actor: #?, no persona-redacted-chair), and clean localized 404 page with zero card/form/header/source-details/owner leak on direct inbox navigation; operator retains the exact ticket link and read-only Meeting work order / 會議工作 view with zero horizontal overflow."
+  },
+  "not_verified": [
+    "Live hosted '@approval-hosted meeting action readability' tests were not executed by this worker; the coordinator owns hosted role spot-checks against the deployed FE/BFF pair.",
+    "Full repository CI suite runs on the PR gate."
+  ]
+}

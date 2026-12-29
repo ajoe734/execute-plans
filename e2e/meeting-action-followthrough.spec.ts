@@ -93,6 +93,79 @@ async function assertWorkHeader(page: Page, locale: string, title: string, state
   await expect(header).not.toContainText(/research_note|persona-|需要角色|Required role|single/);
 }
 
+const OPERATOR_TICKET_ROLES = new Set([
+  "operator",
+  "approver",
+  "admin",
+  "ops",
+  "platform_admin",
+  "portfolio_manager",
+]);
+const FORBIDDEN_PRIOR_ACTION_STATES = new Set(["denied", "forbidden", "permission_denied"]);
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+// Mirror src/management/pages/meetings/meetingDisplay.ts::canAccessMeetingTicketRoute
+// and src/lib/bff-v1/meetings.ts::normalizePriorActions so local and hosted checks
+// enforce the exact same ticket-route permission boundary without duplicating logic.
+function hasOperatorTicketRole(roles?: readonly unknown[] | null): boolean {
+  if (!Array.isArray(roles) || roles.length === 0) return false;
+  return roles.some((role) => OPERATOR_TICKET_ROLES.has(String(role ?? "").trim().toLowerCase()));
+}
+
+function priorActionsAreForbidden(meetingSource?: Record<string, unknown> | null): boolean {
+  if (!meetingSource) return false;
+  const rawPrior = meetingSource.prior_actions;
+  const rawObj = asRecord(rawPrior);
+  const sourceObj = asRecord(meetingSource.prior_actions_source);
+  const readObj = asRecord(meetingSource.action_read);
+  const hasItems =
+    (Array.isArray(rawPrior) && rawPrior.length > 0) ||
+    (Array.isArray(rawObj?.items) && rawObj.items.length > 0) ||
+    (Array.isArray(sourceObj?.items) && sourceObj.items.length > 0) ||
+    (Array.isArray(readObj?.items) && readObj.items.length > 0);
+  let explicitStatus = "";
+  let pageDenied = false;
+  for (const candidate of [rawObj, sourceObj, readObj]) {
+    if (!candidate) continue;
+    const status = String(candidate.status ?? candidate.state ?? "").trim().toLowerCase();
+    const reason = typeof candidate.reason === "string" ? candidate.reason.trim() : "";
+    if (
+      status === "unavailable" &&
+      reason === "live_action_owner_status_not_recorded" &&
+      candidate === readObj &&
+      !sourceObj
+    ) {
+      continue;
+    }
+    if (FORBIDDEN_PRIOR_ACTION_STATES.has(status)) pageDenied = true;
+    if (!explicitStatus && status) explicitStatus = status;
+    const pages = asRecord(candidate.pages);
+    if (pages) {
+      for (const pageEntry of Object.values(pages)) {
+        const pageObj = asRecord(pageEntry);
+        if (!pageObj) continue;
+        const pageStatus = String(pageObj.status ?? pageObj.state ?? "").trim().toLowerCase();
+        if (FORBIDDEN_PRIOR_ACTION_STATES.has(pageStatus)) pageDenied = true;
+      }
+    }
+  }
+  return FORBIDDEN_PRIOR_ACTION_STATES.has(explicitStatus) || (pageDenied && !hasItems);
+}
+
+function expectsMeetingTicketRouteAccess(opts: {
+  roles?: readonly unknown[] | null;
+  meetingSource?: Record<string, unknown> | null;
+}): boolean {
+  if (opts.meetingSource?.anonymised_labels_revealed === false) return false;
+  if (priorActionsAreForbidden(opts.meetingSource)) return false;
+  return hasOperatorTicketRole(opts.roles);
+}
+
 test.describe("Meeting action follow-through normal routes", () => {
   test.skip(targetsExternalE2eEnvironment(), "Contained contract fixtures require loopback");
   for (const locale of ["en-US", "zh-TW"]) {
@@ -226,7 +299,16 @@ test.describe("Meeting action readability from hosted shapes", () => {
           return json(route, { data: { items: [] }, items: [] });
         });
         await installContainedLoopbackAuthAuthority(page, { roles });
+        const meRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/me" && r.status() === 200);
+        meRead.catch(() => {});
         await page.goto(`/management/meetings/${mid}`);
+        const meEnvelope = await (await meRead).json();
+        const me = meEnvelope.data ?? meEnvelope;
+        const canAccessTicketRoute = expectsMeetingTicketRouteAccess({
+          roles: me.roles,
+          meetingSource: fixture,
+        });
+        expect(canAccessTicketRoute).toBe(principal === "operator");
         const action = page.getByTestId(`meeting-action-${tid}`);
         const owner = principal === "operator" ? locale === "zh-TW" ? "主席" : "Chair"
           : locale === "zh-TW" ? "匿名參與者" : "Anonymous participant";
@@ -248,14 +330,28 @@ test.describe("Meeting action readability from hosted shapes", () => {
         await action.evaluate((el) => el.scrollIntoView({ block: "start" }));
         await capture(page, info, "readable-meeting");
         const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
-        await expect(action.getByRole("link")).toHaveAttribute("href", href);
-        const canonicalRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/research/tickets/${tid}`);
+        const ticketApiPath = `/api/v1/research/tickets/${tid}`;
+        const ticketLink = action.locator(`a[href="${href}"]`);
+        expect(reads.filter((p) => p === ticketApiPath)).toEqual([]);
+        const canonicalRead = page.waitForResponse((r) => new URL(r.url()).pathname === ticketApiPath);
         canonicalRead.catch(() => {});
-        await action.getByRole("link").click();
-        expect((await canonicalRead).status()).toBe(principal === "operator" ? 200 : 404);
-        if (principal === "operator") {
+        if (canAccessTicketRoute) {
+          await expect(ticketLink).toHaveCount(1);
+          await expect(action.getByRole("link")).toHaveCount(1);
+          await expect(action.getByRole("link")).toHaveAttribute("href", href);
+          await ticketLink.click();
+        } else {
+          await expect(ticketLink).toHaveCount(0);
+          await expect(action.locator('a[href*="/management/human-inbox/"]')).toHaveCount(0);
+          await expect(action.getByRole("link")).toHaveCount(0);
+          expect(reads.filter((p) => p === ticketApiPath)).toEqual([]);
+          await page.goto(href);
+        }
+        expect((await canonicalRead).status()).toBe(canAccessTicketRoute ? 200 : 404);
+        if (canAccessTicketRoute) {
           const inbox = page.getByTestId("inbox-meeting-action-card");
           await assertWorkHeader(page, locale, hostedShape.ticket.title, hostedShape.ticket.action_state);
+          await expect(page.getByTestId("inbox-meeting-action-ticket-id")).toHaveText(tid);
           await page.getByTestId("inbox-action-source-details").locator("summary").click();
           await expect(page.getByTestId("inbox-action-source-details")).toContainText(hostedShape.ticket.assignee);
           await expect(inbox.getByTestId("meeting-action-owner")).toHaveText(owner);
@@ -264,7 +360,7 @@ test.describe("Meeting action readability from hosted shapes", () => {
           await expect(inbox.getByTestId("inbox-meeting-action-criterion")).toContainText(hostedShape.ticket.acceptance_criterion);
           await expect(inbox.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
         } else {
-          await expect(page.getByRole("heading", { name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
           await expect(page.getByTestId("inbox-meeting-action-card")).toHaveCount(0);
           await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
           await expect(page.getByTestId("inbox-detail-header")).toHaveCount(0);
@@ -324,6 +420,17 @@ test.describe("@approval-hosted meeting action readability", () => {
           clientSecret: required(`PANTHEON_BFF_DEV_LOGIN_${principal}_CLIENT_SECRET`),
           tenantId: required("MEETING_ACTION_TENANT_ID"),
         });
+        const ticketApiPath = `/api/v1/research/tickets/${tid}`;
+        const meetingPageTicketReads: string[] = [];
+        let onMeetingPage = true;
+        page.on("request", (req) => {
+          if (!onMeetingPage || req.method() !== "GET") return;
+          try {
+            if (new URL(req.url()).pathname === ticketApiPath) meetingPageTicketReads.push(ticketApiPath);
+          } catch {
+            // Ignore non-URL navigation targets.
+          }
+        });
         const meRead = page.waitForResponse((r) => new URL(r.url()).pathname === "/bff/me" && r.status() === 200);
         const meetingRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/bff/management/meetings/${mid}` && r.status() === 200);
         // Immediately attach handlers so a failed navigation cannot leave a rejected promise.
@@ -334,9 +441,14 @@ test.describe("@approval-hosted meeting action readability", () => {
         const me = identityEnvelope.data ?? identityEnvelope;
         expect(me.tenant_id ?? me.tenant?.id ?? me.user?.tenant_id).toBe(process.env.MEETING_ACTION_TENANT_ID);
         expect(me.roles).toContain(principal === "VIEWER" ? "viewer" : "operator");
-        if (principal === "VIEWER") expect(me.roles).not.toContain("operator");
+        if (principal === "VIEWER") expect(hasOperatorTicketRole(me.roles)).toBe(false);
         const meetingEnvelope = await (await meetingRead).json();
         const source = meetingEnvelope.data ?? meetingEnvelope;
+        const canAccessTicketRoute = expectsMeetingTicketRouteAccess({
+          roles: me.roles,
+          meetingSource: source,
+        });
+        expect(canAccessTicketRoute).toBe(principal !== "VIEWER");
         const sourceAction = (source.adopted_actions ?? source.actions ?? source.synthesis?.actions ?? []).find((a: Record<string, unknown>) => (a.ticket_id ?? a.action_id) === tid);
         expect(Boolean(sourceAction)).toBe(true);
         const action = page.getByTestId(`meeting-action-${tid}`);
@@ -351,13 +463,26 @@ test.describe("@approval-hosted meeting action readability", () => {
         await noHorizontalOverflow(page);
         const href = `/management/human-inbox/${encodeURIComponent(`meeting_action:${tid}`)}`;
         const ticketLink = action.locator(`a[href="${href}"]`);
-        await expect(ticketLink).toHaveCount(1);
-        const ticketRead = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/research/tickets/${tid}`);
+        expect(meetingPageTicketReads).toEqual([]);
+        const ticketRead = page.waitForResponse((r) => new URL(r.url()).pathname === ticketApiPath);
         ticketRead.catch(() => {});
-        await ticketLink.click();
+        let ticketLinkCountOnMeeting: number;
+        if (canAccessTicketRoute) {
+          await expect(ticketLink).toHaveCount(1);
+          ticketLinkCountOnMeeting = await ticketLink.count();
+          onMeetingPage = false;
+          await ticketLink.click();
+        } else {
+          await expect(ticketLink).toHaveCount(0);
+          await expect(action.locator('a[href*="/management/human-inbox/"]')).toHaveCount(0);
+          expect(meetingPageTicketReads).toEqual([]);
+          ticketLinkCountOnMeeting = await ticketLink.count();
+          onMeetingPage = false;
+          await page.goto(`${fe}${href}`);
+        }
         const ticketResponse = await ticketRead;
-        expect(ticketResponse.status()).toBe(principal === "VIEWER" ? 404 : 200);
-        if (principal !== "VIEWER") {
+        expect(ticketResponse.status()).toBe(canAccessTicketRoute ? 200 : 404);
+        if (canAccessTicketRoute) {
           const envelope = await ticketResponse.json(), ticket = envelope.data ?? envelope;
           await expect(page.getByTestId("inbox-meeting-action-ticket-id")).toHaveText(tid);
           if (ticket.acceptance_criterion) await expect(page.getByTestId("inbox-meeting-action-criterion").locator("details p")).toHaveText(ticket.acceptance_criterion);
@@ -375,7 +500,9 @@ test.describe("@approval-hosted meeting action readability", () => {
           }
         } else {
           await expect(page.getByRole("heading", { level: 1, name: locale === "zh-TW" ? "找不到收件匣項目" : "Inbox item not found" })).toBeVisible();
+          await expect(page.getByTestId("inbox-meeting-action-card")).toHaveCount(0);
           await expect(page.getByTestId("inbox-meeting-action-form")).toHaveCount(0);
+          await expect(page.getByTestId("inbox-detail-header")).toHaveCount(0);
           await expect(page.getByTestId("inbox-action-source-details")).toHaveCount(0);
           await expect(page.locator("main")).not.toContainText(ownerId);
         }
@@ -383,7 +510,10 @@ test.describe("@approval-hosted meeting action readability", () => {
         expect(writes).toBe(0);
         expect(await pair()).toEqual(before);
         await info.attach("hosted-readonly-result", { contentType: "application/json", body: JSON.stringify({
-          principal, locale, width, pair: before, ticketHttp: ticketResponse.status(),
+          principal, locale, width, pair: before, canAccessTicketRoute, ticketLinkCountOnMeeting,
+          meetingPageTicketReads: meetingPageTicketReads.length,
+          ticketEntry: canAccessTicketRoute ? "meeting_link_click" : "direct_route_goto",
+          ticketHttp: ticketResponse.status(),
           sourceState: sourceAction.action_state ?? sourceAction.state, businessWrites: writes,
           criteria: sourceAction.acceptance_criterion ? "matches full owner source" : "not recorded", horizontalOverflow: false,
         }) });
