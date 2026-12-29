@@ -1958,4 +1958,107 @@ describe("BFF v1 meetings client (FE-MANAGEMENT-MEETINGS-20261115)", () => {
     })!;
     expect(unsafeIdAction.ticket_href).toBeNull();
   });
+
+  it("derives meeting detail href strictly from validated meeting_id and ignores arbitrary /management/ hrefs", async () => {
+    setMockResolver((method, path) => {
+      if (method === "GET" && path === "/bff/management/meetings") {
+        return async () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              items: [
+                {
+                  meeting_id: "mtg-second",
+                  id: "mtg-second",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "waiting_for_evidence",
+                  href: "/management/meetings/mtg-unrelated",
+                  wait_state: {
+                    ticket_id: "rt-action-carryover",
+                    assignee: "persona-hengyue",
+                    question: "Verify slippage.",
+                    deadline_at: "2026-12-30T13:30:00Z",
+                  },
+                },
+                {
+                  meeting_id: "mtg-third",
+                  id: "mtg-third",
+                  meeting_type: "MT-2",
+                  status: "open",
+                  href: "/management/approvals",
+                },
+                {
+                  meeting_id: "../evil",
+                  id: "../evil",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+                {
+                  meeting_id: "",
+                  id: "",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+                {
+                  meeting_id: "bad id",
+                  id: "bad id",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+              ],
+              next_cursor: null,
+            },
+          },
+        });
+      }
+      if (method === "GET" && path === "/bff/management/meetings/mtg-second") {
+        return async () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              meeting_id: "mtg-second",
+              id: "mtg-second",
+              meeting_type: "MT-1",
+              status: "waiting_for_evidence",
+              effective_status: "waiting_for_evidence",
+              href: "/management/meetings/mtg-unrelated",
+              participants: [],
+              case_file_items: [],
+              rounds: [],
+              proposals: [],
+              writebacks: [],
+            },
+          },
+        });
+      }
+      return undefined;
+    });
+
+    const listRes = await getMeetings();
+    expect(listRes.state).toBe("ok");
+    if (listRes.state === "ok") {
+      expect(listRes.data.items[0]?.href).toBe("/management/meetings/mtg-second");
+      expect(listRes.data.items[1]?.href).toBe("/management/meetings/mtg-third");
+      expect(listRes.data.items[2]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[2]!).toBe(false);
+      expect(listRes.data.items[3]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[3]!).toBe(false);
+      expect(listRes.data.items[4]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[4]!).toBe(false);
+    }
+
+    const detailRes = await getMeetingDetail("mtg-second");
+    expect(detailRes.state).toBe("ok");
+    if (detailRes.state === "ok") {
+      expect(detailRes.data.href).toBe("/management/meetings/mtg-second");
+    }
+  });
 });

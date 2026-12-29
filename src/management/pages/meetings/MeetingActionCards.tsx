@@ -33,7 +33,6 @@ import { idempotencyKey as mintIdempotencyKey } from "@/lib/bff-v1/headers";
 import type { HumanInboxMeetingAction } from "@/lib/v5/management/humanInbox";
 
 import {
-  canAccessMeetingTicketRoute,
   formatMeetingActor,
   formatMeetingActionWhen,
   formatMeetingDeliverable,
@@ -112,7 +111,7 @@ export function MeetingActionRow({
   inbox = false,
   personaNameMap,
   fallbackEvidenceItems,
-  canAccessTicketRoute = true,
+  canAccessTicketRoute = false,
 }: {
   inbox?: boolean;
   meeting?: MeetingDetail;
@@ -275,11 +274,9 @@ export function MeetingActionRow({
   );
 
   const allowTicketRoute =
-    canAccessTicketRoute &&
-    canAccessMeetingTicketRoute({
-      anonymisedLabelsRevealed: meeting?.anonymised_labels_revealed,
-      priorActionsState: meeting?.prior_actions?.state,
-    });
+    canAccessTicketRoute === true &&
+    meeting?.anonymised_labels_revealed !== false &&
+    meeting?.prior_actions?.state !== "forbidden";
   const safeTicketHref =
     allowTicketRoute && hasRealTicket
       ? buildMeetingActionTicketHref(action.ticket_id ?? action.action_id)
@@ -504,7 +501,7 @@ export function PriorActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
-  canAccessTicketRoute = true,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   read: MeetingActionsRead | undefined;
@@ -577,7 +574,7 @@ export function AdoptedActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
-  canAccessTicketRoute = true,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   actions: MeetingActionItem[];

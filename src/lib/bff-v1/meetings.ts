@@ -1079,10 +1079,7 @@ export function getMeetings(filters: ListMeetingsFilters = {}): Promise<Meetings
           const waitState = normalizeMeetingWaitState(item.wait_state, item);
           const rest = { ...item };
           delete rest.wait_state;
-          const safeHref = safeManagementHref(
-            rest.href,
-            buildMeetingDetailHref(meetingId),
-          );
+          const safeHref = buildMeetingDetailHref(meetingId);
           if (safeHref !== null) {
             rest.href = safeHref;
           } else {
@@ -1142,12 +1139,7 @@ export function getMeetingProposals(
             ...item,
             proposal_id: proposalId,
             meeting_id: meetingId,
-            meeting_href:
-              typeof item.meeting_href === "string"
-                ? item.meeting_href
-                : meetingId
-                  ? `/management/meetings/${encodeURIComponent(meetingId)}`
-                  : null,
+            meeting_href: buildMeetingDetailHref(meetingId),
             downstream: {
               target: typeof ds.target === "string" ? ds.target : null,
               id: typeof ds.id === "string" ? ds.id : null,
@@ -2264,7 +2256,7 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
       ? normalizedMemos[0]
       : undefined;
   const waitState = normalizeMeetingWaitState(cleaned.wait_state, cleaned);
-  const safeHref = safeManagementHref(cleaned.href, buildMeetingDetailHref(resolvedId));
+  const safeHref = buildMeetingDetailHref(resolvedId);
   const cleanedWithoutWait = { ...cleaned };
   delete cleanedWithoutWait.wait_state;
   delete cleanedWithoutWait.href;

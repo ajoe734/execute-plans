@@ -72,18 +72,19 @@ const OPERATOR_TICKET_ROLES = new Set([
 
 export function canAccessMeetingTicketRoute(opts: {
   roles?: readonly string[] | null;
+  loading?: boolean | null;
   anonymisedLabelsRevealed?: boolean | null;
   priorActionsState?: MeetingActionsRead["state"] | null;
 }): boolean {
+  if (opts.loading === true) return false;
   if (opts.anonymisedLabelsRevealed === false) return false;
   if (opts.priorActionsState === "forbidden") return false;
-  const normalizedRoles = Array.isArray(opts.roles)
-    ? opts.roles.map((r) => String(r).trim().toLowerCase()).filter(Boolean)
-    : [];
-  if (normalizedRoles.length > 0) {
-    return normalizedRoles.some((r) => OPERATOR_TICKET_ROLES.has(r));
-  }
-  return true;
+  if (!Array.isArray(opts.roles) || opts.roles.length === 0) return false;
+  const normalizedRoles = opts.roles
+    .map((r) => String(r).trim().toLowerCase())
+    .filter(Boolean);
+  if (normalizedRoles.length === 0) return false;
+  return normalizedRoles.some((r) => OPERATOR_TICKET_ROLES.has(r));
 }
 const WAIT_RAW_ENUM_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const WAIT_DEFAULT_QUESTION_RES = [

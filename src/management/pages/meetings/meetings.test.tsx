@@ -25,6 +25,7 @@ import {
 import { MeetingsCenterPage } from "./MeetingsCenterPage";
 import { MeetingDetailPage } from "./MeetingDetailPage";
 import {
+  canAccessMeetingTicketRoute,
   formatMeetingWaitDeadline,
   formatMeetingWaitQuestion,
   isFailedMeeting,
@@ -5264,7 +5265,15 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
     },
   };
 
+  beforeEach(() => {
+    access.value.loading = false;
+    access.value.roles = ["operator"];
+    access.value.writeAllowed = true;
+    access.value.interactionAllowed = true;
+  });
+
   afterEach(() => {
+    access.value.loading = false;
     access.value.roles = undefined;
     access.value.writeAllowed = true;
     access.value.interactionAllowed = true;
@@ -5979,6 +5988,260 @@ describe("waiting_for_evidence display and safe original ticket navigation (FE-M
       ).not.toBeInTheDocument();
       expect(maskedPriorRow.querySelector('a[href*="/management/human-inbox/"]')).toBeNull();
       expect(maskedPriorRow.querySelector('a[href*="/management/meetings/mtg-wait-r2"]')).toBeNull();
+    },
+  );
+
+  it("canAccessMeetingTicketRoute fails closed for loading, missing, empty, or non-operator roles", () => {
+    expect(canAccessMeetingTicketRoute({ loading: true, roles: [] })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: true, roles: ["operator"] })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: [] })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: undefined })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: null })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: ["", "   "] })).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: ["viewer"] })).toBe(false);
+    expect(
+      canAccessMeetingTicketRoute({
+        loading: false,
+        roles: ["operator"],
+        anonymisedLabelsRevealed: false,
+      }),
+    ).toBe(false);
+    expect(
+      canAccessMeetingTicketRoute({
+        loading: false,
+        roles: ["operator"],
+        priorActionsState: "forbidden",
+      }),
+    ).toBe(false);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: ["operator"] })).toBe(true);
+    expect(canAccessMeetingTicketRoute({ loading: false, roles: ["ops"] })).toBe(true);
+  });
+
+  it.each(["zh-TW", "en-US"])(
+    "hides ticket links while /bff/me is delayed, empty, or failed and settles cleanly for viewer vs operator in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      const carryoverTicketId = "rt-action-carryover";
+      const canonicalTicketHref = `/management/human-inbox/meeting_action%3A${carryoverTicketId}`;
+      const listItem = {
+        ...waitMeetingListItem,
+        wait_state: {
+          ...waitMeetingListItem.wait_state,
+          ticket_id: carryoverTicketId,
+        },
+      };
+      const detailPayload = {
+        ...listItem,
+        anonymised_labels_revealed: true,
+        case_file_items: [],
+        rounds: [],
+        proposals: [],
+        writebacks: [],
+        prior_actions: [
+          {
+            action_id: carryoverTicketId,
+            ticket_id: carryoverTicketId,
+            meeting_id: "mtg-prev",
+            owner: "persona-hengyue",
+            owner_display_name: "衡岳",
+            owner_kind: "persona",
+            deliverable: "research_note",
+            state: "open",
+          },
+        ],
+        adopted_actions: [],
+      };
+
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: { items: [listItem], next_cursor: null },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+      on("GET", "/bff/management/meetings/mtg-wait-r2", {
+        status: "ok",
+        data: detailPayload,
+      });
+
+      // 1. Delayed /bff/me -> viewer on MeetingsCenterPage
+      access.value.loading = true;
+      access.value.roles = [];
+      access.value.writeAllowed = false;
+      access.value.interactionAllowed = false;
+      const centerView = renderCenter("/management/meetings?tab=upcoming");
+      await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+      expect(screen.queryByTestId("meeting-wait-ticket-link-mtg-wait-r2")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-wait-ticket-restricted-mtg-wait-r2")).not.toBeInTheDocument();
+
+      access.value.loading = false;
+      access.value.roles = ["viewer"];
+      centerView.rerender(
+        <MemoryRouter initialEntries={["/management/meetings?tab=upcoming"]}>
+          <Routes>
+            <Route path="/management/meetings" element={<MeetingsCenterPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("meeting-wait-ticket-link-mtg-wait-r2")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-wait-ticket-restricted-mtg-wait-r2")).toBeInTheDocument();
+      cleanup();
+
+      // 2. Delayed /bff/me -> operator on MeetingsCenterPage
+      access.value.loading = true;
+      access.value.roles = [];
+      const centerOp = renderCenter("/management/meetings?tab=upcoming");
+      await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+      expect(screen.queryByTestId("meeting-wait-ticket-link-mtg-wait-r2")).not.toBeInTheDocument();
+
+      access.value.loading = false;
+      access.value.roles = ["operator"];
+      access.value.writeAllowed = true;
+      access.value.interactionAllowed = true;
+      centerOp.rerender(
+        <MemoryRouter initialEntries={["/management/meetings?tab=upcoming"]}>
+          <Routes>
+            <Route path="/management/meetings" element={<MeetingsCenterPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      expect(screen.getByTestId("meeting-wait-ticket-link-mtg-wait-r2")).toHaveAttribute(
+        "href",
+        canonicalTicketHref,
+      );
+      cleanup();
+
+      // 3. Delayed /bff/me -> viewer on MeetingDetailPage (hides wait link, origin link, and action row link)
+      access.value.loading = true;
+      access.value.roles = [];
+      access.value.writeAllowed = false;
+      access.value.interactionAllowed = false;
+      const detailView = renderDetail("/management/meetings/mtg-wait-r2");
+      await screen.findByTestId("meeting-detail-wait-state");
+      expect(screen.queryByTestId("meeting-detail-wait-ticket-link")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-detail-wait-origin-meeting-link")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-detail-wait-ticket-restricted")).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId(`meeting-action-${carryoverTicketId}`).querySelector('a[href*="/management/human-inbox/"]'),
+      ).toBeNull();
+
+      access.value.loading = false;
+      access.value.roles = ["viewer"];
+      detailView.rerender(
+        <MemoryRouter initialEntries={["/management/meetings/mtg-wait-r2"]}>
+          <Routes>
+            <Route path="/management/meetings/:id" element={<MeetingDetailPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("meeting-detail-wait-ticket-link")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("meeting-detail-wait-origin-meeting-link")).not.toBeInTheDocument();
+      expect(screen.getByTestId("meeting-detail-wait-ticket-restricted")).toBeInTheDocument();
+      expect(
+        screen.getByTestId(`meeting-action-${carryoverTicketId}`).querySelector('a[href*="/management/human-inbox/"]'),
+      ).toBeNull();
+      cleanup();
+
+      // 4. Missing/empty roles after /bff/me error/empty response fail closed on both list & detail
+      for (const failedRoles of [[], undefined] as Array<string[] | undefined>) {
+        access.value.loading = false;
+        access.value.roles = failedRoles;
+        renderCenter("/management/meetings?tab=upcoming");
+        await screen.findByTestId("meeting-wait-state-mtg-wait-r2");
+        expect(screen.queryByTestId("meeting-wait-ticket-link-mtg-wait-r2")).not.toBeInTheDocument();
+        expect(screen.getByTestId("meeting-wait-ticket-restricted-mtg-wait-r2")).toBeInTheDocument();
+        cleanup();
+
+        renderDetail("/management/meetings/mtg-wait-r2");
+        await screen.findByTestId("meeting-detail-wait-state");
+        expect(screen.queryByTestId("meeting-detail-wait-ticket-link")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("meeting-detail-wait-origin-meeting-link")).not.toBeInTheDocument();
+        expect(screen.getByTestId("meeting-detail-wait-ticket-restricted")).toBeInTheDocument();
+        expect(
+          screen.getByTestId(`meeting-action-${carryoverTicketId}`).querySelector('a[href*="/management/human-inbox/"]'),
+        ).toBeNull();
+        cleanup();
+      }
+    },
+  );
+
+  it.each(["zh-TW", "en-US"])(
+    "ignores spoofed meeting hrefs and avoids dead links for invalid or missing meeting IDs in %s",
+    async (locale) => {
+      await i18n.changeLanguage(locale);
+      on("GET", "/bff/management/meetings", {
+        status: "ok",
+        data: {
+          items: [
+            {
+              ...waitMeetingListItem,
+              meeting_id: "mtg-second",
+              id: "mtg-second",
+              href: "/management/meetings/mtg-unrelated",
+            },
+            {
+              meeting_id: "mtg-panel-spoof",
+              id: "mtg-panel-spoof",
+              session_class: "gate_panel",
+              meeting_type: "gate_panel",
+              status: "open",
+              topic: "Gate panel spoof check",
+              href: "/management/meetings/mtg-unrelated",
+            },
+            {
+              meeting_id: "../bad-id",
+              id: "../bad-id",
+              meeting_type: "MT-1",
+              status: "waiting_for_evidence",
+              effective_status: "waiting_for_evidence",
+              chair_persona_display_name: "衡岳",
+              href: "/management/meetings/mtg-unrelated",
+            },
+            {
+              meeting_id: "",
+              id: "",
+              meeting_type: "MT-1",
+              status: "open",
+              chair_persona_display_name: "青禾",
+              href: "/management/meetings/mtg-unrelated",
+            },
+          ],
+          next_cursor: null,
+        },
+      });
+      on("GET", "/bff/management/meetings/proposals", { status: "ok", data: { items: [] } });
+      on("GET", "/bff/management/meetings/catalogue", { status: "ok", data: {} });
+
+      renderCenter("/management/meetings?tab=upcoming");
+      const secondTitle = await screen.findByTestId("meeting-title-mtg-second");
+      expect(within(secondTitle).getByRole("link")).toHaveAttribute(
+        "href",
+        "/management/meetings/mtg-second",
+      );
+      expect(screen.getByTestId("meeting-link-mtg-second")).toHaveAttribute(
+        "href",
+        "/management/meetings/mtg-second",
+      );
+
+      const panelTitle = screen.getByTestId("meeting-title-mtg-panel-spoof");
+      expect(within(panelTitle).getByRole("link")).toHaveAttribute(
+        "href",
+        "/management/meetings/mtg-panel-spoof",
+      );
+      expect(screen.getByTestId("meeting-link-mtg-panel-spoof")).toHaveAttribute(
+        "href",
+        "/management/meetings/mtg-panel-spoof",
+      );
+
+      const invalidTitle = screen.getByTestId("meeting-title-../bad-id");
+      expect(invalidTitle.querySelector("a")).toBeNull();
+      expect(screen.queryByTestId("meeting-link-../bad-id")).not.toBeInTheDocument();
+
+      const emptyTitle = screen.getByTestId("meeting-title-");
+      expect(emptyTitle.querySelector("a")).toBeNull();
+      expect(screen.queryByTestId("meeting-link-")).not.toBeInTheDocument();
+
+      expect(document.querySelector('a[href="/management/meetings/mtg-unrelated"]')).toBeNull();
+      expect(document.querySelector('a[href="/management/meetings"]')).toBeNull();
     },
   );
 });

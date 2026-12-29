@@ -6,37 +6,37 @@
   "target_repo": "execute-plans",
   "branch": "task/FE-MEETING-WAIT-EVIDENCE-20261229",
   "merge_target": "dev",
-  "base_sha": "66d9aaea3ca81e7ec381db0b97691c37c411e66e",
+  "base_sha": "ad6fffec90ba41512cae7b84ccb5a21c129fb25b",
   "status": "ready_for_review",
   "manifest_sync_required": false,
   "hosted_verified": false,
   "runtime_budget": "Zero new pages, routes, recurring jobs, emitters, polling, extra API calls, or persistent writers.",
   "tested_blobs": {
-    "src/lib/bff-v1/meetings.ts": "bcb7071e370232c9b08e4429fa8bf0d0d05961e7",
-    "src/lib/bff-v1/meetings.test.ts": "290d777b48246c4c92f4819d542391a8dcc871c2",
-    "src/management/pages/meetings/meetingDisplay.ts": "ca40c697db99c0e73b359346f972278aee047a69",
-    "src/management/pages/meetings/MeetingsCenterPage.tsx": "dd6c493d6d77b593f301e7a6f94f52371bfbc161",
-    "src/management/pages/meetings/MeetingDetailPage.tsx": "578f2b9d2804bc15123dc08b7479a7f963ffe8ab",
-    "src/management/pages/meetings/MeetingActionCards.tsx": "960e5f3d31ae91594c926cf5cbff74ef1142960f",
-    "src/management/pages/meetings/MeetingActionCards.test.tsx": "64e8ac8bbf461373d16c66ea462a1af148cf7c63",
-    "src/management/pages/meetings/meetings.test.tsx": "62694f0611f57895d4cc19b56675b728bb67948f",
+    "src/lib/bff-v1/meetings.ts": "32b84b40b5ff6b58503069a0bdeea4af36ff47b8",
+    "src/lib/bff-v1/meetings.test.ts": "098bc472253378f5954d390d3622f01e75c7fa6a",
+    "src/management/pages/meetings/meetingDisplay.ts": "9624bf1b10a72b6a4f9346043631fab5ac6d7021",
+    "src/management/pages/meetings/MeetingsCenterPage.tsx": "1174e26d57bd012732d7eb0a910d98dce3bf4f92",
+    "src/management/pages/meetings/MeetingDetailPage.tsx": "6ec9dd77a87f86fb14292a57170f5e4c44da8f58",
+    "src/management/pages/meetings/MeetingActionCards.tsx": "14626746b4105b19c9605c3d547a51c4fc0e2e2a",
+    "src/management/pages/meetings/MeetingActionCards.test.tsx": "972eaf73e62bc1b0ffb8f4dd20e48c8e136527b4",
+    "src/management/pages/meetings/meetings.test.tsx": "0a692246f26feddec9fbb288a9204344bc6566ea",
     "src/i18n/locales/zh-TW.ts": "bbcb2cd3e80f04db313f7547ae6cf546f51f9633",
     "src/i18n/locales/en-US.ts": "fda0d4f246841a7f42afec03aee0347c9476cb0a"
   },
   "delivered": [
-    "src/lib/bff-v1/meetings.ts: Added MeetingWaitState DTO ({ticket_id, assignee, question, deadline_at}), optional wait_state on MeetingSummaryItem/MeetingDetail, safe route/href helpers (isSafeMeetingRouteId, safeManagementHref, buildMeetingActionTicketHref, buildMeetingDetailHref, hasControlChar), isMeetingEffectivelyWaiting, and normalizeMeetingWaitState. Updated normalizeMeetingAction to derive ticket_href solely from validated ticket_id via buildMeetingActionTicketHref (ignoring arbitrary /management/ hrefs such as self-looping /management/meetings/mtg-wait-r2 and returning null for unsafe ticket_id values).",
-    "src/management/pages/meetings/meetingDisplay.ts: Added meetingEffectiveStatus, isWaitingForEvidenceMeeting, formatMeetingWaitDeadline (strict ISO calendar validation with local timezone rendering via Intl.DateTimeFormat and normalized whitespace for ICU thin/NBSP spaces), buildMeetingSummaryPersonaNameMap, resolveMeetingWaitAssignee, formatMeetingWaitQuestion (neutralizes unresolved participant/meeting/ticket IDs to localized placeholders after substituting visible roster names and known system personas, and masks participant IDs as anonymousParticipant when anonymised_labels_revealed=false), resolveMeetingWaitNavigation, and shared canAccessMeetingTicketRoute permission helper.",
-    "src/management/pages/meetings/MeetingsCenterPage.tsx: Uses effective status for the non-failed badge, sanitizes meeting card hrefs, uses shared canAccessMeetingTicketRoute for wait ticket links, and renders a responsive wait-for-evidence callout showing paused round, assignee, local deadline, wrapped question, and safe original research ticket link (or honest restricted/missing/legacy fallback).",
-    "src/management/pages/meetings/MeetingDetailPage.tsx: Uses effective status for the header badge, renders the wait-for-evidence card below the header with round badge, carryover relationship copy explaining both resume paths, assignee, local deadline, wrapped question, safe ticket link, originating meeting link only for cross-meeting carryover, in-page jump link when matched in rendered actions, and collapsible technical details omitted for unrevealed viewers. Uses shared canAccessMeetingTicketRoute and threads it into PriorActionsSection and AdoptedActionsSection.",
-    "src/management/pages/meetings/MeetingActionCards.tsx: Adds stable anchor id=meeting-action-<encoded_id> and scroll-mt-4 on MeetingActionRow, shows the waiting-for-this-ticket badge only for an active matching wait_state.ticket_id, derives the action row ticket link solely from validated ticket_id via buildMeetingActionTicketHref, and enforces shared canAccessMeetingTicketRoute (hiding the link for restricted viewers or anonymised_labels_revealed=false).",
-    "src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Added globally symmetric status.waiting_for_evidence and meetingsCenter.waitEvidence.* keys including unresolvedParticipant (未具名參與者 / unnamed participant), unresolvedMeetingRef (相關會議 / related meeting), and unresolvedTicketRef (相關研究單 / related ticket). Preserves short card label (第 {{round}} 輪，等待補件 / Round {{round}}, waiting for evidence) and dual resume paths (qualifying evidence submitted or deadline reached) without promising closure or guessing missing data.",
-    "Tests: Added unit, API, and bilingual rendered component regressions in src/lib/bff-v1/meetings.test.ts, src/management/pages/meetings/MeetingActionCards.test.tsx (including arbitrary /management/meetings/mtg-wait-r2 ticket_href override, unsafe ticket_id, and shared viewer/unrevealed permission gating), and src/management/pages/meetings/meetings.test.tsx (including mixed unresolved + visible IDs in wait_state.question on both list card and detail page, system persona/meeting/ticket ID replacement, unrevealed viewer masking, and matching wait-card + prior_actions ticket links)."
+    "src/lib/bff-v1/meetings.ts: Added MeetingWaitState DTO ({ticket_id, assignee, question, deadline_at}), optional wait_state on MeetingSummaryItem/MeetingDetail, safe route/href helpers (isSafeMeetingRouteId, safeManagementHref, buildMeetingActionTicketHref, buildMeetingDetailHref, hasControlChar), isMeetingEffectivelyWaiting, and normalizeMeetingWaitState. Updated normalizeMeetingAction to derive ticket_href solely from validated ticket_id. Updated getMeetings, getMeetingProposals, and getMeetingDetail to derive href/meeting_href strictly from validated meeting_id via buildMeetingDetailHref (ignoring arbitrary /management/ hrefs such as spoofed /management/meetings/mtg-unrelated and stripping href when meeting_id is invalid or missing).",
+    "src/management/pages/meetings/meetingDisplay.ts: Added meetingEffectiveStatus, isWaitingForEvidenceMeeting, formatMeetingWaitDeadline (strict ISO calendar validation with local timezone rendering via Intl.DateTimeFormat and normalized whitespace for ICU thin/NBSP spaces), buildMeetingSummaryPersonaNameMap, resolveMeetingWaitAssignee, formatMeetingWaitQuestion (neutralizes unresolved participant/meeting/ticket IDs to localized placeholders after substituting visible roster names and known system personas, and masks participant IDs for unrevealed viewers), resolveMeetingWaitNavigation, and fail-closed canAccessMeetingTicketRoute (accepts loading?: boolean | null; denies when loading===true, anonymisedLabelsRevealed===false, priorActionsState===\"forbidden\", or roles is missing, empty, blank, or lacks an operator role).",
+    "src/management/pages/meetings/MeetingsCenterPage.tsx: Uses effective status for the non-failed badge; derives meeting detail links strictly from buildMeetingDetailHref in MeetingRowCard (both gate_panel and deliberative cards), ProposalRowCard, and conveneReceipt (rendering plain text with no dead link when meeting_id is invalid or missing); passes access.roles and access.loading to canAccessMeetingTicketRoute; defaults MeetingRowCard canAccessTicketRoute=false and adds accessLoading=false; removes role-less inner permission call and suppresses premature restricted notices while accessLoading===true (unless anonymised_labels_revealed===false).",
+    "src/management/pages/meetings/MeetingDetailPage.tsx: Uses effective status for the header badge, renders the wait-for-evidence card with round badge, carryover relationship copy explaining both resume paths, assignee, local deadline, wrapped question, safe ticket link, originating meeting link only for cross-meeting carryover, in-page jump link when matched in rendered actions, and collapsible technical details omitted for unrevealed viewers. Passes access.roles and access.loading to canAccessMeetingTicketRoute, suppresses premature restricted notices while access.loading===true (unless unrevealed or prior_actions forbidden), and threads canAccessTicketRoute into PriorActionsSection and AdoptedActionsSection.",
+    "src/management/pages/meetings/MeetingActionCards.tsx: Adds stable anchor id=meeting-action-<encoded_id> and scroll-mt-4 on MeetingActionRow, shows the waiting-for-this-ticket badge only for an active matching wait_state.ticket_id, derives the action row ticket link solely from validated ticket_id via buildMeetingActionTicketHref, defaults canAccessTicketRoute=false on MeetingActionRow/PriorActionsSection/AdoptedActionsSection, and removes the role-less inner canAccessMeetingTicketRoute call.",
+    "src/i18n/locales/zh-TW.ts & src/i18n/locales/en-US.ts: Globally symmetric status.waiting_for_evidence and meetingsCenter.waitEvidence.* keys including unresolvedParticipant/unresolvedMeetingRef/unresolvedTicketRef, short card label, and dual resume paths without promising closure or guessing missing data.",
+    "Tests: Added unit, API, and bilingual rendered component regressions in src/lib/bff-v1/meetings.test.ts (spoofed /management/ hrefs and invalid/empty/space meeting_id values in getMeetings and getMeetingDetail), src/management/pages/meetings/MeetingActionCards.test.tsx (fail-closed defaults when canAccessTicketRoute is omitted, loading, empty, missing, or viewer, plus explicit operator positive tests), and src/management/pages/meetings/meetings.test.tsx (canAccessMeetingTicketRoute unit matrix, delayed /bff/me viewer & operator transitions on list and detail, empty/missing roles fail-closed, and spoofed/invalid meeting href regressions)."
   ],
   "verification": [
     {
-      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/__tests__/enumLabels.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx",
+      "command": "npx vitest run --maxWorkers=2 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/meetings.test.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/lib/__tests__/enumLabels.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx src/management/pages/oversight/HumanInboxPage.test.tsx",
       "exit_code": 0,
-      "summary": "6 files, 226/226 tests passed (30.40s) on pinned vitest 3.2.7"
+      "summary": "7 files, 250/250 tests passed (114.41s): MeetingActionCards.test.tsx 62, meetings.test.tsx 81, meetings.test.ts 23, HumanGateDetail.test.tsx 23, HumanInboxPage.test.tsx 16, enumLabels.test.ts 26, i18nParity.test.ts 19"
     },
     {
       "command": "npx eslint src/lib/bff-v1/meetings.ts src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/meetingDisplay.ts src/management/pages/meetings/MeetingsCenterPage.tsx src/management/pages/meetings/MeetingDetailPage.tsx src/management/pages/meetings/MeetingActionCards.tsx src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
@@ -56,7 +56,7 @@
   ],
   "browser_evidence": {
     "hosted_verified": false,
-    "method": "Local Vite dev server (http://127.0.0.1:5173) with Playwright Chromium 1.65.1 and e2e/helpers/auth.ts loopback auth fixtures; all external requests blocked (identitytoolkit accounts:lookup served locally) and all /bff/* routes intercepted locally. Zero hosted requests or writes.",
+    "method": "Local Vite dev server (http://127.0.0.1:5179) with Playwright Chromium and loopback Firebase/BFF auth fixtures; all external requests blocked (identitytoolkit accounts:lookup served locally) and all /bff/* routes intercepted locally. Zero hosted requests or writes.",
     "timezone": "Asia/Taipei",
     "locales": [
       "zh-TW",
@@ -67,9 +67,12 @@
       "390x844"
     ],
     "hosted_requests_count": 0,
+    "external_blocked_count": 0,
     "extra_ticket_or_persona_fetches": 0,
-    "screenshots_dir": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9",
+    "screenshots_dir": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE",
     "api_calls_observed": [
+      "GET /bff/me",
+      "GET /bff/auth/readiness",
       "GET /bff/management/shell-summary",
       "GET /bff/events/stream",
       "GET /bff/agora/capabilities",
@@ -97,13 +100,16 @@
         },
         "unresolved_id_neutralized_list": true,
         "unresolved_id_neutralized_detail": true,
-        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "local_deadline_list": "2026/12/30 21:30 [GMT+8]",
+        "local_deadline_detail": "2026/12/30 21:30 [GMT+8]",
+        "local_deadline_ok": true,
+        "list_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "wait_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "origin_href": "/management/meetings/mtg-prev?action=rt-action-carryover",
-        "masked_viewer_hides_both_ticket_links": true,
+        "masked_viewer_hides_all_ticket_links": true,
         "keyboard_tab_reached_ticket_link": true,
-        "keyboard_tab_reached_origin_link": true,
-        "local_deadline_fragment": "2026/12/30 21:30"
+        "keyboard_tab_reached_origin_link": true
       },
       {
         "locale": "zh-TW",
@@ -122,13 +128,16 @@
         },
         "unresolved_id_neutralized_list": true,
         "unresolved_id_neutralized_detail": true,
-        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "local_deadline_list": "2026/12/30 21:30 [GMT+8]",
+        "local_deadline_detail": "2026/12/30 21:30 [GMT+8]",
+        "local_deadline_ok": true,
+        "list_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "wait_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "origin_href": "/management/meetings/mtg-prev?action=rt-action-carryover",
-        "masked_viewer_hides_both_ticket_links": true,
+        "masked_viewer_hides_all_ticket_links": true,
         "keyboard_tab_reached_ticket_link": true,
-        "keyboard_tab_reached_origin_link": true,
-        "local_deadline_fragment": "2026/12/30 21:30"
+        "keyboard_tab_reached_origin_link": true
       },
       {
         "locale": "en-US",
@@ -147,13 +156,16 @@
         },
         "unresolved_id_neutralized_list": true,
         "unresolved_id_neutralized_detail": true,
-        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "local_deadline_list": "12/30/2026, 21:30 GMT+8",
+        "local_deadline_detail": "12/30/2026, 21:30 GMT+8",
+        "local_deadline_ok": true,
+        "list_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "wait_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "origin_href": "/management/meetings/mtg-prev?action=rt-action-carryover",
-        "masked_viewer_hides_both_ticket_links": true,
+        "masked_viewer_hides_all_ticket_links": true,
         "keyboard_tab_reached_ticket_link": true,
-        "keyboard_tab_reached_origin_link": true,
-        "local_deadline_fragment": "12/30/2026, 21:30 GMT+8"
+        "keyboard_tab_reached_origin_link": true
       },
       {
         "locale": "en-US",
@@ -172,90 +184,169 @@
         },
         "unresolved_id_neutralized_list": true,
         "unresolved_id_neutralized_detail": true,
-        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "local_deadline_list": "12/30/2026, 21:30 GMT+8",
+        "local_deadline_detail": "12/30/2026, 21:30 GMT+8",
+        "local_deadline_ok": true,
+        "list_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "wait_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
+        "prior_action_ticket_href": "/management/human-inbox/meeting_action%3Art-action-carryover",
         "origin_href": "/management/meetings/mtg-prev?action=rt-action-carryover",
-        "masked_viewer_hides_both_ticket_links": true,
+        "masked_viewer_hides_all_ticket_links": true,
         "keyboard_tab_reached_ticket_link": true,
-        "keyboard_tab_reached_origin_link": true,
-        "local_deadline_fragment": "12/30/2026, 21:30 GMT+8"
+        "keyboard_tab_reached_origin_link": true
+      }
+    ],
+    "delayed_me_verified": [
+      {
+        "locale": "zh-TW",
+        "viewport": "390x844",
+        "list_me_calls": 2,
+        "detail_me_calls": 2,
+        "list_links_before_me": 0,
+        "list_inbox_links_before_me": 0,
+        "list_restricted_before_me": 0,
+        "list_links_after_me": 0,
+        "list_inbox_links_after_me": 0,
+        "detail_inbox_links_before_me": 0,
+        "detail_origin_links_before_me": 0,
+        "detail_inbox_links_after_me": 0,
+        "detail_origin_links_after_me": 0
+      },
+      {
+        "locale": "en-US",
+        "viewport": "1440x900",
+        "list_me_calls": 2,
+        "detail_me_calls": 2,
+        "list_links_before_me": 0,
+        "list_inbox_links_before_me": 0,
+        "list_restricted_before_me": 0,
+        "list_links_after_me": 0,
+        "list_inbox_links_after_me": 0,
+        "detail_inbox_links_before_me": 0,
+        "detail_origin_links_before_me": 0,
+        "detail_inbox_links_after_me": 0,
+        "detail_origin_links_after_me": 0
+      }
+    ],
+    "spoofed_href_verified": [
+      {
+        "locale": "zh-TW",
+        "viewport": "390x844",
+        "mtg_second_title_href": "/management/meetings/mtg-second",
+        "mtg_second_detail_href": "/management/meetings/mtg-second",
+        "unrelated_link_count": 0,
+        "invalid_id_title_link_count": 0,
+        "invalid_id_detail_link_count": 0
+      },
+      {
+        "locale": "en-US",
+        "viewport": "1440x900",
+        "mtg_second_title_href": "/management/meetings/mtg-second",
+        "mtg_second_detail_href": "/management/meetings/mtg-second",
+        "unrelated_link_count": 0,
+        "invalid_id_title_link_count": 0,
+        "invalid_id_detail_link_count": 0
       }
     ],
     "screenshots_outside_repo": [
       {
         "file": "meetings-list-zh-TW-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meetings-list-zh-TW-desktop-1440.png",
-        "sha256": "986546b48935138c39ff746a97538655b981e533fd89bb506a44fd84926fa231",
-        "bytes": 196685
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-list-zh-TW-desktop-1440.png",
+        "bytes": 225679,
+        "sha256": "3614bd849171e8646c785deceac3080595810d242fcd852f0e6f172d71c76e14"
       },
       {
         "file": "meeting-detail-zh-TW-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-zh-TW-desktop-1440.png",
-        "sha256": "d02b32705d47ea1003ddd516fba7e1ebe7b606d16ccee40416acd1c3405f9fa8",
-        "bytes": 159783
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-zh-TW-desktop-1440.png",
+        "bytes": 168472,
+        "sha256": "a12d0fd831950fe0ca52f256e017fb5f4d63bf967ec2ca814f8c916422e2b80a"
       },
       {
         "file": "meeting-detail-masked-zh-TW-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-masked-zh-TW-desktop-1440.png",
-        "sha256": "6c0ab57e4de06249b8b9631aeccc760ce30a345c4d928c9fbffe9041295d6256",
-        "bytes": 165436
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-masked-zh-TW-desktop-1440.png",
+        "bytes": 177913,
+        "sha256": "a4ae55dd0828cd3b5cc23eac4107a40e1cd7f3013778a490023b1bb4392739a1"
       },
       {
         "file": "meetings-list-zh-TW-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meetings-list-zh-TW-mobile-390.png",
-        "sha256": "7ef787ab040cd06bcaabc4867a5785a0e1ff740858f14cd0f0c18705e3b836ce",
-        "bytes": 91952
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-list-zh-TW-mobile-390.png",
+        "bytes": 91537,
+        "sha256": "1688d3f2b114087a35e2ba3ca1541c74c04c7b1ee2214598adceb9db6f73b29d"
       },
       {
         "file": "meeting-detail-zh-TW-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-zh-TW-mobile-390.png",
-        "sha256": "ddead4d88e559c908e390a54d10ed2549d1cf3a2b4a558d92dbf271de35a8ee0",
-        "bytes": 78656
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-zh-TW-mobile-390.png",
+        "bytes": 84488,
+        "sha256": "7d8aa2de6819fe7eb98cebfec41099e47b90af1530e38852a811cc32d3dd5f28"
       },
       {
         "file": "meeting-detail-masked-zh-TW-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-masked-zh-TW-mobile-390.png",
-        "sha256": "cb35122fb35bede1b7d9b9ffa69d7fe86f42251b24a70d44d6e15415c25e4311",
-        "bytes": 77521
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-masked-zh-TW-mobile-390.png",
+        "bytes": 77324,
+        "sha256": "1501ef23a6e1883049012b56ee8cb3d967afc9486045d4be61aa6222a41411e9"
       },
       {
         "file": "meetings-list-en-US-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meetings-list-en-US-desktop-1440.png",
-        "sha256": "06cbc72871e84bdca3808dedfada6fcda291592ed9778acaa126ede9a1c6b314",
-        "bytes": 185385
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-list-en-US-desktop-1440.png",
+        "bytes": 208418,
+        "sha256": "42c50d3dd2ce2c0b33d3724f2c884de2b53a537fa8b41985e0b10c8e06b0d3b8"
       },
       {
         "file": "meeting-detail-en-US-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-en-US-desktop-1440.png",
-        "sha256": "2222a72a01d2e089df1ac6bf63143ecf5c0a360c51f83bdcdc84ed32550dae86",
-        "bytes": 154028
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-en-US-desktop-1440.png",
+        "bytes": 162524,
+        "sha256": "0591dc8e6ecc078c7bda3ece33084776358c876edd93e96d8eb5c0bd1d98628a"
       },
       {
         "file": "meeting-detail-masked-en-US-desktop-1440.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-masked-en-US-desktop-1440.png",
-        "sha256": "215f5556479b1fe785bd21047b155ae392fa970f1f36ca7c79a8a602c246148d",
-        "bytes": 167136
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-masked-en-US-desktop-1440.png",
+        "bytes": 176818,
+        "sha256": "2b283887c3c6f7e3d051f8e79a777f8ed86207065e1e49f480bfe275f0ee7d4e"
       },
       {
         "file": "meetings-list-en-US-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meetings-list-en-US-mobile-390.png",
-        "sha256": "c684b586e5fd3edbb144c5049c2189a7ffeed30eab310db660fef89fccc2e0e3",
-        "bytes": 80151
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-list-en-US-mobile-390.png",
+        "bytes": 79184,
+        "sha256": "a2e8acaeda82391063f314a5f1f73624ea8d68dc5a7feb5bcc9762518b3b3498"
       },
       {
         "file": "meeting-detail-en-US-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-en-US-mobile-390.png",
-        "sha256": "f2f57803df666696255a207840061b3ade709c30deb8b85cc0eaf588787a8ac5",
-        "bytes": 63960
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-en-US-mobile-390.png",
+        "bytes": 64604,
+        "sha256": "4c0c9179e5910575bcd3286f3dacdf98ca9fd3900c6d52bca8e450703aec7be1"
       },
       {
         "file": "meeting-detail-masked-en-US-mobile-390.png",
-        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.N0XFv9/meeting-detail-masked-en-US-mobile-390.png",
-        "sha256": "37c4810e9899e5d485f9931b7315cb7e88366bfefe58aa3667c67334e9a239a2",
-        "bytes": 71348
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meeting-detail-masked-en-US-mobile-390.png",
+        "bytes": 76803,
+        "sha256": "9bc27cd3ca7b94aac1e29636e1d0351e97f5ac717cd770aa3c7db05bb2bd449c"
+      },
+      {
+        "file": "meetings-delayed-me-viewer-zh-TW-mobile-390.png",
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-delayed-me-viewer-zh-TW-mobile-390.png",
+        "bytes": 94107,
+        "sha256": "c1db5a5782fd7283bc6e1fb2f6cc05b1a56e1774f2386b296fbafec1097c1423"
+      },
+      {
+        "file": "meetings-delayed-me-viewer-en-US-desktop-1440.png",
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-delayed-me-viewer-en-US-desktop-1440.png",
+        "bytes": 204283,
+        "sha256": "0bc4e44cb50dd4f4ab85ce87bc7539689ea03b2cdf818c08dc2e5938f721abcf"
+      },
+      {
+        "file": "meetings-spoof-href-zh-TW-mobile-390.png",
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-spoof-href-zh-TW-mobile-390.png",
+        "bytes": 93878,
+        "sha256": "f060e33412f57b9b06539996718692df0129389e7f20226fcbc222eaee78df9b"
+      },
+      {
+        "file": "meetings-spoof-href-en-US-desktop-1440.png",
+        "path": "/tmp/fe-meeting-wait-evidence-20261229-screens.MBsmZE/meetings-spoof-href-en-US-desktop-1440.png",
+        "bytes": 210688,
+        "sha256": "bda0456eaa0ef0a58022f9699ae81d547de73c4f719562bf077e556b5403e158"
       }
     ],
-    "visual_inspection": "Inspected local Chromium screenshots via read_file (desktop 1440x900 and mobile 390x844 in zh-TW and en-US, including masked viewer views): verified unresolved persona-external-42 is replaced with 未具名參與者 / unnamed participant while visible 衡岳 is preserved (no raw IDs), masked viewer shows 匿名參與者 / Anonymous participant and hides both wait and prior-action ticket links, short list label and dual resume paths render cleanly, local Taipei deadline formatting is readable, keyboard focus rings are visible, technical details stay collapsed, and zero horizontal overflow occurs. Screenshots are stored in a host-readable directory outside git (chmod 755 dir, 644 PNGs) because the declared artifact contract includes only evidence.json."
+    "visual_inspection": "Inspected local Chromium screenshots via read_file across desktop 1440x900 and mobile 390x844 in zh-TW and en-US, including operator list/detail views, masked viewer detail views, delayed 2nd-/bff/me viewer list views (both 390px zh-TW and 1440px en-US), and spoofed/invalid meeting href list views (both 390px zh-TW and 1440px en-US). Confirmed zero clickable ticket links before or after delayed 2nd /bff/me resolves to viewer, mtg-second title and detail links point strictly to /management/meetings/mtg-second with zero mtg-unrelated links, invalid ../bad-id renders no title anchor or detail link, unresolved persona-external-42 is neutralized to 未具名參與者 / unnamed participant while visible 衡岳 is preserved, masked viewer hides IDs/links/technical details, Taipei local deadlines render clearly, keyboard focus rings are visible, and zero horizontal overflow occurs."
   },
   "not_verified": [
     "No live hosted dev BFF or browser walkthrough; live readback integration depends on CONSULT-WAIT-EVIDENCE-READBACK-20261229 deploying to hosted dev. Full repository test suite and Vite production build are delegated to Branch CI Gate."

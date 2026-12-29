@@ -32,7 +32,6 @@ import {
   getMeetingProposals,
   getMeetings,
   normalizeOperatorReview,
-  safeManagementHref,
   type ConveneMeetingReceipt,
   type MeetingCatalogueData,
   type MeetingProposalItem,
@@ -189,18 +188,16 @@ function BffSubjectInline({
 function MeetingRowCard({
   meeting,
   testId,
-  canAccessTicketRoute = true,
+  canAccessTicketRoute = false,
+  accessLoading = false,
 }: {
   meeting: MeetingSummaryItem;
   testId: string;
   canAccessTicketRoute?: boolean;
+  accessLoading?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const href =
-    safeManagementHref(
-      meeting.href,
-      buildMeetingDetailHref(meeting.meeting_id) ?? "/management/meetings",
-    ) ?? "/management/meetings";
+  const detailHref = buildMeetingDetailHref(meeting.meeting_id ?? meeting.id);
 
   if (isGatePanelMeeting(meeting)) {
     const titleText = formatGatePanelTitle(meeting, t);
@@ -223,9 +220,13 @@ function MeetingRowCard({
           className="text-sm font-semibold text-foreground"
           data-testid={`meeting-title-${meeting.meeting_id}`}
         >
-          <Link to={href} className="hover:underline">
-            {titleText}
-          </Link>
+          {detailHref ? (
+            <Link to={detailHref} className="hover:underline">
+              {titleText}
+            </Link>
+          ) : (
+            <span>{titleText}</span>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -239,13 +240,15 @@ function MeetingRowCard({
             >
               {decisionLabel}
             </Badge>
-            <Link
-              to={href}
-              className="text-xs text-primary underline"
-              data-testid={`meeting-link-${meeting.meeting_id}`}
-            >
-              {t("meetingsCenter.gatePanel.viewDetail")}
-            </Link>
+            {detailHref ? (
+              <Link
+                to={detailHref}
+                className="text-xs text-primary underline"
+                data-testid={`meeting-link-${meeting.meeting_id}`}
+              >
+                {t("meetingsCenter.gatePanel.viewDetail")}
+              </Link>
+            ) : null}
           </div>
           <time
             dateTime={panelTimestamp ?? undefined}
@@ -327,11 +330,12 @@ function MeetingRowCard({
   const waitDeadline = waitState
     ? formatMeetingWaitDeadline(waitState.deadline_at, i18n.resolvedLanguage)
     : null;
+  const anonymisedLabelsRevealed = (meeting as { anonymised_labels_revealed?: boolean })
+    .anonymised_labels_revealed;
   const effectiveCanAccessTicket =
-    canAccessTicketRoute &&
-    canAccessMeetingTicketRoute({
-      anonymisedLabelsRevealed: (meeting as { anonymised_labels_revealed?: boolean }).anonymised_labels_revealed,
-    });
+    canAccessTicketRoute === true && anonymisedLabelsRevealed !== false;
+  const showRestrictedTicketNotice =
+    !accessLoading || anonymisedLabelsRevealed === false;
   const waitNav = waitState
     ? resolveMeetingWaitNavigation(waitState, meeting, {
         canAccessTicketRoute: effectiveCanAccessTicket,
@@ -368,9 +372,13 @@ function MeetingRowCard({
   return (
     <Card className="p-4 space-y-2" data-testid={testId} data-execution-failed={failed ? "true" : undefined}>
       <div className="text-sm font-semibold text-foreground" data-testid={`meeting-title-${meeting.meeting_id}`}>
-        <Link to={href} className="hover:underline">
-          {titleParts.join(" · ")}
-        </Link>
+        {detailHref ? (
+          <Link to={detailHref} className="hover:underline">
+            {titleParts.join(" · ")}
+          </Link>
+        ) : (
+          <span>{titleParts.join(" · ")}</span>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -407,13 +415,15 @@ function MeetingRowCard({
           {meeting.has_private_servant ? (
             <Badge variant="outline">{t("meetingsCenter.card.privateServant")}</Badge>
           ) : null}
-          <Link
-            to={href}
-            className="text-xs text-primary underline"
-            data-testid={`meeting-link-${meeting.meeting_id}`}
-          >
-            {t("meetingsCenter.card.viewDetail")}
-          </Link>
+          {detailHref ? (
+            <Link
+              to={detailHref}
+              className="text-xs text-primary underline"
+              data-testid={`meeting-link-${meeting.meeting_id}`}
+            >
+              {t("meetingsCenter.card.viewDetail")}
+            </Link>
+          ) : null}
         </div>
         <time
           dateTime={meetingTimestamp ?? undefined}
@@ -460,12 +470,14 @@ function MeetingRowCard({
                 {t("meetingsCenter.waitEvidence.openTicket")}
               </Link>
             ) : waitState && waitNav?.linkState === "restricted" ? (
-              <span
-                className="text-muted-foreground"
-                data-testid={`meeting-wait-ticket-restricted-${meeting.meeting_id}`}
-              >
-                {t("meetingsCenter.waitEvidence.ticketRestricted")}
-              </span>
+              showRestrictedTicketNotice ? (
+                <span
+                  className="text-muted-foreground"
+                  data-testid={`meeting-wait-ticket-restricted-${meeting.meeting_id}`}
+                >
+                  {t("meetingsCenter.waitEvidence.ticketRestricted")}
+                </span>
+              ) : null
             ) : waitState ? (
               <span
                 className="text-muted-foreground"
@@ -591,9 +603,7 @@ function MeetingRowCard({
 
 function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
   const { t } = useTranslation();
-  const meetingHref =
-    proposal.meeting_href ||
-    (proposal.meeting_id ? `/management/meetings/${encodeURIComponent(proposal.meeting_id)}` : null);
+  const meetingHref = buildMeetingDetailHref(proposal.meeting_id);
   const ds = proposal.downstream ?? {};
   const dsStatusLabel = ds.status ? statusLabel(ds.status, t) : "";
 
@@ -688,7 +698,10 @@ export const MeetingsCenterPage = () => {
   const includeFailed = params.get("include_failed") === "true";
 
   const access = useAgoraWriteAccess();
-  const canAccessTicketRoute = canAccessMeetingTicketRoute({ roles: access.roles });
+  const canAccessTicketRoute = canAccessMeetingTicketRoute({
+    roles: access.roles,
+    loading: access.loading,
+  });
   const writeAllowed =
     !access.loading &&
     (access.interactionAllowed !== undefined ? access.interactionAllowed : access.writeAllowed);
@@ -1005,12 +1018,19 @@ export const MeetingsCenterPage = () => {
           >
             <div className="font-semibold text-foreground">
               {t("meetingsCenter.convene.receiptTitle", { defaultValue: "Meeting Convened" })}:{" "}
-              <Link
-                to={`/management/meetings/${encodeURIComponent(conveneReceipt.meeting_id)}`}
-                className="font-mono underline text-primary"
-              >
-                {conveneReceipt.meeting_id}
-              </Link>{" "}
+              {(() => {
+                const receiptHref = buildMeetingDetailHref(conveneReceipt.meeting_id);
+                return receiptHref ? (
+                  <Link
+                    to={receiptHref}
+                    className="font-mono underline text-primary"
+                  >
+                    {conveneReceipt.meeting_id}
+                  </Link>
+                ) : (
+                  <span className="font-mono">{conveneReceipt.meeting_id}</span>
+                );
+              })()}{" "}
               ({conveneReceipt.status})
             </div>
           </div>
@@ -1141,12 +1161,13 @@ export const MeetingsCenterPage = () => {
             </Card>
           ) : (
             <div className="space-y-2" data-testid="meetings-upcoming-list">
-              {upcomingItems.map((m) => (
+              {upcomingItems.map((m, idx) => (
                 <MeetingRowCard
-                  key={m.meeting_id}
+                  key={m.meeting_id || `meeting-${idx}`}
                   meeting={m}
                   testId={`meeting-row-${m.meeting_id}`}
                   canAccessTicketRoute={canAccessTicketRoute}
+                  accessLoading={access.loading}
                 />
               ))}
             </div>
@@ -1173,12 +1194,13 @@ export const MeetingsCenterPage = () => {
             </Card>
           ) : (
             <div className="space-y-2" data-testid="meetings-history-list">
-              {historyItems.map((m) => (
+              {historyItems.map((m, idx) => (
                 <MeetingRowCard
-                  key={m.meeting_id}
+                  key={m.meeting_id || `meeting-history-${idx}`}
                   meeting={m}
                   testId={`meeting-history-row-${m.meeting_id}`}
                   canAccessTicketRoute={canAccessTicketRoute}
+                  accessLoading={access.loading}
                 />
               ))}
             </div>

@@ -389,9 +389,14 @@ export const MeetingDetailPage = () => {
   const canWriteReview = (isUnmockedMockResolverSession || !access.loading) && !isReadOnlyViewer;
   const canAccessTicketRoute = canAccessMeetingTicketRoute({
     roles: access.roles,
+    loading: access.loading,
     anonymisedLabelsRevealed: m.anonymised_labels_revealed,
     priorActionsState: m.prior_actions?.state,
   });
+  const showRestrictedTicketNotice =
+    !access.loading ||
+    m.anonymised_labels_revealed === false ||
+    m.prior_actions?.state === "forbidden";
   const waitState = waiting ? (m.wait_state ?? null) : null;
   const waitPersonaNames = waitState ? buildMeetingSummaryPersonaNameMap(m, t) : undefined;
   const waitAssignee = waitState
@@ -679,12 +684,14 @@ export const MeetingDetailPage = () => {
                     </Link>
                   </Button>
                 ) : waitNav?.linkState === "restricted" ? (
-                  <span
-                    className="text-xs text-muted-foreground"
-                    data-testid="meeting-detail-wait-ticket-restricted"
-                  >
-                    {t("meetingsCenter.waitEvidence.ticketRestricted")}
-                  </span>
+                  showRestrictedTicketNotice ? (
+                    <span
+                      className="text-xs text-muted-foreground"
+                      data-testid="meeting-detail-wait-ticket-restricted"
+                    >
+                      {t("meetingsCenter.waitEvidence.ticketRestricted")}
+                    </span>
+                  ) : null
                 ) : (
                   <span
                     className="text-xs text-muted-foreground"
