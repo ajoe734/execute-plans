@@ -2276,6 +2276,7 @@ export default {
     meetingActionAdjudicated: "Adjudicated", meetingActionRejected: "Rejected",
     noActionThisCycle: "No action this cycle",
     meetingResultCited: "{{count}} meeting result(s) cited",
+    meetingTicketCited: "{{count}} meeting action ticket(s) cited",
     noDisplayableReason: "No displayable reason",
     rejectionReason: "Rejection reason", noneApplicable: "None-applicable reason", loading: "Loading case file…",
     open: "View case file", close: "Hide case file",
