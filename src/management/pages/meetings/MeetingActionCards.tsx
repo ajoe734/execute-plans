@@ -377,7 +377,7 @@ export function MeetingActionRow({
             {due ?? (review ? t(`${FT}.nextReviewAt`, { when: review }) : t(`${FT}.notRecorded`))}
           </dd>
         </div>
-        {!unknownProgress ? (
+        {!unknownProgress && !(inbox && currentState === "unknown") ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
             <dd data-testid="meeting-action-result">{resultLabel}</dd>
@@ -391,7 +391,7 @@ export function MeetingActionRow({
             </dd>
           </div>
         ) : null}
-        {action.human_requirement ? (
+        {!inbox && action.human_requirement ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.humanRequirement`)}</dt>
             <dd className="break-words">{renderText(action.human_requirement)}</dd>
@@ -811,11 +811,11 @@ export function MeetingActionResponseCard({
     due_at: work.dueAt, next_review: work.nextReview, state: work.state, required_actor: work.requiredActor,
     required_actor_display_name: work.requiredActorDisplayName, required_actor_role: work.requiredActorRole,
     revision: work.revision, human_requirement: work.humanRequirement, review_reason: work.reviewReason });
-  const primaryMissing = work.reason ?? work.missingInput ?? work.humanRequirement;
-  const distinctHumanRequirement =
-    work.humanRequirement && work.humanRequirement !== primaryMissing
-      ? work.humanRequirement
-      : undefined;
+  const responseState = continuedTicket?.state ?? work.state;
+  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
+  const showRequest = !saved && !isTerminalResponse && responseState !== "submitted";
+  const humanRequirement = continuedTicket?.human_requirement ?? work.humanRequirement;
+  const primaryMissing = showRequest ? work.reason ?? work.missingInput ?? humanRequirement : null;
   const effectiveMeetingHref =
     meetingHref ??
     work.meetingHref ??
@@ -831,8 +831,7 @@ export function MeetingActionResponseCard({
           href: ref.href ?? null,
         }))
       : undefined;
-  const responseState = continuedTicket?.state ?? work.state;
-  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
+  const additionalRefs = work.evidenceRefs?.filter((ref) => !continuedTicket?.evidence_refs.includes(ref.artifactId));
   const canWrite =
     !isTerminalResponse &&
     Boolean(work.canRespond) &&
@@ -931,7 +930,7 @@ export function MeetingActionResponseCard({
         ) : null}
       </div>
       <dl className="space-y-1 text-sm">
-        {primaryMissing && !isTerminalResponse && responseState !== "submitted" && !saved ? (
+        {primaryMissing ? (
           <div data-testid="inbox-meeting-action-missing">
             <dt className="text-xs text-muted-foreground">
               {work.state === "returned" && work.reviewReason
@@ -941,24 +940,24 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{primaryMissing}</dd>
           </div>
         ) : null}
-        {distinctHumanRequirement ? (
+        {humanRequirement && humanRequirement !== primaryMissing ? (
           <div data-testid="inbox-meeting-action-human-requirement">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.humanRequirement`)}</dt>
-            <dd className="break-words">{distinctHumanRequirement}</dd>
+            <dd className="break-words">{humanRequirement}</dd>
           </div>
         ) : null}
-        {resumesLabel && !isTerminalResponse && responseState !== "submitted" && !saved ? (
+        {resumesLabel && showRequest ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
             <dd>{resumesLabel}</dd>
           </div>
         ) : null}
       </dl>
-      {work.evidenceRefs && work.evidenceRefs.length > 0 ? (
+      {additionalRefs && additionalRefs.length > 0 ? (
         <div className="space-y-1 text-xs" data-testid="inbox-meeting-action-evidence">
           <span className="text-muted-foreground">{t(`${FT}.evidence`)}</span>
           <ul className="space-y-0.5">
-            {work.evidenceRefs.map((ref) => (
+            {additionalRefs.map((ref) => (
               <li key={ref.artifactId}>
                 <EvidenceLink
                   href={ref.href ?? ref.artifactId}

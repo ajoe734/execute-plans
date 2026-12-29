@@ -436,6 +436,7 @@ describe("meeting action follow-through", () => {
         expect(within(card).getByText(zh ? `第 ${revision} 版` : `Revision ${revision}`)).toBeVisible();
         expect(within(card).getByText(state)).toBeVisible();
         expect(within(card).getByText(next)).toBeVisible();
+        expect(within(card).getByText("Supply licensed excerpt")).toBeVisible();
         expect(screen.getByTestId("meeting-action-next").textContent).toBe(next);
         expect(within(card).getAllByRole("link")).toHaveLength(1);
         expect(screen.getByTestId("inbox-meeting-action-meeting-link")).toHaveAttribute(
@@ -459,6 +460,7 @@ describe("meeting action follow-through", () => {
       await screen.findByTestId("inbox-meeting-action-saved");
       // The normal GET failed. The PATCH receipt is current, never a meeting snapshot.
       expectSubmitted();
+      expect(screen.queryByTestId("inbox-meeting-action-missing")).toBeNull();
       expect(screen.queryByTestId("inbox-meeting-action-form")).toBeNull();
       expect(mocks.submit).toHaveBeenCalledTimes(1);
       expect(mocks.submit.mock.calls[0][0]).toMatchObject({ ticketId: assignment.ticketId, revision: 0 });
@@ -473,11 +475,12 @@ describe("meeting action follow-through", () => {
       await i18n.changeLanguage(locale);
       const meeting = hostedShape.operator as unknown as MeetingDetail;
       const pid = hostedShape.ticket.assignee;
-      const continuation = normalizeMeetingAction({ ...hostedShape.ticket, ticket_id: work().ticketId,
-        action_state: "in_progress", revision: 4, required_actor: pid })!;
-      mocks.submit.mockResolvedValue({ state: "ok", action: continuation, replayed: false });
+      const continuation = normalizeMeetingAction({ ticket_id: work().ticketId, meeting_id: meeting.meeting_id,
+        assignee: pid, assignee_kind: "persona", action_state: "in_progress", revision: 4, required_actor: pid })!;
+      const receipt = normalizeMeetingAction({ ticket_id: work().ticketId, action_state: "in_progress" });
+      mocks.submit.mockResolvedValue({ state: "ok", action: receipt, replayed: false });
       mocks.getTicket.mockResolvedValue({ state: "ok", data: continuation });
-      wrap(<MeetingActionResponseCard meeting={meeting} work={work({ owner: pid, assignee: pid,
+      wrap(<MeetingActionResponseCard meeting={meeting} work={work({ meetingId: meeting.meeting_id, owner: pid, assignee: pid,
         assigneeKind: "persona", state: "waiting_for_input", responseAction: "provide_input",
         requiredActor: "operator", resumesWith: pid, humanRequirement: "Only the account holder can supply licensed observations" })} />);
       const chair = locale === "zh-TW" ? "主席" : "Chair";
@@ -497,6 +500,7 @@ describe("meeting action follow-through", () => {
       expect(screen.getByTestId("inbox-meeting-action-next-actor")).toHaveTextContent(chair);
       expect(screen.queryByTestId("meeting-action-timeline")).toBeNull();
       expect(screen.getByText(locale === "zh-TW" ? "第 4 版" : "Revision 4")).toBeVisible();
+      expect(screen.getByText(locale === "zh-TW" ? "進行中" : "In progress")).toBeVisible();
       expect(screen.getByTestId("meeting-action-next")).toContainElement(screen.getByTestId("inbox-meeting-action-next-actor"));
       expect(mocks.getTicket).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("meeting-action-owner")).toHaveTextContent(chair);
@@ -585,6 +589,7 @@ describe("meeting action follow-through", () => {
     expect(screen.getByTestId("inbox-meeting-action-notes")).toHaveTextContent(
       "Attached schedule from canonical GET readback",
     );
+    expect(screen.getByText("Attached schedule from canonical GET readback")).toBeVisible();
     expect(screen.getByTestId("inbox-meeting-action-next-actor")).toHaveTextContent(
       "chair-reviewer",
     );
