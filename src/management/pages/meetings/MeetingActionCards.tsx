@@ -104,8 +104,11 @@ function EvidenceLink({
   return <span className="break-all font-mono text-xs">{text}</span>;
 }
 
+type MeetingActionSource = "inRound" | "atClose" | "inRoundAndAdopted";
+
 export function MeetingActionRow({
   action: sourceAction,
+  source,
   focused = false,
   meeting,
   inbox = false,
@@ -116,6 +119,7 @@ export function MeetingActionRow({
   inbox?: boolean;
   meeting?: MeetingDetail;
   action: MeetingActionItem;
+  source?: MeetingActionSource;
   focused?: boolean;
   personaNameMap?: ReadonlyMap<string, string>;
   fallbackEvidenceItems?: MeetingActionEvidenceRef[];
@@ -152,10 +156,12 @@ export function MeetingActionRow({
     live.state !== "dispatch_pending"
       ? live.state
       : null;
-  const currentState = liveState ?? action.state;
+  const inRound = source === "inRound" || source === "inRoundAndAdopted";
+  const unknownProgress = inRound && liveState === null;
+  const currentState = unknownProgress ? "unknown" : liveState ?? action.state;
   const isTerminalState = currentState === "accepted" || currentState === "superseded";
   const currentRequiredActor =
-    isTerminalState
+    isTerminalState || unknownProgress
       ? null
       : liveState !== null
         ? (live?.required_actor ?? null)
@@ -268,7 +274,7 @@ export function MeetingActionRow({
       nextActorDisplay: currentRequiredActor ? next : null,
       ownerDisplay: hasOwner ? owner : null,
       ownerKind: action.owner_kind,
-      fallbackWhenNoRequiredActor: false,
+      fallbackWhenNoRequiredActor: inRound && liveState !== null && !isTerminalState,
     },
     t,
   );
@@ -298,6 +304,11 @@ export function MeetingActionRow({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0" data-testid="meeting-action-heading">
+          {source ? (
+            <Badge variant="secondary" data-testid="meeting-action-source">
+              {t(`${FT}.${source}`)}
+            </Badge>
+          ) : null}
           {workPresentation.subject ? (
             <>
               <span className="font-medium break-words" data-testid="meeting-action-subject">
@@ -319,7 +330,7 @@ export function MeetingActionRow({
               {t("meetingsCenter.waitEvidence.blockingThisMeetingBadge")}
             </Badge>
           ) : null}
-          {action.overdue && !isTerminalState ? (
+          {action.overdue && !isTerminalState && !unknownProgress ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
@@ -357,10 +368,12 @@ export function MeetingActionRow({
             {due ?? (review ? t(`${FT}.nextReviewAt`, { when: review }) : t(`${FT}.notRecorded`))}
           </dd>
         </div>
-        <div>
-          <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
-          <dd data-testid="meeting-action-result">{resultLabel}</dd>
-        </div>
+        {!unknownProgress ? (
+          <div>
+            <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
+            <dd data-testid="meeting-action-result">{resultLabel}</dd>
+          </div>
+        ) : null}
         {currentReviewReason ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.reviewReason`)}</dt>
@@ -586,14 +599,39 @@ export function AdoptedActionsSection({
 }) {
   const { t } = useTranslation();
   const isRetainPool = decisionKind === "retain_pool";
-  const effectiveNameMap = meeting?.anonymised_labels_revealed === false ? undefined : personaNameMap;
+  const inRound = meeting?.in_round_actions ?? [];
+  const hasInRound = inRound.length > 0;
+  // Keep both facts if a dispatched ticket also appears in the chair's closing record.
+  const rows = new Map<string, { action: MeetingActionItem; source?: MeetingActionSource }>();
+  for (const action of inRound) {
+    rows.set(action.ticket_id ?? action.action_id, { action, source: "inRound" });
+  }
+  for (const action of actions) {
+    const id = action.ticket_id ?? action.action_id;
+    const row = rows.get(id);
+    if (row?.source === "inRound") row.source = "inRoundAndAdopted";
+    if (!row) rows.set(id, { action, source: hasInRound ? "atClose" : undefined });
+  }
+  const visibleMeeting = meeting && hasInRound && !canAccessTicketRoute
+    ? { ...meeting, anonymised_labels_revealed: false }
+    : meeting;
+  const effectiveNameMap = visibleMeeting?.anonymised_labels_revealed === false ? undefined : personaNameMap;
   const displayNoActionReason = noActionReason
     ? replaceMeetingPersonaIds(noActionReason, effectiveNameMap)
     : noActionReason;
   return (
-    <section className="space-y-2" data-testid="meeting-adopted-actions">
-      <h2 className="text-lg font-semibold">{t(`${FT}.adoptedTitle`)}</h2>
-      <p className="text-xs text-muted-foreground">{t(`${FT}.adoptedHint`)}</p>
+    <section className="min-w-0 space-y-2 [overflow-wrap:anywhere]" data-testid="meeting-adopted-actions">
+      <h2 className="text-lg font-semibold">
+        {t(hasInRound ? `${FT}.meetingTasks` : `${FT}.adoptedTitle`)}
+      </h2>
+      {!hasInRound ? (
+        <p className="text-xs text-muted-foreground">{t(`${FT}.adoptedHint`)}</p>
+      ) : actions.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t(`${FT}.noAdditionalTask`)}
+          {!isRetainPool && displayNoActionReason ? ` ${displayNoActionReason}` : null}
+        </p>
+      ) : null}
       {isRetainPool ? (
         <p
           className="text-sm font-medium text-foreground"
@@ -604,7 +642,7 @@ export function AdoptedActionsSection({
             : t(`${FT}.retainPoolDecision`)}
         </p>
       ) : null}
-      {actions.length === 0 ? (
+      {rows.size === 0 ? (
         !isRetainPool ? (
           <p className="text-sm text-muted-foreground" data-testid="meeting-adopted-actions-empty">
             {displayNoActionReason
@@ -614,11 +652,12 @@ export function AdoptedActionsSection({
         ) : null
       ) : (
         <ul className="space-y-2">
-          {actions.map((a) => (
+          {Array.from(rows.values(), ({ action: a, source }) => (
             <MeetingActionRow
               key={a.action_id}
               action={a}
-              meeting={meeting}
+              source={source}
+              meeting={visibleMeeting}
               personaNameMap={personaNameMap}
               focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
               canAccessTicketRoute={canAccessTicketRoute}
