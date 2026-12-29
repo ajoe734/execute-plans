@@ -16,15 +16,22 @@
   ],
   "acceptance": [
     "GovernanceQueue.tsx renders 此佇列與主要審批收件匣都從 /bff/approvals 讀取。 in zh-TW while keeping en-US text (This queue and the primary approval inbox both read from /bff/approvals.) and the /management/approvals link intact.",
-    "Focused unit test in Operations.test.tsx (54/54 passed) and npm run typecheck:app pass cleanly with evidence JSON.",
+    "Focused unit test in Operations.test.tsx (isolated 1/1 and full 54/54 passed with 0 React act(...) warnings) and npm run typecheck:app pass cleanly with evidence JSON.",
     "Zero new persistent writers."
   ],
   "verification": [
     {
+      "command": "npm run test -- src/management/pages/Operations.test.tsx -t \"GovernanceQueuePage approvals notice\"",
+      "exit_code": 0,
+      "passed": 1,
+      "skipped": 53,
+      "summary": "1 passed | 53 skipped (54) in 11.61s (GovernanceQueuePage approvals notice 253ms); 0 React act(...) / DialogContent warnings after wrapping finally i18n.changeLanguage(prevLanguage) in act(...). Only pre-existing React Router v7 future flag warnings appeared on stderr."
+    },
+    {
       "command": "npm run test -- src/management/pages/Operations.test.tsx",
       "exit_code": 0,
       "passed": 54,
-      "summary": "1 passed (1) test file, 54 passed (54) tests in 19.37s, including GovernanceQueuePage approvals notice (zh-TW and en-US text and /management/approvals link, 72ms)."
+      "summary": "1 passed (1) test file, 54 passed (54) tests in 19.00s (GovernanceQueuePage approvals notice 54ms); 0 React act(...) / DialogContent warnings. Only pre-existing React Router v7 future flag warnings appeared on stderr."
     },
     {
       "command": "npm run typecheck:app",

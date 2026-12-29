@@ -1075,7 +1075,9 @@ describe("GovernanceQueuePage approvals notice", () => {
       expect(enLink).toHaveAttribute("href", "/management/approvals");
       expect(enLink.closest("p")?.textContent).toBe("This queue and the primary approval inbox both read from /bff/approvals.");
     } finally {
-      await i18n.changeLanguage(prevLanguage);
+      await act(async () => {
+        await i18n.changeLanguage(prevLanguage);
+      });
     }
   });
 });
