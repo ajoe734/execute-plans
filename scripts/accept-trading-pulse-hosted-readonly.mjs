@@ -640,7 +640,7 @@ function wireGroupMatchesWitness(actual, g) {
     actualStart !== groupStart(g)) return false;
   if (carriedGroup(g)) {
     if (actual.source_status !== "stale" || actual.stale_runtime_count !== g.stale_runtime_count ||
-        actual.value !== g.value || actual.period_start_at !== groupStart(g) ||
+        actual.period_start_at !== groupStart(g) ||
         actual.period_end_at !== groupEnd(g) || actual.as_of !== groupEnd(g) ||
         actual.pnl_definition !== LEDGER_PNL) return false;
     if (Object.hasOwn(actual, "member_runtime_ids") && (!Array.isArray(actual.member_runtime_ids) ||

@@ -4154,6 +4154,21 @@ test("Root 52685981233 paper values support 3/3 and exclude a degraded peer from
   assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_stale_or_unbacked"));
 });
 
+test("carried paper totals tolerate summation order but reject a one-millionth change", () => {
+  const { doc, sources, overview, ranking } = pausedPaperFixture(3);
+  const { runtime_rows: rows, summary } = overview.data;
+  for (const [i, row] of sources.rows.entries()) row.pnl = rows[i].telemetry_summary.metrics.pnl = [0.1, 0.2, 0.3][i];
+  const witness = sources.pnl_groups[0], wire = summary.pnl_groups[0];
+  witness.value = sources.rows.reduce((sum, row) => sum + row.pnl, 0);
+  wire.value = rows.reverse().reduce((sum, row) => sum + row.telemetry_summary.metrics.pnl, 0);
+  assert.notEqual(wire.value, witness.value);
+  validateInput(doc);
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+
+  wire.value += 1e-6;
+  assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_scope_sum"));
+});
+
 test("carried zero is measured, distinct persona coverage need not equal runtime coverage", () => {
   const { doc, sources, overview, ranking } = pausedPaperFixture(3);
   const data = overview.data;
