@@ -3263,13 +3263,18 @@ async function runPulseFixture({ injectFailures = false, ledger } = {}) {
           card.textContent = stg + ' TWD ' + g.value.toFixed(2) + ' ' +
             (en ? 'Mark-to-market ledger P&L · Coverage ' : '按市價估值的帳本損益 · 涵蓋 ') +
             g.covered_persona_count + ' / ' + g.eligible_persona_count + ' · ' + dates(g.period_start_at, g.as_of);
+          if (g.source_status === 'stale') {
+            card.textContent += (en ? ' Historical subtotal · Valued at ' : ' 歷史損益小計 · 估值時間 ') +
+              new Date(g.as_of).toLocaleString();
+          }
           document.querySelector('h2').parentNode.nextElementSibling.replaceWith(card);
           data.runtime_rows.forEach((row, i) => {
             const cells = document.querySelectorAll('tbody tr')[i].cells;
             const c = row.performance_context, w = c.fill_rate_details.window;
             cells[0].querySelector('a').after(' ' + ['0050.TWSE', '2330.TWSE', '2317.TWSE'][i]);
             cells[1].textContent = en ? '1 fill' : '1 筆成交';
-            cells[2].textContent = (en ? '100% (Period intent 1 shares, filled 1 shares) ' : '100%（區間意向 1 股、成交 1 股） ') +
+            cells[2].textContent = c.source_status === 'stale' ? staleMsg :
+              (en ? '100% (Period intent 1 shares, filled 1 shares) ' : '100%（區間意向 1 股、成交 1 股） ') +
               dates(w.start_at, w.end_exclusive_at);
             cells[3].textContent = 'TWD ' + row.telemetry_summary.metrics.pnl.toFixed(2) + ' ' +
               dates(c.pnl_period_start_at, c.pnl_at);
@@ -4076,4 +4081,129 @@ test("cumulative ledger cannot reuse a runtime across groups or infer mixed wind
   overview.data.summary.pnl_groups[0].member_runtime_ids = sources.pnl_groups[0].member_runtime_ids;
   delete sources.pnl_groups[0].member_runtime_ids;
   assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_stale_or_unbacked"));
+});
+
+// #9530 names the ledger members. #9491 reports runtime counts and the
+// carry basis on individual stale books, without listing IDs in the subtotal.
+function pausedPaperFixture(staleCount = 1) {
+  const fixture = cumulativeLedgerFixture();
+  const { sources, overview, ranking } = fixture;
+  const provenance = { source_status: "stale", stale_runtime_count: staleCount };
+  Object.assign(sources.pnl_groups[0], provenance);
+  Object.assign(overview.data.summary.pnl_groups[0], provenance, { covered_runtime_count: 3, eligible_runtime_count: 3 });
+  for (const [i, row] of sources.rows.slice(0, staleCount).entries()) {
+    Object.assign(row, { source_status: "stale", return_on_capital: null, fill_rate_state: "stale" });
+    Object.assign(overview.data.runtime_rows[i].performance_context, {
+      source_status: "stale", pnl_carry_basis: "flat_ledger_book_market_input_paused",
+      staleness: { is_stale: true, status: "stale" },
+    });
+    for (const block of ranking.data.items) {
+      if (!block.items.some((item) => item.runtime_id === row.runtime_id)) continue;
+      block.items = block.items.filter((item) => item.runtime_id !== row.runtime_id);
+      if (block.metric === "pnl") block.items.forEach((item, index) => { item.rank = index + 1; });
+      block.eligible_item_count--;
+      block.missing_metric_count++;
+      block.missing_metric_runtime_ids.push(row.runtime_id);
+    }
+  }
+  return fixture;
+}
+
+test("paused paper ledger keeps a proven mixed-age subtotal out of all current rankings", async () => {
+  const fixture = pausedPaperFixture();
+  validateInput(fixture.doc);
+  const out = await runPulseFixture({ ledger: fixture });
+  assert.deepEqual(out.failures, []);
+  assert.equal(out.pass, true);
+  assert.deepEqual(out.blocked_writes, []);
+  assert.deepEqual(out.runs.map((r) => [r.locale, r.width]), [["zh-TW", 1440], ["zh-TW", 390], ["en-US", 1440]]);
+  const ranked = cumulativeLedgerFixture().ranking;
+  assert.ok(assessWire(fixture.sources, fixture.overview, ranked).includes("rankings_unverified_scope"));
+});
+
+test("carried zero is measured, distinct persona coverage need not equal runtime coverage", () => {
+  const { doc, sources, overview, ranking } = pausedPaperFixture(3);
+  const data = overview.data;
+  sources.rows[2].persona_id = data.runtime_rows[2].persona_id = sources.rows[1].persona_id;
+  data.summary.operator_scope.persona_count = 2;
+  data.summary.operator_scope.by_stage.paper.persona_count = 2;
+  for (const [i, row] of sources.rows.entries()) row.pnl = data.runtime_rows[i].telemetry_summary.metrics.pnl = 0;
+  for (const g of [sources.pnl_groups[0], data.summary.pnl_groups[0]])
+    Object.assign(g, { value: 0, covered_persona_count: 2, eligible_persona_count: 2 });
+  validateInput(doc);
+  data.runtime_rows.reverse();
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+  const g = sources.pnl_groups[0];
+  const card = `模擬交易 TWD 按市價估值的帳本損益 歷史損益小計 · 估值時間 ${g.as_of} TWD 0.00 涵蓋 2/2 ${g.period} 至 ${g.as_of}`;
+  const check = (...cards) => assessOverview(sources, { ...snapshot(), groups: cards, subtotals: cards }, "zh-TW")
+    .filter((f) => /group|subtotal/.test(f));
+  assert.deepEqual(check(card), []);
+  for (const fake of [
+    card.replace("0.00", "8.00"), card.replace("TWD 0.00", "USD 0.00"), card.replace("歷史損益小計", ""),
+    card.replace(g.as_of, g.period), card.replace("模擬交易", "實盤交易"), card.replace("2/2", "2/3"),
+  ]) assert.ok(check(fake).length > 0, fake);
+  assert.ok(check(card, card).includes("unverified_comparable_subtotal"));
+});
+
+test("paused ledger requires independent stale measurements, exact counts, members and economic bounds", () => {
+  for (const [name, mutate] of [
+    ["no status", (g) => { delete g.source_status; }],
+    ["missing count", (g) => { delete g.stale_runtime_count; }],
+    ["zero count", (g) => { g.stale_runtime_count = 0; }],
+    ["wrong count", (g) => { g.stale_runtime_count = 2; }],
+    ["no members", (g) => { delete g.member_runtime_ids; }],
+    ["duplicate member", (g) => g.member_runtime_ids.push("r-hy")],
+    ["missing stale member", (g) => g.member_runtime_ids.pop()],
+    ["not stale", (_, r) => { r.source_status = "available"; }],
+    ["unavailable", (_, r) => { r.source_status = "unavailable"; }],
+    ["missing measurement", (_, r) => { r.pnl = null; }],
+    ["current return", (_, r) => { r.return_on_capital = 0; }],
+    ["live", (g, _, rows) => { g.stage = "live"; rows.forEach((r) => { r.stage = "live"; }); }],
+    ["canary", (g, _, rows) => { g.stage = "canary"; rows.forEach((r) => { r.stage = "canary"; }); }],
+    ["wrong currency", (g) => { g.currency = "USD"; }],
+    ["wrong definition", (g) => { g.pnl_definition = "realized_only"; }],
+    ["bad bounds", (g) => { g.period_end_at = g.as_of = "2026-12-18T00:00:00Z"; }],
+    ["wrong value", (g) => { g.value++; }],
+    ["duplicate scope", (g, _, rows, groups) => groups.push({ ...g, source_status: "available", stale_runtime_count: 0 })],
+  ]) {
+    const { doc, sources } = pausedPaperFixture();
+    mutate(sources.pnl_groups[0], sources.rows[0], sources.rows, sources.pnl_groups);
+    assert.throws(() => validateInput(doc), /invalid input/, name);
+  }
+});
+
+test("wire cannot supply missing proof or exchange carried and fresh members", () => {
+  for (const [name, mutate] of [
+    ["missing carry", (c) => { delete c.pnl_carry_basis; }],
+    ["fake basis", (c) => { c.pnl_carry_basis = "paused"; }],
+    ["unavailable", (c) => { c.source_status = "unavailable"; }],
+    ["unavailable staleness", (c) => { c.staleness.status = "unavailable"; }],
+    ["unproven peer", (_, g, peer) => { peer.metric_reasons = { pnl_comparison: "ledger_book_unverified" }; }],
+    ["fresh peer stale", (_, g, peer) => { peer.staleness.is_stale = true; }],
+    ["swapped carry", (c, g, peer) => {
+      Object.assign(peer, { source_status: "stale", pnl_carry_basis: c.pnl_carry_basis });
+      delete c.pnl_carry_basis;
+      c.source_status = "available";
+    }],
+    ["unmarked group", (_, g) => { delete g.source_status; }],
+    ["count", (_, g) => { g.stale_runtime_count++; }],
+    ["member list", (_, g) => { g.member_runtime_ids = ["r-hy"]; }],
+    ["scope", (_, g) => { g.stage = "canary"; }],
+    ["wrong time", (_, g) => { g.as_of = g.period; }],
+    ["wrong currency", (c) => { c.pnl_currency = "USD"; }],
+    ["wrong runtime count", (_, g) => { g.covered_runtime_count--; }],
+    ["missing runtime denominator", (_, g) => { delete g.eligible_runtime_count; }],
+    ["persona denominator", (_, g) => { g.eligible_persona_count++; }],
+    ["fake subtotal", (_, g) => { g.value = 0; }],
+    ["duplicate group", (_, g, peer, data) => data.summary.pnl_groups.push({ ...g })],
+    ["misbound persona", (_, g, peer, data) => { data.runtime_rows[0].persona_id = "other"; }],
+  ]) {
+    const { sources, overview, ranking } = pausedPaperFixture();
+    const data = overview.data;
+    mutate(data.runtime_rows[0].performance_context, data.summary.pnl_groups[0], data.runtime_rows[1].performance_context, data);
+    assert.ok(assessWire(sources, overview, ranking).length > 0, name);
+  }
+  const { sources, overview, ranking } = cumulativeLedgerFixture();
+  Object.assign(overview.data.summary.pnl_groups[0], { source_status: "stale", stale_runtime_count: 1 });
+  assert.ok(assessWire(sources, overview, ranking).includes("unverified_comparable_subtotal"));
 });
