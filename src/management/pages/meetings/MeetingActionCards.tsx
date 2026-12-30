@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   MEETING_ACTION_NOTE_BODY_MAX,
   MEETING_ACTION_NOTE_TITLE_MAX,
+  buildMeetingActionTicketHref,
   getMeetingActionTicket,
   resolveMeetingActionEvidenceHref,
   submitMeetingActionResponse,
@@ -35,6 +36,7 @@ import {
   formatMeetingActor,
   formatMeetingActionWhen,
   formatMeetingDeliverable,
+  isWaitingForEvidenceMeeting,
   replaceMeetingPersonaIds,
 } from "./meetingDisplay";
 import {
@@ -109,6 +111,7 @@ export function MeetingActionRow({
   inbox = false,
   personaNameMap,
   fallbackEvidenceItems,
+  canAccessTicketRoute = false,
 }: {
   inbox?: boolean;
   meeting?: MeetingDetail;
@@ -116,6 +119,7 @@ export function MeetingActionRow({
   focused?: boolean;
   personaNameMap?: ReadonlyMap<string, string>;
   fallbackEvidenceItems?: MeetingActionEvidenceRef[];
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   const action = projectMeetingActionIdentity(sourceAction, meeting);
@@ -269,9 +273,25 @@ export function MeetingActionRow({
     t,
   );
 
+  const allowTicketRoute =
+    canAccessTicketRoute === true &&
+    meeting?.anonymised_labels_revealed !== false &&
+    meeting?.prior_actions?.state !== "forbidden";
+  const safeTicketHref =
+    allowTicketRoute && hasRealTicket
+      ? buildMeetingActionTicketHref(action.ticket_id ?? action.action_id)
+      : null;
+  const isBlockingCurrentWait = Boolean(
+    meeting &&
+      isWaitingForEvidenceMeeting(meeting) &&
+      meeting.wait_state?.ticket_id &&
+      (action.ticket_id === meeting.wait_state.ticket_id ||
+        action.action_id === meeting.wait_state.ticket_id),
+  );
   return (
     <li
-      className={`min-w-0 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
+      id={`meeting-action-${encodeURIComponent(action.action_id)}`}
+      className={`min-w-0 scroll-mt-4 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
         focused ? "border-primary bg-primary/5" : "border-border"
       }`}
       data-testid={`meeting-action-${action.action_id}`}
@@ -294,6 +314,11 @@ export function MeetingActionRow({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          {isBlockingCurrentWait ? (
+            <Badge variant="default" data-testid="meeting-action-blocking-wait">
+              {t("meetingsCenter.waitEvidence.blockingThisMeetingBadge")}
+            </Badge>
+          ) : null}
           {action.overdue && !isTerminalState ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
@@ -444,8 +469,8 @@ export function MeetingActionRow({
         </p>
       ) : null}
       <div className="text-[11px] text-muted-foreground">
-        {hasRealTicket && action.ticket_href ? (
-          <Link to={action.ticket_href} className="text-primary underline-offset-4 hover:underline">
+        {safeTicketHref ? (
+          <Link to={safeTicketHref} className="text-primary underline-offset-4 hover:underline">
             {t(`${FT}.openTicket`)}
           </Link>
         ) : null}
@@ -476,11 +501,13 @@ export function PriorActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   read: MeetingActionsRead | undefined;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -525,6 +552,7 @@ export function PriorActionsSection({
                 meeting={meeting}
                 personaNameMap={personaNameMap}
                 focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+                canAccessTicketRoute={canAccessTicketRoute}
               />
             ))}
           </ul>
@@ -546,6 +574,7 @@ export function AdoptedActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   actions: MeetingActionItem[];
@@ -553,6 +582,7 @@ export function AdoptedActionsSection({
   decisionKind?: string | null;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   const isRetainPool = decisionKind === "retain_pool";
@@ -591,6 +621,7 @@ export function AdoptedActionsSection({
               meeting={meeting}
               personaNameMap={personaNameMap}
               focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+              canAccessTicketRoute={canAccessTicketRoute}
             />
           ))}
         </ul>

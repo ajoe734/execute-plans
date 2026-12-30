@@ -17,12 +17,17 @@ import {
 } from "./index";
 import {
   buildFollowUpConveneInput,
+  buildMeetingActionTicketHref,
+  buildMeetingDetailHref,
   formatMeetingRosterRule,
   getMeetingActionTicket,
+  isSafeMeetingRouteId,
   mgmtMeetingReviewPath,
   normalizeMeetingAction,
+  normalizeMeetingWaitState,
   projectMeetingActionIdentity,
   reviewMeeting,
+  safeManagementHref,
   submitMeetingActionResponse,
 } from "./meetings";
 import { onV5Event } from "./sse/bridge";
@@ -1702,5 +1707,358 @@ describe("BFF v1 meetings client (FE-MANAGEMENT-MEETINGS-20261115)", () => {
     expect(deniedSuperseded.state).toBe("open");
     expect(deniedSuperseded.executed).toBe(false);
     expect(deniedSuperseded.live_owner_status?.status).toBe("denied");
+  });
+
+  it("normalizes wait_state for waiting meetings, strips internal/private fields, and rejects non-waiting/failed/unsafe values (FE-MEETING-WAIT-EVIDENCE-20261229)", async () => {
+    const validWait = {
+      ticket_id: "rt-action-wait-001",
+      assignee: "persona-hengyue",
+      question: "Provide 20-day slippage table.",
+      deadline_at: "2026-12-30T13:30:00Z",
+      status: "waiting",
+      resumed_once: false,
+      waiting_for: "internal:secret-routing",
+      calls_made: 5,
+      budget_used: { max_calls: 8 },
+      href: "javascript:alert(1)",
+      private_memory: "NEVER_LEAK_PRIVATE_WAIT_MEMORY",
+    };
+
+    setMockResolver((method, path) => {
+      if (method === "GET" && path === "/bff/management/meetings") {
+        return () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              items: [
+                {
+                  meeting_id: "mtg-wait-ok",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "waiting_for_evidence",
+                  round: 2,
+                  href: "javascript:alert(1)",
+                  wait_state: validWait,
+                },
+                {
+                  meeting_id: "mtg-wait-failed",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "execution_failed",
+                  execution_state: { status: "dead_letter" },
+                  round: 2,
+                  href: "https://evil.example/mtg-wait-failed",
+                  wait_state: validWait,
+                },
+                {
+                  meeting_id: "mtg-wait-legacy-dead-letter",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  execution_state: { status: "dead_letter" },
+                  round: 2,
+                  wait_state: validWait,
+                },
+                {
+                  meeting_id: "mtg-wait-legacy-ok",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  round: 2,
+                  wait_state: {
+                    ticket_id: "rt-action-legacy",
+                    assignee: "persona-alpha",
+                    question: "Legacy wait question",
+                    deadline_at: "2026-12-30T10:00:00Z",
+                  },
+                },
+                {
+                  meeting_id: "mtg-wait-private",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "waiting_for_evidence",
+                  wait_state: {
+                    ...validWait,
+                    relevance_scope: "persona_private",
+                  },
+                },
+                {
+                  meeting_id: "mtg-wait-partial",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "waiting_for_evidence",
+                  wait_state: {
+                    ticket_id: "   ",
+                    assignee: 42,
+                    question: "Only question present",
+                    deadline_at: { bad: true },
+                  },
+                },
+                {
+                  meeting_id: "mtg-wait-closed",
+                  meeting_type: "MT-1",
+                  status: "closed",
+                  effective_status: "closed",
+                  closed_at: "2026-12-29T00:00:00Z",
+                  wait_state: validWait,
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (method === "GET" && path === "/bff/management/meetings/mtg-wait-ok") {
+        return () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              meeting_id: "mtg-wait-ok",
+              meeting_type: "MT-1",
+              status: "waiting_for_evidence",
+              effective_status: "waiting_for_evidence",
+              round: 2,
+              href: "//evil.example/hijack",
+              wait_state: validWait,
+            },
+          },
+        });
+      }
+      if (method === "GET" && path === "/bff/management/meetings/mtg-wait-failed") {
+        return () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              meeting_id: "mtg-wait-failed",
+              meeting_type: "MT-1",
+              status: "waiting_for_evidence",
+              effective_status: "execution_failed",
+              execution_state: { status: "dead_letter" },
+              round: 2,
+              wait_state: validWait,
+            },
+          },
+        });
+      }
+      return undefined;
+    });
+
+    const listRes = await getMeetings();
+    expect(listRes.state).toBe("ok");
+    if (listRes.state === "ok") {
+      const byId = new Map(listRes.data.items.map((item) => [item.meeting_id, item]));
+      const okItem = byId.get("mtg-wait-ok")!;
+      expect(okItem.wait_state).toEqual({
+        ticket_id: "rt-action-wait-001",
+        assignee: "persona-hengyue",
+        question: "Provide 20-day slippage table.",
+        deadline_at: "2026-12-30T13:30:00Z",
+      });
+      expect(okItem.href).toBe("/management/meetings/mtg-wait-ok");
+      expect(JSON.stringify(okItem)).not.toContain("secret-routing");
+      expect(JSON.stringify(okItem)).not.toContain("NEVER_LEAK_PRIVATE_WAIT_MEMORY");
+      expect(JSON.stringify(okItem)).not.toContain("javascript:");
+
+      expect(byId.get("mtg-wait-failed")?.wait_state).toBeUndefined();
+      expect(byId.get("mtg-wait-failed")?.href).toBe("/management/meetings/mtg-wait-failed");
+      expect(byId.get("mtg-wait-legacy-dead-letter")?.wait_state).toBeUndefined();
+      expect(byId.get("mtg-wait-legacy-ok")?.wait_state?.ticket_id).toBe("rt-action-legacy");
+      expect(byId.get("mtg-wait-private")?.wait_state).toBeUndefined();
+      expect(byId.get("mtg-wait-partial")?.wait_state).toEqual({
+        ticket_id: null,
+        assignee: null,
+        question: "Only question present",
+        deadline_at: null,
+      });
+      expect(byId.get("mtg-wait-closed")?.wait_state).toBeUndefined();
+    }
+
+    const detailOk = await getMeetingDetail("mtg-wait-ok");
+    expect(detailOk.state).toBe("ok");
+    if (detailOk.state === "ok") {
+      expect(detailOk.data.wait_state).toEqual({
+        ticket_id: "rt-action-wait-001",
+        assignee: "persona-hengyue",
+        question: "Provide 20-day slippage table.",
+        deadline_at: "2026-12-30T13:30:00Z",
+      });
+      expect(detailOk.data.href).toBe("/management/meetings/mtg-wait-ok");
+      expect(JSON.stringify(detailOk.data)).not.toContain("secret-routing");
+    }
+
+    const detailFailed = await getMeetingDetail("mtg-wait-failed");
+    expect(detailFailed.state).toBe("ok");
+    if (detailFailed.state === "ok") {
+      expect(detailFailed.data.wait_state).toBeUndefined();
+      expect("wait_state" in detailFailed.data).toBe(false);
+    }
+
+    // Stale/terminal/non-waiting wait_state checks
+    expect(normalizeMeetingWaitState({ ...validWait, resumed_once: true }, { status: "waiting_for_evidence" })).toBeNull();
+    expect(normalizeMeetingWaitState({ ...validWait, status: "timed_out" }, { status: "waiting_for_evidence" })).toBeNull();
+    expect(normalizeMeetingWaitState(validWait, { status: "waiting_for_evidence", outcome: "completed_no_proposal" })).toBeNull();
+    expect(normalizeMeetingWaitState(validWait, { status: "waiting_for_evidence", synthesis: { outcome: "PROPOSALS_ISSUED" } })).toBeNull();
+    expect(normalizeMeetingWaitState(validWait, { status: "waiting_for_evidence", closed_at: "2026-12-29T00:00:00Z" })).toBeNull();
+    expect(normalizeMeetingWaitState(validWait, { status: "waiting_for_evidence", session_class: "gate_panel" })).toBeNull();
+    expect(normalizeMeetingWaitState(validWait, { status: "waiting_for_evidence", effective_status: "in_round" })).toBeNull();
+    expect(normalizeMeetingWaitState({}, { status: "waiting_for_evidence" })).toBeNull();
+
+    // Safe route/href helpers
+    expect(isSafeMeetingRouteId("rt-action-001")).toBe(true);
+    expect(isSafeMeetingRouteId("../evil")).toBe(false);
+    expect(isSafeMeetingRouteId("rt with space")).toBe(false);
+    expect(isSafeMeetingRouteId("a".repeat(257))).toBe(false);
+    expect(safeManagementHref("/management/human-inbox/meeting_action%3Art-1", null)).toBe(
+      "/management/human-inbox/meeting_action%3Art-1",
+    );
+    expect(safeManagementHref("javascript:alert(1)", null)).toBeNull();
+    expect(safeManagementHref("https://evil.example/x", null)).toBeNull();
+    expect(safeManagementHref("//evil.example/x", null)).toBeNull();
+    expect(safeManagementHref("/management/../admin", null)).toBeNull();
+    expect(safeManagementHref("/management/%2e%2e/admin", null)).toBeNull();
+    expect(buildMeetingActionTicketHref("rt-action-001")).toBe(
+      "/management/human-inbox/meeting_action%3Art-action-001",
+    );
+    expect(buildMeetingActionTicketHref("../evil")).toBeNull();
+    expect(buildMeetingDetailHref("mtg-prev", "rt-action-001")).toBe(
+      "/management/meetings/mtg-prev?action=rt-action-001",
+    );
+    expect(buildMeetingDetailHref("../evil", "rt-action-001")).toBeNull();
+
+    const unsafeTicketAction = normalizeMeetingAction({
+      ticket_id: "rt-action-safe-fallback",
+      state: "open",
+      ticket_href: "javascript:alert(1)",
+      downstream: { href: "https://evil.example/steal" },
+    })!;
+    expect(unsafeTicketAction.ticket_href).toBe(
+      "/management/human-inbox/meeting_action%3Art-action-safe-fallback",
+    );
+
+    const selfLoopAction = normalizeMeetingAction({
+      ticket_id: "rt-action-carryover",
+      action_id: "rt-action-carryover",
+      meeting_id: "mtg-prev",
+      state: "open",
+      ticket_href: "/management/meetings/mtg-wait-r2",
+      downstream: { href: "/management/meetings/mtg-wait-r2" },
+    })!;
+    expect(selfLoopAction.ticket_href).toBe(
+      "/management/human-inbox/meeting_action%3Art-action-carryover",
+    );
+
+    const unsafeIdAction = normalizeMeetingAction({
+      ticket_id: "../evil-ticket",
+      action_id: "../evil-ticket",
+      state: "open",
+      ticket_href: "/management/meetings/mtg-wait-r2",
+    })!;
+    expect(unsafeIdAction.ticket_href).toBeNull();
+  });
+
+  it("derives meeting detail href strictly from validated meeting_id and ignores arbitrary /management/ hrefs", async () => {
+    setMockResolver((method, path) => {
+      if (method === "GET" && path === "/bff/management/meetings") {
+        return async () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              items: [
+                {
+                  meeting_id: "mtg-second",
+                  id: "mtg-second",
+                  meeting_type: "MT-1",
+                  status: "waiting_for_evidence",
+                  effective_status: "waiting_for_evidence",
+                  href: "/management/meetings/mtg-unrelated",
+                  wait_state: {
+                    ticket_id: "rt-action-carryover",
+                    assignee: "persona-hengyue",
+                    question: "Verify slippage.",
+                    deadline_at: "2026-12-30T13:30:00Z",
+                  },
+                },
+                {
+                  meeting_id: "mtg-third",
+                  id: "mtg-third",
+                  meeting_type: "MT-2",
+                  status: "open",
+                  href: "/management/approvals",
+                },
+                {
+                  meeting_id: "../evil",
+                  id: "../evil",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+                {
+                  meeting_id: "",
+                  id: "",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+                {
+                  meeting_id: "bad id",
+                  id: "bad id",
+                  meeting_type: "MT-1",
+                  status: "open",
+                  href: "/management/meetings/mtg-unrelated",
+                },
+              ],
+              next_cursor: null,
+            },
+          },
+        });
+      }
+      if (method === "GET" && path === "/bff/management/meetings/mtg-second") {
+        return async () => ({
+          kind: "json",
+          status: 200,
+          body: {
+            status: "ok",
+            data: {
+              meeting_id: "mtg-second",
+              id: "mtg-second",
+              meeting_type: "MT-1",
+              status: "waiting_for_evidence",
+              effective_status: "waiting_for_evidence",
+              href: "/management/meetings/mtg-unrelated",
+              participants: [],
+              case_file_items: [],
+              rounds: [],
+              proposals: [],
+              writebacks: [],
+            },
+          },
+        });
+      }
+      return undefined;
+    });
+
+    const listRes = await getMeetings();
+    expect(listRes.state).toBe("ok");
+    if (listRes.state === "ok") {
+      expect(listRes.data.items[0]?.href).toBe("/management/meetings/mtg-second");
+      expect(listRes.data.items[1]?.href).toBe("/management/meetings/mtg-third");
+      expect(listRes.data.items[2]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[2]!).toBe(false);
+      expect(listRes.data.items[3]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[3]!).toBe(false);
+      expect(listRes.data.items[4]?.href).toBeUndefined();
+      expect("href" in listRes.data.items[4]!).toBe(false);
+    }
+
+    const detailRes = await getMeetingDetail("mtg-second");
+    expect(detailRes.state).toBe("ok");
+    if (detailRes.state === "ok") {
+      expect(detailRes.data.href).toBe("/management/meetings/mtg-second");
+    }
   });
 });

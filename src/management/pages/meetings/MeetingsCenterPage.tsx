@@ -25,6 +25,7 @@ import {
 } from "@/lib/enumLabels";
 import { CANONICAL_CENTERS } from "@/management/navigation/managementRouteManifest";
 import {
+  buildMeetingDetailHref,
   conveneMeeting,
   formatMeetingRosterRule,
   getMeetingCatalogue,
@@ -41,6 +42,8 @@ import {
 } from "@/lib/bff-v1/meetings";
 
 import {
+  buildMeetingSummaryPersonaNameMap,
+  canAccessMeetingTicketRoute,
   collectGatePanelReviewers,
   extractGatePanelPoolVersion,
   formatDeliberativeConclusionText,
@@ -51,6 +54,8 @@ import {
   formatMeetingOutcomeDisplay,
   formatMeetingRoleLabel,
   formatMeetingSystemPersonaName,
+  formatMeetingWaitDeadline,
+  formatMeetingWaitQuestion,
   getOtherMeetingParticipants,
   isFailedMeeting,
   isGatePanelHistoryItem,
@@ -59,11 +64,15 @@ import {
   isGatePanelTypeFilter,
   isOperatorConvenedMeeting,
   isTerminalMeetingStatus,
+  isWaitingForEvidenceMeeting,
   knownMeetingRound,
   matchesMeetingTypeFilter,
   meetingCardTopicText,
+  meetingEffectiveStatus,
   meetingLastError,
   resolveGatePanelSubjectPersona,
+  resolveMeetingWaitAssignee,
+  resolveMeetingWaitNavigation,
   summarizeHiddenFailedMeetings,
 } from "./meetingDisplay";
 
@@ -179,12 +188,16 @@ function BffSubjectInline({
 function MeetingRowCard({
   meeting,
   testId,
+  canAccessTicketRoute = false,
+  accessLoading = false,
 }: {
   meeting: MeetingSummaryItem;
   testId: string;
+  canAccessTicketRoute?: boolean;
+  accessLoading?: boolean;
 }) {
-  const { t } = useTranslation();
-  const href = meeting.href || `/management/meetings/${encodeURIComponent(meeting.meeting_id)}`;
+  const { t, i18n } = useTranslation();
+  const detailHref = buildMeetingDetailHref(meeting.meeting_id ?? meeting.id);
 
   if (isGatePanelMeeting(meeting)) {
     const titleText = formatGatePanelTitle(meeting, t);
@@ -207,9 +220,13 @@ function MeetingRowCard({
           className="text-sm font-semibold text-foreground"
           data-testid={`meeting-title-${meeting.meeting_id}`}
         >
-          <Link to={href} className="hover:underline">
-            {titleText}
-          </Link>
+          {detailHref ? (
+            <Link to={detailHref} className="hover:underline">
+              {titleText}
+            </Link>
+          ) : (
+            <span>{titleText}</span>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -223,13 +240,15 @@ function MeetingRowCard({
             >
               {decisionLabel}
             </Badge>
-            <Link
-              to={href}
-              className="text-xs text-primary underline"
-              data-testid={`meeting-link-${meeting.meeting_id}`}
-            >
-              {t("meetingsCenter.gatePanel.viewDetail")}
-            </Link>
+            {detailHref ? (
+              <Link
+                to={detailHref}
+                className="text-xs text-primary underline"
+                data-testid={`meeting-link-${meeting.meeting_id}`}
+              >
+                {t("meetingsCenter.gatePanel.viewDetail")}
+              </Link>
+            ) : null}
           </div>
           <time
             dateTime={panelTimestamp ?? undefined}
@@ -298,6 +317,31 @@ function MeetingRowCard({
     ? { text: reviewOutcome.text, code: null }
     : formatMeetingOutcomeDisplay(meeting.outcome, t);
   const failed = isFailedMeeting(meeting);
+  const waiting = isWaitingForEvidenceMeeting(meeting);
+  const effectiveStatus = meetingEffectiveStatus(meeting);
+  const waitState = waiting ? (meeting.wait_state ?? null) : null;
+  const waitPersonaNames = waitState ? buildMeetingSummaryPersonaNameMap(meeting, t) : undefined;
+  const waitAssignee = waitState
+    ? resolveMeetingWaitAssignee(waitState.assignee, meeting, t, waitPersonaNames)
+    : null;
+  const waitQuestion = waitState
+    ? formatMeetingWaitQuestion(waitState.question, meeting, t, waitPersonaNames)
+    : null;
+  const waitDeadline = waitState
+    ? formatMeetingWaitDeadline(waitState.deadline_at, i18n.resolvedLanguage)
+    : null;
+  const anonymisedLabelsRevealed = (meeting as { anonymised_labels_revealed?: boolean })
+    .anonymised_labels_revealed;
+  const effectiveCanAccessTicket =
+    canAccessTicketRoute === true && anonymisedLabelsRevealed !== false;
+  const showRestrictedTicketNotice =
+    !accessLoading || anonymisedLabelsRevealed === false;
+  const waitNav = waitState
+    ? resolveMeetingWaitNavigation(waitState, meeting, {
+        canAccessTicketRoute: effectiveCanAccessTicket,
+      })
+    : null;
+  const waitRound = knownMeetingRound(meeting.round);
   const isRefusedWithoutRounds =
     String(meeting.status ?? "").trim().toLowerCase() === "refused" && !meeting.round;
   const typeLabel = t(`meetingsCenter.typeName.${meeting.meeting_type}`, { defaultValue: meeting.meeting_type });
@@ -328,9 +372,13 @@ function MeetingRowCard({
   return (
     <Card className="p-4 space-y-2" data-testid={testId} data-execution-failed={failed ? "true" : undefined}>
       <div className="text-sm font-semibold text-foreground" data-testid={`meeting-title-${meeting.meeting_id}`}>
-        <Link to={href} className="hover:underline">
-          {titleParts.join(" · ")}
-        </Link>
+        {detailHref ? (
+          <Link to={detailHref} className="hover:underline">
+            {titleParts.join(" · ")}
+          </Link>
+        ) : (
+          <span>{titleParts.join(" · ")}</span>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -339,7 +387,7 @@ function MeetingRowCard({
               {t("meetingsCenter.executionFailed")}
             </Badge>
           ) : (
-            <Badge variant="outline">{statusLabel(meeting.status, t)}</Badge>
+            <Badge variant="outline">{statusLabel(effectiveStatus, t)}</Badge>
           )}
           {outcomeDisplay ? (
             <Badge
@@ -367,13 +415,15 @@ function MeetingRowCard({
           {meeting.has_private_servant ? (
             <Badge variant="outline">{t("meetingsCenter.card.privateServant")}</Badge>
           ) : null}
-          <Link
-            to={href}
-            className="text-xs text-primary underline"
-            data-testid={`meeting-link-${meeting.meeting_id}`}
-          >
-            {t("meetingsCenter.card.viewDetail")}
-          </Link>
+          {detailHref ? (
+            <Link
+              to={detailHref}
+              className="text-xs text-primary underline"
+              data-testid={`meeting-link-${meeting.meeting_id}`}
+            >
+              {t("meetingsCenter.card.viewDetail")}
+            </Link>
+          ) : null}
         </div>
         <time
           dateTime={meetingTimestamp ?? undefined}
@@ -397,6 +447,91 @@ function MeetingRowCard({
         <p className="text-sm text-destructive" data-testid={`meeting-last-error-${meeting.meeting_id}`}>
           {t("meetingsCenter.failureReason", { reason: lastErrorText })}
         </p>
+      ) : null}
+      {waiting ? (
+        <div
+          role="region"
+          aria-label={t("meetingsCenter.waitEvidence.title")}
+          data-testid={`meeting-wait-state-${meeting.meeting_id}`}
+          className="rounded-md border border-border bg-muted/30 p-3 text-xs space-y-1.5 [overflow-wrap:anywhere]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              {waitRound !== null
+                ? t("meetingsCenter.waitEvidence.roundPaused", { round: waitRound })
+                : t("meetingsCenter.waitEvidence.pausedGeneric")}
+            </span>
+            {waitState && waitNav?.linkState === "available" && waitNav.ticketHref ? (
+              <Link
+                to={waitNav.ticketHref}
+                data-testid={`meeting-wait-ticket-link-${meeting.meeting_id}`}
+                className="font-medium text-primary underline underline-offset-4 hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded-sm"
+              >
+                {t("meetingsCenter.waitEvidence.openTicket")}
+              </Link>
+            ) : waitState && waitNav?.linkState === "restricted" ? (
+              showRestrictedTicketNotice ? (
+                <span
+                  className="text-muted-foreground"
+                  data-testid={`meeting-wait-ticket-restricted-${meeting.meeting_id}`}
+                >
+                  {t("meetingsCenter.waitEvidence.ticketRestricted")}
+                </span>
+              ) : null
+            ) : waitState ? (
+              <span
+                className="text-muted-foreground"
+                data-testid={`meeting-wait-ticket-missing-${meeting.meeting_id}`}
+              >
+                {t("meetingsCenter.waitEvidence.ticketMissing")}
+              </span>
+            ) : null}
+          </div>
+          {waitState ? (
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-muted-foreground">{t("meetingsCenter.waitEvidence.assigneeLabel")}</dt>
+                <dd
+                  className="font-medium text-foreground break-words"
+                  data-testid={`meeting-wait-assignee-${meeting.meeting_id}`}
+                >
+                  {waitAssignee?.text ?? t("meetingsCenter.waitEvidence.notProvided")}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-muted-foreground">{t("meetingsCenter.waitEvidence.deadlineLabel")}</dt>
+                <dd
+                  className="font-medium text-foreground break-words"
+                  data-testid={`meeting-wait-deadline-${meeting.meeting_id}`}
+                >
+                  {waitDeadline?.state === "ok" ? (
+                    <time dateTime={waitDeadline.iso}>{waitDeadline.text}</time>
+                  ) : waitDeadline?.state === "invalid" ? (
+                    t("meetingsCenter.waitEvidence.deadlineInvalid")
+                  ) : (
+                    t("meetingsCenter.waitEvidence.notProvided")
+                  )}
+                </dd>
+              </div>
+              <div className="min-w-0 sm:col-span-2">
+                <dt className="text-muted-foreground">{t("meetingsCenter.waitEvidence.questionLabel")}</dt>
+                <dd
+                  className="text-foreground break-words line-clamp-3 [overflow-wrap:anywhere]"
+                  data-testid={`meeting-wait-question-${meeting.meeting_id}`}
+                >
+                  {waitQuestion?.text ?? t("meetingsCenter.waitEvidence.notProvided")}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p
+              className="text-muted-foreground break-words"
+              data-testid={`meeting-wait-unavailable-${meeting.meeting_id}`}
+            >
+              {t("meetingsCenter.waitEvidence.detailsUnavailableCard")}
+            </p>
+          )}
+        </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1">
@@ -468,9 +603,7 @@ function MeetingRowCard({
 
 function ProposalRowCard({ proposal }: { proposal: MeetingProposalItem }) {
   const { t } = useTranslation();
-  const meetingHref =
-    proposal.meeting_href ||
-    (proposal.meeting_id ? `/management/meetings/${encodeURIComponent(proposal.meeting_id)}` : null);
+  const meetingHref = buildMeetingDetailHref(proposal.meeting_id);
   const ds = proposal.downstream ?? {};
   const dsStatusLabel = ds.status ? statusLabel(ds.status, t) : "";
 
@@ -565,6 +698,10 @@ export const MeetingsCenterPage = () => {
   const includeFailed = params.get("include_failed") === "true";
 
   const access = useAgoraWriteAccess();
+  const canAccessTicketRoute = canAccessMeetingTicketRoute({
+    roles: access.roles,
+    loading: access.loading,
+  });
   const writeAllowed =
     !access.loading &&
     (access.interactionAllowed !== undefined ? access.interactionAllowed : access.writeAllowed);
@@ -881,12 +1018,19 @@ export const MeetingsCenterPage = () => {
           >
             <div className="font-semibold text-foreground">
               {t("meetingsCenter.convene.receiptTitle", { defaultValue: "Meeting Convened" })}:{" "}
-              <Link
-                to={`/management/meetings/${encodeURIComponent(conveneReceipt.meeting_id)}`}
-                className="font-mono underline text-primary"
-              >
-                {conveneReceipt.meeting_id}
-              </Link>{" "}
+              {(() => {
+                const receiptHref = buildMeetingDetailHref(conveneReceipt.meeting_id);
+                return receiptHref ? (
+                  <Link
+                    to={receiptHref}
+                    className="font-mono underline text-primary"
+                  >
+                    {conveneReceipt.meeting_id}
+                  </Link>
+                ) : (
+                  <span className="font-mono">{conveneReceipt.meeting_id}</span>
+                );
+              })()}{" "}
               ({conveneReceipt.status})
             </div>
           </div>
@@ -1017,11 +1161,13 @@ export const MeetingsCenterPage = () => {
             </Card>
           ) : (
             <div className="space-y-2" data-testid="meetings-upcoming-list">
-              {upcomingItems.map((m) => (
+              {upcomingItems.map((m, idx) => (
                 <MeetingRowCard
-                  key={m.meeting_id}
+                  key={m.meeting_id || `meeting-${idx}`}
                   meeting={m}
                   testId={`meeting-row-${m.meeting_id}`}
+                  canAccessTicketRoute={canAccessTicketRoute}
+                  accessLoading={access.loading}
                 />
               ))}
             </div>
@@ -1048,11 +1194,13 @@ export const MeetingsCenterPage = () => {
             </Card>
           ) : (
             <div className="space-y-2" data-testid="meetings-history-list">
-              {historyItems.map((m) => (
+              {historyItems.map((m, idx) => (
                 <MeetingRowCard
-                  key={m.meeting_id}
+                  key={m.meeting_id || `meeting-history-${idx}`}
                   meeting={m}
                   testId={`meeting-history-row-${m.meeting_id}`}
+                  canAccessTicketRoute={canAccessTicketRoute}
+                  accessLoading={access.loading}
                 />
               ))}
             </div>

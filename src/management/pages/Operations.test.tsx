@@ -2,6 +2,7 @@ import { act, cleanup, within, fireEvent, render, screen, waitFor } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { Route, Routes } from "react-router-dom";
+import i18n from "@/i18n";
 import {
   JobsPage,
   AlertsPage,
@@ -1051,6 +1052,33 @@ describe("GovernanceQueuePage batch", () => {
     await select();
     confirm("BATCH.APPROVE");
     await waitFor(() => expect(m.toast.warning).toHaveBeenCalled());
+  });
+});
+
+describe("GovernanceQueuePage approvals notice", () => {
+  it("renders the zh-TW and en-US shared /bff/approvals notice with the /management/approvals link", async () => {
+    const prevLanguage = i18n.language;
+    m.list.mockResolvedValue([]);
+    try {
+      await i18n.changeLanguage("zh-TW");
+      const zhRender = render(<MemoryRouter><GovernanceQueuePage /></MemoryRouter>);
+      await waitFor(() => expect(m.list).toHaveBeenCalled());
+      const zhLink = screen.getByRole("link", { name: "主要審批收件匣" });
+      expect(zhLink).toHaveAttribute("href", "/management/approvals");
+      expect(zhLink.closest("p")?.textContent).toBe("此佇列與主要審批收件匣都從 /bff/approvals 讀取。");
+      zhRender.unmount();
+
+      await i18n.changeLanguage("en-US");
+      render(<MemoryRouter><GovernanceQueuePage /></MemoryRouter>);
+      await waitFor(() => expect(m.list).toHaveBeenCalledTimes(2));
+      const enLink = screen.getByRole("link", { name: "primary approval inbox" });
+      expect(enLink).toHaveAttribute("href", "/management/approvals");
+      expect(enLink.closest("p")?.textContent).toBe("This queue and the primary approval inbox both read from /bff/approvals.");
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage(prevLanguage);
+      });
+    }
   });
 });
 
