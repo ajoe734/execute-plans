@@ -2230,6 +2230,7 @@ const formatPulseOutcomeReason = (reasonCode: unknown, t: PulseTranslate): strin
   if (["insufficient_cash", "insufficient_buying_power", "insufficient_funds"].includes(r)) {
     return t("mgmt.pulse.eventReasonInsufficientCash");
   }
+  if (r === "pending_settlement") return t("tradeJourneys.reasons.pending_settlement");
   if (r === "reason_not_recorded") return t("mgmt.pulse.eventReasonNotRecorded");
   if (["risk_limit_exceeded", "max_position_exceeded", "exposure_limit_exceeded"].includes(r)) {
     return t("mgmt.pulse.eventReasonRiskLimit");

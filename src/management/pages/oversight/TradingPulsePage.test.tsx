@@ -1801,6 +1801,45 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     }
   });
 
+  it.each(["zh-TW", "en-US"])("shows pending_settlement as a paper intent with its original journey in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const payload = latestHoldOverview();
+    const [missing, refused, pending] = payload.data.runtime_rows;
+    missing.latest_outcome = { status: "available", reason_code: null };
+    refused.latest_outcome = { status: "available", reason_code: "insufficient_cash", submitted_to_broker: false };
+    const journeyId = "tj_86212783-beac-5caf-b788-48affd54432b";
+    pending.latest_outcome = {
+      status: "available", reason_code: "pending_settlement", occurred_at: "2026-12-30T06:50:15Z",
+      requested_quantity: 17, filled_quantity: null, submitted_to_broker: null, journey_id: journeyId,
+    };
+    pending.links.journey = `/management/trade-journeys/${journeyId}?tenant_id=tenant-dev&environment=paper`;
+    mockTradingPulseLive(payload);
+    renderPage(<TradingPulsePage />);
+
+    const events = within(screen.getByTestId("trading-pulse-notable-events"));
+    expect(events.getByText(/青禾/).closest("li")).toHaveTextContent(i18n.t("mgmt.pulse.eventReasonUnavailable"));
+    expect(events.getByText(/衡岳/).closest("li")).toHaveTextContent(i18n.t("mgmt.pulse.eventReasonInsufficientCash"));
+    const event = events.getByText(/澄川/).closest("li")!;
+    const row = within(screen.getByTestId("trading-pulse-persona-details")).getByRole("row", { name: /澄川/ });
+    for (const surface of [event, within(row).getAllByRole("cell")[4]]) {
+      expect(surface).toHaveTextContent(i18n.t("tradeJourneys.reasons.pending_settlement"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventReasonUnavailable"));
+      expect(surface).toHaveTextContent(i18n.t("mgmt.pulse.eventOrderRequestedOnlyFmt", {
+        requested: "17", unit: i18n.t("mgmt.pulse.unitShares"),
+      }));
+      expect(surface).toHaveTextContent(i18n.t("mgmt.pulse.eventFillUnknown"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventSubmittedToBroker"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventPreBrokerRejected"));
+    }
+    const latest = within(row).getByRole("link", { name: i18n.t("mgmt.pulse.openLatestJourney") });
+    for (const link of [within(event).getByRole("link"), latest]) {
+      const url = new URL(link.getAttribute("href")!, "https://fixture.test");
+      expect(url.pathname).toBe(`/management/trade-journeys/${journeyId}`);
+      expect(url.searchParams.get("tenant_id")).toBe("tenant-dev");
+      expect(url.searchParams.get("environment")).toBe("paper");
+    }
+  });
+
   it("uses only event evidence for partial/over/full fills and keeps contradictory holds, missing quantities and uncertain outcomes traceable in both languages", async () => {
     const cases = [
       { patch: { submitted_to_broker: false }, notable: false },
