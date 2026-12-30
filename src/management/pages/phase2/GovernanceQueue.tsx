@@ -133,7 +133,7 @@ export const GovernanceQueuePage = () => {
             {isZh ? "主要審批收件匣" : "primary approval inbox"}
           </Link>
           {isZh ? "都從 " : " both read from "}
-          <code>/bff/approvals</code>{isZh ? "。" : "."}
+          <code>/bff/approvals</code>{isZh ? " 讀取。" : "."}
         </p>
         {sectionReadFallback(listRead) ?? <Card>
           <DataTable

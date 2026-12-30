@@ -395,6 +395,13 @@ export interface MeetingGatePanelMemo {
   [key: string]: unknown;
 }
 
+export interface MeetingWaitState {
+  ticket_id: string | null;
+  assignee: string | null;
+  question: string | null;
+  deadline_at: string | null;
+}
+
 export interface MeetingSummaryItem {
   id?: string;
   meeting_id: string;
@@ -438,6 +445,8 @@ export interface MeetingSummaryItem {
   execution_state?: MeetingExecutionState | string | null;
   /** 'execution_failed' when dead-lettered at round 0. */
   effective_status?: string | null;
+  /** Optional safe wait projection when effective_status is waiting_for_evidence. */
+  wait_state?: MeetingWaitState | null;
   last_error?: string | null;
   has_agora_participants?: boolean;
   has_private_servant?: boolean;
@@ -832,6 +841,8 @@ export interface MeetingDetail extends MeetingSummaryItem {
   prior_action_review_failures?: FailedChairReviewRef[];
   /** Actions adopted by this meeting's chair (frozen reference). */
   adopted_actions?: MeetingActionItem[];
+  /** Tickets dispatched during deliberation, independent of the closing decision. */
+  in_round_actions?: MeetingActionItem[];
   /** Same-series obligations assembled for this meeting; reviewed first. */
   prior_actions?: MeetingActionsRead;
   /** Reason the chair ended without adopting an action. */
@@ -902,6 +913,145 @@ export interface ListMeetingsFilters {
   includeFailed?: boolean;
 }
 
+const SAFE_MEETING_ROUTE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
+const WAITING_TERMINAL_STATUSES = new Set([
+  "closed",
+  "completed",
+  "refused",
+  "cancelled",
+  "canceled",
+]);
+const WAITING_NON_TERMINAL_OUTCOMES = new Set(["in_progress", "waiting_for_evidence"]);
+const WAITING_FAILED_EXECUTION_STATES = new Set(["dead_letter", "execution_failed"]);
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+export function isSafeMeetingRouteId(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /\s/.test(trimmed)) {
+    return false;
+  }
+  if (trimmed.includes("..")) return false;
+  return SAFE_MEETING_ROUTE_ID_RE.test(trimmed);
+}
+
+export function safeManagementHref(
+  raw: unknown,
+  fallback: string | null = null,
+): string | null {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (!trimmed.startsWith("/management/") || trimmed.startsWith("//")) return fallback;
+  if (trimmed.includes("\\") || hasControlChar(trimmed)) return fallback;
+  const pathPart = trimmed.split(/[?#]/, 1)[0];
+  if (pathPart.includes("/../") || pathPart.endsWith("/..") || pathPart.startsWith("../")) {
+    return fallback;
+  }
+  try {
+    const decodedPath = decodeURIComponent(pathPart);
+    if (decodedPath.includes("\\") || hasControlChar(decodedPath)) return fallback;
+    if (decodedPath.split("/").some((seg) => seg === "..")) return fallback;
+  } catch {
+    return fallback;
+  }
+  return trimmed;
+}
+
+export function buildMeetingActionTicketHref(ticketId: unknown): string | null {
+  if (typeof ticketId !== "string") return null;
+  const trimmed = ticketId.trim();
+  if (!isSafeMeetingRouteId(trimmed)) return null;
+  return `/management/human-inbox/${encodeURIComponent(`meeting_action:${trimmed}`)}`;
+}
+
+export function buildMeetingDetailHref(
+  meetingId: unknown,
+  actionId?: unknown,
+): string | null {
+  if (typeof meetingId !== "string") return null;
+  const cleanMeetingId = meetingId.trim();
+  if (!isSafeMeetingRouteId(cleanMeetingId)) return null;
+  const base = `/management/meetings/${encodeURIComponent(cleanMeetingId)}`;
+  if (typeof actionId === "string") {
+    const cleanActionId = actionId.trim();
+    if (isSafeMeetingRouteId(cleanActionId)) {
+      return `${base}?action=${encodeURIComponent(cleanActionId)}`;
+    }
+  }
+  return base;
+}
+
+function isGatePanelRecord(meeting: Record<string, unknown>): boolean {
+  const sessionClass = String(meeting.session_class ?? "").trim().toLowerCase();
+  const meetingType = String(meeting.meeting_type ?? meeting.type ?? "").trim().toLowerCase();
+  const consultationType = String(meeting.consultation_type ?? "").trim().toLowerCase();
+  return (
+    sessionClass === "gate_panel" ||
+    meetingType === "gate_panel" ||
+    meetingType === "persona_panel" ||
+    consultationType === "persona_panel"
+  );
+}
+
+function hasMeetingEnded(meeting: Record<string, unknown>): boolean {
+  const status = String(meeting.status ?? "").trim().toLowerCase();
+  return WAITING_TERMINAL_STATUSES.has(status) ||
+    Boolean(optText(meeting.closed_at) || optText(meeting.completed_at));
+}
+
+export function isMeetingEffectivelyWaiting(meeting: Record<string, unknown>): boolean {
+  if (isGatePanelRecord(meeting) || hasMeetingEnded(meeting)) return false;
+  const status = String(meeting.status ?? "").trim().toLowerCase();
+  const synthesisRec = isRecord(meeting.synthesis) ? meeting.synthesis : null;
+  const outcome = String(meeting.outcome ?? "").trim().toLowerCase();
+  const synthesisOutcome = String(synthesisRec?.outcome ?? "").trim().toLowerCase();
+  if (outcome && !WAITING_NON_TERMINAL_OUTCOMES.has(outcome)) return false;
+  if (synthesisOutcome && !WAITING_NON_TERMINAL_OUTCOMES.has(synthesisOutcome)) return false;
+
+  const effectiveStatus = String(meeting.effective_status ?? "").trim().toLowerCase();
+  if (effectiveStatus) {
+    return effectiveStatus === "waiting_for_evidence";
+  }
+  const execRaw = meeting.execution_state;
+  const execStatus = String(
+    isRecord(execRaw) ? execRaw.status : execRaw ?? "",
+  ).trim().toLowerCase();
+  if (WAITING_FAILED_EXECUTION_STATES.has(execStatus)) return false;
+  return status === "waiting_for_evidence";
+}
+
+export function normalizeMeetingWaitState(
+  rawWaitState: unknown,
+  meeting: Record<string, unknown>,
+): MeetingWaitState | null {
+  if (!isMeetingEffectivelyWaiting(meeting)) return null;
+  if (!isRecord(rawWaitState) || isPrivateMemoryItem(rawWaitState)) return null;
+  if (rawWaitState.resumed_once === true) return null;
+  if (typeof rawWaitState.status === "string") {
+    const waitStatus = rawWaitState.status.trim().toLowerCase();
+    if (waitStatus && waitStatus !== "waiting") return null;
+  }
+  const ticketId = optText(rawWaitState.ticket_id);
+  const assignee = optText(rawWaitState.assignee);
+  const question = optText(rawWaitState.question);
+  const deadlineAt = optText(rawWaitState.deadline_at);
+  if (!ticketId && !assignee && !question && !deadlineAt) return null;
+  return {
+    ticket_id: ticketId,
+    assignee,
+    question,
+    deadline_at: deadlineAt,
+  };
+}
+
 export function getMeetings(filters: ListMeetingsFilters = {}): Promise<MeetingsRead<MeetingsListData>> {
   const query: Record<string, string | number | undefined> = {};
   if (filters.status?.trim()) query.status = filters.status.trim();
@@ -928,7 +1078,22 @@ export function getMeetings(filters: ListMeetingsFilters = {}): Promise<Meetings
           : undefined;
       if (!itemsRaw) return undefined;
       return {
-        items: itemsRaw.filter(isRecord) as unknown as MeetingSummaryItem[],
+        items: itemsRaw.filter(isRecord).map((item) => {
+          const meetingId = optText(item.meeting_id ?? item.id) ?? "";
+          const waitState = normalizeMeetingWaitState(item.wait_state, item);
+          const rest = { ...item };
+          delete rest.wait_state;
+          const safeHref = buildMeetingDetailHref(meetingId);
+          if (safeHref !== null) {
+            rest.href = safeHref;
+          } else {
+            delete rest.href;
+          }
+          if (waitState !== null) {
+            rest.wait_state = waitState;
+          }
+          return rest as unknown as MeetingSummaryItem;
+        }),
         next_cursor:
           typeof data.next_cursor === "string"
             ? data.next_cursor
@@ -978,12 +1143,7 @@ export function getMeetingProposals(
             ...item,
             proposal_id: proposalId,
             meeting_id: meetingId,
-            meeting_href:
-              typeof item.meeting_href === "string"
-                ? item.meeting_href
-                : meetingId
-                  ? `/management/meetings/${encodeURIComponent(meetingId)}`
-                  : null,
+            meeting_href: buildMeetingDetailHref(meetingId),
             downstream: {
               target: typeof ds.target === "string" ? ds.target : null,
               id: typeof ds.id === "string" ? ds.id : null,
@@ -1402,17 +1562,21 @@ export function projectMeetingActionIdentity(
   };
 }
 
+function boundTicketId(raw: Record<string, unknown>): string | null {
+  return optText(
+    raw.ticket_id ??
+      (isRecord(raw.downstream) && typeof raw.downstream.id === "string" ? raw.downstream.id : null) ??
+      (typeof raw.action_id === "string" && raw.action_id.startsWith("rt-") ? raw.action_id : null),
+  );
+}
+
 export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
   if (!isRecord(raw)) return null;
   const origin = isRecord(raw.meeting_action) ? raw.meeting_action : {};
   const downstream = isRecord(raw.downstream) ? raw.downstream : {};
   const dispatchError = optText(raw.dispatch_error);
   const rawStateToken = String(raw.action_state ?? raw.state ?? raw.status ?? "").trim().toLowerCase();
-  const explicitTicketId = optText(
-    raw.ticket_id ??
-      (typeof downstream.id === "string" ? downstream.id : null) ??
-      (typeof raw.action_id === "string" && raw.action_id.startsWith("rt-") ? raw.action_id : null),
-  );
+  const explicitTicketId = boundTicketId(raw);
   const isDispatchPending =
     rawStateToken === "dispatch_pending" || Boolean(dispatchError && !explicitTicketId);
   const ticketId = isDispatchPending ? explicitTicketId : (explicitTicketId ?? optText(raw.action_id));
@@ -1476,12 +1640,7 @@ export function normalizeMeetingAction(raw: unknown): MeetingActionItem | null {
           (downstreamHref && downstreamHref.startsWith("/api/") ? downstreamHref : null),
       ) ?? `/api/v1/research/tickets/${encodeURIComponent(ticketId)}`
     : null;
-  const ticketHref = ticketId
-    ? optText(
-        raw.ticket_href ??
-          (downstreamHref && downstreamHref.startsWith("/management/") ? downstreamHref : null),
-      ) ?? `/management/human-inbox/${encodeURIComponent(`meeting_action:${ticketId}`)}`
-    : null;
+  const ticketHref = ticketId ? buildMeetingActionTicketHref(ticketId) : null;
   const humanRequirement = optText(
     raw.human_requirement ?? (ownerKind === "human" ? raw.description : null),
   );
@@ -2069,6 +2228,21 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
   );
   const displayActionOwner = (action: MeetingActionItem) => projectMeetingActionIdentity(action, cleaned);
   if (priorActions?.state === "ok") priorActions.items = priorActions.items.map(displayActionOwner);
+  // A legacy local action_id can identify a draft. Only bound receipts belong here.
+  const inRoundActions: MeetingActionItem[] = [];
+  if (Array.isArray(cleaned.in_round_actions) && hasMeetingEnded(cleaned) && !isGatePanelRecord(cleaned)) {
+    const seen = new Set(priorActions?.state === "ok" ? priorActions.items.map(a => a.ticket_id) : []);
+    for (const receipt of cleaned.in_round_actions) {
+      if (!isRecord(receipt)) continue;
+      const ticket = boundTicketId(receipt);
+      if (!isSafeMeetingRouteId(ticket) || seen.has(ticket)) continue;
+      const action = normalizeMeetingAction(receipt);
+      if (!action || action.state === "dispatch_pending" || action.dispatch_error ||
+          (action.origin_meeting_id && action.origin_meeting_id !== resolvedId)) continue;
+      seen.add(ticket);
+      inRoundActions.push(displayActionOwner(action));
+    }
+  }
   const capabilities = normalizeCapabilities(
     cleaned.participant_capabilities ??
       cleaned.participant_action_capabilities ??
@@ -2104,12 +2278,19 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
     : normalizedMemos && normalizedMemos.length > 0
       ? normalizedMemos[0]
       : undefined;
+  const waitState = normalizeMeetingWaitState(cleaned.wait_state, cleaned);
+  const safeHref = buildMeetingDetailHref(resolvedId);
+  const cleanedWithoutWait = { ...cleaned };
+  delete cleanedWithoutWait.wait_state;
+  delete cleanedWithoutWait.href;
   return {
-    ...cleaned,
+    ...cleanedWithoutWait,
     id: resolvedId,
     meeting_id: resolvedId,
     meeting_type: String(cleaned.meeting_type ?? cleaned.type ?? cleaned.session_class ?? ""),
     status: String(cleaned.status ?? ""),
+    ...(safeHref !== null ? { href: safeHref } : {}),
+    ...(waitState !== null ? { wait_state: waitState } : {}),
     ...(reviewCause !== null
       ? {
           unreadable_reason:
@@ -2146,6 +2327,7 @@ function normalizeMeetingDetailPayload(raw: Record<string, unknown>): MeetingDet
     adopted_actions: normalizeMeetingActionList(
       cleaned.adopted_actions ?? cleaned.actions ?? synthesis?.actions,
     ).map(displayActionOwner),
+    in_round_actions: inRoundActions,
     ...(priorActions !== undefined ? { prior_actions: priorActions } : {}),
     no_action_reason: optText(cleaned.no_action_reason ?? synthesis?.no_action_reason),
     ...(decisionKind ? { decision_kind: decisionKind } : {}),

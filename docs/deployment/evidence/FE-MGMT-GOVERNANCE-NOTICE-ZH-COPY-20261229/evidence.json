@@ -1,0 +1,55 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-MGMT-GOVERNANCE-NOTICE-ZH-COPY-20261229",
+  "owner": "Antigravity2",
+  "reviewer": "Codex",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-MGMT-GOVERNANCE-NOTICE-ZH-COPY-20261229",
+  "merge_target": "dev",
+  "base_sha": "66d9aaea3ca81e7ec381db0b97691c37c411e66e",
+  "manifest_sync_required": false,
+  "new_persistent_writers": 0,
+  "changed_files": [
+    "src/management/pages/phase2/GovernanceQueue.tsx",
+    "src/management/pages/Operations.test.tsx",
+    "docs/deployment/evidence/FE-MGMT-GOVERNANCE-NOTICE-ZH-COPY-20261229/evidence.json"
+  ],
+  "acceptance": [
+    "GovernanceQueue.tsx renders 此佇列與主要審批收件匣都從 /bff/approvals 讀取。 in zh-TW while keeping en-US text (This queue and the primary approval inbox both read from /bff/approvals.) and the /management/approvals link intact.",
+    "Focused unit test in Operations.test.tsx (isolated 1/1 and full 54/54 passed with 0 React act(...) warnings) and npm run typecheck:app pass cleanly with evidence JSON.",
+    "Zero new persistent writers."
+  ],
+  "verification": [
+    {
+      "command": "npm run test -- src/management/pages/Operations.test.tsx -t \"GovernanceQueuePage approvals notice\"",
+      "exit_code": 0,
+      "passed": 1,
+      "skipped": 53,
+      "summary": "1 passed | 53 skipped (54) in 11.61s (GovernanceQueuePage approvals notice 253ms); 0 React act(...) / DialogContent warnings after wrapping finally i18n.changeLanguage(prevLanguage) in act(...). Only pre-existing React Router v7 future flag warnings appeared on stderr."
+    },
+    {
+      "command": "npm run test -- src/management/pages/Operations.test.tsx",
+      "exit_code": 0,
+      "passed": 54,
+      "summary": "1 passed (1) test file, 54 passed (54) tests in 19.00s (GovernanceQueuePage approvals notice 54ms); 0 React act(...) / DialogContent warnings. Only pre-existing React Router v7 future flag warnings appeared on stderr."
+    },
+    {
+      "command": "npm run typecheck:app",
+      "exit_code": 0,
+      "summary": "tsc -p tsconfig.app.json --noEmit passed with 0 errors."
+    },
+    {
+      "command": "./node_modules/.bin/eslint src/management/pages/phase2/GovernanceQueue.tsx src/management/pages/Operations.test.tsx",
+      "exit_code": 0,
+      "summary": "0 errors, 0 warnings."
+    },
+    {
+      "command": "git diff --check origin/dev",
+      "exit_code": 0,
+      "summary": "Clean diff with no whitespace errors."
+    }
+  ],
+  "limitations": [
+    "Verification covers focused unit tests, TypeScript check, ESLint, and git diff check only; no hosted browser crawl, deployment, or full repository test suite run was performed in this task."
+  ]
+}
