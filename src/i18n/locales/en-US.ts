@@ -7507,6 +7507,7 @@ export default {
       pnlPeriodRangeFmt: "Period: {{start}} to {{end}}",
       pnlPeriodStartOnlyFmt: "Period start: {{start}}",
       pnlAsOfFmt: "As of: {{asOf}}",
+      pnlHistoricalFmt: "Historical subtotal · Valued at {{asOf}}",
       pnlPeriodUnverified: "Period not specified by source",
       pnlEmptyUncomparable: "P&L currency, period, or definition across Personas is not verified as comparable, so no cross-row subtotal is calculated; see individual Persona details below.",
       pnlEmptyNoFills: "No comparable fill P&L data is available to subtotal yet.",

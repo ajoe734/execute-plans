@@ -2707,7 +2707,6 @@ const TradingPulsePnlGroupsSection = ({
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {groups.map((g, idx) => {
-            const val = pulseNumber(g.value);
             const covP = pulseNumber(g.coveredPersonaCount);
             const eligP = pulseNumber(g.eligiblePersonaCount);
             const covR = pulseNumber(g.coveredRuntimeCount);
@@ -2715,6 +2714,14 @@ const TradingPulsePnlGroupsSection = ({
             const startAt = g.periodStartAt;
             const endAt = g.periodEndAt;
             const asOf = g.asOf;
+            const staleCount = g.staleRuntimeCount ?? 0;
+            const historical = g.sourceStatus === "stale" && g.stage === "paper"
+              && g.pnlDefinition === "fill_cash_ledger_mark_to_market"
+              && Number.isInteger(staleCount) && staleCount > 0 && (covR === null || staleCount <= covR)
+              && !!asOf && Number.isFinite(Date.parse(asOf));
+            const unavailable = g.sourceStatus === "unavailable"
+              || (!historical && (g.sourceStatus === "stale" || staleCount > 0));
+            const val = unavailable ? null : pulseNumber(g.value);
 
             return (
               <div
@@ -2734,6 +2741,11 @@ const TradingPulsePnlGroupsSection = ({
                   </span>
                 </div>
 
+                {historical && val !== null && (
+                  <div className="font-medium text-status-warning">
+                    {t("mgmt.pulse.pnlHistoricalFmt", { asOf: safeDateTime(asOf) })}
+                  </div>
+                )}
                 <div className="text-lg font-semibold text-foreground">
                   {val !== null ? (
                     <>
@@ -2776,7 +2788,7 @@ const TradingPulsePnlGroupsSection = ({
                       : t("mgmt.pulse.pnlPeriodUnverified")}
                 </div>
 
-                {asOf && (
+                {asOf && !historical && (
                   <div className="text-[11px] text-muted-foreground">
                     {t("mgmt.pulse.pnlAsOfFmt", { asOf: safeDateTime(asOf) })}
                   </div>
