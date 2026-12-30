@@ -4121,6 +4121,39 @@ test("paused paper ledger keeps a proven mixed-age subtotal out of all current r
   assert.ok(assessWire(fixture.sources, fixture.overview, ranked).includes("rankings_unverified_scope"));
 });
 
+test("Root 52685981233 paper values support 3/3 and exclude a degraded peer from the 2/3 subtotal", () => {
+  const { doc, sources, overview, ranking } = pausedPaperFixture(3);
+  const data = overview.data;
+  // Economic facts from #9530, with synthetic identities and binding IDs.
+  const amounts = [16661.588125, 1905.277125, -588.754687];
+  for (const [i, row] of sources.rows.entries()) {
+    const wire = data.runtime_rows[i];
+    row.pnl = wire.telemetry_summary.metrics.pnl = amounts[i];
+    row.ledger_fill_count = wire.performance_context.ledger_fill_count = [10, 8, 6][i];
+    row.pnl_period = row.pnl_period_start_at = wire.performance_context.pnl_period_start_at =
+      ["2026-11-10T07:01:46Z", "2026-11-10T07:01:48Z", "2026-11-10T07:01:47Z"][i];
+  }
+  const group = sources.pnl_groups[0], wireGroup = data.summary.pnl_groups[0];
+  group.value = wireGroup.value = 17978.110563;
+  validateInput(doc);
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+
+  group.member_runtime_ids = sources.rows.slice(1).map((r) => r.runtime_id);
+  for (const g of [group, wireGroup]) {
+    g.period = g.period_start_at = sources.rows[2].pnl_period;
+    g.period_end_at = g.as_of = sources.rows[2].pnl_period_end_at;
+    g.stale_runtime_count = g.covered_persona_count = 2;
+    g.value = amounts[1] + amounts[2];
+  }
+  wireGroup.covered_runtime_count = 2;
+  validateInput(doc);
+  assert.ok(assessWire(sources, overview, ranking).includes("row[0]:pnl_carry_basis"));
+  delete data.runtime_rows[0].performance_context.pnl_carry_basis;
+  assert.deepEqual(assessWire(sources, overview, ranking), []);
+  data.runtime_rows[0].deployment_stage = "live";
+  assert.ok(assessWire(sources, overview, ranking).includes("group[0]:wire_stale_or_unbacked"));
+});
+
 test("carried zero is measured, distinct persona coverage need not equal runtime coverage", () => {
   const { doc, sources, overview, ranking } = pausedPaperFixture(3);
   const data = overview.data;

@@ -174,8 +174,9 @@ const carriedGroup = (g) => g.source_status === "stale" && g.stage === "paper" &
   groupDefinition(g) === LEDGER_PNL && Number.isInteger(g.stale_runtime_count) && g.stale_runtime_count > 0 &&
   Array.isArray(g.member_runtime_ids) && g.member_runtime_ids.length > 0;
 const freshGroup = (g) => (g.source_status == null || availablePnl(g)) && (g.stale_runtime_count ?? 0) === 0;
-const staleMeasurement = (r) => r.source_status === "stale" && finite(r.pnl) &&
+const explicitlyStale = (r) => r?.source_status === "stale" &&
   String(r.staleness?.status ?? "").trim().toLowerCase() !== "unavailable";
+const staleMeasurement = (r) => explicitlyStale(r) && finite(r.pnl) && r.return_on_capital == null;
 
 // The independent witness owns the flat/open valuation-day decision. Never
 // infer membership from containment in the aggregate interval or from the DTO.
@@ -186,6 +187,8 @@ function groupProblem(g, rows, claimed, wire = null) {
   const extended = isExtendedGroup(g), def = groupDefinition(g), explicit = Object.hasOwn(g, "member_runtime_ids");
   // Legacy wire fixtures can predate the registry stage field.
   const stageRows = rows.filter((r) => r.stage === g.stage || (!extended && !string(r.stage)));
+  if (carried && wire && rows.some((r) => (r.stage === g.stage) !== (r.deployment_stage === g.stage)))
+    return "group stage roster";
   const scoped = stageRows.filter((r) => {
     if (r.pnl_currency !== g.currency) return false;
     if (!extended) return true;
@@ -205,7 +208,7 @@ function groupProblem(g, rows, claimed, wire = null) {
     members = scoped.filter((r) => selected.has(r.runtime_id));
     if (members.length !== ids.length || new Set(members.map((r) => r.runtime_id)).size !== ids.length ||
         members.some((r) => r.pnl_currency_status === "mixed" ||
-          (stalePnl(r) ? !carried || !staleMeasurement(r) || r.return_on_capital != null
+          (stalePnl(r) ? !carried || !staleMeasurement(r)
             : def === LEDGER_PNL && !availablePnl(r))))
       return "group member identity, scope or freshness";
     if (carried && members.filter(staleMeasurement).length !== g.stale_runtime_count) return "group stale count";
@@ -699,8 +702,7 @@ export function assessWire(sources, overview, rankings) {
     // A stale row may retain its status for this subtotal only. Neither a
     // wire flag alone nor a different stale member with the same amount works.
     const expectedCarry = carriedIds.has(s.runtime_id) && staleMeasurement(s);
-    const wireCarry = c?.pnl_carry_basis === PAUSED_PAPER_CARRY && c.source_status === "stale" &&
-      String(c.staleness?.status ?? "").trim().toLowerCase() !== "unavailable";
+    const wireCarry = c?.pnl_carry_basis === PAUSED_PAPER_CARRY && explicitlyStale(c);
     const carryValid = expectedCarry ? wireCarry : c?.pnl_carry_basis == null;
     if (!carryValid) failures.push(`row[${i}]:pnl_carry_basis`);
     const backed = validRow && carryValid && c?.metric_reasons?.pnl_comparison !== "ledger_book_unverified" &&
@@ -711,7 +713,6 @@ export function assessWire(sources, overview, rankings) {
       pnl_period: wireStart, pnl_period_start_at: c?.pnl_period_start_at, pnl_period_end_at: wireEnd,
       pnl_definition: c?.pnl_definition,
       source_status: backed ? c?.source_status : "unavailable",
-      return_on_capital: s.return_on_capital,
     });
     if (Object.hasOwn(s, "fill_rate_state") && s.fill_rate_state !== undefined) {
       const srcStatus = String(c?.source_status ?? "").trim().toLowerCase();
