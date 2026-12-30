@@ -131,6 +131,42 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     await i18n.changeLanguage("en-US");
   });
 
+  it.each(["zh-TW", "en-US"])("labels only carried paper ledger subtotals with the valuation time in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+    const asOf = "2026-11-21T03:04:05Z";
+    const group = {
+      ...raw.data.summary.pnl_groups[0], source_status: "stale", stale_runtime_count: 1,
+      pnl_definition: "fill_cash_ledger_mark_to_market", period_end_at: asOf, as_of: asOf, value: 0,
+    };
+    const cases = [group, { ...group, source_status: "available", stale_runtime_count: 0, value: -42 },
+      { ...group, source_status: "unavailable", value: null }, { ...group, stale_runtime_count: 0 },
+      { ...group, stage: "live" }, { ...group, pnl_definition: "future_method" }];
+    Object.assign(raw.data.summary, { pnl_groups: cases.map((item, i) => ({
+      ...item, period_start_at: new Date(Date.UTC(2026, 10, 10 + i)).toISOString(),
+    })) });
+    mockTradingPulseLive(raw);
+    renderPage(<TradingPulsePage />);
+    const [historical, fresh, ...unknown] = within(screen.getByTestId("trading-pulse-pnl-groups")).getAllByRole("group");
+    const label = language === "zh-TW" ? "歷史損益小計 · 估值時間" : "Historical subtotal · Valued at";
+    const valuation = new Date(asOf).toLocaleString();
+    expect(historical).toHaveTextContent(`${label} ${valuation}`);
+    expect(historical).toHaveTextContent("TWD 0.00");
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.stagePaper"));
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.pnlCoveragePersonaFmt", { covered: "2", eligible: "3" }));
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.pnlPeriodRangeFmt", {
+      start: new Date(Date.UTC(2026, 10, 10)).toLocaleString(), end: valuation,
+    }));
+    expect(fresh).toHaveTextContent("TWD -42.00");
+    expect(fresh).toHaveTextContent(i18n.t("mgmt.pulse.pnlAsOfFmt", { asOf: valuation }));
+    expect(fresh).not.toHaveTextContent(label);
+    for (const card of unknown) {
+      expect(card).toHaveTextContent(i18n.t("mgmt.pulse.pnlUnknown"));
+      expect(card).not.toHaveTextContent(label);
+      expect(card).not.toHaveTextContent("TWD 0.00");
+    }
+  });
+
   it("shows ledger mark-to-market scope in rows and distinct subtotal periods without raw ISO duplicates in both locales", async () => {
     const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
     const starts = ["2026-11-18T07:00:04Z", "2026-11-19T08:15:00Z"];
