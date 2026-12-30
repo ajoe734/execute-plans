@@ -950,6 +950,23 @@ describe("mgmt façade (PM-Live)", () => {
     expect(out?.meta.surfaces.management_trading_pulse.source).toBe("local_snapshot");
   });
 
+  it("preserves carried subtotal provenance and distinguishes zero from unavailable P&L", () => {
+    const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+    const group = raw.data.summary.pnl_groups[0];
+    Object.assign(group, {
+      source_status: "stale", stale_runtime_count: 1, value: 0,
+      pnl_definition: "fill_cash_ledger_mark_to_market",
+    });
+    expect(adaptTradingPulseOverview(raw)?.summary.pnlGroups[0]).toMatchObject({
+      sourceStatus: "stale", source_status: "stale", staleRuntimeCount: 1, stale_runtime_count: 1,
+      value: 0, asOf: group.as_of, periodEndAt: group.period_end_at,
+    });
+    Object.assign(group, { sourceStatus: "unavailable", staleRuntimeCount: 0, value: null });
+    expect(adaptTradingPulseOverview(raw)?.summary.pnl_groups[0]).toMatchObject({
+      source_status: "unavailable", stale_runtime_count: 0, value: null,
+    });
+  });
+
   it("locks the 2026-11-22 Trading Pulse joint wire contract for operator_scope, pnl_groups, performance_context, latest_outcome, and real links", () => {
     const model = adaptTradingPulseOverview(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
     expect(model).not.toBeNull();
@@ -981,6 +998,8 @@ describe("mgmt façade (PM-Live)", () => {
     expect(model?.summary.pnlGroups).toHaveLength(1);
     expect(model?.summary.pnlGroups[0]).toMatchObject({
       stage: "paper",
+      sourceStatus: null,
+      staleRuntimeCount: null,
       currency: "TWD",
       periodStartAt: "2026-11-16T00:00:00Z",
       periodEndAt: "2026-11-22T12:00:00Z",
