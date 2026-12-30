@@ -8,19 +8,20 @@
   "branch": "task/FE-TRADING-PULSE-PAUSED-PAPER-SUBTOTAL-20261230",
   "merge_target": "dev",
   "base_commit": "067bc7c16783772d182d52ef24048ed932c0fde0",
-  "source_commit": "e15733c62262c982c9d6f93138b63e1130d56b79",
+  "source_commit": "608a6a2d4578af2a0f7fcf08f4d261ec2778b97f",
   "recorded_at": "2026-12-30",
   "contract": {
     "bff": "ajoe734/pantheon#9491",
     "witness": "ajoe734/pantheon#9530",
-    "witness_head": "7991d1e57abe44197aebb905a8e7f81ff84d5118",
+    "witness_head": "37ff9b8563e1312740e71806df163411afbd8b5f",
     "witness_state_at_test": "OPEN",
     "prior_failure": "The frontend rejected proven stale members and lost subtotal provenance. See the #9530 evidence for Root 52685981233."
   },
   "checks": [
     "The existing group mapper preserves both naming conventions for source status and stale runtime count. The bilingual card labels historical paper ledger P&L with the valuation timestamp and keeps the amount, currency, period and coverage. Measured zero stays numeric.",
     "The independent witness must identify a stale paper ledger cohort, a positive stale count and unique runtime IDs. Each stale member has a numeric measurement and no current return. Each matching BFF member must carry flat_ledger_book_market_input_paused. The comparator checks the bounds, sum, stage roster, persona counts and runtime counts. No stale member becomes eligible for ranking.",
-    "Fresh legacy witnesses are covered by the existing suite. Mutations include wire-only and swapped claims, unverified peers, unavailable members, duplicate scopes, invalid stages, currency, counts, times, values and missing historical labels."
+    "Fresh legacy witnesses are covered by the existing suite. Mutations include wire-only and swapped claims, unverified peers, unavailable members, duplicate scopes, invalid stages, currency, counts, times, values and missing historical labels.",
+    "At d8504020 the new regression reproduced unverified_comparable_subtotal and group[0]:wire_scope_sum for 0.1 + 0.2 + 0.3 versus the reverse order. At 608a6a2d the finite subtotal and member sum checks use the existing absolute tolerance below 1e-7. Reversed order passes and a 1e-6 error fails. Individual row values still require exact equality."
   ],
   "replay": {
     "source": "Economic fixture from #9530 acceptance/test_trading_pulse_operator.py with synthetic identities and bindings",
@@ -42,15 +43,46 @@
   },
   "verification": [
     {
+      "command": "timeout 120 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx -t 'carried'",
+      "exit_code": 0,
+      "passed": 3,
+      "skipped_by_filter": 104,
+      "notes": "Carried subtotal mapping and the zh-TW and en-US cards."
+    },
+    {
       "command": "timeout 160 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 105,
+      "notes": "Both locales of the pre-broker rejection case exceeded their explicit 15 s timeout."
+    },
+    {
+      "command": "timeout 300 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=60000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 106,
+      "notes": "The zh-TW pre-broker case retained its explicit 15 s timeout and exceeded it."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 106,
+      "notes": "Both pre-broker cases passed. The fill-rate windows case exceeded the direct Vitest default of 5 s. The project npm test command sets 15 s."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 105,
+      "notes": "The fill-rate case passed. Both pre-broker cases exceeded 15 s."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
       "exit_code": 0,
       "passed": 107,
-      "notes": "React act warnings in the page suite."
+      "notes": "Full suite passed in one batch with project timeouts and one worker. React act warnings in the page suite."
     },
     {
       "command": "timeout 200 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
       "exit_code": 0,
-      "passed": 115,
+      "passed": 116,
       "skipped": 0
     },
     {
@@ -61,11 +93,16 @@
     },
     {
       "command": "timeout 240 npm run typecheck",
+      "exit_code": 124,
+      "notes": "Timed out before completion."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=128 timeout 540 npm run typecheck",
       "exit_code": 0
     },
     {
-      "command": "timeout 100 node_modules/.bin/eslint $(git diff --name-only origin/dev)",
-      "scope": "Eight source and test files before adding this evidence",
+      "command": "timeout 120 node_modules/.bin/eslint $(git diff --name-only origin/dev -- src scripts)",
+      "scope": "Eight source and test files",
       "exit_code": 0,
       "warnings": "Three React Fast Refresh warnings on existing exports in _core.tsx."
     },
@@ -76,7 +113,7 @@
     {
       "command": "OUT=$(mktemp -d) && VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 240 npm run build -- --outDir \"$OUT\"",
       "exit_code": 0,
-      "notes": "Vite reported large chunks. Build output stayed outside the repository."
+      "notes": "Built at e15733c62262c982c9d6f93138b63e1130d56b79. Only the QA comparator, its test and evidence changed since then. Vite reported large chunks. Build output stayed outside the repository."
     }
   ],
   "offline_browser": {
@@ -92,10 +129,10 @@
   "hosted": {
     "result": "pending independent review, merge, deployment and protected read-only replay",
     "pre_merge_public_reads": {
-      "utc": "2026-12-30T07:27:03Z",
+      "utc": "2026-12-30T08:30:18Z",
       "fe": "067bc7c16783772d182d52ef24048ed932c0fde0",
-      "bff": "95402742e86c1477e1cf82bf38b80b0fc41fc5e4",
-      "pair_id": "d29f5ce94cddf4ad3173b6d3a3abd7e480e34a803c0f39fa25d5665df730f8db",
+      "bff": "be18614f91b72aa885ada2933c8cf28f8c6e0542",
+      "pair_id": "66588be19e76fd34a1f38bbd31cc0c4281c81b7c98ddd703748c3c86d7149647",
       "source": "https://app.dev.mvl-cap.tw/deployment.json and https://api.dev.mvl-cap.tw/bff/version",
       "auth_mode": "strict",
       "auth_stub": false,
