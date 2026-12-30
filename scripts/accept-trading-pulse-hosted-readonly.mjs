@@ -9,12 +9,13 @@
  *   sources:{tenant_id,captured_at,provenance:[{source,sha256}],
  *     rows:[{persona_id,persona_name,runtime_id,binding_id,underlying_symbol,
  *       stage,ledger_fill_count,pnl,pnl_currency,pnl_period,
- *       pnl_period_end_at?,pnl_definition?,
+ *       pnl_period_end_at?,pnl_definition?,source_status?,return_on_capital?,
  *       filled_quantity,requested_quantity,quantity_unit?,
  *       fill_rate_state?,fill_rate_window?}],
  *     excluded:[{persona_id,persona_name,runtime_id}],
  *     pnl_groups:[{stage,currency,period,period_start_at?,period_end_at?,as_of?,
- *       pnl_definition?,member_runtime_ids?,value,covered_persona_count,eligible_persona_count}]},
+ *       pnl_definition?,member_runtime_ids?,source_status?,stale_runtime_count?,
+ *       value,covered_persona_count,eligible_persona_count}]},
  *   history:{journey_id,event_id,persona_id,persona_name,tenant_id,environment,
  *     symbol,reason_code,reason_text:{"zh-TW":...,"en-US":...},
  *     required,available,requested_quantity,submitted_to_broker,occurred_at} }
@@ -31,6 +32,8 @@
  * while preserving legacy witness interpretation when absent. Cumulative
  * ledger groups spanning multiple periods require independent member_runtime_ids
  * and an available source_status on each member, including null measurements.
+ * Only a stale paper ledger group with a positive stale_runtime_count may
+ * include named stale measurements, independently confirmed on the wire.
  * quantity_unit is optional (null/omitted), a literal/canonical label, or
  * locale-keyed labels such as {"zh-TW":"股","en-US":"shares"}, quoted from the
  * witness. History is separately supplied from an immutable event; never apply
@@ -158,6 +161,7 @@ export function hasVisibleDateRange(text, start, end, dateCtx = {}) {
 }
 
 const LEDGER_PNL = "fill_cash_ledger_mark_to_market";
+const PAUSED_PAPER_CARRY = "flat_ledger_book_market_input_paused";
 const personaCount = (rows) => new Set(rows.map((r) => r.persona_id)).size;
 const stalePnl = (r) => r?.staleness?.is_stale === true ||
   [r?.source_status, r?.staleness?.status].some((status) =>
@@ -166,9 +170,19 @@ const stalePnl = (r) => r?.staleness?.is_stale === true ||
 const availablePnl = (r) => ["available", "ok", "live", "fresh", "verified"]
   .includes(String(r?.source_status ?? "").trim().toLowerCase());
 
+const carriedGroup = (g) => g.source_status === "stale" && g.stage === "paper" &&
+  groupDefinition(g) === LEDGER_PNL && Number.isInteger(g.stale_runtime_count) && g.stale_runtime_count > 0 &&
+  Array.isArray(g.member_runtime_ids) && g.member_runtime_ids.length > 0;
+const freshGroup = (g) => (g.source_status == null || availablePnl(g)) && (g.stale_runtime_count ?? 0) === 0;
+const staleMeasurement = (r) => r.source_status === "stale" && finite(r.pnl) &&
+  String(r.staleness?.status ?? "").trim().toLowerCase() !== "unavailable";
+
 // The independent witness owns the flat/open valuation-day decision. Never
 // infer membership from containment in the aggregate interval or from the DTO.
-function groupProblem(g, rows, claimed, totals = g) {
+function groupProblem(g, rows, claimed, wire = null) {
+  const totals = wire ?? g;
+  const carried = carriedGroup(g);
+  if (!carried && !freshGroup(g)) return "group carry provenance";
   const extended = isExtendedGroup(g), def = groupDefinition(g), explicit = Object.hasOwn(g, "member_runtime_ids");
   // Legacy wire fixtures can predate the registry stage field.
   const stageRows = rows.filter((r) => r.stage === g.stage || (!extended && !string(r.stage)));
@@ -190,9 +204,11 @@ function groupProblem(g, rows, claimed, totals = g) {
     if (selected.size !== ids.length || ids.some((id) => claimed.has(id))) return "unique group member_runtime_ids";
     members = scoped.filter((r) => selected.has(r.runtime_id));
     if (members.length !== ids.length || new Set(members.map((r) => r.runtime_id)).size !== ids.length ||
-        members.some((r) => stalePnl(r) || r.pnl_currency_status === "mixed" ||
-          (def === LEDGER_PNL && !availablePnl(r))))
+        members.some((r) => r.pnl_currency_status === "mixed" ||
+          (stalePnl(r) ? !carried || !staleMeasurement(r) || r.return_on_capital != null
+            : def === LEDGER_PNL && !availablePnl(r))))
       return "group member identity, scope or freshness";
+    if (carried && members.filter(staleMeasurement).length !== g.stale_runtime_count) return "group stale count";
     if (def === LEDGER_PNL) {
       // Null PnL still contributes its own interval, but never a measured zero.
       if (members.some((r) => !isIsoTimestamp(r.pnl_period) || !isIsoTimestamp(r.pnl_period_end_at) ||
@@ -206,12 +222,15 @@ function groupProblem(g, rows, claimed, totals = g) {
     }
     for (const id of ids) claimed.add(id);
   }
-  const covered = members.filter((r) => finite(r.pnl) && !stalePnl(r));
+  const covered = members.filter((r) => finite(r.pnl) && (carried || !stalePnl(r)));
   if (!covered.length) return "group requires comparable measured PnL";
   if (personaCount(covered) !== totals.covered_persona_count ||
       personaCount(extended ? stageRows : exact) !== totals.eligible_persona_count) return "group denominator";
-  if (explicit && ((totals.covered_runtime_count != null && totals.covered_runtime_count !== covered.length) ||
-      (totals.eligible_runtime_count != null && totals.eligible_runtime_count !== stageRows.length)))
+  // The witness supplies member IDs and a roster. BFF must report both
+  // runtime counts for a carried group, even with multiple runtimes per persona.
+  const requireCounts = carried && wire !== null;
+  if (explicit && (((requireCounts || totals.covered_runtime_count != null) && totals.covered_runtime_count !== covered.length) ||
+      ((requireCounts || totals.eligible_runtime_count != null) && totals.eligible_runtime_count !== stageRows.length)))
     return "group runtime denominator";
   if (Math.abs(covered.reduce((n, r) => n + r.pnl, 0) - totals.value) >= 1e-7) return "comparable group sum";
   return null;
@@ -544,6 +563,18 @@ export function assessRow(source, row, locale = "zh-TW", dateCtx = {}) {
 function groupCardMatchesScope(text, g, locale, dateCtx) {
   const start = groupStart(g), end = groupEnd(g), def = groupDefinition(g);
   if (!stageText(text, g.stage) || !text.includes(g.currency)) return false;
+  if (carriedGroup(g)) {
+    if (stageText(text, "live") || stageText(text, "canary")) return false;
+    const label = locale === "zh-TW" ? "歷史損益小計 · 估值時間" : "Historical subtotal · Valued at";
+    const card = normalizeSpace(text);
+    const stamp = dateCandidates(end, dateCtx).map((date) => label + " " + date).find((s) => card.includes(s));
+    // Valuation and interval are separate claims. A date or coverage digit
+    // cannot substitute for a currency amount, especially a measured zero.
+    const amounts = [...card.matchAll(/\b([A-Z]{3,5})\s+([−+-]?\d[\d,]*(?:\.\d+)?)/g)];
+    if (!stamp || amounts.length !== 1 || amounts[0][1] !== g.currency || !hasNumber(amounts[0][2], g.value) ||
+        !hasCoverageCounts(card, g.covered_persona_count, g.eligible_persona_count)) return false;
+    text = card.replace(stamp, "");
+  } else if (!freshGroup(g) || /歷史損益小計|historical subtotal/i.test(text)) return false;
   if (string(end)) {
     if (!hasVisibleDateRange(text, start, end, dateCtx)) return false;
   } else if (!hasVisibleDate(text, start, dateCtx)) return false;
@@ -577,11 +608,13 @@ export function assessOverview(sources, snapshot, locale) {
   }
   // Subtotal regions are separate from row PnL: a finite per-row amount does
   // not authorize summing rows with unverified currency or different periods.
+  const claimedSubtotals = new Set();
   for (const text of snapshot.subtotals || []) {
-    const ok = sources.pnl_groups.some((g) => groupCardMatchesScope(text, g, locale, dateCtx) &&
+    const match = sources.pnl_groups.find((g) => !claimedSubtotals.has(g) && groupCardMatchesScope(text, g, locale, dateCtx) &&
       hasNumber(text, g.value) &&
       (!/涵蓋|coverage|covered/i.test(text) || hasCoverageCounts(text, g.covered_persona_count, g.eligible_persona_count)));
-    if (!ok) failures.push("unverified_comparable_subtotal");
+    if (match) claimedSubtotals.add(match);
+    else failures.push("unverified_comparable_subtotal");
   }
   return failures;
 }
@@ -602,6 +635,14 @@ function wireGroupMatchesWitness(actual, g) {
   const actualStart = actual?.period_start_at ?? actual?.period ?? actual?.period_label ?? null;
   if (actual?.stage !== g.stage || !isIsoCurrency(actual?.currency) || actual.currency !== g.currency ||
     actualStart !== groupStart(g)) return false;
+  if (carriedGroup(g)) {
+    if (actual.source_status !== "stale" || actual.stale_runtime_count !== g.stale_runtime_count ||
+        actual.value !== g.value || actual.period_start_at !== groupStart(g) ||
+        actual.period_end_at !== groupEnd(g) || actual.as_of !== groupEnd(g) ||
+        actual.pnl_definition !== LEDGER_PNL) return false;
+    if (Object.hasOwn(actual, "member_runtime_ids") && (!Array.isArray(actual.member_runtime_ids) ||
+        !eq([...actual.member_runtime_ids].sort(), [...g.member_runtime_ids].sort()))) return false;
+  } else if (!freshGroup(g) || !freshGroup(actual)) return false;
   if (isExtendedGroup(g)) {
     const expectedEnd = groupEnd(g), expectedDef = groupDefinition(g);
     const actualEnd = actual?.period_end_at ?? actual?.as_of ?? null;
@@ -624,6 +665,7 @@ export function assessWire(sources, overview, rankings) {
   if (scope?.status !== "verified" || scope?.persona_count !== new Set(sources.rows.map((r) => r.persona_id)).size ||
     scope?.runtime_count !== sources.rows.length) failures.push("operator_scope_denominators");
   const wireRows = [];
+  const carriedIds = new Set(sources.pnl_groups.filter(carriedGroup).flatMap((g) => g.member_runtime_ids));
   for (const [i, s] of sources.rows.entries()) {
     const r = rows.find((r) => r.runtime_id === s.runtime_id), c = r?.performance_context;
     const identityValid = r?.persona_id === s.persona_id && r?.persona_name === s.persona_name &&
@@ -654,12 +696,22 @@ export function assessWire(sources, overview, rankings) {
     // witness. A mismatched row cannot back a group even if errors cancel out.
     const validRow = identityValid && r?.telemetry_summary?.metrics?.pnl === s.pnl &&
       currencyValid && metricUnitValid && periodStartValid && periodEndValid && defValid;
+    // A stale row may retain its status for this subtotal only. Neither a
+    // wire flag alone nor a different stale member with the same amount works.
+    const expectedCarry = carriedIds.has(s.runtime_id) && staleMeasurement(s);
+    const wireCarry = c?.pnl_carry_basis === PAUSED_PAPER_CARRY && c.source_status === "stale" &&
+      String(c.staleness?.status ?? "").trim().toLowerCase() !== "unavailable";
+    const carryValid = expectedCarry ? wireCarry : c?.pnl_carry_basis == null;
+    if (!carryValid) failures.push(`row[${i}]:pnl_carry_basis`);
+    const backed = validRow && carryValid && c?.metric_reasons?.pnl_comparison !== "ledger_book_unverified" &&
+      (expectedCarry || (!stalePnl(s) && !stalePnl(c)));
     wireRows.push({
       runtime_id: r?.runtime_id, persona_id: r?.persona_id, stage: s.stage, deployment_stage: r?.deployment_stage,
       pnl: r?.telemetry_summary?.metrics?.pnl, pnl_currency: wireCurrency,
       pnl_period: wireStart, pnl_period_start_at: c?.pnl_period_start_at, pnl_period_end_at: wireEnd,
       pnl_definition: c?.pnl_definition,
-      source_status: !validRow || stalePnl(s) || stalePnl(c) ? "unavailable" : c?.source_status,
+      source_status: backed ? c?.source_status : "unavailable",
+      return_on_capital: s.return_on_capital,
     });
     if (Object.hasOwn(s, "fill_rate_state") && s.fill_rate_state !== undefined) {
       const srcStatus = String(c?.source_status ?? "").trim().toLowerCase();
