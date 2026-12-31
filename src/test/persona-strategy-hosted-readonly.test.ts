@@ -1004,7 +1004,15 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
       },
     };
     const order: string[] = [];
-    const html = `<html><head><style>@media (max-width: 1023px) { nav { display: none; } }</style></head>
+    const html = `<html><head><style>
+      @media (max-width: 1023px) { nav { display: none; } }
+      td > [aria-hidden] { display: none; }
+      @media (width < 640px) {
+        table, tbody, td > [aria-hidden] { display: block; }
+        thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      }
+    </style></head>
       <body><header>Private session</header><nav><a href="/management/trading-pulse">交易脈動 Trading Pulse</a></nav>
       <main><h1>Persona Fleet</h1><input id="dev-account"><input id="dev-password"><button>Sign in</button></main>
       <script>
@@ -1013,19 +1021,26 @@ describe("Trading Pulse mode in the existing viewer runner", () => {
         async function renderPulse() {
           history.pushState({}, '', '/management/trading-pulse');
           const overview = await (await fetch(api + '/bff/management/trading-pulse')).json();
-          document.querySelector('main').innerHTML = isEn()
-            ? '<section><h1>Trading Pulse</h1><p>Operational Personas: 1 · Paper: 1</p>' +
-              '<table><thead><tr><th>Persona</th><th>Fills</th><th>Fill Rate</th><th>P&amp;L</th></tr></thead>' +
-              '<tbody><tr><td><a id="persona-entry" href="/management/personas/persona-offline">離線甲</a> 1234 Paper <a id="journey-entry" href="/management/trade-journeys/tj-offline?tenant_id=offline-tenant&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">View Trade Journey</a></td>' +
-              '<td>0 fills</td><td>0% (Requested 7 shares, filled 0 shares)</td><td>No fill P&amp;L yet</td></tr></tbody></table>' +
-              '<details><summary>Data Diagnostics</summary><div>rt-offline rb-offline</div></details></section>'
-            : '<section><h1>交易脈動</h1><p>參與營運 Persona：1 人 · 模擬交易 1 人</p>' +
-              '<table><thead><tr><th>Persona</th><th>成交筆數</th><th>成交率</th><th>損益</th></tr></thead>' +
-              '<tbody><tr><td><a id="persona-entry" href="/management/personas/persona-offline">離線甲</a> 1234 模擬交易 <a id="journey-entry" href="/management/trade-journeys/tj-offline?tenant_id=offline-tenant&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">查看交易旅程</a></td>' +
-              '<td>0 筆成交</td><td>0%（該次意向 7 股、成交 0 股）</td><td>尚無成交損益</td></tr></tbody></table>' +
-              '<details><summary>資料診斷</summary><div>rt-offline rb-offline</div></details></section>';
-          if (overview.data.runtime_rows[0].performance_context.ledger_fill_count === 1)
-            document.querySelector('tbody td:nth-child(2)').innerText = '1 筆成交';
+          const en = isEn();
+          const row = overview.data.runtime_rows[0];
+          const persona = '<a id="persona-entry" href="/management/personas/persona-offline">離線甲</a> 1234 ' +
+            (en ? 'Paper' : '模擬交易') +
+            ' <a id="journey-entry" href="/management/trade-journeys/tj-offline?tenant_id=offline-tenant&amp;environment=paper&amp;return_to=%2Fmanagement%2Ftrading-pulse">' +
+            (en ? 'View Trade Journey' : '查看交易旅程') + '</a>';
+          const fields = [
+            [en ? 'Persona &amp; Symbol' : 'Persona ／ 標的', persona],
+            [en ? 'Ledger Fills' : '帳本成交筆數', row.performance_context.ledger_fill_count + (en ? ' fills' : ' 筆成交')],
+            [en ? 'Period Fill Rate' : '區間成交率', en ? '0% (Requested 7 shares, filled 0 shares)' : '0%（該次意向 7 股、成交 0 股）'],
+            [en ? 'Period P&amp;L' : '區間損益', en ? 'No fill P&amp;L yet' : '尚無成交損益'],
+            [en ? 'Recent Event &amp; Data Time' : '近期事件與資料時間', row.telemetry_summary.collected_at],
+          ];
+          const headers = fields.map(([label]) => '<th scope="col">' + label + '</th>').join('');
+          const cells = fields.map(([label, value]) => '<td><span aria-hidden="true">' + label + '</span>' + value + '</td>').join('');
+          document.querySelector('main').innerHTML = (en
+            ? '<section><h1>Trading Pulse</h1><p>Operational Personas: 1 · Paper: 1</p>'
+            : '<section><h1>交易脈動</h1><p>參與營運 Persona：1 人 · 模擬交易 1 人</p>') +
+            '<table><thead><tr>' + headers + '</tr></thead><tbody><tr>' + cells + '</tr></tbody></table>' +
+            '<details><summary>' + (en ? 'Data Diagnostics' : '資料診斷') + '</summary><div>rt-offline rb-offline</div></details></section>';
           bindPulseLinks();
           await fetch(api + '/bff/management/trading-pulse/rankings');
         }
