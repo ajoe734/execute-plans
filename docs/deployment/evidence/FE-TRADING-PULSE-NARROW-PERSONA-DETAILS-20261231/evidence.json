@@ -8,12 +8,13 @@
   "merge_target": "dev",
   "recorded_at": "2026-12-31",
   "base_commit": "9aca629d1cf2bf5719775c0ee20b73933f3a95fc",
-  "source_commit": "f046c17cb5576ac97df97e67d4d55e7a61c3bb1d",
+  "source_commit": "a304147498c653190d7b0f05e1abb2ff1c109398",
   "source_blobs": {
     "src/management/pages/oversight/_core.tsx": "33789a95d02bc76d8d156666fb79a7604f6d5b58",
     "src/management/pages/oversight/TradingPulsePage.test.tsx": "e34c02f8e347d2f6b80e31e3bc670a371085ad10",
     "scripts/accept-trading-pulse-hosted-readonly.mjs": "43bb297520d84a2c61f6e5ede45dec33e2b52068",
-    "scripts/accept-trading-pulse-hosted-readonly.test.mjs": "eb0cdf52f366cf3cf3a9e9c07f79ec6f8d49ed47"
+    "scripts/accept-trading-pulse-hosted-readonly.test.mjs": "eb0cdf52f366cf3cf3a9e9c07f79ec6f8d49ed47",
+    "src/test/persona-strategy-hosted-readonly.test.ts": "dd9ca9d88433b30d5a0109e33b150f01d6383213"
   },
   "before": {
     "artifact": "https://github.com/ajoe734/pantheon/actions/runs/52950934142/artifacts/18327835456",
@@ -33,6 +34,22 @@
     }
   },
   "verification": [
+    {
+      "command": "timeout 150 node_modules/.bin/vitest run --maxWorkers=1 src/test/persona-strategy-hosted-readonly.test.ts -t 'completes full Trading Pulse'",
+      "exit_code": 0,
+      "passed": 2,
+      "notes": "Reproduced job 163973185291 at bc6c6706c4 with exit 1 on both zh-TW/390 roundtrips (row[0]:narrow_persona_fields). Both pass after updating the four-cell mock to five responsive fields. The fixture reads fill count and data time from the overview on every render, including stale and reconciled reads."
+    },
+    {
+      "command": "timeout 200 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0,
+      "passed": 48,
+      "notes": "Full local viewer suite including Chromium navigation, delayed reads before reload, historical rejection and blocked business writes. Product and read-only runner unchanged since bc6c6706c4."
+    },
+    {
+      "command": "timeout 60 node_modules/.bin/eslint src/test/persona-strategy-hosted-readonly.test.ts",
+      "exit_code": 0
+    },
     {
       "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 260 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
       "exit_code": 0,
