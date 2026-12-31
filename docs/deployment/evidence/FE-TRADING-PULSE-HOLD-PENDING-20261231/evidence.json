@@ -1,0 +1,73 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-HOLD-PENDING-20261231",
+  "work_package": "RC6 WP6.1–WP6.5 Trading Pulse",
+  "owner": "Codex",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-HOLD-PENDING-20261231",
+  "merge_target": "dev",
+  "base_commit": "dae91b8f667030d9b85dec67a662222d4b3cfb16",
+  "source_commit": "6c0404fab8813192a75f7866bcaef280e5c4a630",
+  "recorded_at": "2026-12-31",
+  "source_blobs": {
+    "src/management/pages/oversight/_core.tsx": "e2b8aff8ef61ff757a895f5713209bfbc3daa075",
+    "src/management/pages/oversight/TradingPulsePage.test.tsx": "68170ae098f290c462d4111a3f2898026157a174"
+  },
+  "hosted_report": {
+    "source": "Dispatch brief, Root 52913564215, browser artifact 18310282999. The reported frontend is the base commit.",
+    "bff": "57f050934c1e24ffe606df3653b24f5168943b02",
+    "observed": "0050, 2330 and 2317 showed pending orders for paper holds at 2026-12-31T06:46:09Z. Each journey contained a single trade_decision with no order or fill."
+  },
+  "replay": [
+    "The page tests use the overview adapter, synthetic journey IDs, the reported latest_outcome fields and existing independent period telemetry. The fixture omits kind.",
+    "Available open paper trade decisions with pending_settlement and action=hold use the existing hold text in zh-TW and en-US. All three omit the intent quantity and unknown fill rate, keep the event time and tenant-scoped paper journey links, and leave the notable card empty.",
+    "Buy, sell and missing action keep the pending wording and 17-share intent. Unknown action, order identifiers, submission, side, fills, risk evaluation, rejection, cash shortfall and unavailable outcomes stay visible. Existing hold_signal and insufficient_cash tests pass."
+  ],
+  "verification": [
+    {
+      "command": "timeout 90 npm test -- src/management/pages/oversight/TradingPulsePage.test.tsx -t pending_settlement",
+      "before": {
+        "source": "Base frontend with the test blob above as the sole change",
+        "exit_code": 1,
+        "failed": 2,
+        "passed": 8,
+        "filtered": 23,
+        "observed": "Both locales showed pending settlement, 1 requested share and an unconfirmed fill instead of hold."
+      },
+      "after": {
+        "exit_code": 0,
+        "passed": 10,
+        "filtered": 23
+      }
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "passed": 117,
+      "notes": "33 page tests and 84 BFF management tests. React act and React Router future flag warnings."
+    },
+    {
+      "command": "timeout 200 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 116,
+      "notes": "Local fixtures only."
+    },
+    {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 120 node_modules/.bin/eslint src/management/pages/oversight/_core.tsx src/management/pages/oversight/TradingPulsePage.test.tsx && git diff --check origin/dev",
+      "exit_code": 0,
+      "notes": "Three existing react-refresh/only-export-components warnings in _core.tsx."
+    },
+    {
+      "command": "OUT=$(mktemp -d) && VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 300 npm run build -- --outDir \"$OUT\"",
+      "exit_code": 0,
+      "notes": "Vite reported chunks above 500 kB. Output stayed outside the worktree."
+    }
+  ],
+  "scope": "Rendering only. No persistent writer, API, journey, telemetry, broker or P&L changes. Hosted verification and screenshots remain with the operator.",
+  "manifest_sync_required": false
+}
