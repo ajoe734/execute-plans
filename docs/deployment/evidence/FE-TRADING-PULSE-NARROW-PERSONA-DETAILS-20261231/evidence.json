@@ -1,0 +1,66 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-NARROW-PERSONA-DETAILS-20261231",
+  "owner": "Codex",
+  "reviewer": "Antigravity2",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-NARROW-PERSONA-DETAILS-20261231",
+  "merge_target": "dev",
+  "recorded_at": "2026-12-31",
+  "base_commit": "9aca629d1cf2bf5719775c0ee20b73933f3a95fc",
+  "source_commit": "f046c17cb5576ac97df97e67d4d55e7a61c3bb1d",
+  "source_blobs": {
+    "src/management/pages/oversight/_core.tsx": "33789a95d02bc76d8d156666fb79a7604f6d5b58",
+    "src/management/pages/oversight/TradingPulsePage.test.tsx": "e34c02f8e347d2f6b80e31e3bc670a371085ad10",
+    "scripts/accept-trading-pulse-hosted-readonly.mjs": "43bb297520d84a2c61f6e5ede45dec33e2b52068",
+    "scripts/accept-trading-pulse-hosted-readonly.test.mjs": "eb0cdf52f366cf3cf3a9e9c07f79ec6f8d49ed47"
+  },
+  "before": {
+    "artifact": "https://github.com/ajoe734/pantheon/actions/runs/52950934142/artifacts/18327835456",
+    "path": "trading-pulse/trading-pulse-narrow.png",
+    "sha256": "69569c25debf36dc9bb5e7a4831b4ea60300f55a851cdaac2d65396894879d43",
+    "bff": "36ca5c4c77a8b24e7c420b06c79e37aaf342a30d",
+    "observed": "Inspected the masked 390x1000 image and the passing summary for the base FE and this BFF. 帳本成交筆數 spans six lines. Replaying the existing wire sample on the base in Chromium measured a 24px fills header including 12px padding and a 113px header row. Page width was 390px."
+  },
+  "after": {
+    "scope": "Below 640px the original row stacks the five cells. Mobile labels reuse the scoped headers and are hidden from assistive technology. Desktop keeps the native table. There are no data, calculation, navigation, API or storage changes.",
+    "fixture": "Local Playwright 1.65.1 Chromium, actual TradingPulsePage and Tailwind CSS, existing overview and rankings wire samples, no hosted writes.",
+    "observed": "At 390x1000 both zh-TW and en-US show 15 single-line labels with nonempty values in three rows. Document and body scroll widths are 390px. Five accessible headers, field values and eight visible links match 1440px. Tab and Enter reach the 2317 Persona and journey. A 1em fills label fails the layout check even with no page overflow.",
+    "review_replay": "Run the Trading Pulse page keeps five test below. To inspect local images, capture await section.screenshot({path: path.join(os.tmpdir(), locale + '.png')}) immediately after the mobile snapshot in a temporary copy of that test, resolving its two relative imports against the repository scripts directory. Hashes are specific to this worker font environment.",
+    "section_png_sha256": {
+      "zh-TW": "ad311f36c2c85a8baf51de2fce9d19354d9fee4359c16804f39a97c64bfd950e",
+      "en-US": "2d97dc9383a88fdc00e317a6979fdccc13a3eb8321beeb86bd42693a353755c7"
+    }
+  },
+  "verification": [
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 260 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "passed": 117,
+      "notes": "Includes holds, rejection, fills, probe exclusion and return routes. Existing React act and router warnings."
+    },
+    {
+      "command": "timeout 260 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 117,
+      "notes": "Includes Trading Pulse page keeps five readable fields and the same links at 390px in both locales. Local fixtures only."
+    },
+    {
+      "command": "timeout 120 node_modules/.bin/eslint src/management/pages/oversight/_core.tsx src/management/pages/oversight/TradingPulsePage.test.tsx scripts/accept-trading-pulse-hosted-readonly{,.test}.mjs",
+      "exit_code": 0,
+      "notes": "Three existing react-refresh/only-export-components warnings."
+    },
+    {
+      "command": "timeout 330 npm run typecheck",
+      "exit_code": 0,
+      "notes": "Reran after typing the table row selector to resolve TS2345."
+    },
+    {
+      "command": "OUT=$(mktemp -d) && VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 360 npm run build -- --outDir \"$OUT\"",
+      "exit_code": 0,
+      "notes": "Output outside the repository. Vite reported chunks over 500 kB."
+    }
+  ],
+  "post_merge": "Independent approval and supervisor merge precede the dev integration gate, deployment identity check and fresh hosted read-only Trading Pulse witness. The hosted runner retains its three contexts and two masked image cap. English at 390px is covered locally.",
+  "manifest_sync_required": false
+}
