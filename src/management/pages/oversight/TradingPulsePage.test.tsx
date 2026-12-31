@@ -1085,7 +1085,7 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     ]);
 
     expect(within(table).getAllByRole("columnheader").map((th) => th.getAttribute("scope"))).toEqual(headers.map(() => "col"));
-    const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
+    const bodyRows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody tr"));
     expect(bodyRows).toHaveLength(3);
 
     for (const tr of bodyRows) {
