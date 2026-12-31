@@ -2904,11 +2904,18 @@ const hasActionablePulseOutcomeReason = (reasonCode: unknown): boolean => {
 
 // A generated intent quantity on a hold is not an order. Never use period
 // telemetry to establish whether this latest decision placed or filled one.
-const isNormalPulseHold = (outcome: ManagementTradingPulseLatestOutcome | undefined): boolean => {
-  if (outcome?.status !== "available" || outcome.reasonCode !== "hold_signal") return false;
+const isNormalPulseHold = (row: ManagementTradingPulseRuntimeRow): boolean => {
+  const outcome = row.latestOutcome;
+  if (outcome?.status !== "available") return false;
+  const pendingPaperHold = row.deploymentStage === "paper"
+    && outcome.reasonCode === "pending_settlement"
+    && outcome.focusStage === "trade_decision"
+    && outcome.decision_status === "open"
+    && outcome.action === "hold";
+  if (outcome.reasonCode !== "hold_signal" && !pendingPaperHold) return false;
   const kind = outcome.kind ?? outcome.outcome_kind;
   if (kind && kind !== "no_trade") return false;
-  if (outcome.submittedToBroker === true || outcome.side || outcome.orderId || outcome.brokerOrderId) return false;
+  if (outcome.submittedToBroker === true || outcome.side || outcome.orderId || outcome.client_order_id || outcome.brokerOrderId) return false;
   const filled = pulseNumber(outcome.filledQuantity);
   if (filled !== null && filled !== 0) return false;
   const required = pulseNumber(outcome.required);
@@ -2969,7 +2976,7 @@ const isVerifiedNormalFullFillRow = (row: ManagementTradingPulseRuntimeRow): boo
 };
 
 const isNotableOutcomeRow = (row: ManagementTradingPulseRuntimeRow): boolean => {
-  if (isNormalPulseHold(row.latestOutcome) || isVerifiedNormalFullFillRow(row)) return false;
+  if (isNormalPulseHold(row) || isVerifiedNormalFullFillRow(row)) return false;
   const outcome = row.latestOutcome;
   if (outcome && outcome.status === "available") return true;
   if (typeof outcome?.submittedToBroker === "boolean") return true;
@@ -3254,7 +3261,7 @@ const TradingPulsePersonaDetailsSection = ({
                 const pnlAt = perf?.pnlAt;
 
                 const outcome = row.latestOutcome;
-                const normalHold = isNormalPulseHold(outcome);
+                const normalHold = isNormalPulseHold(row);
                 const outcomeSubmitted = outcome?.submittedToBroker;
                 const outcomeReasonCode = outcome?.reasonCode;
                 const outcomeOccurredAt = outcome?.occurredAt;
