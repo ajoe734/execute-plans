@@ -1,0 +1,65 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-MEETING-RESUMED-INBOX-20261229",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-MEETING-RESUMED-INBOX-20261229",
+  "merge_target": "dev",
+  "base_sha": "7fcaaafa92355f3e7e8d473b5933056f8dbb741a",
+  "owner": "Codex2",
+  "reviewer": "Antigravity",
+  "status": "ready_for_review",
+  "hosted_verified": false,
+  "delivered": [
+    "Use the existing Human Gate eligibility rule to show current requests on canonical ticket readback. Research preserves input_request.reason as history after provide_input returns the work to the Persona.",
+    "Keep direct human assignments and renewed input requests visible independently of write permissions. Leave the shared row, authorization, API calls and identity formatting unchanged."
+  ],
+  "tested_blobs": {
+    "src/management/pages/meetings/MeetingActionCards.tsx": "473f2080b37a0c364a07eeb94e710245de7996b6",
+    "src/management/pages/oversight/HumanGateDetail.tsx": "e8e76650523bf1b98885306aa43c1da515ab33c5",
+    "src/management/pages/oversight/HumanGateDetail.test.tsx": "f406c607fca43b75d515ef11eaed4e63ec3202aa"
+  },
+  "inbox_regression": {
+    "reproduction": "Before the fix, both new Vitest cases failed on the stale missing-input block after remount. The immediate readback passed.",
+    "method": "Original /management/human-inbox/meeting_action%3A… route under MemoryRouter, useV5Live and the response form. Mocked inbox get and BFF ticket/meeting responses. Clear the query cache and remount the same URL.",
+    "results": [
+      "zh-TW and en-US. Waiting v1, single provide_input PATCH with expected_revision 1, single ticket GET, in_progress v2. On reload, inbox 404, original ticket 200 and meeting context read once each, no more writes.",
+      "Immediate and fresh views show Persona owner and next actor, revision, state, original meeting link and the saved note. Neither shows the old request, resume hint or response form. A new v3 inbox request is actionable.",
+      "Read-only original ticket links preserve requests for human in_progress and returned work and Persona waiting_for_input. A denied or unavailable original ticket yields no card or response controls."
+    ]
+  },
+  "verification": [
+    {
+      "command": "CI=1 timeout 200 npm test -- src/lib/bff-v1/meetings.test.ts src/management/pages/meetings/MeetingActionCards.test.tsx src/management/pages/meetings/meetings.test.tsx src/lib/v5/management/__tests__/i18nParity.test.ts src/management/pages/oversight/HumanGateDetail.test.tsx src/management/pages/oversight/HumanInboxPage.test.tsx",
+      "exit_code": 0,
+      "summary": "250 passed in 6 suites. React Router future flags and React act warnings were non-fatal."
+    },
+    {
+      "command": "node_modules/.bin/eslint $(git diff --name-only origin/dev -- src)",
+      "exit_code": 0,
+      "summary": "No errors. Fast Refresh warns about the shared predicate in MeetingActionCards and an existing export in HumanGateDetail."
+    },
+    {
+      "command": "timeout 210 npm run typecheck",
+      "exit_code": 0,
+      "summary": "TypeScript app check passed."
+    },
+    {
+      "command": "build=$(mktemp -d) && timeout 240 npm run build -- --outDir \"$build\"",
+      "exit_code": 0,
+      "summary": "VITE_BFF_MODE=live, VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw, VITE_BFF_FALLBACK=strict, VITE_BFF_REAL_WRITES=false. Synthetic public identity settings from scripts/build-e2e-server.mjs. Temporary output, Vite warned about large chunks."
+    }
+  ],
+  "runtime_budget": {
+    "extra_business_requests": 0,
+    "persistent_writes": 0,
+    "additional_bytes_per_day": 0,
+    "new_jobs": 0,
+    "new_emitters": 0,
+    "new_cache_entries": 0,
+    "new_queues": 0
+  },
+  "manifest_sync_required": false,
+  "not_verified": [
+    "Coordinator owns paired dev acceptance and isolated browser replay. No hosted endpoints or real writes used by this worker."
+  ]
+}

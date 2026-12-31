@@ -1,0 +1,112 @@
+{
+  "task_id": "FE-MEETING-TICKET-DECISION-LABEL-20261229",
+  "repository": "ajoe734/execute-plans",
+  "owner": "Antigravity2",
+  "reviewer": "Codex2",
+  "base_branch": "dev",
+  "base_sha": "31a8ffb9e82741018775cc541a9db6e21248c911",
+  "implementation_anchor": "215172f75e781ba9e8e54361c0bb99fbf8c50715",
+  "problem_class": "RC6 WP6.3 W48 meeting work in the Persona decision case file (2051)",
+  "related_pr": "#1270 (FE-MEETING-RESULT-DECISION-REASON-20261226)",
+  "hosted_receipt_references": [
+    {
+      "locale": "zh-TW",
+      "pair_root": "52608877896",
+      "fe": "31a8ffb9e82741018775cc541a9db6e21248c911",
+      "expected_bff": "8a225f921dbe3d1e028b9d447beea83432a09e5a",
+      "actual_bff": "8a225f921dbe3d1e028b9d447beea83432a09e5a",
+      "packet_suffix": "1c33",
+      "ticket_suffix": "e3fe",
+      "path": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/meeting-followthrough-20261130.1uo81kGt/check-20261226-PyhrFe70/isolated-ui-dev-check/out/ticket-zh-1c33-52608877896.json",
+      "sha256": "fc8e82571db70b8300dfacae7410be5fab9aaaca78e06751d20087db4f948680",
+      "sha256_verified": true,
+      "observed": "Row 0 meeting_action rejected displayed reason; Row 1 no_action citing visible research-svc meeting_action_ticket rendered repeated raw label (repeated=true, localized=false, readableTicket=false, reasonNode=false, visibleReason=false)."
+    },
+    {
+      "locale": "en-US",
+      "pair_root": "52608877896",
+      "fe": "31a8ffb9e82741018775cc541a9db6e21248c911",
+      "expected_bff": "8a225f921dbe3d1e028b9d447beea83432a09e5a",
+      "actual_bff": "8a225f921dbe3d1e028b9d447beea83432a09e5a",
+      "packet_suffix": "1c33",
+      "ticket_suffix": "e3fe",
+      "path": "/home/chloe_ong_dev_cctech_support_com/pantheon-acceptance-evidence/meeting-followthrough-20261130.1uo81kGt/check-20261226-PyhrFe70/isolated-ui-dev-check/out/ticket-en-1c33-52608877896.json",
+      "sha256": "29703af4d2c3710f3e7e2cd9832f9d897e0e8cc59446b66085a96c1fd7e9f8d5",
+      "sha256_verified": true,
+      "observed": "Row 0 meeting_action rejected displayed reason; Row 1 no_action citing visible research-svc meeting_action_ticket rendered repeated raw label (repeated=true, localized=false, readableTicket=false, reasonNode=false, visibleReason=false)."
+    }
+  ],
+  "before_after_reproduction": {
+    "before_commit": "31a8ffb9e82741018775cc541a9db6e21248c911",
+    "before_command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx",
+    "before_result": "5 failed | 20 passed (25); exit code 1 (vitest 3.2.4 via shared execute-plans node_modules). All 5 ticket-only no_action assertions failed on unmodified CaseFileViewPanel.tsx because it rendered literal 'no_action · no_action' (and 'no_action · —' for status: null) in both zh-TW and en-US.",
+    "after_result": "7 files passed, 104 passed (104); exit code 0 (vitest 3.2.7 via lockfile-matched offline npm ci). Eligible ticket-only no_action rows render localized '本次未採取行動 · 引用 {{count}} 筆會議交辦單' / 'No action this cycle · {{count}} meeting action ticket(s) cited' without revealing or borrowing any reason or excerpt."
+  },
+  "changes": [
+    "src/management/components/case-file/CaseFileViewPanel.tsx: Added isVisibleMeetingActionTicket (requires both item.kind === 'meeting_action_ticket' and item.source_owner === 'research-svc'). Parameterized boundMeetingResultCount into a single shared helper boundMeetingCitedCount(cases, d, predicate) with strict non-empty trimmed case_file_id binding and Set deduplication. Added optional meetingTicketCount prop to DecisionSummary with the ticket-only branch placed strictly after the meetingResultCount > 0 branch (results take precedence; mixed citations never count tickets as results) and rendering no reason node, no fallback reason text, no cross-row reason, and no item excerpt.",
+    "src/i18n/locales/zh-TW.ts: Added caseFile.meetingTicketCited: '引用 {{count}} 筆會議交辦單' inside the existing caseFile block.",
+    "src/i18n/locales/en-US.ts: Added symmetric caseFile.meetingTicketCited: '{{count}} meeting action ticket(s) cited' inside the existing caseFile block.",
+    "src/management/components/case-file/CaseFileViewPanel.test.tsx: Updated v-decision-1 header assertion to expect '本次未採取行動 · 引用 1 筆會議交辦單' (not 'no_action · no_action') while keeping queryByTestId('v-decision-1-reason') === null and 'TICKET_ONLY_PRIVATE' in leak checks. Added 4 focused regression tests (zh-TW/en-US two-row 1c33/e3fe shape with no reason borrowing/excerpt leakage/status inference, deduplication/multi-ticket/null+empty status/mixed result precedence, strict case_file_id binding/cross-case-file/unbound/wrong-owner/prefix-spoof/unresolved-only/unexpected status+kind leak boundaries)."
+  ],
+  "verification": [
+    {
+      "commit": "31a8ffb9e82741018775cc541a9db6e21248c911 (before-fix CaseFileViewPanel.tsx)",
+      "command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx",
+      "exit_code": 1,
+      "result": "5 failed | 20 passed (25); reproduced literal 'no_action · no_action' (and 'no_action · —' for null status) on eligible ticket-only no_action rows in zh-TW and en-US."
+    },
+    {
+      "commit": "215172f75e781ba9e8e54361c0bb99fbf8c50715",
+      "command": "./node_modules/.bin/vitest run --no-cache src/management/components/case-file/CaseFileViewPanel.test.tsx src/management/components/persona/PersonaCyclePanel.test.tsx src/agora/pages/learning/CommitteePage.test.tsx src/agora/pages/learning/learning.pages.test.tsx src/lib/bff-v1/meetings.test.ts src/lib/v5/management/__tests__/i18nParity.test.ts src/agora/i18n.guard.test.ts",
+      "exit_code": 0,
+      "result": "7 files passed, 104 passed (104) in 32.02s (vitest 3.2.7, lockfile-matched offline deps): i18nParity (19), CommitteePage (5), CaseFileViewPanel (25), learning.pages (9), i18n.guard (9), meetings (29), PersonaCyclePanel (8)."
+    },
+    {
+      "commit": "215172f75e781ba9e8e54361c0bb99fbf8c50715",
+      "command": "./node_modules/.bin/tsc -p tsconfig.app.json --noEmit && ./node_modules/.bin/tsc -p tsconfig.agora.json --noEmit && ./node_modules/.bin/eslint src/management/components/case-file/CaseFileViewPanel.tsx src/management/components/case-file/CaseFileViewPanel.test.tsx src/i18n/locales/zh-TW.ts src/i18n/locales/en-US.ts",
+      "exit_code": 0,
+      "result": "Both app and agora TypeScript checks (tsc 5.9.3) and ESLint on all 4 modified files passed with 0 errors (2m 45s)."
+    },
+    {
+      "commit": "215172f75e781ba9e8e54361c0bb99fbf8c50715",
+      "command": "VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false ./node_modules/.bin/vite build && rm -rf dist",
+      "exit_code": 0,
+      "result": "Passed (7068 modules transformed, built in 1m 51s; existing >500kB chunk-size warning only; dist/ removed)."
+    }
+  ],
+  "dependency_environment_note": "Shared /home/chloe_ong_dev_cctech_support_com/code/execute-plans/node_modules predated the Tailwind v4 upgrade and lacked @tailwindcss/vite. Installed exact package-lock.json dependencies strictly offline via 'npm ci --offline --no-audit --no-fund --cache /home/chloe_ong_dev_cctech_support_com/.npm' into a task-scoped temp dir under $TMPDIR (auto-deleted after run; 957 packages added in 54s). Temporary node_modules symlink and dist/ build output were removed before committing.",
+  "runtime_budget_and_cleanup": {
+    "manifest_sync_required": false,
+    "new_persistent_writer": false,
+    "new_schedule_or_job": false,
+    "new_read_or_write_requests": false,
+    "daily_growth_bytes": 0,
+    "existing_read_path": "GET /bff/ooda/packets/:packetId (on-demand when operator opens a packet case file)",
+    "hosted_scale_estimate": "Pure in-memory React render inside existing DecisionSummary; zero additional API calls, timers, queues, files, or persistent writes.",
+    "cleanup": "Temporary node_modules symlink and dist/ removed before commit/PR; offline npm ci dir resides inside task-scoped $TMPDIR (auto-cleaned on worker exit)."
+  },
+  "fixtures": {
+    "classification": "synthetic public DTO; not hosted evidence",
+    "not_hosted_evidence": true
+  },
+  "boundaries": {
+    "new_api_or_route": false,
+    "new_panel_or_compat_layer": false,
+    "second_detection_path": false,
+    "extra_read_or_write": false,
+    "persistent_writer": false,
+    "schedule_added": false,
+    "reason_exposed_for_ticket_only_no_action": false,
+    "cross_row_or_excerpt_reason_borrowing": false,
+    "implication_of_rejection_completion_approval_human_wait_or_trade": false
+  },
+  "hosted_acceptance": {
+    "delivery_state": "offline worker implementation verified; pending Codex2 independent review, merge to dev, matched FE/BFF deployment, and coordinator paired dev browser acceptance",
+    "natural_event_gate": "none; future natural occurrences are non-blocking passive operational observation"
+  },
+  "residual_findings": [
+    "Pre-existing Citations component uses key={id} when mapping cited_item_ids, emitting a React duplicate-key warning when a BFF response contains duplicate IDs in cited_item_ids (observed in duplicate-ID deduplication unit tests; boundMeetingCitedCount itself deduplicates via Set).",
+    "Generic non-meeting no_action rows (and non-qualifying, unbound, wrong-owner, prefix-spoofed, unresolved-only, or unexpected status/kind rows) intentionally retain raw 'kind · status' fallback per task scope.",
+    "Coordinator paired dev browser acceptance on packet 1c33 (zh-TW mobile + en-US desktop) remains pending post-merge deployment."
+  ]
+}

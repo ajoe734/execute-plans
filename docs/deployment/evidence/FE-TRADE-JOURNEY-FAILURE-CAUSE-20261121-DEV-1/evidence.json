@@ -1,0 +1,53 @@
+{
+  "schema_version": "pantheon.task-evidence.v1",
+  "task_id": "FE-TRADE-JOURNEY-FAILURE-CAUSE-20261121-DEV-1",
+  "target_repo": "execute-plans",
+  "branch": "task/FE-TRADE-JOURNEY-FAILURE-CAUSE-20261121-DEV-1",
+  "merge_target": "dev",
+  "base_sha": "7fcaaafa92355f3e7e8d473b5933056f8dbb741a",
+  "owner": "Codex2",
+  "reviewer": "Claude2",
+  "status": "ready_for_review",
+  "tested_commit": "e4f5d4bd04aa4ee093cac0db566cf092320d2285",
+  "delivered": [
+    "Both dictionaries now name position quantity and cash balance before and after booking, trade side, fill quantity, fill price and multiplier.",
+    "Rendered zh-TW and en-US details keep the 2317 sale of one share at 218.5 pending. The summary and timeline list the six missing items in order, including fee and tax.",
+    "Tests use existing journey fixtures and exercise bare and qualified fields and unknown-code fallback. No changes to formatting, classification, transaction history or recorded values."
+  ],
+  "verification": [
+    {
+      "command": "timeout 90 npm test -- src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx -t 'booking evidence'",
+      "before_exit_code": 1,
+      "exit_code": 0,
+      "summary": "All four focused cases failed with the base dictionaries. Both rendered surfaces showed position_quantity_before, position_quantity_after, cash_before and cash_after. All four passed with the updated dictionaries."
+    },
+    {
+      "command": "timeout 240 npm test -- src/management/pages/trade-journeys/",
+      "exit_code": 0,
+      "summary": "130 tests in 10 files passed, including local Chromium, insufficient cash refusal and genuine variance controls."
+    },
+    {
+      "command": "timeout 90 npm test -- src/lib/v5/management/__tests__/i18nParity.test.ts",
+      "exit_code": 0,
+      "summary": "19 tests passed."
+    },
+    {
+      "command": "timeout 60 node_modules/.bin/eslint src/i18n/locales/{zh-TW,en-US}.ts src/management/pages/trade-journeys/TradeJourneysPage.readable.test.tsx",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 180 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 90 node_modules/.bin/tsx scripts/check-i18n.ts",
+      "exit_code": 1,
+      "baseline_exit_code": 1,
+      "summary": "Rechecked the same scanner and sources against origin/dev dictionaries in a temporary directory. Both runs reported 105 missing dictionary keys and 28 strict hardcoded English candidates. The only output difference was 8248 to 8256 keys per locale. Zero asymmetric keys."
+    }
+  ],
+  "hosted_verified": false,
+  "follow_up": "Coordinator to verify the scoped read and presentation after release. No hosted access or deployment during this task.",
+  "manifest_sync_required": false,
+  "runtime_impact": "Static labels and tests only. No new timers or persistent writers."
+}

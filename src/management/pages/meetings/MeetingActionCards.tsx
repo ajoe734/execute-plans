@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   MEETING_ACTION_NOTE_BODY_MAX,
   MEETING_ACTION_NOTE_TITLE_MAX,
+  buildMeetingActionTicketHref,
   getMeetingActionTicket,
   resolveMeetingActionEvidenceHref,
   submitMeetingActionResponse,
@@ -35,12 +36,14 @@ import {
   formatMeetingActor,
   formatMeetingActionWhen,
   formatMeetingDeliverable,
+  isWaitingForEvidenceMeeting,
   replaceMeetingPersonaIds,
 } from "./meetingDisplay";
 import {
   describeFailedChairReview,
   formatMeetingActionNextStep,
   isAnonymousTicketActor,
+  projectMeetingTicketIdentity,
   resolveMeetingWorkPresentation,
 } from "../researchPresentation";
 
@@ -102,23 +105,31 @@ function EvidenceLink({
   return <span className="break-all font-mono text-xs">{text}</span>;
 }
 
+type MeetingActionSource = "inRound" | "atClose" | "inRoundAndAdopted";
+
 export function MeetingActionRow({
   action: sourceAction,
+  source,
   focused = false,
   meeting,
   inbox = false,
   personaNameMap,
   fallbackEvidenceItems,
+  canAccessTicketRoute = false,
 }: {
   inbox?: boolean;
   meeting?: MeetingDetail;
   action: MeetingActionItem;
+  source?: MeetingActionSource;
   focused?: boolean;
   personaNameMap?: ReadonlyMap<string, string>;
   fallbackEvidenceItems?: MeetingActionEvidenceRef[];
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
-  const action = projectMeetingActionIdentity(sourceAction, meeting);
+  const inRound = source === "inRound" || source === "inRoundAndAdopted";
+  const projected = projectMeetingActionIdentity(sourceAction, meeting);
+  const action = inRound ? projectMeetingTicketIdentity(projected).ticket : projected;
   const isAnonymous =
     meeting?.anonymised_labels_revealed === false ||
     isAnonymousTicketActor(action.owner_id, action.owner_label);
@@ -134,7 +145,9 @@ export function MeetingActionRow({
   );
   const owner = formatMeetingActor({ id: action.owner_id, label: action.owner_label,
     role: action.owner_role, kind: action.owner_kind }, meeting, t, effectiveNameMap);
-  const live = action.live_owner_status;
+  // Inbox actions are current tickets or write receipts. The meeting supplies actor names.
+  const hasSnapshot = !inbox && Boolean(meeting);
+  const live = inbox ? null : action.live_owner_status;
   const hasRealTicket =
     action.state !== "dispatch_pending" &&
     action.ticket_id !== null &&
@@ -148,10 +161,11 @@ export function MeetingActionRow({
     live.state !== "dispatch_pending"
       ? live.state
       : null;
-  const currentState = liveState ?? action.state;
+  const unknownProgress = inRound && liveState === null;
+  const currentState = unknownProgress ? "unknown" : liveState ?? action.state;
   const isTerminalState = currentState === "accepted" || currentState === "superseded";
   const currentRequiredActor =
-    isTerminalState
+    isTerminalState || unknownProgress
       ? null
       : liveState !== null
         ? (live?.required_actor ?? null)
@@ -239,9 +253,9 @@ export function MeetingActionRow({
     revision: liveState !== null ? live?.revision : action.revision,
     origin_meeting_id: action.origin_meeting_id ?? meeting?.meeting_id,
     // A meeting snapshot alone cannot establish the current submitted version.
-    last_failed_chair_review: meeting && liveState === null ? null : action.last_failed_chair_review,
+    last_failed_chair_review: hasSnapshot && liveState === null ? null : action.last_failed_chair_review,
   }, t, isAnonymous);
-  const historicalReview = !isAnonymous && meeting?.prior_action_review_failures?.find((ref) =>
+  const historicalReview = hasSnapshot && !isAnonymous && meeting?.prior_action_review_failures?.find((ref) =>
     ref.action_id === (action.ticket_id ?? action.action_id) &&
     ref.origin_meeting_id === action.origin_meeting_id &&
     ref.reviewing_meeting_id === meeting.meeting_id &&
@@ -264,23 +278,44 @@ export function MeetingActionRow({
       nextActorDisplay: currentRequiredActor ? next : null,
       ownerDisplay: hasOwner ? owner : null,
       ownerKind: action.owner_kind,
-      fallbackWhenNoRequiredActor: false,
+      fallbackWhenNoRequiredActor: inRound && liveState !== null && !isTerminalState,
     },
     t,
   );
 
+  const allowTicketRoute =
+    canAccessTicketRoute === true &&
+    meeting?.anonymised_labels_revealed !== false &&
+    meeting?.prior_actions?.state !== "forbidden";
+  const safeTicketHref =
+    allowTicketRoute && hasRealTicket
+      ? buildMeetingActionTicketHref(action.ticket_id ?? action.action_id)
+      : null;
+  const isBlockingCurrentWait = Boolean(
+    meeting &&
+      isWaitingForEvidenceMeeting(meeting) &&
+      meeting.wait_state?.ticket_id &&
+      (action.ticket_id === meeting.wait_state.ticket_id ||
+        action.action_id === meeting.wait_state.ticket_id),
+  );
   return (
     <li
-      className={`min-w-0 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
+      id={`meeting-action-${encodeURIComponent(action.action_id)}`}
+      className={`min-w-0 scroll-mt-4 space-y-3 rounded-md border p-3 text-sm [overflow-wrap:anywhere] ${
         focused ? "border-primary bg-primary/5" : "border-border"
       }`}
       data-testid={`meeting-action-${action.action_id}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0" data-testid="meeting-action-heading">
+          {source ? (
+            <Badge variant="secondary" data-testid="meeting-action-source">
+              {t(`${FT}.${source}`)}
+            </Badge>
+          ) : null}
           {workPresentation.subject ? (
             <>
-              <span className="font-medium break-words" data-testid="meeting-action-subject">
+              <span className="min-w-0 font-medium break-words" data-testid="meeting-action-subject">
                 {workPresentation.subject}
               </span>
               <Badge variant="outline" data-testid="meeting-action-primary-label">
@@ -294,7 +329,15 @@ export function MeetingActionRow({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {action.overdue && !isTerminalState ? (
+          {isBlockingCurrentWait ? (
+            <Badge variant="default" data-testid="meeting-action-blocking-wait">
+              {t("meetingsCenter.waitEvidence.blockingThisMeetingBadge")}
+            </Badge>
+          ) : null}
+          {inbox && hasRealTicket && action.revision != null ? (
+            <span className="text-xs text-muted-foreground">{revisionText(action.revision)}</span>
+          ) : null}
+          {action.overdue && !isTerminalState && !unknownProgress ? (
             <Badge variant="destructive" data-testid="meeting-action-overdue">
               {t(`${FT}.overdueBadge`)}
             </Badge>
@@ -303,7 +346,9 @@ export function MeetingActionRow({
             variant={isTerminalState ? "secondary" : "outline"}
             data-testid="meeting-action-state"
           >
-            {liveState !== null ? (
+            {inbox ? (
+              <span data-testid="inbox-meeting-action-state">{stateBadge}</span>
+            ) : liveState !== null ? (
               <span data-testid="meeting-action-live-status">{stateBadge}</span>
             ) : (
               stateBadge
@@ -316,7 +361,7 @@ export function MeetingActionRow({
           {t(`${FT}.retainPoolDecision`)}
         </p>
       ) : null}
-      <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
         <div>
           <dt className="text-muted-foreground">{t(`${FT}.owner`)}</dt>
           <dd data-testid="meeting-action-owner">{owner}</dd>
@@ -332,10 +377,12 @@ export function MeetingActionRow({
             {due ?? (review ? t(`${FT}.nextReviewAt`, { when: review }) : t(`${FT}.notRecorded`))}
           </dd>
         </div>
-        <div>
-          <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
-          <dd data-testid="meeting-action-result">{resultLabel}</dd>
-        </div>
+        {!unknownProgress && !(inbox && currentState === "unknown") ? (
+          <div>
+            <dt className="text-muted-foreground">{t(`${FT}.executedLabel`)}</dt>
+            <dd data-testid="meeting-action-result">{resultLabel}</dd>
+          </div>
+        ) : null}
         {currentReviewReason ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.reviewReason`)}</dt>
@@ -344,7 +391,7 @@ export function MeetingActionRow({
             </dd>
           </div>
         ) : null}
-        {action.human_requirement ? (
+        {!inbox && action.human_requirement ? (
           <div>
             <dt className="text-muted-foreground">{t(`${FT}.humanRequirement`)}</dt>
             <dd className="break-words">{renderText(action.human_requirement)}</dd>
@@ -365,7 +412,7 @@ export function MeetingActionRow({
           </div>
         ) : null}
       </dl>
-      {meeting && hasRealTicket ? (
+      {hasSnapshot && hasRealTicket ? (
         <dl className="space-y-1 text-xs" data-testid="meeting-action-timeline">
           <div data-testid="meeting-action-at-meeting">
             <dt className="font-medium">{t("research.tickets.atMeeting")}</dt>
@@ -389,8 +436,8 @@ export function MeetingActionRow({
       ) : null}
       {nextStepText ? (
         <p className="text-xs text-muted-foreground" data-testid="meeting-action-next">
-          {nextStepText}
-          {currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
+          {inbox ? <span data-testid="inbox-meeting-action-next-actor">{nextStepText}</span> : nextStepText}
+          {!inbox && currentMissingInput ? ` — ${renderText(currentMissingInput)}` : ""}
         </p>
       ) : null}
       {action.acceptance_criterion ? (
@@ -421,7 +468,7 @@ export function MeetingActionRow({
         </div>
       ) : null}
       {action.evidence_notes && action.evidence_notes.length > 0 ? (
-        <div className="space-y-1 text-xs" data-testid="meeting-action-evidence-notes">
+        <div className="space-y-1 text-xs" data-testid={inbox ? "inbox-meeting-action-notes" : "meeting-action-evidence-notes"}>
           {action.evidence_notes.map((note) => (
             <div key={note.note_id} className="rounded border border-border bg-muted/20 p-2">
               {note.title ? <div className="font-medium text-foreground">{renderText(note.title)}</div> : null}
@@ -444,8 +491,8 @@ export function MeetingActionRow({
         </p>
       ) : null}
       <div className="text-[11px] text-muted-foreground">
-        {hasRealTicket && action.ticket_href ? (
-          <Link to={action.ticket_href} className="text-primary underline-offset-4 hover:underline">
+        {safeTicketHref ? (
+          <Link to={safeTicketHref} className="text-primary underline-offset-4 hover:underline">
             {t(`${FT}.openTicket`)}
           </Link>
         ) : null}
@@ -476,11 +523,13 @@ export function PriorActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   read: MeetingActionsRead | undefined;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -525,6 +574,7 @@ export function PriorActionsSection({
                 meeting={meeting}
                 personaNameMap={personaNameMap}
                 focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+                canAccessTicketRoute={canAccessTicketRoute}
               />
             ))}
           </ul>
@@ -546,6 +596,7 @@ export function AdoptedActionsSection({
   focusedActionId,
   meeting,
   personaNameMap,
+  canAccessTicketRoute = false,
 }: {
   meeting?: MeetingDetail;
   actions: MeetingActionItem[];
@@ -553,17 +604,43 @@ export function AdoptedActionsSection({
   decisionKind?: string | null;
   focusedActionId?: string;
   personaNameMap?: ReadonlyMap<string, string>;
+  canAccessTicketRoute?: boolean;
 }) {
   const { t } = useTranslation();
   const isRetainPool = decisionKind === "retain_pool";
-  const effectiveNameMap = meeting?.anonymised_labels_revealed === false ? undefined : personaNameMap;
+  const inRound = meeting?.in_round_actions ?? [];
+  const hasInRound = inRound.length > 0;
+  // Keep both facts if a dispatched ticket also appears in the chair's closing record.
+  const rows = new Map<string, { action: MeetingActionItem; source?: MeetingActionSource }>();
+  for (const action of inRound) {
+    rows.set(action.ticket_id ?? action.action_id, { action, source: "inRound" });
+  }
+  for (const action of actions) {
+    const id = action.ticket_id ?? action.action_id;
+    const row = rows.get(id);
+    if (row?.source === "inRound") row.source = "inRoundAndAdopted";
+    if (!row) rows.set(id, { action, source: hasInRound ? "atClose" : undefined });
+  }
+  const visibleMeeting = meeting && hasInRound && !canAccessTicketRoute
+    ? { ...meeting, anonymised_labels_revealed: false }
+    : meeting;
+  const effectiveNameMap = visibleMeeting?.anonymised_labels_revealed === false ? undefined : personaNameMap;
   const displayNoActionReason = noActionReason
     ? replaceMeetingPersonaIds(noActionReason, effectiveNameMap)
     : noActionReason;
   return (
-    <section className="space-y-2" data-testid="meeting-adopted-actions">
-      <h2 className="text-lg font-semibold">{t(`${FT}.adoptedTitle`)}</h2>
-      <p className="text-xs text-muted-foreground">{t(`${FT}.adoptedHint`)}</p>
+    <section className="min-w-0 space-y-2 [overflow-wrap:anywhere]" data-testid="meeting-adopted-actions">
+      <h2 className="text-lg font-semibold">
+        {t(hasInRound ? `${FT}.meetingTasks` : `${FT}.adoptedTitle`)}
+      </h2>
+      {!hasInRound ? (
+        <p className="text-xs text-muted-foreground">{t(`${FT}.adoptedHint`)}</p>
+      ) : actions.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {t(`${FT}.noAdditionalTask`)}
+          {!isRetainPool && displayNoActionReason ? ` ${displayNoActionReason}` : null}
+        </p>
+      ) : null}
       {isRetainPool ? (
         <p
           className="text-sm font-medium text-foreground"
@@ -574,7 +651,7 @@ export function AdoptedActionsSection({
             : t(`${FT}.retainPoolDecision`)}
         </p>
       ) : null}
-      {actions.length === 0 ? (
+      {rows.size === 0 ? (
         !isRetainPool ? (
           <p className="text-sm text-muted-foreground" data-testid="meeting-adopted-actions-empty">
             {displayNoActionReason
@@ -584,13 +661,15 @@ export function AdoptedActionsSection({
         ) : null
       ) : (
         <ul className="space-y-2">
-          {actions.map((a) => (
+          {Array.from(rows.values(), ({ action: a, source }) => (
             <MeetingActionRow
               key={a.action_id}
               action={a}
-              meeting={meeting}
+              source={source}
+              meeting={visibleMeeting}
               personaNameMap={personaNameMap}
               focused={Boolean(focusedActionId && a.action_id === focusedActionId)}
+              canAccessTicketRoute={canAccessTicketRoute}
             />
           ))}
         </ul>
@@ -692,6 +771,13 @@ const ERROR_KEYS: Record<string, string> = {
   transition: "errorTransition",
 };
 
+// Research retains input_request after provide_input. Match the inbox's current work filter.
+export function needsHumanResponse(ticket: MeetingActionItem): boolean {
+  return ticket.state === "waiting_for_input" ||
+    (ticket.owner_kind === "human" &&
+      (ticket.state === "open" || ticket.state === "in_progress" || ticket.state === "returned"));
+}
+
 export function MeetingActionResponseCard({
   work,
   meetingHref,
@@ -732,78 +818,19 @@ export function MeetingActionResponseCard({
     due_at: work.dueAt, next_review: work.nextReview, state: work.state, required_actor: work.requiredActor,
     required_actor_display_name: work.requiredActorDisplayName, required_actor_role: work.requiredActorRole,
     revision: work.revision, human_requirement: work.humanRequirement, review_reason: work.reviewReason });
-  const primaryMissing = work.reason ?? work.missingInput ?? work.humanRequirement;
-  const distinctHumanRequirement =
-    work.humanRequirement && work.humanRequirement !== primaryMissing
-      ? work.humanRequirement
-      : undefined;
+  const responseState = continuedTicket?.state ?? work.state;
+  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
+  const showRequest = !saved && (continuedTicket
+    ? needsHumanResponse(continuedTicket)
+    : !isTerminalResponse && responseState !== "submitted");
+  const humanRequirement = continuedTicket?.human_requirement ?? work.humanRequirement;
+  const primaryMissing = showRequest ? work.reason ?? work.missingInput ?? humanRequirement : null;
   const effectiveMeetingHref =
     meetingHref ??
     work.meetingHref ??
     (work.meetingId
       ? `/management/meetings/${encodeURIComponent(work.meetingId)}?action=${encodeURIComponent(work.ticketId)}`
       : undefined);
-  const projectedContinuation = continuedTicket
-    ? projectMeetingActionIdentity(continuedTicket, meeting)
-    : null;
-  const continuationHasOwner = Boolean(
-    projectedContinuation &&
-      (projectedContinuation.owner_id ||
-        projectedContinuation.owner_label ||
-        projectedContinuation.owner_role ||
-        projectedContinuation.owner_kind),
-  );
-  const continuationOwner = projectedContinuation
-    ? formatMeetingActor(
-        {
-          id: projectedContinuation.owner_id,
-          label: projectedContinuation.owner_label,
-          role: projectedContinuation.owner_role,
-          kind: projectedContinuation.owner_kind,
-        },
-        meeting,
-        t,
-      )
-    : null;
-  const continuationNextActor = projectedContinuation?.required_actor
-    ? formatMeetingActor(
-        {
-          id: projectedContinuation.required_actor,
-          label:
-            projectedContinuation.required_actor_label ||
-            (projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_label
-              : projectedContinuation.required_actor),
-          role:
-            projectedContinuation.required_actor_role ||
-            (projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_role
-              : null),
-          kind:
-            projectedContinuation.required_actor === projectedContinuation.owner_id
-              ? projectedContinuation.owner_kind
-              : projectedContinuation.required_actor === "human" ||
-                  projectedContinuation.required_actor === "operator"
-                ? "human"
-                : undefined,
-        },
-        meeting,
-        t,
-      )
-    : null;
-  const continuationNextStep = projectedContinuation
-    ? formatMeetingActionNextStep(
-        {
-          state: projectedContinuation.state,
-          requiredActor: projectedContinuation.required_actor,
-          nextActorDisplay: continuationNextActor,
-          ownerDisplay: continuationHasOwner ? continuationOwner : null,
-          ownerKind: projectedContinuation.owner_kind,
-          fallbackWhenNoRequiredActor: false,
-        },
-        t,
-      )
-    : null;
   const workEvidenceItems: MeetingActionEvidenceRef[] | undefined =
     !continuedTicket && work.evidenceRefs && work.evidenceRefs.length > 0
       ? work.evidenceRefs.map((ref) => ({
@@ -813,8 +840,7 @@ export function MeetingActionResponseCard({
           href: ref.href ?? null,
         }))
       : undefined;
-  const responseState = continuedTicket?.state ?? work.state;
-  const isTerminalResponse = responseState === "accepted" || responseState === "superseded";
+  const additionalRefs = work.evidenceRefs?.filter((ref) => !continuedTicket?.evidence_refs.includes(ref.artifactId));
   const canWrite =
     !isTerminalResponse &&
     Boolean(work.canRespond) &&
@@ -891,34 +917,27 @@ export function MeetingActionResponseCard({
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
           {t(`${FT}.${canWrite ? "inboxTitle" : "taskTitle"}`)}
         </h2>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {work.overdue && !isTerminalResponse ? (
-            <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
-              {t(`${FT}.overdueBadge`)}
-            </Badge>
-          ) : null}
-          {responseState ? (
-            <Badge
-              variant={isTerminalResponse ? "secondary" : "outline"}
-              data-testid="inbox-meeting-action-state"
-            >
-              {t(`${FT}.state.${responseState}`, {
-                defaultValue: String(responseState),
-              })}
-            </Badge>
-          ) : null}
-        </div>
+        {work.overdue && !continuedTicket && !isTerminalResponse ? (
+          <Badge variant="destructive" data-testid="inbox-meeting-action-overdue">
+            {t(`${FT}.overdueBadge`)}
+          </Badge>
+        ) : null}
       </div>
-      {displayAction ? (
-        <ul>
-          <MeetingActionRow
-            action={displayAction}
-            meeting={meeting}
-            inbox
-            fallbackEvidenceItems={workEvidenceItems}
-          />
-        </ul>
-      ) : null}
+      <div className="space-y-2" data-testid={continuedTicket ? "inbox-meeting-action-continuation" : undefined}>
+        {continuedTicket ? (
+          <p className="text-xs font-semibold">{t(`${FT}.continuationTitle`)}</p>
+        ) : null}
+        {displayAction ? (
+          <ul>
+            <MeetingActionRow
+              action={displayAction}
+              meeting={meeting}
+              inbox
+              fallbackEvidenceItems={workEvidenceItems}
+            />
+          </ul>
+        ) : null}
+      </div>
       <dl className="space-y-1 text-sm">
         {primaryMissing ? (
           <div data-testid="inbox-meeting-action-missing">
@@ -930,24 +949,24 @@ export function MeetingActionResponseCard({
             <dd className="break-words">{primaryMissing}</dd>
           </div>
         ) : null}
-        {distinctHumanRequirement ? (
+        {humanRequirement && humanRequirement !== primaryMissing ? (
           <div data-testid="inbox-meeting-action-human-requirement">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.humanRequirement`)}</dt>
-            <dd className="break-words">{distinctHumanRequirement}</dd>
+            <dd className="break-words">{humanRequirement}</dd>
           </div>
         ) : null}
-        {resumesLabel && !isTerminalResponse ? (
+        {resumesLabel && showRequest ? (
           <div data-testid="inbox-meeting-action-resumes">
             <dt className="text-xs text-muted-foreground">{t(`${FT}.resumes`)}</dt>
             <dd>{resumesLabel}</dd>
           </div>
         ) : null}
       </dl>
-      {work.evidenceRefs && work.evidenceRefs.length > 0 ? (
+      {additionalRefs && additionalRefs.length > 0 ? (
         <div className="space-y-1 text-xs" data-testid="inbox-meeting-action-evidence">
           <span className="text-muted-foreground">{t(`${FT}.evidence`)}</span>
           <ul className="space-y-0.5">
-            {work.evidenceRefs.map((ref) => (
+            {additionalRefs.map((ref) => (
               <li key={ref.artifactId}>
                 <EvidenceLink
                   href={ref.href ?? ref.artifactId}
@@ -981,45 +1000,6 @@ export function MeetingActionResponseCard({
         >
           {t(`${FT}.saved`)}
         </p>
-      ) : null}
-      {continuedTicket ? (
-        <div
-          className="space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-xs"
-          data-testid="inbox-meeting-action-continuation"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-foreground">{t(`${FT}.continuationTitle`)}</span>
-            <code className="font-mono text-[11px]">{continuedTicket.action_id}</code>
-          </div>
-          {continuationNextStep ? (
-            <p className="text-muted-foreground" data-testid="inbox-meeting-action-next-actor">
-              {continuationNextStep}
-            </p>
-          ) : null}
-          {continuedTicket.evidence_notes && continuedTicket.evidence_notes.length > 0 ? (
-            <div className="space-y-1" data-testid="inbox-meeting-action-notes">
-              {continuedTicket.evidence_notes.map((note) => (
-                <div key={note.note_id} className="rounded border border-border bg-background p-2">
-                  {note.title ? <div className="font-medium text-foreground">{note.title}</div> : null}
-                  {note.body ? (
-                    <p className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">
-                      {note.body}
-                    </p>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-          {continuedTicket.evidence_items && continuedTicket.evidence_items.length > 0 ? (
-            <ul className="space-y-0.5">
-              {continuedTicket.evidence_items.map((ev) => (
-                <li key={ev.id}>
-                  <EvidenceLink href={ev.href ?? ev.id} label={ev.id} kind={ev.kind} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
       ) : null}
       {!canWrite ? (
         !saved && !continuedTicket ? (

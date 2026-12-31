@@ -24,6 +24,8 @@ const MR_RES_B = "facts:meeting_action_result:rt-action-c8c0934c075a98f5d94f4bf7
 const MR_RES_MT2 = "facts:meeting_action_result:rt-action-ac71eba28b4007b1941a4c4adceab910";
 const MR_RES_SHARED = "facts:meeting_action_result:rt-action-shared";
 const MR_TICKET_ONLY = "facts:meeting_action_ticket:rt-action-02c80692d05b699eefcffe7e2a8ee4dc";
+const MR_TICKET_B = "facts:meeting_action_ticket:rt-action-7b2019c4d1a04a11987e3c5f12a0e3fe";
+const MR_TICKET_SHARED = "facts:meeting_action_ticket:rt-action-ticket-shared";
 
 const makeMeetingResultView = (
   decisions: CaseFileView["decisions"],
@@ -492,10 +494,13 @@ describe("CaseFileViewPanel", () => {
     );
     render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
 
-    for (let n = 0; n < 6; n += 1) {
+    for (const n of [0, 2, 3, 4, 5]) {
       expect(screen.getByTestId(`v-decision-${n}`).textContent).toContain("no_action · no_action");
       expect(screen.queryByTestId(`v-decision-${n}-reason`)).toBeNull();
     }
+    expect(screen.getByTestId("v-decision-1").textContent).toContain("本次未採取行動 · 引用 1 筆會議交辦單");
+    expect(screen.getByTestId("v-decision-1").textContent).not.toContain("no_action · no_action");
+    expect(screen.queryByTestId("v-decision-1-reason")).toBeNull();
     expect(screen.getByTestId("v-decision-6").textContent).toContain("no_action · deferred");
     expect(screen.queryByTestId("v-decision-6-reason")).toBeNull();
 
@@ -507,6 +512,195 @@ describe("CaseFileViewPanel", () => {
       "WRONG_OWNER_NULL_PRIVATE",
       "PREFIX_SPOOF_PRIVATE",
       "DEFERRED_STATUS_PRIVATE",
+    ]) {
+      expect(screen.queryByText(new RegExp(leaked))).toBeNull();
+    }
+  });
+
+  it.each([
+    ["zh-TW", "會議行動 · 已駁回", "決定原因", "本次未採取行動 · 引用 1 筆會議交辦單"],
+    ["en-US", "Meeting action · Rejected", "Decision reason", "No action this cycle · 1 meeting action ticket(s) cited"],
+  ])("shows readable ticket-only no_action label without leaking or borrowing reasons in %s", async (locale, rejectedLabel, reasonLabel, ticketLabel) => {
+    await i18n.changeLanguage(locale);
+    const view = makeMeetingResultView([
+      {
+        kind: "meeting_action",
+        status: "rejected",
+        case_file_id: "cf-1",
+        reason: "ROW0_REJECTED_REASON",
+        cited_item_ids: [MR_TICKET_ONLY],
+        unresolved_item_ids: [],
+      },
+      {
+        kind: "no_action",
+        status: "no_action",
+        case_file_id: "cf-1",
+        reason: "ROW1_PRIVATE_REASON_MUST_NOT_SHOW",
+        cited_item_ids: [MR_TICKET_ONLY],
+        unresolved_item_ids: [],
+        none_applicable_reason: "no open trade action",
+      },
+    ]);
+    render(<CaseFileViewPanel read={readCaseFileView(view)} scope="p" testId="v" />);
+
+    const row0 = screen.getByTestId("v-decision-0");
+    expect(row0.textContent).toContain(rejectedLabel);
+    expect(within(row0).getByTestId("v-decision-0-reason").textContent).toBe(`${reasonLabel}: ROW0_REJECTED_REASON`);
+    fireEvent.click(within(row0).getByRole("button", { name: MR_TICKET_ONLY }));
+    expect(document.activeElement?.id).toBe(`cf-p-${MR_TICKET_ONLY}`);
+
+    const row1 = screen.getByTestId("v-decision-1");
+    expect(row1.textContent).toContain(ticketLabel);
+    expect(row1.textContent).not.toContain("no_action · no_action");
+    expect(within(row1).queryByTestId("v-decision-1-reason")).toBeNull();
+    expect(row1.textContent).not.toContain("ROW1_PRIVATE_REASON_MUST_NOT_SHOW");
+    expect(row1.textContent).not.toContain("ROW0_REJECTED_REASON");
+    expect(row1.textContent).not.toContain("Open ticket only");
+    expect(row1.textContent).not.toMatch(/已駁回|已婉拒|已完成|已核准|已交易|待人類|rejected|declined|completed|approved|executed|awaiting human/i);
+    expect(row1.textContent).toContain("no open trade action");
+    fireEvent.click(within(row1).getByRole("button", { name: MR_TICKET_ONLY }));
+    expect(document.activeElement?.id).toBe(`cf-p-${MR_TICKET_ONLY}`);
+  });
+
+  it("deduplicates tickets, counts distinct tickets, handles null/empty status, and prioritizes meeting results", () => {
+    const view = makeMeetingResultView(
+      [
+        {
+          kind: "no_action",
+          status: null,
+          case_file_id: "cf-1",
+          reason: "DUP_TICKET_PRIVATE",
+          cited_item_ids: [MR_TICKET_ONLY, MR_TICKET_ONLY],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "",
+          case_file_id: "cf-1",
+          reason: "MULTI_TICKET_PRIVATE",
+          cited_item_ids: [MR_TICKET_ONLY, MR_TICKET_B],
+          unresolved_item_ids: [],
+        },
+        {
+          kind: "no_action",
+          status: "no_action",
+          case_file_id: "cf-1",
+          reason: "RESULT_PRIORITY_REASON",
+          cited_item_ids: [MR_RES_A, MR_TICKET_ONLY, "facts:1"],
+          unresolved_item_ids: [],
+        },
+      ],
+      [mrItem(MR_TICKET_B, "Second open ticket", { kind: "meeting_action_ticket" })],
+    );
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+
+    const row0 = screen.getByTestId("v-decision-0");
+    expect(row0.textContent).toContain("本次未採取行動 · 引用 1 筆會議交辦單");
+    expect(row0.textContent).not.toContain("no_action ·");
+    expect(within(row0).queryByTestId("v-decision-0-reason")).toBeNull();
+    expect(screen.queryByText(/DUP_TICKET_PRIVATE/)).toBeNull();
+
+    const row1 = screen.getByTestId("v-decision-1");
+    expect(row1.textContent).toContain("本次未採取行動 · 引用 2 筆會議交辦單");
+    expect(row1.textContent).not.toContain("no_action ·");
+    expect(within(row1).queryByTestId("v-decision-1-reason")).toBeNull();
+    expect(screen.queryByText(/MULTI_TICKET_PRIVATE/)).toBeNull();
+    for (const id of [MR_TICKET_ONLY, MR_TICKET_B]) {
+      fireEvent.click(within(row1).getByRole("button", { name: id }));
+      expect(document.activeElement?.id).toBe(`cf-p-${id}`);
+    }
+
+    const row2 = screen.getByTestId("v-decision-2");
+    expect(row2.textContent).toContain("本次未採取行動 · 引用 1 筆會議成果");
+    expect(row2.textContent).not.toContain("會議交辦單");
+    expect(row2.textContent).not.toContain("引用 2 筆會議成果");
+    expect(within(row2).getByTestId("v-decision-2-reason").textContent).toBe("決定原因: RESULT_PRIORITY_REASON");
+  });
+
+  it("enforces strict case_file_id binding and rejects non-qualifying ticket citations without leaking reasons", () => {
+    const cf1 = {
+      ...caseFile,
+      case_file_id: "cf-1",
+      groups: {
+        ...caseFile.groups,
+        facts: {
+          status: "ok",
+          reason: null,
+          items: [
+            mrItem(MR_TICKET_SHARED, "non-qualifying copy", { kind: "fact", source_owner: "memory" }),
+            mrItem(MR_TICKET_ONLY, "Open ticket only", { kind: "meeting_action_ticket" }),
+            mrItem("facts:meeting_action_ticket:rt-wrong-mem", "wrong owner", { kind: "meeting_action_ticket", source_owner: "memory" }),
+            mrItem("facts:meeting_action_ticket:rt-wrong-agora", "wrong owner", { kind: "meeting_action_ticket", source_owner: "agora" }),
+            mrItem("facts:meeting_action_ticket:rt-wrong-null", "wrong owner", { kind: "meeting_action_ticket", source_owner: null }),
+            mrItem("facts:meeting_action_ticket:rt-spoof", "spoof prefix", { kind: "fact", source_owner: "research-svc" }),
+          ],
+          unavailable: [],
+          truncated: false,
+        },
+      },
+    };
+    const cf2 = {
+      ...caseFile,
+      case_file_id: "cf-2",
+      groups: {
+        ...caseFile.groups,
+        facts: {
+          status: "ok",
+          reason: null,
+          items: [mrItem(MR_TICKET_SHARED, "qualifying research-svc ticket", { kind: "meeting_action_ticket" })],
+          unavailable: [],
+          truncated: false,
+        },
+      },
+    };
+    const view: CaseFileView = {
+      status: "ok",
+      case_files: [cf1, cf2],
+      decisions: [
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "CF1_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_SHARED], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-2", reason: "CF2_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_SHARED], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: null, reason: "UNBOUND_NULL_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_SHARED], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "", reason: "UNBOUND_EMPTY_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_SHARED], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "  ", reason: "UNBOUND_SPACE_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_SHARED], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "MEM_TICKET_PRIVATE", cited_item_ids: ["facts:meeting_action_ticket:rt-wrong-mem"], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "AGORA_TICKET_PRIVATE", cited_item_ids: ["facts:meeting_action_ticket:rt-wrong-agora"], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "NULL_OWNER_TICKET_PRIVATE", cited_item_ids: ["facts:meeting_action_ticket:rt-wrong-null"], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "SPOOF_TICKET_PRIVATE", cited_item_ids: ["facts:meeting_action_ticket:rt-spoof"], unresolved_item_ids: [] },
+        { kind: "no_action", status: "no_action", case_file_id: "cf-1", reason: "UNRESOLVED_TICKET_PRIVATE", cited_item_ids: [], unresolved_item_ids: ["facts:meeting_action_ticket:rt-gone"] },
+        { kind: "no_action", status: "deferred", case_file_id: "cf-1", reason: "DEFERRED_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_ONLY], unresolved_item_ids: [] },
+        { kind: "other_kind", status: "no_action", case_file_id: "cf-1", reason: "OTHER_KIND_TICKET_PRIVATE", cited_item_ids: [MR_TICKET_ONLY], unresolved_item_ids: [] },
+      ],
+    };
+    render(<CaseFileViewPanel view={view} scope="p" testId="v" />);
+
+    const row1 = screen.getByTestId("v-decision-1");
+    expect(row1.textContent).toContain("本次未採取行動 · 引用 1 筆會議交辦單");
+    expect(within(row1).queryByTestId("v-decision-1-reason")).toBeNull();
+    fireEvent.click(within(row1).getByRole("button", { name: MR_TICKET_SHARED }));
+    expect(document.activeElement?.id).toBe(`cf-p-cf-2-${MR_TICKET_SHARED}`);
+
+    for (const n of [0, 2, 3, 4, 5, 6, 7, 8, 9]) {
+      expect(screen.getByTestId(`v-decision-${n}`).textContent).toContain("no_action · no_action");
+      expect(screen.queryByTestId(`v-decision-${n}-reason`)).toBeNull();
+    }
+    expect(screen.getByTestId("v-decision-10").textContent).toContain("no_action · deferred");
+    expect(screen.queryByTestId("v-decision-10-reason")).toBeNull();
+    expect(screen.getByTestId("v-decision-11").textContent).toContain("other_kind · no_action");
+    expect(screen.queryByTestId("v-decision-11-reason")).toBeNull();
+
+    for (const leaked of [
+      "CF1_TICKET_PRIVATE",
+      "CF2_TICKET_PRIVATE",
+      "UNBOUND_NULL_TICKET_PRIVATE",
+      "UNBOUND_EMPTY_TICKET_PRIVATE",
+      "UNBOUND_SPACE_TICKET_PRIVATE",
+      "MEM_TICKET_PRIVATE",
+      "AGORA_TICKET_PRIVATE",
+      "NULL_OWNER_TICKET_PRIVATE",
+      "SPOOF_TICKET_PRIVATE",
+      "UNRESOLVED_TICKET_PRIVATE",
+      "DEFERRED_TICKET_PRIVATE",
+      "OTHER_KIND_TICKET_PRIVATE",
     ]) {
       expect(screen.queryByText(new RegExp(leaked))).toBeNull();
     }
