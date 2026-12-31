@@ -615,6 +615,84 @@ test("one deadline stops navigation even with late work and removes the observer
   assert.deepEqual(errors, ["JSON body timeout: " + pulsePath + "/rankings"]);
 });
 
+// Use the product component, Tailwind utilities and existing wire adapters. A
+// hand-styled DOM fixture alone cannot catch a regression in the responsive CSS.
+test("Trading Pulse page keeps five readable fields and the same links at 390px in both locales", { timeout: 120_000 }, async () => {
+  const { build } = await import("vite");
+  const { default: tailwind } = await import("@tailwindcss/vite");
+  const entry = "virtual:pulse-fixture";
+  const { output } = await build({
+    configFile: false, logLevel: "silent", resolve: { alias: { "@": path.resolve("src") } },
+    esbuild: { jsx: "automatic" },
+    plugins: [tailwind(), {
+      name: "pulse-fixture",
+      resolveId: (id) => id === entry ? id : null,
+      load: (id) => id === entry ? `
+        import "@/index.css";
+        import "@/i18n";
+        import { createElement } from "react";
+        import { createRoot } from "react-dom/client";
+        import { BrowserRouter } from "react-router-dom";
+        import { TradingPulsePage } from "@/management/pages/oversight/_core";
+        import { mgmt } from "@/lib/bff-v1";
+        import { adaptTradingPulseOverview, adaptTradingPulseRankings } from "@/lib/bff-v1/management";
+        import { TRADING_PULSE_HOSTED_WIRE_SAMPLE, TRADING_PULSE_RANKINGS_HOSTED_WIRE_SAMPLE } from "@/lib/bff-v1/__tests__/fixtures/trading-pulse";
+        mgmt.tradingPulse.getLiveOnly = async () => adaptTradingPulseOverview(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+        mgmt.tradingPulse.rankingsLiveOnly = async () => adaptTradingPulseRankings(TRADING_PULSE_RANKINGS_HOSTED_WIRE_SAMPLE);
+        createRoot(document.getElementById("root")).render(createElement(BrowserRouter, null, createElement(TradingPulsePage)));
+      ` : null,
+    }],
+    build: { write: false, minify: false, rollupOptions: { input: entry, output: { inlineDynamicImports: true } } },
+  });
+  const browser = await chromium.launch();
+  const roster = { rows: ["青禾", "衡岳", "澄川"].map((persona_name) => ({ persona_name })) };
+  try {
+    for (const locale of ["zh-TW", "en-US"]) {
+      const zh = locale === "zh-TW";
+      const page = await browser.newPage({ locale, viewport: { width: 1440, height: 1000 } });
+      await page.route("**/*", (route) => route.request().isNavigationRequest()
+        ? route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="root"></div>' }) : route.abort());
+      await page.goto("http://localhost/management/trading-pulse");
+      await page.evaluate((lang) => localStorage.setItem("pantheon.locale", lang), locale);
+      for (const css of output.filter((file) => file.fileName.endsWith(".css"))) await page.addStyleTag({ content: css.source });
+      await page.addScriptTag({ type: "module", content: output.find((file) => file.isEntry).code });
+      const section = page.getByTestId("trading-pulse-persona-details");
+      await section.waitFor();
+      const desktop = await snapshotPage(page, roster);
+      assert.equal(desktop.rows.length, 3);
+      assert.equal(await section.locator("tbody tr").first().evaluate((el) => getComputedStyle(el).display), "table-row");
+      await page.setViewportSize({ width: 390, height: 1000 });
+      const mobile = await snapshotPage(page, roster);
+      assert.equal(mobile.pageOverflow, false);
+      assert.equal(mobile.rows.length, 3);
+      assert.deepEqual(await section.getByRole("columnheader").allTextContents(), zh
+        ? ["Persona ／ 標的", "帳本成交筆數", "區間成交率", "區間損益", "近期事件與資料時間"]
+        : ["Persona & Symbol", "Ledger Fills", "Period Fill Rate", "Period P&L", "Recent Event & Data Time"]);
+      for (const [i, row] of mobile.rows.entries()) {
+        assert.equal(row.fields.length, 5);
+        assert.ok(row.fields.every((f) => f.readable), locale + " row " + i);
+        assert.deepEqual(row.fields.map(({ label, value }) => ({ label, value })), desktop.rows[i].fields);
+        assert.deepEqual(row.links, desktop.rows[i].links);
+        assert.ok(row.links.length >= 2 && row.links.every((link) => link.visible && link.inViewportX));
+      }
+      assert.match(mobile.rows[0].fields[2].value, /100%/);
+      assert.match(mobile.rows[2].fields[4].value, zh ? /資金不足/ : /Insufficient cash/);
+      const fillsLabel = section.locator('tbody tr:first-child td:nth-child(2) > [aria-hidden="true"]');
+      await fillsLabel.evaluate((el) => { el.style.width = "1em"; el.style.wordBreak = "break-all"; });
+      const broken = await snapshotPage(page, roster);
+      assert.equal(broken.pageOverflow, false);
+      assert.equal(broken.rows[0].fields[1].readable, false);
+      await fillsLabel.evaluate((el) => el.removeAttribute("style"));
+      const links = section.locator("tbody tr").last().getByRole("link");
+      await keyboardActivate(page, links.first());
+      assert.match(page.url(), /\/management\/personas\/persona-6507750312870d03a241$/);
+      await keyboardActivate(page, links.nth(1));
+      assert.match(page.url(), /\/management\/trade-journeys\/tj_79726064-/);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test("real Chromium DOM: narrow clipping, diagnostics, actual Tab/Enter, on-screen return and mobile palette", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -632,6 +710,7 @@ test("real Chromium DOM: narrow clipping, diagnostics, actual Tab/Enter, on-scre
     assert.ok(initial.diagnosticsCollapsed); assert.ok(!initial.text.includes("rt-offline"));
     assert.equal(initial.rows.length, 1);
     assert.ok(assessRow(source, initial.rows[0]).includes("primary_entry_without_horizontal_scroll"));
+    assert.ok(assessOverview(sources, initial, "zh-TW").includes("row[0]:narrow_persona_fields"));
     await keyboardActivate(page, page.locator("summary"));
     assert.ok((await page.locator("body").innerText()).includes("rt-offline"));
     await keyboardActivate(page, page.getByRole("link", { name: "Persona 明細", exact: true }));
@@ -644,6 +723,7 @@ test("real Chromium DOM: narrow clipping, diagnostics, actual Tab/Enter, on-scre
     await page.locator("tbody tr").evaluate((tr) => tr.firstElementChild.append(tr.querySelector("a")));
     const repaired = await snapshotPage(page, sources);
     assert.ok(!assessRow(source, repaired.rows[0]).includes("primary_entry_without_horizontal_scroll"));
+    assert.ok(assessOverview(sources, repaired, "zh-TW").includes("row[0]:narrow_persona_fields"));
     for (const title of ["可比損益小計", "Comparable P&L subtotal"]) {
       await page.locator("section").evaluate((section, title) => section.insertAdjacentHTML("beforeend",
         `<div id="subtotal"><div><h2>${title}</h2><p>Comparable scope</p></div><p>尚無可比範圍</p></div>`), title);
@@ -3279,6 +3359,25 @@ async function runPulseFixture({ injectFailures = false, ledger } = {}) {
             cells[3].textContent = 'TWD ' + row.telemetry_summary.metrics.pnl.toFixed(2) + ' ' +
               dates(c.pnl_period_start_at, c.pnl_at);
           });
+        }
+        if (innerWidth === 390) {
+          const table = document.querySelector('table');
+          const eventHeader = document.createElement('th');
+          eventHeader.textContent = en ? 'Recent Event & Data Time' : '近期事件與資料時間';
+          table.tHead.rows[0].append(eventHeader);
+          table.style.display = table.tBodies[0].style.display = 'block';
+          table.tHead.hidden = true;
+          for (const row of table.tBodies[0].rows) {
+            row.insertCell().textContent = staleMsg;
+            row.style.display = 'grid';
+            for (const cell of row.cells) {
+              const label = document.createElement('span');
+              label.setAttribute('aria-hidden', 'true');
+              label.style.display = 'block';
+              label.textContent = table.tHead.rows[0].cells[cell.cellIndex].textContent;
+              cell.prepend(label);
+            }
+          }
         }
         bindPulseLinks();
         await fetch(api + '/bff/management/trading-pulse/rankings');
