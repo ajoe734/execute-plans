@@ -1084,14 +1084,16 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
       "近期事件與資料時間",
     ]);
 
+    expect(within(table).getAllByRole("columnheader").map((th) => th.getAttribute("scope"))).toEqual(headers.map(() => "col"));
     const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
     expect(bodyRows).toHaveLength(3);
 
     for (const tr of bodyRows) {
       const cells = Array.from(tr.querySelectorAll("td"));
       expect(cells).toHaveLength(5);
-      // First cell constrained for 390px narrow viewports and contains all row navigation links
-      expect(cells[0]).toHaveClass("w-[180px]", "max-w-[180px]");
+      // Visible mobile labels mirror the accessible column headers without being announced twice.
+      expect(cells.map((cell) => cell.querySelector(':scope > [aria-hidden="true"]')?.textContent)).toEqual(headers);
+      expect(within(tr).getAllByRole("cell")).toHaveLength(5);
       const rowLinks = Array.from(tr.querySelectorAll("a"));
       const firstCellLinks = Array.from(cells[0].querySelectorAll("a"));
       expect(rowLinks.length).toBeGreaterThanOrEqual(2);
@@ -1107,7 +1109,7 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     expect(chengchuanCells[2]).toContain("0%（區間意向 452 股、成交 0 股）");
     expect(chengchuanCells[2]).toContain("計算期間：");
     expect(chengchuanCells[2]).not.toMatch(/SHARES|absolute_order_quantity/);
-    expect(chengchuanCells[3]).toBe("尚無成交損益（帳本幣別 TWD）");
+    expect(chengchuanCells[3]).toBe(headers[3] + "尚無成交損益（帳本幣別 TWD）");
     expect(chengchuanCells[3]).not.toMatch(/\d/);
   });
 
