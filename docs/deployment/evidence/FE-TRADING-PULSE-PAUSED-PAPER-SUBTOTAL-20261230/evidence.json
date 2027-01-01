@@ -1,0 +1,201 @@
+{
+  "schema_version": "pantheon.task-review-evidence.v1",
+  "task_id": "FE-TRADING-PULSE-PAUSED-PAPER-SUBTOTAL-20261230",
+  "work_package": "RC6 WP6.5 Trading Pulse",
+  "owner": "Codex2",
+  "reviewer": "Claude",
+  "repository": "ajoe734/execute-plans",
+  "branch": "task/FE-TRADING-PULSE-PAUSED-PAPER-SUBTOTAL-20261230",
+  "merge_target": "dev",
+  "base_commit": "067bc7c16783772d182d52ef24048ed932c0fde0",
+  "source_commit": "c865eca12ef4fc29f09c975cd54a5a73edfe0d1e",
+  "recorded_at": "2026-12-30",
+  "contract": {
+    "bff": "ajoe734/pantheon#9491",
+    "witness": "ajoe734/pantheon#9530",
+    "witness_head": "37ff9b8563e1312740e71806df163411afbd8b5f",
+    "witness_state_at_test": "OPEN",
+    "prior_failure": "The frontend rejected proven stale members and lost subtotal provenance. See the #9530 evidence for Root 52685981233."
+  },
+  "checks": [
+    "The existing group mapper preserves both naming conventions for source status and stale runtime count. The bilingual card labels historical paper ledger P&L with the valuation timestamp and keeps the amount, currency, period and coverage. Measured zero stays numeric.",
+    "The independent witness must identify a stale paper ledger cohort, a positive stale count and unique runtime IDs. Each stale member has a numeric measurement and no current return. Each matching BFF member must carry flat_ledger_book_market_input_paused. The comparator checks the bounds, sum, stage roster, persona counts and runtime counts. No stale member becomes eligible for ranking.",
+    "Fresh legacy witnesses are covered by the existing suite. Mutations include wire-only and swapped claims, unverified peers, unavailable members, duplicate scopes, invalid stages, currency, counts, times, values and missing historical labels.",
+    "At d8504020 the new regression reproduced unverified_comparable_subtotal and group[0]:wire_scope_sum for 0.1 + 0.2 + 0.3 versus the reverse order. At 608a6a2d the finite subtotal and member sum checks use the existing absolute tolerance below 1e-7. Reversed order passes and a 1e-6 error fails. Individual row values still require exact equality."
+  ],
+  "replay": {
+    "source": "Economic fixture from #9530 acceptance/test_trading_pulse_operator.py with synthetic identities and bindings",
+    "root": "52685981233",
+    "stage": "paper",
+    "currency": "TWD",
+    "amounts": [
+      16661.588125,
+      1905.277125,
+      -588.754687
+    ],
+    "subtotal": 17978.110563,
+    "valuation": "2026-12-17T23:35:23Z",
+    "coverage": [
+      "3/3",
+      "2/3 after withholding a degraded peer"
+    ],
+    "mixed_open_positions": "The inspected #9530 stdlib witness cannot verify the market calendar for fresh open positions beside a carried flat book. Only independent proof authorizes membership. A broader BFF subtotal still fails."
+  },
+  "pending_settlement": {
+    "hosted_report": {
+      "source": "Task supplement citing Root 52703273582, cross-repo browser artifact 18224750881, zh-TW desktop",
+      "fe": "067bc7c16783772d182d52ef24048ed932c0fde0",
+      "bff": "be18614f91b72aa885ada2933c8cf28f8c6e0542",
+      "observation": "All three paper Personas showed 原因未紀錄 for the 2026-12-30T06:50:15Z events. The available latest_outcome carried reason_code=pending_settlement.",
+      "journey": "澄川 / 2317 paper journey tj_86212783-beac-5caf-b788-48affd54432b recorded only a trade_decision of pending_settlement for target_day 2026-12-31. There was no broker order or fill evidence."
+    },
+    "case": "TradingPulsePage.test.tsx — shows pending_settlement as a paper intent with its original journey in %s",
+    "fixture": "The event and Persona detail use the original journey and event time. A synthetic 17-share intent distinguishes the decision from period totals. The other rows exercise a missing reason and insufficient cash.",
+    "command": "timeout 90 npm test -- src/management/pages/oversight/TradingPulsePage.test.tsx -t pending_settlement",
+    "before": "At 185ed3c2 with the new test, both locales failed with 原因未紀錄 / Reason not recorded (exit 1).",
+    "after": "Both locales passed at c865eca1 (exit 0, 2 passed, 23 filtered out). Both surfaces use tradeJourneys.reasons.pending_settlement, retain the intent and unconfirmed fill, show neither submission nor rejection, and link to the same tenant and paper journey."
+  },
+  "verification": [
+    {
+      "command": "timeout 120 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx -t 'carried'",
+      "exit_code": 0,
+      "passed": 3,
+      "skipped_by_filter": 104,
+      "notes": "Carried subtotal mapping and the zh-TW and en-US cards."
+    },
+    {
+      "command": "timeout 160 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 105,
+      "notes": "Both locales of the pre-broker rejection case exceeded their explicit 15 s timeout."
+    },
+    {
+      "command": "timeout 300 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=60000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 106,
+      "notes": "The zh-TW pre-broker case retained its explicit 15 s timeout and exceeded it."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 106,
+      "notes": "Both pre-broker cases passed. The fill-rate windows case exceeded the direct Vitest default of 5 s. The project npm test command sets 15 s."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 npm test -- src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 1,
+      "passed": 105,
+      "notes": "The fill-rate case passed. Both pre-broker cases exceeded 15 s."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "passed": 107,
+      "notes": "Full suite passed in one batch with project timeouts and one worker. React act warnings in the page suite."
+    },
+    {
+      "command": "timeout 200 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 116,
+      "skipped": 0
+    },
+    {
+      "command": "timeout 160 npm test -- src/test/persona-strategy-hosted-readonly.test.ts -t 'Trading Pulse mode'",
+      "exit_code": 0,
+      "passed": 7,
+      "skipped_by_filter": 41
+    },
+    {
+      "command": "timeout 240 npm run typecheck",
+      "exit_code": 124,
+      "notes": "Timed out before completion."
+    },
+    {
+      "command": "NODE_OPTIONS=--max-semi-space-size=128 timeout 540 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "command": "timeout 120 node_modules/.bin/eslint $(git diff --name-only origin/dev -- src scripts)",
+      "scope": "Eight source and test files",
+      "exit_code": 0,
+      "warnings": "Three React Fast Refresh warnings on existing exports in _core.tsx."
+    },
+    {
+      "command": "node --check scripts/accept-trading-pulse-hosted-readonly.mjs && node --check scripts/accept-trading-pulse-hosted-readonly.test.mjs && git diff --check origin/dev",
+      "exit_code": 0
+    },
+    {
+      "command": "OUT=$(mktemp -d) && VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 240 npm run build -- --outDir \"$OUT\"",
+      "exit_code": 0,
+      "notes": "Built at e15733c62262c982c9d6f93138b63e1130d56b79 before the pending settlement supplement. Vite reported large chunks. Build output stayed outside the repository."
+    },
+    {
+      "source": "c865eca1",
+      "command": "NODE_OPTIONS=--max-semi-space-size=64 timeout 240 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=15000 --hookTimeout=30000 src/lib/bff-v1/__tests__/management.test.ts src/management/pages/oversight/TradingPulsePage.test.tsx",
+      "exit_code": 0,
+      "passed": 109,
+      "notes": "84 mapper and 25 page tests. Existing React act warnings."
+    },
+    {
+      "source": "c865eca1",
+      "command": "timeout 200 node --test scripts/accept-trading-pulse-hosted-readonly.test.mjs",
+      "exit_code": 0,
+      "passed": 116,
+      "skipped": 0
+    },
+    {
+      "source": "c865eca1",
+      "command": "timeout 120 node_modules/.bin/eslint src/management/pages/oversight/{_core.tsx,TradingPulsePage.test.tsx} && git diff --check origin/dev",
+      "exit_code": 0,
+      "notes": "Three existing Fast Refresh warnings."
+    },
+    {
+      "source": "c865eca1",
+      "command": "NODE_OPTIONS=--max-semi-space-size=128 timeout 540 npm run typecheck",
+      "exit_code": 0
+    },
+    {
+      "source": "c865eca1",
+      "command": "OUT=$(mktemp -d) && VITE_BFF_MODE=live VITE_BFF_BASE_URL=https://api.dev.mvl-cap.tw VITE_BFF_FALLBACK=strict VITE_BFF_REAL_WRITES=false timeout 300 npm run build -- --outDir \"$OUT\"",
+      "exit_code": 0,
+      "notes": "Vite reported large chunks. Build output stayed outside the repository."
+    }
+  ],
+  "offline_browser": {
+    "environment": "Playwright Chromium with intercepted responses and fixture HTML",
+    "result": "passed",
+    "contexts": [
+      "zh-TW/1440",
+      "zh-TW/390",
+      "en-US/1440"
+    ],
+    "blocked_writes": 0
+  },
+  "hosted": {
+    "result": "pending independent review, merge, deployment and protected read-only replay",
+    "pre_merge_public_reads": {
+      "utc": "2026-12-30T08:30:18Z",
+      "fe": "067bc7c16783772d182d52ef24048ed932c0fde0",
+      "bff": "be18614f91b72aa885ada2933c8cf28f8c6e0542",
+      "pair_id": "66588be19e76fd34a1f38bbd31cc0c4281c81b7c98ddd703748c3c86d7149647",
+      "source": "https://app.dev.mvl-cap.tw/deployment.json and https://api.dev.mvl-cap.tw/bff/version",
+      "auth_mode": "strict",
+      "auth_stub": false,
+      "existing_hosted_real_writes_flag": "true",
+      "action": "Public version reads only. No runtime settings changed."
+    },
+    "pre_review_recheck": "At 09:25:47Z the FE deployment still listed 067bc7c1 with be18614f. After a transient HTTP 502, /bff/version returned 588dac6d6f73547f615fd31012d2ac1a59ead0e5. The revisions did not match the recorded pair. Witness #9530 remained open at fe08c0079d75782bd3b844730e76958c4e328f22.",
+    "natural_pause": "Unobserved on the target pair. Recheck with the final #9530 witness after delivery. If absent, retain the need for a later protected read-only replay.",
+    "required_receipt": "Record the deployed FE and BFF SHAs and stable pair, integration and direct browser/BFF gate, then the existing protected Trading Pulse QA results for zh-TW 1440/390 and en-US 1440."
+  },
+  "runtime_budget": {
+    "manifest_sync_required": false,
+    "new_http_requests": 0,
+    "new_persistent_writers": 0,
+    "new_recurring_jobs": 0,
+    "new_ci_gates": 0,
+    "business_runtime_writes": 0,
+    "routine_growth_bytes_per_day": 0,
+    "retention": "Existing release QA only. The existing sanitized summary and at most two masked screenshots remain bounded to 5 MiB per release. Existing retention and cleanup unchanged."
+  }
+}

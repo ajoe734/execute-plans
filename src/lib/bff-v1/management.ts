@@ -605,6 +605,10 @@ export interface ManagementTradingPulseOperatorScope {
 export interface ManagementTradingPulsePnlGroup {
   stage: string | null;
   currency: string | null;
+  sourceStatus: string | null;
+  source_status: string | null;
+  staleRuntimeCount: number | null;
+  stale_runtime_count: number | null;
   periodStartAt: string | null;
   period_start_at: string | null;
   periodEndAt: string | null;
@@ -5154,6 +5158,8 @@ function normalizeTradingPulsePnlGroups(
   return value.filter(isObject).map((item) => {
     const stage = nullableString(item.stage ?? item.deploymentStage ?? item.deployment_stage);
     const currency = nullableString(item.currency ?? item.pnlCurrency ?? item.pnl_currency);
+    const sourceStatus = nullableString(item.sourceStatus ?? item.source_status);
+    const staleRuntimeCount = asNullableNumber(item.staleRuntimeCount ?? item.stale_runtime_count);
     const periodStartAt = nullableString(item.periodStartAt ?? item.period_start_at);
     const periodEndAt = nullableString(
       item.periodEndAt ?? item.period_end_at ?? item.asOf ?? item.as_of,
@@ -5182,6 +5188,10 @@ function normalizeTradingPulsePnlGroups(
       ...item,
       stage,
       currency,
+      sourceStatus,
+      source_status: sourceStatus,
+      staleRuntimeCount,
+      stale_runtime_count: staleRuntimeCount,
       periodStartAt,
       period_start_at: periodStartAt,
       periodEndAt,

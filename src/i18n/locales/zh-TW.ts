@@ -7484,6 +7484,7 @@ export default {
       pnlPeriodRangeFmt: "計算期間：{{start}} 至 {{end}}",
       pnlPeriodStartOnlyFmt: "計算起點：{{start}}",
       pnlAsOfFmt: "取樣截至：{{asOf}}",
+      pnlHistoricalFmt: "歷史損益小計 · 估值時間 {{asOf}}",
       pnlPeriodUnverified: "計算期間未由來源標示",
       pnlEmptyUncomparable: "各 Persona 的損益幣別、期間或定義尚未由來源證實可比較，故不跨列加總；請見下方個別 Persona 明細。",
       pnlEmptyNoFills: "目前尚無可彙總的已成交損益資料。",

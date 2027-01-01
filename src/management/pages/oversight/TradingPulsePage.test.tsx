@@ -131,6 +131,42 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     await i18n.changeLanguage("en-US");
   });
 
+  it.each(["zh-TW", "en-US"])("labels only carried paper ledger subtotals with the valuation time in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
+    const asOf = "2026-11-21T03:04:05Z";
+    const group = {
+      ...raw.data.summary.pnl_groups[0], source_status: "stale", stale_runtime_count: 1,
+      pnl_definition: "fill_cash_ledger_mark_to_market", period_end_at: asOf, as_of: asOf, value: 0,
+    };
+    const cases = [group, { ...group, source_status: "available", stale_runtime_count: 0, value: -42 },
+      { ...group, source_status: "unavailable", value: null }, { ...group, stale_runtime_count: 0 },
+      { ...group, stage: "live" }, { ...group, pnl_definition: "future_method" }];
+    Object.assign(raw.data.summary, { pnl_groups: cases.map((item, i) => ({
+      ...item, period_start_at: new Date(Date.UTC(2026, 10, 10 + i)).toISOString(),
+    })) });
+    mockTradingPulseLive(raw);
+    renderPage(<TradingPulsePage />);
+    const [historical, fresh, ...unknown] = within(screen.getByTestId("trading-pulse-pnl-groups")).getAllByRole("group");
+    const label = language === "zh-TW" ? "歷史損益小計 · 估值時間" : "Historical subtotal · Valued at";
+    const valuation = new Date(asOf).toLocaleString();
+    expect(historical).toHaveTextContent(`${label} ${valuation}`);
+    expect(historical).toHaveTextContent("TWD 0.00");
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.stagePaper"));
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.pnlCoveragePersonaFmt", { covered: "2", eligible: "3" }));
+    expect(historical).toHaveTextContent(i18n.t("mgmt.pulse.pnlPeriodRangeFmt", {
+      start: new Date(Date.UTC(2026, 10, 10)).toLocaleString(), end: valuation,
+    }));
+    expect(fresh).toHaveTextContent("TWD -42.00");
+    expect(fresh).toHaveTextContent(i18n.t("mgmt.pulse.pnlAsOfFmt", { asOf: valuation }));
+    expect(fresh).not.toHaveTextContent(label);
+    for (const card of unknown) {
+      expect(card).toHaveTextContent(i18n.t("mgmt.pulse.pnlUnknown"));
+      expect(card).not.toHaveTextContent(label);
+      expect(card).not.toHaveTextContent("TWD 0.00");
+    }
+  });
+
   it("shows ledger mark-to-market scope in rows and distinct subtotal periods without raw ISO duplicates in both locales", async () => {
     const raw = structuredClone(TRADING_PULSE_HOSTED_WIRE_SAMPLE);
     const starts = ["2026-11-18T07:00:04Z", "2026-11-19T08:15:00Z"];
@@ -1762,6 +1798,45 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
       expect(rateCell).not.toHaveTextContent("23:34:51");
       expect(view.container.textContent).not.toContain("absolute_order_quantity");
       view.unmount();
+    }
+  });
+
+  it.each(["zh-TW", "en-US"])("shows pending_settlement as a paper intent with its original journey in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const payload = latestHoldOverview();
+    const [missing, refused, pending] = payload.data.runtime_rows;
+    missing.latest_outcome = { status: "available", reason_code: null };
+    refused.latest_outcome = { status: "available", reason_code: "insufficient_cash", submitted_to_broker: false };
+    const journeyId = "tj_86212783-beac-5caf-b788-48affd54432b";
+    pending.latest_outcome = {
+      status: "available", reason_code: "pending_settlement", occurred_at: "2026-12-30T06:50:15Z",
+      requested_quantity: 17, filled_quantity: null, submitted_to_broker: null, journey_id: journeyId,
+    };
+    pending.links.journey = `/management/trade-journeys/${journeyId}?tenant_id=tenant-dev&environment=paper`;
+    mockTradingPulseLive(payload);
+    renderPage(<TradingPulsePage />);
+
+    const events = within(screen.getByTestId("trading-pulse-notable-events"));
+    expect(events.getByText(/青禾/).closest("li")).toHaveTextContent(i18n.t("mgmt.pulse.eventReasonUnavailable"));
+    expect(events.getByText(/衡岳/).closest("li")).toHaveTextContent(i18n.t("mgmt.pulse.eventReasonInsufficientCash"));
+    const event = events.getByText(/澄川/).closest("li")!;
+    const row = within(screen.getByTestId("trading-pulse-persona-details")).getByRole("row", { name: /澄川/ });
+    for (const surface of [event, within(row).getAllByRole("cell")[4]]) {
+      expect(surface).toHaveTextContent(i18n.t("tradeJourneys.reasons.pending_settlement"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventReasonUnavailable"));
+      expect(surface).toHaveTextContent(i18n.t("mgmt.pulse.eventOrderRequestedOnlyFmt", {
+        requested: "17", unit: i18n.t("mgmt.pulse.unitShares"),
+      }));
+      expect(surface).toHaveTextContent(i18n.t("mgmt.pulse.eventFillUnknown"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventSubmittedToBroker"));
+      expect(surface).not.toHaveTextContent(i18n.t("mgmt.pulse.eventPreBrokerRejected"));
+    }
+    const latest = within(row).getByRole("link", { name: i18n.t("mgmt.pulse.openLatestJourney") });
+    for (const link of [within(event).getByRole("link"), latest]) {
+      const url = new URL(link.getAttribute("href")!, "https://fixture.test");
+      expect(url.pathname).toBe(`/management/trade-journeys/${journeyId}`);
+      expect(url.searchParams.get("tenant_id")).toBe("tenant-dev");
+      expect(url.searchParams.get("environment")).toBe("paper");
     }
   });
 
