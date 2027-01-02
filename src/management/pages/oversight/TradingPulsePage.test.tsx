@@ -44,6 +44,20 @@ function latestHoldOverview() {
   };
 }
 
+function pendingHoldOverview() {
+  const payload = latestHoldOverview();
+  for (const row of payload.data.runtime_rows) {
+    row.latest_outcome = {
+      status: "available", action: "hold", reason_code: "pending_settlement",
+      focus_stage: "trade_decision", decision_status: "open", occurred_at: "2026-12-31T06:46:09Z",
+      requested_quantity: 1, submitted_to_broker: null, filled_quantity: null,
+      side: null, order_id: null, client_order_id: null, broker_order_id: null,
+      journey_id: row.latest_outcome.journey_id,
+    };
+  }
+  return payload;
+}
+
 const mocks = vi.hoisted(() => ({
   useV5Live: vi.fn(),
 }));
@@ -1070,14 +1084,16 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
       "近期事件與資料時間",
     ]);
 
-    const bodyRows = Array.from(table.querySelectorAll("tbody tr"));
+    expect(within(table).getAllByRole("columnheader").map((th) => th.getAttribute("scope"))).toEqual(headers.map(() => "col"));
+    const bodyRows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody tr"));
     expect(bodyRows).toHaveLength(3);
 
     for (const tr of bodyRows) {
       const cells = Array.from(tr.querySelectorAll("td"));
       expect(cells).toHaveLength(5);
-      // First cell constrained for 390px narrow viewports and contains all row navigation links
-      expect(cells[0]).toHaveClass("w-[180px]", "max-w-[180px]");
+      // Visible mobile labels mirror the accessible column headers without being announced twice.
+      expect(cells.map((cell) => cell.querySelector(':scope > [aria-hidden="true"]')?.textContent)).toEqual(headers);
+      expect(within(tr).getAllByRole("cell")).toHaveLength(5);
       const rowLinks = Array.from(tr.querySelectorAll("a"));
       const firstCellLinks = Array.from(cells[0].querySelectorAll("a"));
       expect(rowLinks.length).toBeGreaterThanOrEqual(2);
@@ -1093,7 +1109,7 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     expect(chengchuanCells[2]).toContain("0%（區間意向 452 股、成交 0 股）");
     expect(chengchuanCells[2]).toContain("計算期間：");
     expect(chengchuanCells[2]).not.toMatch(/SHARES|absolute_order_quantity/);
-    expect(chengchuanCells[3]).toBe("尚無成交損益（帳本幣別 TWD）");
+    expect(chengchuanCells[3]).toBe(headers[3] + "尚無成交損益（帳本幣別 TWD）");
     expect(chengchuanCells[3]).not.toMatch(/\d/);
   });
 
@@ -1801,7 +1817,56 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     }
   });
 
-  it.each(["zh-TW", "en-US"])("shows pending_settlement as a paper intent with its original journey in %s", async (language) => {
+  it.each(["zh-TW", "en-US"])("keeps pending_settlement holds in Persona detail only in %s", async (language) => {
+    await i18n.changeLanguage(language);
+    const payload = pendingHoldOverview();
+    mockTradingPulseLive(payload);
+    renderPage(<TradingPulsePage />);
+
+    const rows = within(screen.getByTestId("trading-pulse-persona-details")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const decision = within(row).getAllByRole("cell")[4];
+      expect(decision).toHaveTextContent(i18n.t("tradeJourneys.reasons.hold_signal"));
+      expect(decision).not.toHaveTextContent(i18n.t("tradeJourneys.reasons.pending_settlement"));
+      expect(decision).not.toHaveTextContent(language === "zh-TW" ? "該次意向" : "Requested");
+      expect(decision).not.toHaveTextContent(i18n.t("mgmt.pulse.eventFillUnknown"));
+      expect(decision).toHaveTextContent(i18n.t("mgmt.pulse.eventOccurredAtFmt", {
+        time: new Date("2026-12-31T06:46:09Z").toLocaleString(),
+      }));
+      const link = within(row).getByRole("link", { name: i18n.t("mgmt.pulse.openLatestJourney") });
+      const url = new URL(link.getAttribute("href")!, "https://fixture.test");
+      expect(url.pathname).toBe(`/management/trade-journeys/${payload.data.runtime_rows[index].latest_outcome.journey_id}`);
+      expect(url.searchParams.get("tenant_id")).toBe("tenant-dev");
+      expect(url.searchParams.get("environment")).toBe("paper");
+    });
+    const events = screen.getByTestId("trading-pulse-notable-events");
+    expect(within(events).queryAllByRole("listitem")).toHaveLength(0);
+    expect(events).toHaveTextContent(i18n.t("mgmt.pulse.eventsEmpty"));
+  });
+
+  it.each([
+    [{ action: "unknown" }, { kind: "rejected" }, { status: "unavailable" }],
+    [{ order_id: "order" }, { broker_order_id: "broker" }, { client_order_id: "client" }],
+    [{ submitted_to_broker: true }, { side: "sell" }, { filled_quantity: 1 }],
+    [{ focus_stage: "risk_evaluation" }, { decision_status: "rejected" }, { required: 101, available: 100 }],
+  ])("keeps pending_settlement events visible for %j, %j and %j", (...patches) => {
+    const payload = pendingHoldOverview();
+    payload.data.runtime_rows.forEach((row, index) => Object.assign(row.latest_outcome, patches[index]));
+    mockTradingPulseLive(payload);
+    renderPage(<TradingPulsePage />);
+
+    const events = within(screen.getByTestId("trading-pulse-notable-events")).getAllByRole("listitem");
+    expect(events).toHaveLength(3);
+    const rows = within(screen.getByTestId("trading-pulse-persona-details")).getAllByRole("row").slice(1);
+    for (const row of rows) {
+      expect(within(row).getAllByRole("cell")[4]).not.toHaveTextContent(i18n.t("tradeJourneys.reasons.hold_signal"));
+    }
+  });
+
+  it.each([
+    ["zh-TW", "buy"], ["en-US", "sell"], ["zh-TW", undefined], ["en-US", undefined],
+  ] as const)("shows pending_settlement as a paper intent with its original journey in %s (action %s)", async (language, action) => {
     await i18n.changeLanguage(language);
     const payload = latestHoldOverview();
     const [missing, refused, pending] = payload.data.runtime_rows;
@@ -1809,7 +1874,9 @@ describe("TradingPulsePage operator-readable overview, Persona details, and rank
     refused.latest_outcome = { status: "available", reason_code: "insufficient_cash", submitted_to_broker: false };
     const journeyId = "tj_86212783-beac-5caf-b788-48affd54432b";
     pending.latest_outcome = {
-      status: "available", reason_code: "pending_settlement", occurred_at: "2026-12-30T06:50:15Z",
+      status: "available", reason_code: "pending_settlement", focus_stage: "trade_decision", decision_status: "open",
+      ...(action ? { action } : {}),
+      occurred_at: "2026-12-30T06:50:15Z",
       requested_quantity: 17, filled_quantity: null, submitted_to_broker: null, journey_id: journeyId,
     };
     pending.links.journey = `/management/trade-journeys/${journeyId}?tenant_id=tenant-dev&environment=paper`;

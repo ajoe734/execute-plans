@@ -2904,11 +2904,18 @@ const hasActionablePulseOutcomeReason = (reasonCode: unknown): boolean => {
 
 // A generated intent quantity on a hold is not an order. Never use period
 // telemetry to establish whether this latest decision placed or filled one.
-const isNormalPulseHold = (outcome: ManagementTradingPulseLatestOutcome | undefined): boolean => {
-  if (outcome?.status !== "available" || outcome.reasonCode !== "hold_signal") return false;
+const isNormalPulseHold = (row: ManagementTradingPulseRuntimeRow): boolean => {
+  const outcome = row.latestOutcome;
+  if (outcome?.status !== "available") return false;
+  const pendingPaperHold = row.deploymentStage === "paper"
+    && outcome.reasonCode === "pending_settlement"
+    && outcome.focusStage === "trade_decision"
+    && outcome.decision_status === "open"
+    && outcome.action === "hold";
+  if (outcome.reasonCode !== "hold_signal" && !pendingPaperHold) return false;
   const kind = outcome.kind ?? outcome.outcome_kind;
   if (kind && kind !== "no_trade") return false;
-  if (outcome.submittedToBroker === true || outcome.side || outcome.orderId || outcome.brokerOrderId) return false;
+  if (outcome.submittedToBroker === true || outcome.side || outcome.orderId || outcome.client_order_id || outcome.brokerOrderId) return false;
   const filled = pulseNumber(outcome.filledQuantity);
   if (filled !== null && filled !== 0) return false;
   const required = pulseNumber(outcome.required);
@@ -2969,7 +2976,7 @@ const isVerifiedNormalFullFillRow = (row: ManagementTradingPulseRuntimeRow): boo
 };
 
 const isNotableOutcomeRow = (row: ManagementTradingPulseRuntimeRow): boolean => {
-  if (isNormalPulseHold(row.latestOutcome) || isVerifiedNormalFullFillRow(row)) return false;
+  if (isNormalPulseHold(row) || isVerifiedNormalFullFillRow(row)) return false;
   const outcome = row.latestOutcome;
   if (outcome && outcome.status === "available") return true;
   if (typeof outcome?.submittedToBroker === "boolean") return true;
@@ -3152,6 +3159,17 @@ const TradingPulseNotableEventsSection = ({
   );
 };
 
+const PulseDetailCell = ({ label, className = "", children }: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) => (
+  <td role="cell" className={`align-top sm:py-3 sm:pr-3 sm:last:pr-0 max-sm:min-w-0 max-sm:[overflow-wrap:anywhere] ${className}`}>
+    <span aria-hidden="true" className="block mb-1 font-medium text-muted-foreground sm:hidden">{label}</span>
+    {children}
+  </td>
+);
+
 const TradingPulsePersonaDetailsSection = ({
   model,
   rows,
@@ -3165,6 +3183,13 @@ const TradingPulsePersonaDetailsSection = ({
     location.pathname === "/management/trading-pulse"
       ? { returnTo: "/management/trading-pulse" }
       : undefined;
+  const columns = {
+    persona: t("mgmt.pulse.colPersonaSymbol"),
+    fills: t("mgmt.pulse.colFills"),
+    rate: t("mgmt.pulse.colFillRate"),
+    pnl: t("mgmt.pulse.colPnl"),
+    event: t("mgmt.pulse.colRecentEvent"),
+  };
   const scope = model.summary.operatorScope;
   const scopeStatus = String(scope.status ?? "unverified").trim().toLowerCase();
   const excludedProbeCount = pulseNumber(scope.excludedProbeCount);
@@ -3184,21 +3209,20 @@ const TradingPulsePersonaDetailsSection = ({
         )}
       </div>
 
-      <div className="overflow-x-auto" data-testid="trading-pulse-runtime-table-scroll">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-border bg-card text-muted-foreground">
-            <tr>
-              <th className="py-2 pr-3 font-medium">{t("mgmt.pulse.colPersonaSymbol")}</th>
-              <th className="py-2 pr-3 font-medium">{t("mgmt.pulse.colFills")}</th>
-              <th className="py-2 pr-3 font-medium">{t("mgmt.pulse.colFillRate")}</th>
-              <th className="py-2 pr-3 font-medium">{t("mgmt.pulse.colPnl")}</th>
-              <th className="py-2 font-medium">{t("mgmt.pulse.colRecentEvent")}</th>
+      <div className="sm:overflow-x-auto" data-testid="trading-pulse-runtime-table-scroll">
+        {/* Keep the native header associations when narrow rows switch to a grid. */}
+        <table role="table" className="w-full text-left text-xs max-sm:block">
+          <thead role="rowgroup" className="max-sm:sr-only sm:border-b border-border bg-card text-muted-foreground">
+            <tr role="row">
+              {Object.entries(columns).map(([key, label]) => (
+                <th key={key} scope="col" role="columnheader" className="py-2 pr-3 last:pr-0 font-medium">{label}</th>
+              ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup" className="max-sm:block">
             {rows.length === 0 ? (
-              <tr>
-                <td className="py-4 text-muted-foreground" colSpan={5}>
+              <tr role="row" className="max-sm:block">
+                <td role="cell" className="py-4 text-muted-foreground max-sm:block" colSpan={5}>
                   {scopeStatus === "unavailable"
                     ? t("mgmt.pulse.scopeUnavailableNotice")
                     : isAllProbesEmpty
@@ -3254,7 +3278,7 @@ const TradingPulsePersonaDetailsSection = ({
                 const pnlAt = perf?.pnlAt;
 
                 const outcome = row.latestOutcome;
-                const normalHold = isNormalPulseHold(outcome);
+                const normalHold = isNormalPulseHold(row);
                 const outcomeSubmitted = outcome?.submittedToBroker;
                 const outcomeReasonCode = outcome?.reasonCode;
                 const outcomeOccurredAt = outcome?.occurredAt;
@@ -3271,9 +3295,10 @@ const TradingPulsePersonaDetailsSection = ({
                 return (
                   <tr
                     key={`pulse-row-${idx}-${displayName}-${symbol ?? ""}`}
-                    className="border-b border-border/60 last:border-0"
+                    role="row"
+                    className="border-b border-border/60 last:border-0 max-sm:grid max-sm:grid-cols-1 max-sm:gap-3 max-sm:py-3"
                   >
-                    <td className="w-[180px] max-w-[180px] sm:w-auto sm:max-w-[280px] py-3 pr-3 align-top break-words">
+                    <PulseDetailCell label={columns.persona} className="sm:max-w-[280px] break-words">
                       <div>
                         {personaHref ? (
                           <Link
@@ -3345,9 +3370,9 @@ const TradingPulsePersonaDetailsSection = ({
                           <span className="text-muted-foreground">{t("mgmt.pulse.noPersonaLink")}</span>
                         )}
                       </div>
-                    </td>
+                    </PulseDetailCell>
 
-                    <td className="py-3 pr-3 align-top">
+                    <PulseDetailCell label={columns.fills}>
                       {fillCount !== null ? (
                         <div>
                           <div className="font-medium text-foreground">
@@ -3369,9 +3394,9 @@ const TradingPulsePersonaDetailsSection = ({
                       ) : (
                         <span className="text-muted-foreground">{t("mgmt.pulse.fillsUnrecorded")}</span>
                       )}
-                    </td>
+                    </PulseDetailCell>
 
-                    <td className="py-3 pr-3 align-top">
+                    <PulseDetailCell label={columns.rate}>
                       {verifiedFillRate !== null ? (
                         <div className="space-y-0.5">
                           <div className="font-medium text-foreground">
@@ -3412,9 +3437,9 @@ const TradingPulsePersonaDetailsSection = ({
                       ) : (
                         <span className="text-muted-foreground">{t("mgmt.pulse.fillRateUnknown")}</span>
                       )}
-                    </td>
+                    </PulseDetailCell>
 
-                    <td className="py-3 pr-3 align-top">
+                    <PulseDetailCell label={columns.pnl}>
                       {pnlVal !== null && sourceStatus !== "unavailable" ? (
                         <div className="space-y-0.5">
                           <div className="font-medium text-foreground">
@@ -3459,9 +3484,9 @@ const TradingPulsePersonaDetailsSection = ({
                       ) : (
                         <span className="text-muted-foreground">{t("mgmt.pulse.pnlUnknown")}</span>
                       )}
-                    </td>
+                    </PulseDetailCell>
 
-                    <td className="py-3 align-top space-y-1 text-muted-foreground">
+                    <PulseDetailCell label={columns.event} className="space-y-1 text-muted-foreground">
                       {!isVerifiedNormalFullFillRow(row)
                       && outcome
                       && (outcome.status === "available" || outcomeReasonCode || outcomeSubmitted !== null) ? (
@@ -3539,7 +3564,7 @@ const TradingPulsePersonaDetailsSection = ({
                           {t("mgmt.pulse.latestReportAtFmt", { time: safeDateTime(latestReportAt) })}
                         </div>
                       )}
-                    </td>
+                    </PulseDetailCell>
                   </tr>
                 );
               })

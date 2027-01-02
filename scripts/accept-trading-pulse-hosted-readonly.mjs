@@ -588,10 +588,20 @@ function groupCardMatchesScope(text, g, locale, dateCtx) {
 export function assessOverview(sources, snapshot, locale) {
   const dateCtx = { locale, timeZone: snapshot.timeZone, formattedDates: snapshot.formattedDates };
   const failures = [];
+  if (snapshot.pageOverflow) failures.push("page_horizontal_overflow");
   for (const [i, r] of sources.rows.entries()) {
     const matches = snapshot.rows.filter((x) => x.text.includes(r.persona_name) && x.text.includes(r.underlying_symbol));
     if (matches.length !== 1) failures.push(`row[${i}]:unique_named_runtime_missing`);
-    else failures.push(...assessRow(r, matches[0], locale, dateCtx).map((f) => `row[${i}]:${f}`));
+    else {
+      const row = matches[0];
+      failures.push(...assessRow(r, row, locale, dateCtx).map((f) => `row[${i}]:${f}`));
+      if (snapshot.narrow) {
+        if (row.fields.length !== 5 || row.fields.some((field) => !field.readable))
+          failures.push(`row[${i}]:narrow_persona_fields`);
+        if (row.links.some((link) => !link.visible || !link.inViewportX))
+          failures.push(`row[${i}]:narrow_persona_links`);
+      }
+    }
   }
   const ids = sources.rows.flatMap((r) => [r.runtime_id, r.binding_id, r.persona_id]);
   if (ids.some((id) => snapshot.text.includes(id))) failures.push("source_ids_visible_by_default");
@@ -1098,11 +1108,30 @@ export async function snapshotPage(page, sources) {
       const group = named?.closest("[role=group],li,article") || named?.parentElement?.parentElement;
       if (group && !candidates.includes(group)) candidates.push(group);
     }
+    const narrow = innerWidth < 640;
+    const pageOverflow = [document.documentElement, document.body].some((el) => el.scrollWidth > innerWidth);
+    // Measure the visible text itself. A clipped or one-character-wide column can
+    // fit inside the viewport while the page and its first link still pass.
+    const readableField = (cell, label, header) => {
+      if (!visible(cell) || !visible(label) || !header || text(label) !== header) return false;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const lines = [...range.getClientRects()];
+      const box = cell.getBoundingClientRect();
+      return lines.length === 1 && lines[0].width > 0 && lines[0].left >= box.left && lines[0].right <= box.right
+        && box.left >= 0 && box.right <= innerWidth && cell.scrollWidth <= cell.clientWidth
+        && label.scrollWidth <= label.clientWidth;
+    };
     const rows = candidates.filter((e) => sources.rows.some((r) => text(e).includes(r.persona_name))).map((e) => {
       const fields = [];
       if (e.tagName === "TR") {
         const headers = [...e.closest("table").querySelectorAll("thead th")].map(text);
-        [...e.querySelectorAll("td")].forEach((c, i) => fields.push({ label: headers[i] || "", value: text(c) }));
+        [...e.cells].forEach((cell, i) => {
+          const label = headers[i] || "";
+          const mobile = cell.querySelector(':scope > [aria-hidden="true"]');
+          const value = narrow && visible(mobile) ? text(cell).slice(text(mobile).length).trim() : text(cell);
+          fields.push({ label, value, ...(narrow && { readable: !!value && readableField(cell, mobile, label) }) });
+        });
       }
       for (const dt of e.querySelectorAll("dt")) fields.push({ label: text(dt), value: text(dt.nextElementSibling) });
       for (const c of e.querySelectorAll("[aria-label]")) fields.push({ label: c.getAttribute("aria-label"), value: text(c) });
@@ -1137,7 +1166,7 @@ export async function snapshotPage(page, sources) {
       if (!Number.isNaN(d.getTime())) formattedDates[ts] = d.toLocaleString();
     }
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return { heading: text(h1), text: text(root), rows, groups, subtotals, formattedDates, timeZone,
+    return { heading: text(h1), text: text(root), rows, groups, subtotals, formattedDates, timeZone, narrow, pageOverflow,
       summaryText: text(root).split(rows[0]?.text || "\0")[0],
       diagnosticsCollapsed: !!diagnostic && (diagnostic.tagName === "SUMMARY" ? !diagnostic.parentElement.open : diagnostic.getAttribute("aria-expanded") === "false") };
   }, { sources, timestamps: [...timestamps] });
